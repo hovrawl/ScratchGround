@@ -19,7 +19,8 @@ namespace ScratchGround;
 /// Stage 3 spike: a transparent window presented through DirectComposition, with several
 /// visuals whose composition surfaces are drawn by Direct2D.
 /// Slice 3a: one visual. Slice 3b: a base and two overlays with their own offset, opacity
-/// and z-order. Throwaway exploration code, started with <c>dotnet run -- composition</c>.
+/// and z-order. Slice 3c: redrawing only a dirty rectangle of a surface.
+/// Throwaway exploration code, started with <c>dotnet run -- composition</c>.
 /// </summary>
 internal static unsafe class CompositionSpike
 {
@@ -35,6 +36,9 @@ internal static unsafe class CompositionSpike
 
     // How far an arrow key nudges overlay 2, in logical units.
     private const double NudgeStep = 8;
+
+    // Extra logical units around a pill that a partial update redraws.
+    private const float DirtyMargin = 6;
 
     // Retained native callback: keep the delegate rooted.
     private static readonly WNDPROC WindowProcedure = WndProc;
@@ -107,6 +111,9 @@ internal static unsafe class CompositionSpike
             Console.WriteLine("  1 / 2      toggle opacity of overlay 1 / overlay 2");
             Console.WriteLine("  Z          swap the z-order of the two overlays");
             Console.WriteLine("  Arrow keys move overlay 2");
+            Console.WriteLine("  H          toggle the blue pill highlight (redraws only its rectangle)");
+            Console.WriteLine("  S          change the panel tint WITHOUT redrawing (makes the next partial update visible)");
+            Console.WriteLine("  R          redraw the whole base surface");
             Console.WriteLine("  Escape     close");
 
             PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_SHOW);
@@ -187,14 +194,29 @@ internal static unsafe class CompositionSpike
 
     /// <summary>
     /// One visual with its own composition surface. Moving, fading, and reordering a layer
-    /// only changes visual properties, so the surface is not redrawn.
+    /// only changes visual properties, so the surface is not redrawn. The draw callback
+    /// receives the surface size in logical units and can be replayed for a dirty rectangle.
     /// </summary>
-    private sealed class Layer(IDCompositionVisual visual, IDCompositionEffectGroup effect)
+    private sealed class Layer(
+        IDCompositionVisual visual,
+        IDCompositionEffectGroup effect,
+        IDCompositionSurface surface,
+        int widthPixels,
+        int heightPixels,
+        Action<float, float> draw)
     {
         private int offsetX;
         private int offsetY;
 
         public IDCompositionVisual Visual { get; } = visual;
+
+        public IDCompositionSurface Surface { get; } = surface;
+
+        public int WidthPixels { get; } = widthPixels;
+
+        public int HeightPixels { get; } = heightPixels;
+
+        public Action<float, float> Draw { get; } = draw;
 
         public float Opacity { get; private set; } = 1;
 
@@ -225,6 +247,14 @@ internal static unsafe class CompositionSpike
     /// </summary>
     private sealed class Scene : IDisposable
     {
+        // Base panel tints. Switching tint without redrawing makes a partial update visible.
+        private static readonly D2D1_COLOR_F[] PanelTints =
+        [
+            new() { r = 0.10f, g = 0.12f, b = 0.16f, a = 0.88f },
+            new() { r = 0.08f, g = 0.26f, b = 0.14f, a = 0.88f },
+            new() { r = 0.28f, g = 0.08f, b = 0.24f, a = 0.88f }
+        ];
+
         // Released in reverse order of creation.
         private readonly List<object> owned = [];
 
@@ -233,11 +263,16 @@ internal static unsafe class CompositionSpike
         private readonly uint dpi;
 
         private readonly IDCompositionVisual root;
+        private readonly Layer basePanel;
         private readonly Layer overlay1;
         private readonly Layer overlay2;
 
         // Overlay 2 starts above overlay 1.
         private bool overlay2IsAbove = true;
+
+        // State the base panel is drawn from. Changing it does not redraw by itself.
+        private int tintIndex;
+        private bool pillHighlighted;
 
         public Scene(HWND window, int widthPixels, int heightPixels, uint dpi)
         {
@@ -286,18 +321,12 @@ internal static unsafe class CompositionSpike
                 Own(root);
 
                 // Base panel: a full-window surface with a transparent margin around the panel.
-                Layer basePanel = CreateLayer(
+                basePanel = CreateLayer(
                     widthPixels * 96.0 / dpi,
                     heightPixels * 96.0 / dpi,
                     0,
                     0,
-                    (width, height) => FillRoundedRectangle(
-                        ShapeInset,
-                        ShapeInset,
-                        width - ShapeInset,
-                        height - ShapeInset,
-                        CornerRadius,
-                        new D2D1_COLOR_F { r = 0.10f, g = 0.12f, b = 0.16f, a = 0.88f }));
+                    DrawBasePanel);
 
                 // Two overlapping cards, so the z-order is visible.
                 overlay1 = CreateLayer(
@@ -305,46 +334,20 @@ internal static unsafe class CompositionSpike
                     150,
                     80,
                     80,
-                    (width, height) =>
-                    {
-                        FillRoundedRectangle(
-                            0,
-                            0,
-                            width,
-                            height,
-                            14,
-                            new D2D1_COLOR_F { r = 0.30f, g = 0.62f, b = 1.00f, a = 0.92f });
-                        FillRoundedRectangle(
-                            16,
-                            16,
-                            96,
-                            40,
-                            12,
-                            new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.9f });
-                    });
+                    (width, height) => DrawCard(
+                        width,
+                        height,
+                        new D2D1_COLOR_F { r = 0.30f, g = 0.62f, b = 1.00f, a = 0.92f }));
 
                 overlay2 = CreateLayer(
                     260,
                     150,
                     220,
                     150,
-                    (width, height) =>
-                    {
-                        FillRoundedRectangle(
-                            0,
-                            0,
-                            width,
-                            height,
-                            14,
-                            new D2D1_COLOR_F { r = 1.00f, g = 0.55f, b = 0.30f, a = 0.92f });
-                        FillRoundedRectangle(
-                            16,
-                            16,
-                            96,
-                            40,
-                            12,
-                            new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.9f });
-                    });
+                    (width, height) => DrawCard(
+                        width,
+                        height,
+                        new D2D1_COLOR_F { r = 1.00f, g = 0.55f, b = 0.30f, a = 0.92f }));
 
                 // Sibling order is explicit: each visual is inserted above the previous one.
                 // With no reference visual, insertAbove: true means topmost.
@@ -372,7 +375,7 @@ internal static unsafe class CompositionSpike
             owned.Clear();
         }
 
-        /// <summary>Changes visual properties only; no surface is redrawn.</summary>
+        /// <summary>Changes visual properties or redraws part of a surface, then commits.</summary>
         public void HandleKey(VIRTUAL_KEY key)
         {
             int nudge = Placement.ToPhysical(NudgeStep, dpi);
@@ -410,11 +413,27 @@ internal static unsafe class CompositionSpike
                     overlay2.MoveBy(0, nudge);
                     break;
 
+                case VIRTUAL_KEY.VK_H:
+                    // Only the blue pill's rectangle is redrawn; the rest of the surface is retained.
+                    pillHighlighted = !pillHighlighted;
+                    DrawSurface(basePanel, DirtyRectForPill());
+                    break;
+
+                case VIRTUAL_KEY.VK_S:
+                    // State change only: the surface still shows the old tint everywhere.
+                    tintIndex = (tintIndex + 1) % PanelTints.Length;
+                    Console.WriteLine($"Tint changed to {tintIndex} without redrawing.");
+                    return;
+
+                case VIRTUAL_KEY.VK_R:
+                    DrawSurface(basePanel, null);
+                    break;
+
                 default:
                     return;
             }
 
-            // Visual property changes take effect when the batch is committed.
+            // Visual property changes and finished surface updates take effect on commit.
             compositionDevice.Commit();
         }
 
@@ -447,7 +466,8 @@ internal static unsafe class CompositionSpike
             compositionDevice.CreateVisual(out IDCompositionVisual visual);
             Own(visual);
 
-            // The surface is in physical pixels; Direct2D scales logical drawing to it using the DPI.
+            // The surface is in physical pixels; DrawSurface sets the Direct2D context DPI so
+            // logical drawing is scaled to it.
             compositionDevice.CreateSurface(
                 (uint)widthPixels,
                 (uint)heightPixels,
@@ -460,32 +480,40 @@ internal static unsafe class CompositionSpike
             compositionDevice.CreateEffectGroup(out IDCompositionEffectGroup effect);
             Own(effect);
 
-            DrawSurface(surface, widthPixels, heightPixels, draw);
+            var layer = new Layer(visual, effect, surface, widthPixels, heightPixels, draw);
+            DrawSurface(layer, null);
 
             visual.SetContent(surface);
             visual.SetEffect(effect);
 
-            var layer = new Layer(visual, effect);
             layer.SetOffset(
                 Placement.ToPhysical(logicalX, dpi),
                 Placement.ToPhysical(logicalY, dpi));
             return layer;
         }
 
-        private void DrawSurface(
-            IDCompositionSurface surface,
-            int widthPixels,
-            int heightPixels,
-            Action<float, float> draw)
+        /// <summary>
+        /// Draws a layer's content into its surface. With a dirty rectangle (physical pixels,
+        /// surface coordinates), only that rectangle is updated: the draw callback is replayed
+        /// clipped to it, and the rest of the surface keeps its previous pixels.
+        /// </summary>
+        private void DrawSurface(Layer layer, RECT? dirtyRect)
         {
+            IDCompositionSurface surface = layer.Surface;
+            RECT dirty = dirtyRect
+                ?? new RECT { left = 0, top = 0, right = layer.WidthPixels, bottom = layer.HeightPixels };
+
             Guid surfaceId = typeof(IDXGISurface).GUID;
             Point offset;
 
-            // The update object is the part of the (possibly shared) texture to draw into.
-            surface.BeginDraw(null, &surfaceId, out object updateObject, &offset);
+            // The returned object covers the whole surface texture. The offset is where the dirty
+            // rectangle's top-left corner lives inside it; it is not necessarily the rectangle's
+            // own position, so drawing must be translated by it.
+            surface.BeginDraw(dirtyRect.HasValue ? &dirty : null, &surfaceId, out object updateObject, &offset);
 
             var dxgiSurface = (IDXGISurface)updateObject;
             ID2D1Bitmap1? target = null;
+            bool clipPushed = false;
 
             try
             {
@@ -505,23 +533,49 @@ internal static unsafe class CompositionSpike
                 d2dContext.CreateBitmapFromDxgiSurface(dxgiSurface, &bitmapProperties, out target);
                 d2dContext.SetTarget(target);
 
-                // Drawing is in logical (device-independent) units; the bitmap DPI maps them to pixels.
+                // SetTarget does not change the context's DPI (it stays at 96, or whatever was last
+                // set), and the bitmap's DPI is not used for drawing. Without this call, logical
+                // units would be drawn as raw pixels. Set it every time a target is set.
+                d2dContext.SetDpi(dpi, dpi);
+
                 float scale = (float)Placement.BaseDpi / dpi;
 
-                // Translate by the offset BeginDraw reports, converted from pixels to logical units.
+                // Surface point (x, y) lands at texture point (offset + (x, y) - dirty.TopLeft).
                 var transform = new D2D_MATRIX_3X2_F();
                 transform.m11 = 1;
                 transform.m22 = 1;
-                transform.dx = offset.X * scale;
-                transform.dy = offset.Y * scale;
+                transform.dx = (offset.X - dirty.left) * scale;
+                transform.dy = (offset.Y - dirty.top) * scale;
 
                 d2dContext.BeginDraw();
                 d2dContext.SetTransform(&transform);
 
+                if (dirtyRect.HasValue)
+                {
+                    // Never touch pixels outside the dirty rectangle; the clip is in surface
+                    // coordinates and is mapped through the transform above.
+                    var clip = new D2D_RECT_F
+                    {
+                        left = dirty.left * scale,
+                        top = dirty.top * scale,
+                        right = dirty.right * scale,
+                        bottom = dirty.bottom * scale
+                    };
+                    d2dContext.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_ALIASED);
+                    clipPushed = true;
+                }
+
+                // The update rectangle's previous contents are undefined: every pixel must be written.
                 var transparent = new D2D1_COLOR_F { r = 0, g = 0, b = 0, a = 0 };
                 d2dContext.Clear(&transparent);
 
-                draw(widthPixels * scale, heightPixels * scale);
+                layer.Draw(layer.WidthPixels * scale, layer.HeightPixels * scale);
+
+                if (clipPushed)
+                {
+                    d2dContext.PopAxisAlignedClip();
+                    clipPushed = false;
+                }
 
                 d2dContext.EndDraw(null, null).ThrowOnFailure();
             }
@@ -537,6 +591,86 @@ internal static unsafe class CompositionSpike
                 Marshal.FinalReleaseComObject(dxgiSurface);
                 surface.EndDraw();
             }
+        }
+
+        /// <summary>The blue pill's bounds plus a margin, in physical pixels of the base surface.</summary>
+        private RECT DirtyRectForPill()
+        {
+            float scale = (float)Placement.BaseDpi / dpi;
+            PillBounds pill = GetBluePillBounds(basePanel.WidthPixels * scale, basePanel.HeightPixels * scale);
+
+            return new RECT
+            {
+                left = Math.Max(0, Placement.ToPhysical(pill.Left - DirtyMargin, dpi)),
+                top = Math.Max(0, Placement.ToPhysical(pill.Top - DirtyMargin, dpi)),
+                right = Math.Min(basePanel.WidthPixels, Placement.ToPhysical(pill.Right + DirtyMargin, dpi)),
+                bottom = Math.Min(basePanel.HeightPixels, Placement.ToPhysical(pill.Bottom + DirtyMargin, dpi))
+            };
+        }
+
+        private readonly record struct PillBounds(float Left, float Top, float Right, float Bottom);
+
+        private static PillBounds GetBluePillBounds(float width, float height)
+        {
+            // Bottom-left of the panel, clear of the overlay cards' starting positions.
+            float left = ShapeInset + 24;
+            float bottom = height - ShapeInset - 24;
+            return new PillBounds(left, bottom - 32, left + 160, bottom);
+        }
+
+        private static PillBounds GetOrangePillBounds(float width, float height)
+        {
+            PillBounds blue = GetBluePillBounds(width, height);
+            return new PillBounds(blue.Right + 16, blue.Top, blue.Right + 16 + 72, blue.Bottom);
+        }
+
+        /// <summary>Replays the base panel's content. Used for both full and partial updates.</summary>
+        private void DrawBasePanel(float width, float height)
+        {
+            FillRoundedRectangle(
+                ShapeInset,
+                ShapeInset,
+                width - ShapeInset,
+                height - ShapeInset,
+                CornerRadius,
+                PanelTints[tintIndex]);
+
+            PillBounds blue = GetBluePillBounds(width, height);
+            FillRoundedRectangle(
+                blue.Left,
+                blue.Top,
+                blue.Right,
+                blue.Bottom,
+                16,
+                pillHighlighted
+                    ? new D2D1_COLOR_F { r = 0.62f, g = 0.82f, b = 1.00f, a = 1.00f }
+                    : new D2D1_COLOR_F { r = 0.30f, g = 0.62f, b = 1.00f, a = 1.00f });
+
+            if (pillHighlighted)
+            {
+                FillRoundedRectangle(
+                    blue.Left + 12,
+                    blue.Top + 10,
+                    blue.Left + 12 + 56,
+                    blue.Top + 22,
+                    6,
+                    new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.95f });
+            }
+
+            PillBounds orange = GetOrangePillBounds(width, height);
+            FillRoundedRectangle(
+                orange.Left,
+                orange.Top,
+                orange.Right,
+                orange.Bottom,
+                16,
+                new D2D1_COLOR_F { r = 1.00f, g = 0.55f, b = 0.30f, a = 1.00f });
+        }
+
+        private void DrawCard(float width, float height, D2D1_COLOR_F color)
+        {
+            FillRoundedRectangle(0, 0, width, height, 14, color);
+            FillRoundedRectangle(16, 16, 96, 40, 12, new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.9f });
         }
 
         private void FillRoundedRectangle(

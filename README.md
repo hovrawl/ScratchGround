@@ -80,7 +80,7 @@ CsWin32 generates bindings during the build. Add API names to `NativeMethods.txt
 
 ## Next checkpoint
 
-**Composition presentation spike (stage 3):** find out how far DirectComposition with Direct2D drawing gets us: transparent anti-aliased rounded windows, several independent visuals, input-driven animation (bounce, squish, fade), and shadows. Slice 3a (one visual, `dotnet run -- composition`) works: a transparent window with an anti-aliased rounded panel. Slice 3b (a base and two overlay visuals) works. In the spike window, `1`/`2` toggle overlay opacity, `Z` swaps overlay z-order, and the arrow keys move overlay 2.
+**Composition presentation spike (stage 3):** find out how far DirectComposition with Direct2D drawing gets us: transparent anti-aliased rounded windows, several independent visuals, input-driven animation (bounce, squish, fade), and shadows. Slice 3a (one visual, `dotnet run -- composition`) works: a transparent window with an anti-aliased rounded panel. Slice 3b (a base and two overlay visuals) works. In the spike window, `1`/`2` toggle overlay opacity, `Z` swaps overlay z-order, and the arrow keys move overlay 2. Slice 3c (partial surface updates) works: `H` redraws only a pill's rectangle, `S` changes the tint without redrawing, `R` redraws everything.
 
 After the spike, stage 2 resumes with the status bar (top) and dock (bottom), each with a Close-only tray icon. Windows' resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
 

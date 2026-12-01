@@ -11,6 +11,7 @@ GetMessage
 GetModuleHandle
 GetMonitorInfo
 GetSysColorBrush
+
 ID2D1DeviceContext
 IDCompositionDevice
 IDCompositionEffectGroup
@@ -23,6 +24,7 @@ LoadCursor
 MonitorFromPoint
 PostQuitMessage
 RegisterClass
+
 SetProcessDpiAwarenessContext
 ShowWindow
 TranslateMessage
@@ -37,3 +39,4 @@ VIRTUAL_KEY
 WM_DESTROY
 WM_KEYDOWN
 WM_NCHITTEST
+
