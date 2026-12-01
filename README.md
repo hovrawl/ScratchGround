@@ -50,6 +50,8 @@ dotnet run
 
 To try the status bar, run `dotnet run -- statusbar`. It is hidden until you move the cursor to the top edge of a monitor, appears there with an animation, and goes away half a second after the cursor leaves it. It cannot take keyboard focus, so close it from its tray icon (right-click, **Close**). Ctrl+C only works while the terminal itself has focus. Close any running copy first, since a running app locks `ScratchGround.exe` and `dotnet run` cannot rebuild it. The console prints each monitor's hot zone at startup.
 
+To try the dock, run `dotnet run -- dock` and press **Win+Space** to show or hide it on the monitor under the cursor (two thirds of the work-area width, two fifths of its height, lifted off the bottom edge). Windows may already own Win+Space (it switches the input language), as may another program; if `RegisterHotKey` fails the dock says so and falls back to a low-level keyboard hook, which takes the combination over while the dock runs. Close it from its tray icon.
+
 To try the DirectComposition spike (a transparent window with an anti-aliased rounded panel, drawn with Direct2D), run `dotnet run -- composition`; close it with **Escape** or **Alt+F4**. Extra keys are listed in the console when it starts.
 
 The window opens on the monitor where the cursor is. Drag inside the window to move it. Use **Alt+F4** to close it. A console window is expected while `OutputType` is `Exe`; it keeps startup errors visible during exploration.
@@ -80,6 +82,13 @@ There are no automated window tests. Build and unit-test results plus manual win
 | `StatusBar.cs` | The status bar test window: top-edge hot zones, a click-through visual window, and an invisible input window |
 | `BarVisibility.cs` | Pure state machine for when the bar is summoned and dismissed |
 | `TrayIcon.cs` | A notification-area icon with a Close menu |
+| `Dock.cs` | The dock test window, shown and hidden by Win+Space |
+| `DockLayout.cs` | Pure dock placement and the dock's show/hide state machine |
+| `FloatingPanel.cs` | A rounded panel with shadow, animation, and input window, shared by the bar and dock |
+| `FloatingWindows.cs` | Shared window classes, input windows, click-through restyling, and the message loop |
+| `GlobalHotKey.cs` | A system-wide hotkey through `RegisterHotKey` |
+| `KeyboardHookHotKey.cs` | The fallback: a hotkey taken with a low-level keyboard hook |
+| `HotKeyChord.cs` | Pure logic for which key events make up a hotkey chord |
 | `ScratchGround.Tests/` | xUnit tests for the pure placement math |
 | `NativeMethods.txt` | Requested CsWin32 APIs and constants |
 | `ScratchGround.csproj` | .NET target, package references, and compiler settings |
@@ -93,7 +102,7 @@ CsWin32 generates bindings during the build. Add API names to `NativeMethods.txt
 
 **Stage 3 composition spike: complete.** `dotnet run -- composition` runs it (the keys are listed in the console). Transparent anti-aliased rounded windows, several independent visuals, partial surface updates, input-driven animation, shadows as separate visuals, and input over the transparent margin all work. The decisions, pitfalls, and untested limits are recorded in [PLAN.md](PLAN.md).
 
-**Next: resume stage 2 on the composition foundation.** The status bar window works (`dotnet run -- statusbar`), and its Close-only tray icon works. Hover-summon is implemented and awaiting a manual check. Next is the dock window with its own tray icon, plus a proper drawing path with resize, device-loss recovery, and disposal. Windows resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
+**Next: resume stage 2 on the composition foundation.** The status bar window works (`dotnet run -- statusbar`), and its Close-only tray icon works. Hover-summon is implemented and awaiting a manual check. The dock (Win+Space with a keyboard-hook fallback, and its own tray icon) works. Next are the taskbar/Alt+Tab setting and display change handling, plus a proper drawing path with resize, device-loss recovery, and disposal. Windows resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
 
 See [PLAN.md](PLAN.md) for the full progression and a prompt for resuming in a new thread. Future milestones are hypotheses to test, not a promise to build a full toolkit.
 

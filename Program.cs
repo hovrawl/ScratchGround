@@ -32,6 +32,12 @@ internal static unsafe class Program
             return CompositionSpike.Run();
         }
 
+        // `dotnet run -- dock` runs the dock test window (Win+Space).
+        if (args.Contains("dock"))
+        {
+            return Dock.Run();
+        }
+
         // `dotnet run -- statusbar` runs the status bar test window.
         if (args.Contains("statusbar"))
         {

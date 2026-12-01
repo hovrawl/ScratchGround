@@ -1,0 +1,348 @@
+using System.Runtime.ExceptionServices;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
+using Windows.Win32.UI.WindowsAndMessaging;
+
+namespace ScratchGround;
+
+/// <summary>What an invisible input window reports. Tracking is true while the cursor is over it.</summary>
+internal sealed class InputRegion
+{
+    public Action? Entered { get; init; }
+
+    public Action? Left { get; init; }
+
+    public Action? Clicked { get; init; }
+
+    public bool Tracking { get; set; }
+}
+
+/// <summary>
+/// Window plumbing shared by the floating windows (the status bar and the dock): the two window
+/// classes, the visual window, the invisible input windows, the click-through restyling, and the
+/// message loop. Everything runs on the single UI thread.
+/// </summary>
+internal static unsafe class FloatingWindows
+{
+    private const string VisualClassName = "ScratchGround.FloatingVisual";
+    private const string InputClassName = "ScratchGround.FloatingInput";
+
+    // Retained native callbacks: keep the delegates rooted.
+    private static readonly WNDPROC VisualProcedure = VisualWndProc;
+    private static readonly WNDPROC InputProcedure = InputWndProc;
+    private static bool classesRegistered;
+
+    // A failure in a native callback is captured here and rethrown after the loop, because managed
+    // exceptions must not escape a native callback.
+    private static Exception? callbackFailure;
+
+    private static readonly Dictionary<nint, InputRegion> Regions = [];
+
+    public static HMODULE Instance()
+    {
+        HMODULE instance = PInvoke.GetModuleHandle((PCWSTR)null);
+
+        if (instance.IsNull)
+        {
+            throw Native.LastError("Getting the module handle failed.");
+        }
+
+        return instance;
+    }
+
+    /// <summary>Records a failure from a native callback and ends the message loop.</summary>
+    public static void ReportFailure(Exception exception)
+    {
+        callbackFailure ??= exception;
+        PInvoke.PostQuitMessage(1);
+    }
+
+    /// <summary>
+    /// A composition-only window (no redirection bitmap), hidden from the taskbar and Alt+Tab, never
+    /// activated, and always on top. Make it layered and click-through after showing it
+    /// (<see cref="MakeClickThrough"/>); one created that way did not appear.
+    /// </summary>
+    public static HWND CreateVisualWindow(PixelRect rect, string title)
+    {
+        HMODULE instance = Instance();
+        EnsureClasses(instance);
+
+        fixed (char* className = VisualClassName)
+        fixed (char* titleText = title)
+        {
+            HWND window = PInvoke.CreateWindowEx(
+                WINDOW_EX_STYLE.WS_EX_NOREDIRECTIONBITMAP
+                | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
+                | WINDOW_EX_STYLE.WS_EX_NOACTIVATE
+                | WINDOW_EX_STYLE.WS_EX_TOPMOST,
+                className,
+                titleText,
+                WINDOW_STYLE.WS_POPUP,
+                rect.X,
+                rect.Y,
+                rect.Width,
+                rect.Height,
+                default,
+                default,
+                instance,
+                null);
+
+            if (window.IsNull)
+            {
+                throw Native.LastError($"Creating the {title} window failed.");
+            }
+
+            return window;
+        }
+    }
+
+    /// <summary>
+    /// Makes a window layered and transparent to input, so every click passes through it (an input
+    /// window above it captures clicks on the shape itself).
+    /// </summary>
+    public static void MakeClickThrough(HWND window)
+    {
+        // The extended style is 32 bits wide, so the non-Ptr accessors are sufficient.
+        int style = PInvoke.GetWindowLong(window, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+        style |= (int)WINDOW_EX_STYLE.WS_EX_LAYERED | (int)WINDOW_EX_STYLE.WS_EX_TRANSPARENT;
+        PInvoke.SetWindowLong(window, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, style);
+
+        // A layered window shows nothing until its attributes are set; fully opaque here.
+        PInvoke.SetLayeredWindowAttributes(window, default, 255, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
+
+        PInvoke.SetWindowPos(
+            window,
+            default,
+            0,
+            0,
+            0,
+            0,
+            SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+            | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+            | SET_WINDOW_POS_FLAGS.SWP_NOZORDER
+            | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+            | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
+    }
+
+    /// <summary>
+    /// An invisible, non-activating, topmost window with no composition target, so it draws nothing but
+    /// receives input. Optionally limited to a rounded rectangle (<paramref name="cornerDiameter"/> is
+    /// the ellipse size, twice the corner radius).
+    /// </summary>
+    public static HWND CreateInputWindow(string title, PixelRect rect, InputRegion region, int cornerDiameter)
+    {
+        HMODULE instance = Instance();
+        EnsureClasses(instance);
+
+        fixed (char* className = InputClassName)
+        fixed (char* titleText = title)
+        {
+            HWND window = PInvoke.CreateWindowEx(
+                WINDOW_EX_STYLE.WS_EX_NOREDIRECTIONBITMAP
+                | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
+                | WINDOW_EX_STYLE.WS_EX_NOACTIVATE
+                | WINDOW_EX_STYLE.WS_EX_TOPMOST,
+                className,
+                titleText,
+                WINDOW_STYLE.WS_POPUP,
+                rect.X,
+                rect.Y,
+                rect.Width,
+                rect.Height,
+                default,
+                default,
+                instance,
+                null);
+
+            if (window.IsNull)
+            {
+                throw Native.LastError($"Creating the {title} window failed.");
+            }
+
+            if (cornerDiameter > 0)
+            {
+                HRGN shape = PInvoke.CreateRoundRectRgn(0, 0, rect.Width + 1, rect.Height + 1, cornerDiameter, cornerDiameter);
+
+                // On success the window owns the region; on failure we must delete it.
+                if (PInvoke.SetWindowRgn(window, shape, true) == 0)
+                {
+                    PInvoke.DeleteObject(new HGDIOBJ(shape.Value));
+                    PInvoke.DestroyWindow(window);
+                    throw Native.LastError($"Setting the {title} region failed.");
+                }
+            }
+
+            Regions[(nint)window.Value] = region;
+            PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+            return window;
+        }
+    }
+
+    public static void DestroyInputWindow(ref HWND window)
+    {
+        if (!window.IsNull)
+        {
+            Regions.Remove((nint)window.Value);
+            PInvoke.DestroyWindow(window);
+            window = default;
+        }
+    }
+
+    /// <summary>
+    /// Runs the message loop until the application quits. While <paramref name="isAnimating"/> is true it
+    /// drains messages without blocking, calls <paramref name="tick"/> for one frame, and waits for the
+    /// next display refresh (not a busy loop: <c>DwmFlush</c> blocks until DWM has composed); otherwise it
+    /// blocks in <c>GetMessage</c> and produces no frames. Rethrows a failure captured from a callback.
+    /// </summary>
+    public static int RunLoop(Func<bool> isAnimating, Action tick)
+    {
+        MSG message = default;
+        bool quit = false;
+
+        while (!quit)
+        {
+            if (isAnimating())
+            {
+                while (PInvoke.PeekMessage(&message, default, 0, 0, PEEK_MESSAGE_REMOVE_TYPE.PM_REMOVE))
+                {
+                    if (message.message == PInvoke.WM_QUIT)
+                    {
+                        quit = true;
+                        break;
+                    }
+
+                    PInvoke.TranslateMessage(in message);
+                    PInvoke.DispatchMessage(in message);
+                }
+
+                if (quit)
+                {
+                    break;
+                }
+
+                tick();
+
+                // If DWM composition is unavailable DwmFlush fails immediately; sleep instead of spinning.
+                if (PInvoke.DwmFlush().Failed)
+                {
+                    Thread.Sleep(8);
+                }
+
+                continue;
+            }
+
+            int result = PInvoke.GetMessage(&message, default, 0, 0).Value;
+
+            if (result == -1)
+            {
+                throw Native.LastError("Reading the message queue failed.");
+            }
+
+            if (result == 0)
+            {
+                break;
+            }
+
+            PInvoke.TranslateMessage(in message);
+            PInvoke.DispatchMessage(in message);
+        }
+
+        if (callbackFailure is not null)
+        {
+            ExceptionDispatchInfo.Capture(callbackFailure).Throw();
+        }
+
+        return unchecked((int)message.wParam.Value);
+    }
+
+    private static void EnsureClasses(HMODULE instance)
+    {
+        if (classesRegistered)
+        {
+            return;
+        }
+
+        Register(VisualClassName, VisualProcedure, instance);
+        Register(InputClassName, InputProcedure, instance);
+        classesRegistered = true;
+
+        static void Register(string name, WNDPROC procedure, HMODULE instance)
+        {
+            fixed (char* className = name)
+            {
+                // No background brush: none of these windows has GDI-drawn content.
+                var windowClass = new WNDCLASSW
+                {
+                    lpfnWndProc = procedure,
+                    hInstance = instance,
+                    lpszClassName = className,
+                    hCursor = PInvoke.LoadCursor(default, PInvoke.IDC_ARROW)
+                };
+
+                if (PInvoke.RegisterClass(in windowClass) == 0)
+                {
+                    throw Native.LastError($"Registering the window class {name} failed.");
+                }
+            }
+        }
+    }
+
+    private static LRESULT VisualWndProc(HWND window, uint message, WPARAM wParam, LPARAM lParam)
+    {
+        return PInvoke.DefWindowProc(window, message, wParam, lParam);
+    }
+
+    /// <summary>
+    /// The window procedure of every invisible input window: it captures input over its region and
+    /// reports hover entering and leaving.
+    /// </summary>
+    private static LRESULT InputWndProc(HWND window, uint message, WPARAM wParam, LPARAM lParam)
+    {
+        try
+        {
+            if (Regions.TryGetValue((nint)window.Value, out InputRegion? region))
+            {
+                switch (message)
+                {
+                    case PInvoke.WM_NCHITTEST:
+                        return new LRESULT((nint)PInvoke.HTCLIENT);
+
+                    case PInvoke.WM_MOUSEMOVE:
+                        if (!region.Tracking)
+                        {
+                            // Ask Windows to send WM_MOUSELEAVE when the cursor leaves this window.
+                            var track = new TRACKMOUSEEVENT
+                            {
+                                cbSize = (uint)sizeof(TRACKMOUSEEVENT),
+                                dwFlags = TRACKMOUSEEVENT_FLAGS.TME_LEAVE,
+                                hwndTrack = window
+                            };
+                            PInvoke.TrackMouseEvent(ref track);
+                            region.Tracking = true;
+                            region.Entered?.Invoke();
+                        }
+
+                        return default;
+
+                    case PInvoke.WM_MOUSELEAVE:
+                        region.Tracking = false;
+                        region.Left?.Invoke();
+                        return default;
+
+                    case PInvoke.WM_LBUTTONDOWN:
+                        region.Clicked?.Invoke();
+                        return default;
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            ReportFailure(exception);
+            return default;
+        }
+
+        return PInvoke.DefWindowProc(window, message, wParam, lParam);
+    }
+}

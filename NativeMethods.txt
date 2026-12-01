@@ -1,4 +1,5 @@
 AppendMenu
+CallNextHookEx
 CLSID_D2D1Shadow
 CreatePopupMenu
 CreateRoundRectRgn
@@ -13,6 +14,7 @@ DestroyWindow
 DwmFlush
 EnumDisplayMonitors
 DispatchMessage
+GetAsyncKeyState
 GetCursorPos
 GetCurrentThreadId
 GetDpiForMonitor
@@ -46,6 +48,10 @@ PostMessage
 PostThreadMessage
 PostQuitMessage
 RegisterClass
+RegisterHotKey
+SendInput
+SetWindowsHookEx
+UnhookWindowsHookEx
 RegisterWindowMessage
 SetForegroundWindow
 SetLayeredWindowAttributes
@@ -55,6 +61,7 @@ SetWindowLong
 SetWindowPos
 SetWindowRgn
 TrackMouseEvent
+UnregisterHotKey
 TrackPopupMenuEx
 
 SetProcessDpiAwarenessContext
@@ -64,6 +71,11 @@ TranslateMessage
 D3D11_SDK_VERSION
 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 HTCAPTION
+HOT_KEY_MODIFIERS
+INPUT
+KBDLLHOOKSTRUCT
+KEYBD_EVENT_FLAGS
+WINDOWS_HOOK_ID
 HTCLIENT
 IDI_APPLICATION
 LAYERED_WINDOW_ATTRIBUTES_FLAGS
@@ -80,6 +92,10 @@ WM_DESTROY
 WM_KEYDOWN
 WM_APP
 WM_CONTEXTMENU
+WM_HOTKEY
+WM_KEYUP
+WM_SYSKEYDOWN
+WM_SYSKEYUP
 WM_LBUTTONDOWN
 WM_MOUSELEAVE
 WM_MOUSEMOVE
