@@ -189,6 +189,18 @@ internal sealed unsafe class GraphicsDevices : IDisposable
         }
     }
 
+    /// <summary>Clips following drawing to a rectangle in logical units, until <see cref="PopClip"/>. Call only from a draw callback.</summary>
+    public void PushClip(float left, float top, float right, float bottom)
+    {
+        var rect = new D2D_RECT_F { left = left, top = top, right = right, bottom = bottom };
+        Context.PushAxisAlignedClip(&rect, D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    }
+
+    public void PopClip()
+    {
+        Context.PopAxisAlignedClip();
+    }
+
     /// <summary>Fills a rounded rectangle in logical units. Call only from a draw callback.</summary>
     public void FillRoundedRectangle(
         float left,

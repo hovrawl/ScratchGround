@@ -100,6 +100,115 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
         Draw(layout, x, y, color);
     }
 
+    /// <summary>
+    /// The caret index (a UTF-16 index on a cluster boundary) nearest a point, given relative to the text's
+    /// origin. Uses the layout that is drawn, so a click lands where the text appears.
+    /// </summary>
+    public int HitTest(string text, TextStyle style, float x, float y)
+    {
+        if (text.Length == 0)
+        {
+            return 0;
+        }
+
+        IDWriteTextLayout layout = GetLayout(text, style, Unconstrained, Unconstrained, wrap: false, ellipsis: false);
+        Windows.Win32.Foundation.BOOL trailing;
+        Windows.Win32.Foundation.BOOL inside;
+        DWRITE_HIT_TEST_METRICS metrics;
+
+        layout.HitTestPoint(x, y, &trailing, &inside, &metrics);
+
+        // The trailing half of a cluster puts the caret after it.
+        return (int)metrics.textPosition + (trailing ? (int)metrics.length : 0);
+    }
+
+    /// <summary>
+    /// The index of the character under a point (relative to the text's origin): the start of the cluster that
+    /// was hit, unlike <see cref="HitTest"/>, which gives the nearest caret position between characters. Use
+    /// this to find the word that was double-clicked. Points beyond either end give the first or last character.
+    /// </summary>
+    public int CharacterAt(string text, TextStyle style, float x, float y)
+    {
+        if (text.Length == 0)
+        {
+            return 0;
+        }
+
+        IDWriteTextLayout layout = GetLayout(text, style, Unconstrained, Unconstrained, wrap: false, ellipsis: false);
+        Windows.Win32.Foundation.BOOL trailing;
+        Windows.Win32.Foundation.BOOL inside;
+        DWRITE_HIT_TEST_METRICS metrics;
+
+        layout.HitTestPoint(x, y, &trailing, &inside, &metrics);
+        return Math.Min((int)metrics.textPosition, text.Length - 1);
+    }
+
+    /// <summary>Where to draw the caret for a caret index, relative to the text's origin.</summary>
+    public CaretPosition CaretAt(string text, TextStyle style, int index)
+    {
+        if (text.Length == 0)
+        {
+            return new CaretPosition(0, 0, Measure("M", style).Height);
+        }
+
+        IDWriteTextLayout layout = GetLayout(text, style, Unconstrained, Unconstrained, wrap: false, ellipsis: false);
+        index = Math.Clamp(index, 0, text.Length);
+
+        // The end of the text has no cluster of its own: use the trailing edge of the last one.
+        bool atEnd = index == text.Length;
+        DWRITE_HIT_TEST_METRICS metrics;
+
+        layout.HitTestTextPosition((uint)(atEnd ? index - 1 : index), atEnd, out float x, out float y, &metrics);
+        return new CaretPosition(x, y, metrics.height);
+    }
+
+    /// <summary>
+    /// The rectangles covering a range of text, relative to the text's origin. A range can need several
+    /// rectangles, for example where right-to-left and left-to-right text meet.
+    /// </summary>
+    public IReadOnlyList<TextRect> RangeRects(string text, TextStyle style, int start, int length)
+    {
+        start = Math.Clamp(start, 0, text.Length);
+        length = Math.Clamp(length, 0, text.Length - start);
+
+        if (length == 0)
+        {
+            return [];
+        }
+
+        IDWriteTextLayout layout = GetLayout(text, style, Unconstrained, Unconstrained, wrap: false, ellipsis: false);
+
+        for (uint capacity = 8; capacity <= 512; capacity *= 4)
+        {
+            var buffer = new DWRITE_HIT_TEST_METRICS[capacity];
+            uint actual;
+
+            try
+            {
+                fixed (DWRITE_HIT_TEST_METRICS* metrics = buffer)
+                {
+                    layout.HitTestTextRange((uint)start, (uint)length, 0, 0, metrics, capacity, out actual);
+                }
+            }
+            catch (COMException exception) when (exception.HResult == unchecked((int)0x8007007A))
+            {
+                // E_NOT_SUFFICIENT_BUFFER: try again with a larger buffer.
+                continue;
+            }
+
+            var rects = new List<TextRect>((int)actual);
+
+            for (int i = 0; i < actual; i++)
+            {
+                rects.Add(new TextRect(buffer[i].left, buffer[i].top, buffer[i].width, buffer[i].height));
+            }
+
+            return rects;
+        }
+
+        return [];
+    }
+
     /// <summary>A one-line summary of how well the layout cache is working.</summary>
     public string CacheReport()
     {

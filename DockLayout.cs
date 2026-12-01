@@ -92,6 +92,28 @@ public sealed class DockVisibilityModel
         }
     }
 
+    /// <summary>
+    /// Something other than the toggle asks for the dock to go away (Escape, or losing activation). Unlike
+    /// <see cref="Toggle"/> it is idempotent: it never summons or recovers, and repeating it changes nothing.
+    /// During a summon it is applied when the summon finishes.
+    /// </summary>
+    public IReadOnlyList<DockCommand> DismissRequested()
+    {
+        switch (State)
+        {
+            case BarState.Visible:
+                State = BarState.Dismissing;
+                return [DockCommand.BeginDismiss];
+
+            case BarState.Summoning:
+                dismissWhenSummoned = true;
+                return None;
+
+            default:
+                return None;
+        }
+    }
+
     /// <summary>The summon, recovery, or dismissal animation ended (after a dismissal the dock was removed).</summary>
     public IReadOnlyList<DockCommand> TransitionFinished()
     {

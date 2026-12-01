@@ -106,10 +106,28 @@ public static class DockContentLayout
     public const double ButtonWidth = 128;
     public const double ButtonHeight = 36;
 
+    /// <summary>The text field at the left of the header.</summary>
+    public const double FieldWidth = 260;
+
+    public const double FieldHeight = 36;
+
+    /// <summary>Where the row of dots starts: after the field, with a gap.</summary>
+    public const double DotsStart = Padding + FieldWidth + 16;
+
     /// <summary>The header strip across the top of the dock, in the dock's pixels.</summary>
     public static PixelRect Header(int dockWidthPixels, uint dpi)
     {
         return new PixelRect(0, 0, dockWidthPixels, Placement.ToPhysical(HeaderHeight, dpi));
+    }
+
+    /// <summary>The text field, at the header's left and vertically centered in it, in the dock's pixels.</summary>
+    public static PixelRect Field(uint dpi)
+    {
+        return new PixelRect(
+            Placement.ToPhysical(Padding, dpi),
+            Placement.ToPhysical((HeaderHeight - FieldHeight) / 2, dpi),
+            Placement.ToPhysical(FieldWidth, dpi),
+            Placement.ToPhysical(FieldHeight, dpi));
     }
 
     /// <summary>

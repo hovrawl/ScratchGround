@@ -6,6 +6,12 @@ public readonly record struct TextStyle(string Family, float Size, int Weight = 
 /// <summary>The size of laid-out text, in logical units.</summary>
 public readonly record struct TextSize(float Width, float Height);
 
+/// <summary>Where a caret is drawn in laid-out text: its x and top y relative to the text's origin, and its height.</summary>
+public readonly record struct CaretPosition(float X, float Y, float Height);
+
+/// <summary>A rectangle in laid-out text, relative to the text's origin, in logical units.</summary>
+public readonly record struct TextRect(float Left, float Top, float Width, float Height);
+
 /// <summary>
 /// Measures text without knowing how it is drawn, so layout code does not depend on a renderer. The
 /// implementation must measure with the same shaping and fonts that drawing uses, or boxes sized from

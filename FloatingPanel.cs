@@ -84,10 +84,35 @@ internal sealed unsafe class FloatingPanel : IDisposable
     /// Creates the input window with full pointer handling. Its client coordinates are the panel's own
     /// pixels (the window is exactly the panel's rectangle).
     /// </summary>
-    public void CreateInput(string title, InputRegion region)
+    public void CreateInput(string title, InputRegion region, bool activating = false)
     {
         int diameter = 2 * Placement.ToPhysical(style.CornerRadius, dpi);
-        inputWindow = FloatingWindows.CreateInputWindow(title, layout.Visual, region, diameter);
+        inputWindow = FloatingWindows.CreateInputWindow(title, layout.Visual, region, diameter, activating);
+    }
+
+    /// <summary>Gives the (activating) input window the keyboard. Returns whether Windows allowed it.</summary>
+    public bool Activate()
+    {
+        return !inputWindow.IsNull && FloatingWindows.TryActivate(inputWindow);
+    }
+
+    private const uint InputTimerId = 1;
+
+    /// <summary>Starts a repeating timer that calls the input region's Timer callback. It dies with the window.</summary>
+    public void StartInputTimer(uint intervalMilliseconds)
+    {
+        if (!inputWindow.IsNull)
+        {
+            PInvoke.SetTimer(inputWindow, InputTimerId, intervalMilliseconds, null);
+        }
+    }
+
+    public void StopInputTimer()
+    {
+        if (!inputWindow.IsNull)
+        {
+            PInvoke.KillTimer(inputWindow, InputTimerId);
+        }
     }
 
     /// <summary>

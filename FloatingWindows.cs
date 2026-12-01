@@ -28,6 +28,15 @@ internal sealed class InputRegion
     /// <summary>The pointer capture ended, including after our own release.</summary>
     public Action? CaptureLost { get; init; }
 
+    /// <summary>The window was activated (true) or lost activation (false). Only an activating window receives it.</summary>
+    public Action<bool>? ActivationChanged { get; init; }
+
+    /// <summary>A key went down (the virtual-key code). Only a window that has the keyboard receives it.</summary>
+    public Action<int>? KeyDown { get; init; }
+
+    /// <summary>The window's timer (see <c>FloatingPanel.StartInputTimer</c>) fired.</summary>
+    public Action? Timer { get; init; }
+
     public bool Tracking { get; set; }
 }
 
@@ -143,10 +152,18 @@ internal static unsafe class FloatingWindows
     /// receives input. Optionally limited to a rounded rectangle (<paramref name="cornerDiameter"/> is
     /// the ellipse size, twice the corner radius).
     /// </summary>
-    public static HWND CreateInputWindow(string title, PixelRect rect, InputRegion region, int cornerDiameter)
+    public static HWND CreateInputWindow(
+        string title,
+        PixelRect rect,
+        InputRegion region,
+        int cornerDiameter,
+        bool activating = false)
     {
         HMODULE instance = Instance();
         EnsureClasses(instance);
+
+        // An activating window takes the keyboard when clicked or activated; the others never do.
+        WINDOW_EX_STYLE activation = activating ? 0 : WINDOW_EX_STYLE.WS_EX_NOACTIVATE;
 
         fixed (char* className = InputClassName)
         fixed (char* titleText = title)
@@ -154,7 +171,7 @@ internal static unsafe class FloatingWindows
             HWND window = PInvoke.CreateWindowEx(
                 WINDOW_EX_STYLE.WS_EX_NOREDIRECTIONBITMAP
                 | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
-                | WINDOW_EX_STYLE.WS_EX_NOACTIVATE
+                | activation
                 | WINDOW_EX_STYLE.WS_EX_TOPMOST,
                 className,
                 titleText,
@@ -187,9 +204,47 @@ internal static unsafe class FloatingWindows
             }
 
             Regions[(nint)window.Value] = region;
-            PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+            PInvoke.ShowWindow(window, activating ? SHOW_WINDOW_CMD.SW_SHOW : SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
             return window;
         }
+    }
+
+    /// <summary>
+    /// Makes a window the foreground window, so it has the keyboard. Windows only lets a process do that in
+    /// some situations; if the plain request is refused, briefly sharing input state with the current
+    /// foreground window's thread is the usual workaround. Returns whether the window ended up in front.
+    /// </summary>
+    public static bool TryActivate(HWND window)
+    {
+        PInvoke.SetForegroundWindow(window);
+
+        if (IsForeground(window))
+        {
+            return true;
+        }
+
+        HWND current = PInvoke.GetForegroundWindow();
+        uint currentThread = PInvoke.GetWindowThreadProcessId(current);
+        uint thisThread = PInvoke.GetCurrentThreadId();
+
+        if (currentThread != 0 && currentThread != thisThread && PInvoke.AttachThreadInput(thisThread, currentThread, true))
+        {
+            try
+            {
+                PInvoke.SetForegroundWindow(window);
+            }
+            finally
+            {
+                PInvoke.AttachThreadInput(thisThread, currentThread, false);
+            }
+        }
+
+        return IsForeground(window);
+    }
+
+    private static bool IsForeground(HWND window)
+    {
+        return PInvoke.GetForegroundWindow().Value == window.Value;
     }
 
     public static void DestroyInputWindow(ref HWND window)
@@ -374,6 +429,20 @@ internal static unsafe class FloatingWindows
 
                     case PInvoke.WM_CAPTURECHANGED:
                         region.CaptureLost?.Invoke();
+                        return default;
+
+                    case PInvoke.WM_ACTIVATE:
+                        // The low word is WA_INACTIVE (0) when the window loses activation. The default
+                        // procedure still runs, because it is what gives the window the keyboard focus.
+                        region.ActivationChanged?.Invoke((wParam.Value & 0xFFFF) != 0);
+                        break;
+
+                    case PInvoke.WM_KEYDOWN:
+                        region.KeyDown?.Invoke((int)wParam.Value);
+                        return default;
+
+                    case PInvoke.WM_TIMER:
+                        region.Timer?.Invoke();
                         return default;
                 }
             }

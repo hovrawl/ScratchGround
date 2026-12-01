@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Windows.Win32;
 using Windows.Win32.Graphics.Direct2D.Common;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace ScratchGround;
 
@@ -12,31 +13,30 @@ namespace ScratchGround;
 /// </summary>
 /// <remarks>
 /// The dock is a <see cref="FloatingPanel"/> in the "Large" preset (two thirds of the work area's width,
-/// two fifths of its height, lifted off the bottom edge). Its shadow margin passes clicks through; clicks
-/// on the dock itself are captured by an invisible input window. It is not activated, so it takes no
-/// keyboard focus and cannot be closed from the keyboard except by the hotkey; the tray icon's Close
-/// command ends the program.
+/// two fifths of its height, lifted off the bottom edge). Its shadow margin passes clicks through. Clicks
+/// on the dock itself are captured by an invisible input window, which is an activating window: while the
+/// dock is summoned it has the keyboard. Escape dismisses it, and so does activating another window (for
+/// example by clicking elsewhere). A text field supersedes that: while the field has focus, Escape leaves
+/// it first, and dock-level keys (N adds an item) do nothing until then (<see cref="DockFocusModel"/>).
 ///
-/// Its content is a header with one button and placeholder tiles. The button follows
-/// <see cref="ButtonModel"/>: hover and press change its appearance, the pointer is captured while it is
-/// held, and releasing over it activates it (each activation adds a dot to the header, since there is no
-/// text yet). Only the rectangle that changed is redrawn, and only when the state changes.
+/// The field is read-only for now: it shows text with a caret and mouse selection (click to place the
+/// caret, drag to select, Ctrl+A to select all), using DirectWrite hit-testing on the same layout that is
+/// drawn. The caret blinks on a timer that runs only while the field has focus. Typing, arrow keys, the
+/// clipboard, and IME are not implemented.
 ///
-/// Text is drawn with DirectWrite through <see cref="TextService"/>: the button's label is measured and the
-/// button is sized from it, and the tiles carry labels that exercise trimming with an ellipsis, wrapping with
-/// clipping, right-to-left text, other scripts, and color emoji.
-///
-/// A new dot buds out of the previous one like a dividing cell (<see cref="DotStrip"/>). The dots are not
-/// their own visuals: they live in the dock's one surface, so while they move the dots' rectangle is
-/// redrawn every frame, and frames are produced only until they settle. The console reports what that
-/// cost.
+/// The header also has a button (<see cref="ButtonModel"/>: hover, press, capture, activation). Its label
+/// is measured with DirectWrite and the button is sized from it. Each activation adds a dot that buds out of
+/// the previous one like a dividing cell (<see cref="DotStrip"/>); the dots live in the dock's one surface,
+/// so their rectangle is redrawn every frame until they settle. Only the rectangle that changed is redrawn,
+/// and only when state changes. The tiles carry labels that exercise trimming, wrapping, clipping,
+/// right-to-left text, other scripts, and color emoji.
 ///
 /// Win+Space is the Windows input-language switcher, and another program may own it too, so
 /// <c>RegisterHotKey</c> can fail (error 1409). The dock then logs that and falls back to a low-level
 /// keyboard hook, which takes the combination over (<see cref="KeyboardHookHotKey"/>). Change
 /// <see cref="HotKeyModifiers"/> and <see cref="HotKeyKey"/> to use another combination.
 /// Not handled yet: DPI or display changes while the dock is open, the taskbar/Alt+Tab setting, device
-/// loss, dismissing by clicking elsewhere, and keyboard navigation.
+/// loss, an I-beam cursor over the field, and keyboard navigation of items.
 /// </remarks>
 internal static class Dock
 {
@@ -54,21 +54,30 @@ internal static class Dock
 
     // Redraw a little beyond the button so anti-aliased edges are fully replaced.
     private const int ButtonRedrawMargin = 2;
-    private const int MaxDots = 24;
+    private const int MaxDots = 18;
     private const float DotSize = 14;
     private const float DotGap = 6;
+
+    // Logical units of room around the dots' slots that a per-frame redraw also covers (the overshoot,
+    // and the antialiased edges).
+    private const float DotRedrawMargin = 8;
 
     private const string ButtonLabel = "Add item";
     private const double ButtonPadding = 20;
     private const double ButtonMinimumWidth = 96;
 
+    private const string FieldText = "Drag to select 日本語 text";
+    private const float FieldInset = 10;
+    private const int FieldRedrawMargin = 2;
+    private const uint DefaultCaretBlinkMilliseconds = 530;
+
     private static readonly TextStyle ButtonTextStyle = new("Segoe UI", 14, 600);
     private static readonly TextStyle TileTextStyle = new("Segoe UI", 14);
+    private static readonly TextStyle FieldTextStyle = new("Segoe UI", 14);
 
     // Tile labels, chosen to exercise the text path: short, too long for the tile (ellipsis), Japanese,
     // Arabic (right to left, mixed with Latin), emoji first (so the ellipsis cannot hide them) then Greek
-    // and Cyrillic, and a wrapping paragraph
-    // that is clipped at the bottom of its tile.
+    // and Cyrillic, and a wrapping paragraph that is clipped at the bottom of its tile.
     private static readonly (string Text, bool Wrap)[] TileLabels =
     [
         ("Inbox", false),
@@ -78,12 +87,6 @@ internal static class Dock
         ("🙂🎉 Ελληνικά, Кириллица", false),
         ("This paragraph wraps onto several lines and is clipped at the bottom of its tile, because there is more text than room for it.", true)
     ];
-
-    // Logical units of room around the dots' slots that a per-frame redraw also covers (the overshoot,
-    // and the antialiased edges).
-    private const float DotRedrawMargin = 8;
-
-    private static double Now() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     private static readonly ShadowStyle Shadow = new(Sigma: 12, Margin: 36, Opacity: 0.5f, CornerRadius: DockCornerRadius);
     private static readonly PanelStyle Style = new(DockCornerRadius, ShadowOffsetY, Shadow);
@@ -103,6 +106,8 @@ internal static class Dock
         new() { r = 0.80f, g = 0.50f, b = 0.90f, a = 1 },
         new() { r = 0.95f, g = 0.80f, b = 0.30f, a = 1 }
     ];
+
+    private static double Now() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     public static int Run()
     {
@@ -131,7 +136,9 @@ internal static class Dock
         };
 
         Console.WriteLine($"Press {HotKeyModifiers} + {HotKeyKey} to show or hide the dock on the monitor under the cursor.");
-        Console.WriteLine("Click the button in the dock's header: each click adds a dot. Press on it and drag off before releasing to cancel.");
+        Console.WriteLine("The dock takes the keyboard: Escape or clicking another window dismisses it; N adds an item.");
+        Console.WriteLine("Click the text field to focus it (drag to select, Ctrl+A selects all); Escape then leaves the field first.");
+        Console.WriteLine("Click the button in the header to add an item; press on it and drag off before releasing to cancel.");
         Console.WriteLine("Clicks on the dock are captured; clicks on its shadow pass through. Right-click the tray icon and choose Close.");
 
         return FloatingWindows.RunLoop(() => dock.IsAnimating, dock.Tick);
@@ -202,23 +209,52 @@ internal static class Dock
     }
 
     /// <summary>
-    /// The dock's content and the state it is drawn from: one button (see <see cref="ButtonModel"/>), the
-    /// number of times it was activated, and placeholder tiles. Drawing reads this state, so a partial
-    /// redraw of any rectangle shows the current appearance.
+    /// The dock's content and the state it is drawn from: a read-only text field with a caret and selection,
+    /// one button, the dots it adds, and placeholder tiles. Drawing reads this state, so a partial redraw of
+    /// any rectangle shows the current appearance. State changes call <paramref name="invalidate"/> with the
+    /// rectangle (in the dock's pixels) to redraw; keyboard focus rules come from <see cref="DockFocusModel"/>.
     /// </summary>
-    private sealed class DockContent(GraphicsDevices devices, TextService text)
+    private sealed class DockContent(
+        GraphicsDevices devices,
+        TextService text,
+        Action<PixelRect> invalidate,
+        Action dismiss,
+        Action<bool> setCaretBlink)
     {
         private readonly ButtonModel button = new();
-        private readonly DotStrip dots = new(DotSize, DotGap, (float)DockContentLayout.Padding, MaxDots);
+        private readonly DotStrip dots = new(DotSize, DotGap, (float)DockContentLayout.DotsStart, MaxDots);
+        private readonly DockFocusModel focus = new();
+        private readonly TextSelectionModel selection = new();
+        private readonly CaretBlinkModel caret = new();
+        private readonly ClickCounter clicks = NewClickCounter();
+
         private int activations;
         private uint dpi = Placement.BaseDpi;
         private PixelRect buttonBounds;
         private PixelRect headerBounds;
+        private PixelRect fieldBounds;
         private TextSize labelSize;
 
+        // The field's text origin in logical units, relative to the dock, the height of its line, and the
+        // pointer state: a press that started on the field, and whether it is dragging out a selection.
+        private float fieldTextX;
+        private float fieldTextY;
+        private float fieldLineHeight;
+        private bool pressedOnField;
+        private bool selecting;
+
+        /// <summary>A click counter using the system's double-click time and distance.</summary>
+        private static ClickCounter NewClickCounter()
+        {
+            // The system metric is the width of the area (centered on the first click) that counts as the same place.
+            int slopX = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXDOUBLECLK) / 2;
+            int slopY = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYDOUBLECLK) / 2;
+            return new ClickCounter(PInvoke.GetDoubleClickTime() / 1000.0, slopX, slopY);
+        }
+
         /// <summary>
-        /// Sets the geometry for a dock of this width and forgets any press in progress. The button is sized
-        /// from its measured label, so the box fits exactly the text that is drawn in it.
+        /// Sets the geometry for a dock of this width and forgets any press, focus, or selection in progress.
+        /// The button is sized from its measured label, so the box fits exactly the text that is drawn in it.
         /// </summary>
         public void Layout(int dockWidthPixels, uint dpi)
         {
@@ -227,8 +263,32 @@ internal static class Dock
             double buttonWidth = ButtonMetrics.Width(labelSize.Width, ButtonPadding, ButtonMinimumWidth);
             buttonBounds = DockContentLayout.Button(dockWidthPixels, dpi, buttonWidth);
             headerBounds = DockContentLayout.Header(dockWidthPixels, dpi);
+            fieldBounds = DockContentLayout.Field(dpi);
+
+            float scale = (float)Placement.BaseDpi / dpi;
+            fieldLineHeight = text.Measure(FieldText, FieldTextStyle).Height;
+            fieldTextX = fieldBounds.X * scale + FieldInset;
+            fieldTextY = fieldBounds.Y * scale + ((float)DockContentLayout.FieldHeight - fieldLineHeight) / 2;
+
             button.Reset();
+            focus.Reset();
+            selection.Place(0, FieldText.Length);
+            caret.Reset();
+            clicks.Reset();
+            pressedOnField = false;
+            selecting = false;
             dots.SettleAll();
+        }
+
+        /// <summary>Forgets any hover, press, focus, or drag, because the input window is going away (its timer dies with it).</summary>
+        public void Reset()
+        {
+            button.Reset();
+            focus.Reset();
+            caret.Reset();
+            clicks.Reset();
+            pressedOnField = false;
+            selecting = false;
         }
 
         /// <summary>True while a dot is still moving, so frames are needed.</summary>
@@ -252,57 +312,228 @@ internal static class Dock
             return new PixelRect(left, 0, right - left, headerBounds.Height);
         }
 
-        /// <summary>Forgets any hover or press, for example when the dock's input window goes away.</summary>
-        public void Reset()
-        {
-            button.Reset();
-        }
+        // ---- Pointer ----
 
-        public int Activations => activations;
-
-        /// <summary>The rectangle to redraw for a result: the header after an activation, otherwise just the button.</summary>
-        public PixelRect? DirtyRect(ButtonResult result)
+        public void PointerMoved(int x, int y)
         {
-            if (result.Activated)
+            if (selecting)
             {
-                return headerBounds;
+                ExtendSelectionTo(x, y);
+                return;
             }
 
-            return result.Changed ? buttonBounds.Inflate(ButtonRedrawMargin) : null;
+            ApplyButton(button.PointerMoved(HitTesting.Contains(buttonBounds, x, y)));
         }
 
-        public ButtonResult PointerMoved(int x, int y)
+        public void PointerLeft()
         {
-            return button.PointerMoved(HitTesting.Contains(buttonBounds, x, y));
+            ApplyButton(button.PointerLeft());
         }
 
-        public ButtonResult PointerLeft()
+        /// <summary>Returns whether the pointer should be captured (a press that started on the field or the button).</summary>
+        public bool ButtonDown(int x, int y)
         {
-            return button.PointerLeft();
+            if (HitTesting.Contains(fieldBounds, x, y))
+            {
+                RunFocus(focus.FieldPressed());
+                pressedOnField = true;
+                SelectForClick(clicks.Register(Now(), x, y), x, y);
+                invalidate(FieldRedrawRect());
+                return true;
+            }
+
+            clicks.Reset();
+            RunFocus(focus.OutsideFieldPressed());
+
+            ButtonResult result = button.ButtonDown(HitTesting.Contains(buttonBounds, x, y));
+            ApplyButton(result);
+            return result.CaptureWanted;
         }
 
-        public ButtonResult ButtonDown(int x, int y)
+        public void ButtonUp(int x, int y)
         {
-            return button.ButtonDown(HitTesting.Contains(buttonBounds, x, y));
-        }
+            if (pressedOnField)
+            {
+                pressedOnField = false;
+                selecting = false;
+                return;
+            }
 
-        public ButtonResult ButtonUp(int x, int y)
-        {
             ButtonResult result = button.ButtonUp(HitTesting.Contains(buttonBounds, x, y));
 
-            if (result.Activated)
+            if (!result.Activated)
             {
-                activations++;
-                dots.TryAdd(Now());
+                Console.WriteLine("Dock: press released without activating the button.");
             }
 
-            return result;
+            ApplyButton(result);
         }
 
-        public ButtonResult CaptureLost()
+        public void CaptureLost()
         {
-            return button.CaptureLost();
+            pressedOnField = false;
+            selecting = false;
+            ButtonResult result = button.CaptureLost();
+
+            if (result.Changed)
+            {
+                Console.WriteLine("Dock: capture lost, press cancelled.");
+            }
+
+            ApplyButton(result);
         }
+
+        // ---- Keyboard and focus ----
+
+        /// <summary>The dock lost activation: stop the caret and dismiss it.</summary>
+        public void Deactivated()
+        {
+            RunFocus(focus.Deactivated());
+        }
+
+        /// <summary>The caret's blink timer fired.</summary>
+        public void BlinkTick()
+        {
+            caret.Toggle();
+            invalidate(FieldRedrawRect());
+        }
+
+        /// <summary>
+        /// A key went down. Escape is handled by the focus rules. While the field has focus it takes the other
+        /// keys first (so dock-level keys do nothing); otherwise dock-level keys apply.
+        /// </summary>
+        public void KeyDown(int virtualKey)
+        {
+            if (virtualKey == (int)VIRTUAL_KEY.VK_ESCAPE)
+            {
+                RunFocus(focus.EscapePressed());
+                return;
+            }
+
+            if (focus.State == DockFocusState.Field)
+            {
+                bool control = (PInvoke.GetAsyncKeyState((int)VIRTUAL_KEY.VK_CONTROL) & 0x8000) != 0;
+
+                if (control && virtualKey == (int)VIRTUAL_KEY.VK_A)
+                {
+                    selection.SelectAll(FieldText.Length);
+                    RunFocus(focus.FieldPressed()); // keeps focus and makes the caret solid again
+                    invalidate(FieldRedrawRect());
+                }
+
+                return;
+            }
+
+            if (virtualKey == (int)VIRTUAL_KEY.VK_N)
+            {
+                AddItem();
+            }
+        }
+
+        private void RunFocus(IReadOnlyList<DockFocusCommand> commands)
+        {
+            foreach (DockFocusCommand command in commands)
+            {
+                switch (command)
+                {
+                    case DockFocusCommand.StartCaretBlink:
+                        caret.Reset();
+                        setCaretBlink(true);
+                        invalidate(FieldRedrawRect());
+                        break;
+
+                    case DockFocusCommand.StopCaretBlink:
+                        caret.Reset();
+                        setCaretBlink(false);
+                        invalidate(FieldRedrawRect());
+                        break;
+
+                    case DockFocusCommand.Dismiss:
+                        dismiss();
+                        break;
+                }
+            }
+        }
+
+        // ---- State changes ----
+
+        private void ApplyButton(ButtonResult result)
+        {
+            if (result.Activated)
+            {
+                AddItem();
+            }
+            else if (result.Changed)
+            {
+                invalidate(buttonBounds.Inflate(ButtonRedrawMargin));
+            }
+        }
+
+        /// <summary>Adds an item (a dot that buds from the previous one). Used by the button and by the N key.</summary>
+        private void AddItem()
+        {
+            activations++;
+            dots.TryAdd(Now());
+            Console.WriteLine($"Dock: item added ({activations} so far).");
+            invalidate(headerBounds);
+        }
+
+        private PixelRect FieldRedrawRect()
+        {
+            return fieldBounds.Inflate(FieldRedrawMargin);
+        }
+
+        /// <summary>The caret index under a pointer position (in the dock's pixels), from the drawn layout.</summary>
+        private int FieldIndexAt(int x, int y)
+        {
+            float scale = (float)Placement.BaseDpi / dpi;
+            return text.HitTest(FieldText, FieldTextStyle, x * scale - fieldTextX, y * scale - fieldTextY);
+        }
+
+        /// <summary>
+        /// A press on the field. One click places the caret and starts a drag selection; two select the word
+        /// under the pointer; three select the whole line (the field is a single line).
+        /// </summary>
+        private void SelectForClick(int clickCount, int x, int y)
+        {
+            selecting = false;
+
+            switch (clickCount)
+            {
+                case 1:
+                    selection.Place(FieldIndexAt(x, y), FieldText.Length);
+                    selecting = true;
+                    break;
+
+                case 2:
+                    float scale = (float)Placement.BaseDpi / dpi;
+                    int character = text.CharacterAt(FieldText, FieldTextStyle, x * scale - fieldTextX, y * scale - fieldTextY);
+                    (int start, int length) = WordSelection.WordAt(FieldText, character);
+                    selection.Place(start, FieldText.Length);
+                    selection.ExtendTo(start + length, FieldText.Length);
+                    Console.WriteLine($"Dock: word selected: \"{FieldText.Substring(start, length)}\".");
+                    break;
+
+                default:
+                    selection.SelectAll(FieldText.Length);
+                    Console.WriteLine("Dock: line selected.");
+                    break;
+            }
+        }
+
+        private void ExtendSelectionTo(int x, int y)
+        {
+            int before = selection.Caret;
+            selection.ExtendTo(FieldIndexAt(x, y), FieldText.Length);
+
+            if (selection.Caret != before)
+            {
+                caret.Reset();
+                invalidate(FieldRedrawRect());
+            }
+        }
+
+        // ---- Drawing ----
 
         /// <summary>Draws the whole dock (width and height in logical units).</summary>
         public void Draw(float width, float height)
@@ -317,12 +548,84 @@ internal static class Dock
                 DockCornerRadius,
                 new D2D1_COLOR_F { r = 0.10f, g = 0.12f, b = 0.16f, a = 0.90f });
 
+            DrawField(scale);
             DrawActivationDots();
             DrawButton(scale);
             DrawTiles(width, height);
         }
 
-        /// <summary>One dot per activation, in the header's left side, in its shape at this instant.</summary>
+        /// <summary>
+        /// The text field: a border that lights up with focus, the selection behind the text, the text, and the
+        /// caret, all clipped to the field. The text, its selection, and its caret come from the same layout.
+        /// </summary>
+        private void DrawField(float scale)
+        {
+            bool focused = focus.State == DockFocusState.Field;
+            float left = fieldBounds.X * scale;
+            float top = fieldBounds.Y * scale;
+            float right = fieldBounds.Right * scale;
+            float bottom = fieldBounds.Bottom * scale;
+
+            D2D1_COLOR_F border = focused
+                ? new D2D1_COLOR_F { r = 0.45f, g = 0.72f, b = 1.00f, a = 1 }
+                : new D2D1_COLOR_F { r = 0.28f, g = 0.31f, b = 0.38f, a = 1 };
+
+            devices.FillRoundedRectangle(left, top, right, bottom, 8, border);
+            devices.FillRoundedRectangle(
+                left + 1.5f,
+                top + 1.5f,
+                right - 1.5f,
+                bottom - 1.5f,
+                6.5f,
+                new D2D1_COLOR_F { r = 0.06f, g = 0.07f, b = 0.10f, a = 1 });
+
+            devices.PushClip(left + 2, top + 2, right - 2, bottom - 2);
+
+            if (selection.HasSelection)
+            {
+                var highlight = new D2D1_COLOR_F { r = 0.25f, g = 0.50f, b = 0.90f, a = focused ? 0.65f : 0.35f };
+
+                // Only the horizontal extent comes from the layout. Each range's own top and height follow the font
+                // of its run (a fallback font for the Japanese text is taller), so the band would step up and down;
+                // the whole line's height keeps it level.
+                foreach (TextRect rect in text.RangeRects(FieldText, FieldTextStyle, selection.Start, selection.Length))
+                {
+                    devices.FillRoundedRectangle(
+                        fieldTextX + rect.Left,
+                        fieldTextY,
+                        fieldTextX + rect.Left + rect.Width,
+                        fieldTextY + fieldLineHeight,
+                        2,
+                        highlight);
+                }
+            }
+
+            text.DrawLine(
+                FieldText,
+                FieldTextStyle,
+                fieldTextX,
+                fieldTextY,
+                new D2D1_COLOR_F { r = 0.92f, g = 0.94f, b = 0.97f, a = 1 });
+
+            if (focused && caret.Visible)
+            {
+                CaretPosition position = text.CaretAt(FieldText, FieldTextStyle, selection.Caret);
+                float x = fieldTextX + position.X;
+
+                // The caret spans the line's height, not the height of the character beside it, for the same reason.
+                devices.FillRoundedRectangle(
+                    x - 0.75f,
+                    fieldTextY,
+                    x + 0.75f,
+                    fieldTextY + fieldLineHeight,
+                    0.75f,
+                    new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 1 });
+            }
+
+            devices.PopClip();
+        }
+
+        /// <summary>One dot per item, in the header after the field, in its shape at this instant.</summary>
         private void DrawActivationDots()
         {
             float centerY = (float)DockContentLayout.HeaderHeight / 2;
@@ -371,7 +674,7 @@ internal static class Dock
                 new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.98f });
         }
 
-        /// <summary>Placeholder tiles filling the area below the header.</summary>
+        /// <summary>Placeholder tiles filling the area below the header, each with a label.</summary>
         private void DrawTiles(float width, float height)
         {
             const float padding = 24;
@@ -411,11 +714,13 @@ internal static class Dock
     }
 
     /// <summary>Owns the (at most one) dock and applies the commands from <see cref="DockVisibilityModel"/>.</summary>
-    private sealed class DockController(GraphicsDevices devices, TextService text) : IDisposable
+    private sealed class DockController : IDisposable
     {
+        private readonly GraphicsDevices devices;
+        private readonly TextService text;
         private readonly DockVisibilityModel model = new();
-        private readonly PanelAnimator animator = new(devices, SummonTravel);
-        private readonly DockContent content = new(devices, text);
+        private readonly PanelAnimator animator;
+        private readonly DockContent content;
 
         private FloatingPanel? dock;
         private MonitorInfo summonMonitor;
@@ -428,6 +733,19 @@ internal static class Dock
         private double dotLongestGapMilliseconds;
         private double dotRedrawMilliseconds;
         private double dotLongestRedrawMilliseconds;
+
+        public DockController(GraphicsDevices devices, TextService text)
+        {
+            this.devices = devices;
+            this.text = text;
+            animator = new PanelAnimator(devices, SummonTravel);
+            content = new DockContent(
+                devices,
+                text,
+                rect => dock?.Redraw(rect),
+                () => Execute(model.DismissRequested()),
+                SetCaretBlink);
+        }
 
         public bool IsAnimating => animator.Running || (dock is not null && (dotsFinalFrame || content.DotsAnimating));
 
@@ -444,6 +762,28 @@ internal static class Dock
             Execute(model.Toggle());
         }
 
+        /// <summary>Starts or stops the caret's blink timer (which exists only while the field has focus).</summary>
+        private void SetCaretBlink(bool on)
+        {
+            if (!on)
+            {
+                dock?.StopInputTimer();
+                return;
+            }
+
+            // The system's caret blink time; it can be "never" (the caret stays solid) or unset.
+            uint interval = PInvoke.GetCaretBlinkTime();
+
+            if (interval == uint.MaxValue)
+            {
+                dock?.StopInputTimer();
+            }
+            else
+            {
+                dock?.StartInputTimer(interval == 0 ? DefaultCaretBlinkMilliseconds : interval);
+            }
+        }
+
         private void Execute(IReadOnlyList<DockCommand> commands)
         {
             foreach (DockCommand command in commands)
@@ -455,8 +795,8 @@ internal static class Dock
                         break;
 
                     case DockCommand.BeginDismiss:
-                        // A dismissing dock no longer needs to capture clicks; destroying the input window
-                        // also ends any capture, so forget the press.
+                        // Destroying the input window ends any capture and the caret timer, and Windows then
+                        // activates another window (normally the one that was in front), so forget the state.
                         dock?.DestroyInput();
                         content.Reset();
                         dotsFinalFrame = false;
@@ -467,6 +807,7 @@ internal static class Dock
 
                     case DockCommand.Recover:
                         animator.Start(PanelAnimation.Recover);
+                        CreateDockInput();
                         Console.WriteLine("Dock: dismissal interrupted, recovering.");
                         break;
                 }
@@ -489,57 +830,46 @@ internal static class Dock
             animator.PrepareSummon(dock);
             dock.Show();
             animator.Start(PanelAnimation.Summon);
+            CreateDockInput();
             Console.WriteLine($"Dock: summon, visible dock {layout.Visual}, DPI {summonMonitor.Dpi}.");
         }
 
-        /// <summary>Redraws what a pointer event changed, if anything. Never runs per frame.</summary>
-        private void Apply(ButtonResult result)
+        /// <summary>
+        /// Creates the dock's input window as an activating window and gives it the keyboard, so Escape and the
+        /// field work from the moment the dock appears. Windows may refuse to move the foreground; the log says so.
+        /// </summary>
+        private void CreateDockInput()
         {
-            PixelRect? dirty = content.DirtyRect(result);
-
-            if (dirty is PixelRect rect)
+            if (dock is null)
             {
-                dock?.Redraw(rect);
+                return;
             }
+
+            dock.CreateInput("ScratchGround dock input", CreateInputRegion(), activating: true);
+
+            Console.WriteLine(dock.Activate()
+                ? "Dock: activated; it has the keyboard."
+                : "Dock: Windows did not let the dock take the foreground; click the dock to give it the keyboard.");
         }
 
         private InputRegion CreateInputRegion()
         {
             return new InputRegion
             {
-                PointerMoved = (x, y) => Apply(content.PointerMoved(x, y)),
-                Left = () => Apply(content.PointerLeft()),
-                ButtonDown = (x, y) =>
+                PointerMoved = content.PointerMoved,
+                Left = content.PointerLeft,
+                ButtonDown = content.ButtonDown,
+                ButtonUp = content.ButtonUp,
+                CaptureLost = content.CaptureLost,
+                KeyDown = content.KeyDown,
+                Timer = content.BlinkTick,
+                ActivationChanged = active =>
                 {
-                    ButtonResult result = content.ButtonDown(x, y);
-                    Apply(result);
-                    return result.CaptureWanted;
-                },
-                ButtonUp = (x, y) =>
-                {
-                    ButtonResult result = content.ButtonUp(x, y);
-
-                    if (result.Activated)
+                    if (!active)
                     {
-                        Console.WriteLine($"Dock: button activated ({content.Activations} so far).");
+                        Console.WriteLine("Dock: lost activation.");
+                        content.Deactivated();
                     }
-                    else
-                    {
-                        Console.WriteLine("Dock: press released without activating the button.");
-                    }
-
-                    Apply(result);
-                },
-                CaptureLost = () =>
-                {
-                    ButtonResult result = content.CaptureLost();
-
-                    if (result.Changed)
-                    {
-                        Console.WriteLine("Dock: capture lost, press cancelled.");
-                    }
-
-                    Apply(result);
                 }
             };
         }
@@ -569,11 +899,6 @@ internal static class Dock
             {
                 finished.Dispose();
                 dock = null;
-            }
-            else
-            {
-                // Rest state: the dock blocks clicks and handles the pointer for its button.
-                finished.CreateInput("ScratchGround dock input", CreateInputRegion());
             }
 
             Execute(model.TransitionFinished());
