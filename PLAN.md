@@ -13,7 +13,7 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | Stage | Status | Outcome |
 | --- | --- | --- |
 | 1. Native-window bootstrap | Complete | Borderless HWND and message loop |
-| 2. Custom desktop-window behavior | Next | Resize edges, drag regions, maximize/restore, DPI geometry |
+| 2. Window roles and placement | Next | Monitor-based placement for a test window, a status bar, and a dock; role styles; settings |
 | 3. First drawing backend | Planned | Direct2D shapes with a robust repaint lifecycle |
 | 4. First interactive element | Planned | Pointer input, hit-testing, and visible state changes |
 | 5. Text and a minimal drawing vocabulary | Planned | DirectWrite text and a small renderer-neutral command list |
@@ -53,31 +53,51 @@ Important details for resuming:
 - Every point is a drag region. There is no normal interactive client region or edge resizing yet.
 - The application still uses `OutputType=Exe` for visible startup errors.
 
-## 2. Custom desktop-window behavior — NEXT
+## 2. Window roles and placement — NEXT
 
-Question: How much familiar desktop behavior can we retain while owning the entire visible frame?
+Question: What does it take for the application to own where its windows go and how they behave, without Windows' resize/maximize/snap behavior?
+
+Direction (agreed with the user): the target windows are a status bar and a dock. They are sized from presets relative to a monitor, not by the user, and must not snap or maximize. We do not use `WS_THICKFRAME`, `WM_NCCALCSIZE` frame tricks, or DWM frame extension. Placement is computed by us; any drag or resize is implemented explicitly (pointer capture, our own hit regions, clamping/preset snapping) and only on windows that need it. Later floating widgets will implement their own docking behavior.
+
+The prototype has three window roles:
+
+| Role | Placement | Notes |
+| --- | --- | --- |
+| Test window | Centered on the target monitor; a basic rectangle | General-purpose window for trying features. Drag region is introduced later when needed. |
+| Status bar | Top edge, full monitor width minus left/right padding, small top margin (floating look) | Not draggable. The window itself is not activated by clicks; elements inside may later be clickable. A tray icon provides a Close command for now. |
+| Dock | Bottom edge, margin off the bottom; `Large` preset is 2/3 of monitor width and about half of monitor height | Not draggable. Optional resizing is a later experiment. A tray icon provides a Close command for now. |
+
+Agreed behavior:
+
+- Target monitor defaults to the monitor containing the cursor.
+- Status bar and dock are hidden from the taskbar and Alt+Tab by default. A setting enables them. Startup reads the setting; changing it at runtime sends a message to the windows.
+- Status bar and dock are topmost.
+- Because the status bar and dock do not accept activation or clicks, each gets a tray icon (`Shell_NotifyIcon`) whose menu has only a Close command for now. This also replaces Alt+F4 as the way to close them.
+- Not an AppBar: no screen space is reserved. AppBar registration is a possible later app-level setting.
+- Sizes and margins are logical units resolved to physical pixels with the target monitor's DPI.
 
 Work in small slices:
 
-1. Review suitable window styles and custom non-client handling. Move beyond the popup bootstrap without reintroducing visible stock chrome.
-2. Implement `WM_NCCALCSIZE`/related handling as needed for the chosen frame strategy; preserve relevant DWM/default behavior deliberately.
-3. Implement `WM_NCHITTEST` with resize edges/corners, a designated drag region, and an ordinary client region for future controls.
-4. Define logical units and DPI-scaled resize margins, drag-region geometry, initial size, and minimum size. Handle `WM_DPICHANGED` and its suggested bounds.
-5. Respect monitor work areas on maximize; review restore, double-click drag-region behavior, and taskbar/Alt+Tab presence.
-6. Extract a small native-window owner if needed to keep the entry point readable. Define callback error reporting and cleanup without a broad application framework.
+1. **Placement math and the test window.** Resolve a placement for the cursor's monitor: bounds, work area, DPI, logical-to-physical conversion. Create the test window centered via that math. Unit-test the pure rect calculation.
+2. **Status bar window.** Add role styles (tool-window, no-activate, topmost) and the top-edge preset. Introduce a small native-window owner when a second window makes it necessary.
+3. **Dock window.** Add the bottom-edge `Large` preset using the same placement code.
+3b. **Tray icons.** A tray icon per window with a Close-only context menu. Needs a hidden message target or the window itself for the callback message, `TaskbarCreated` handling after Explorer restarts, and removal of the icon on shutdown.
+4. **Settings and runtime messages.** Taskbar/Alt+Tab presence, read at startup and changed at runtime via a custom message.
+5. **Re-placement triggers.** Handle `WM_DPICHANGED` (ignoring the suggested rect), `WM_DISPLAYCHANGE`, and work-area changes.
+6. **Optional interaction.** Own drag region for the test window; optional manual resize with capture and cursor handling for the dock.
 
 Acceptance checks:
 
-- [ ] Borderless appearance remains intact, including when maximized.
-- [ ] All edges/corners resize with appropriate cursor feedback.
-- [ ] Only the designated drag region moves the window; ordinary content receives client input.
-- [ ] Minimum size, maximize/restore, Alt+F4, and taskbar behavior are sensible.
-- [ ] Maximizing respects the taskbar/work area.
-- [ ] Resize/hit-test coordinates work on monitors left/above the primary monitor.
-- [ ] Moving between different-DPI monitors updates geometry without obvious size or hit-test errors.
-- [ ] Build passes; manual checks and any unavailable monitor configurations are recorded.
+- [ ] Each window is placed on the cursor's monitor at its preset position/size, and looks correct at the monitor's DPI.
+- [ ] The windows cannot be maximized, snapped, or resized by Windows. Resizing is only possible where we implement it.
+- [ ] The status bar and dock are absent from the taskbar/Alt+Tab by default; the setting enables presence, at startup and at runtime.
+- [ ] Clicking the status bar does not steal focus from the active application.
+- [ ] Each of the status bar and dock has a tray icon with a working Close command, and the icon is removed on exit and restored if Explorer restarts.
+- [ ] Placement works on monitors left of/above the primary monitor (signed coordinates).
+- [ ] DPI/display changes re-place windows without wrong sizes.
+- [ ] Pure placement math has tests. Build passes; manual checks and unavailable monitor configurations are recorded.
 
-Do not add a renderer, layout library, or custom caption buttons in this stage unless separately agreed. Retaining Alt+F4 is enough to close the prototype.
+Do not add a renderer, layout library, or AppBar registration in this stage unless separately agreed. Windows may be painted with solid colors to make placement visible. The test window closes with Alt+F4; the no-activate windows close from their tray icons.
 
 ## 3. First drawing backend
 
@@ -170,6 +190,8 @@ Acceptance: the end-to-end demonstration meets the original visual goals to the 
 Established:
 
 - Own Win32 windowing; use CsWin32 for generated bindings, not manual extern declarations.
+- Do not use Windows resize/maximize/snap behavior. The first window roles are a test window, a status bar, and a dock, with preset, monitor-relative placement (see stage 2).
+- No AppBar registration for now.
 - Avoid Silk.NET and conventional UI frameworks for this experiment.
 - Prefer custom appearance without needlessly discarding native window behavior.
 - Suppress `CA1416` as requested; still document actual OS requirements.
@@ -191,6 +213,23 @@ Suggested starting prompt:
 > Read AGENTS.md, README.md, PLAN.md, and scratch.md, then inspect the current source and Git status. We are learning to build a Windows .NET GUI from scratch together. Start with the next incomplete checkpoint, propose the smallest useful slice and its acceptance checks, and explain it before implementation. Do not implement later stages or commit without asking.
 
 At each handoff, append/update a short checkpoint entry below. Only mark a stage complete after recording its acceptance results; distinguish build success from manual verification.
+
+### Handoff record: stage 2 slice 1 (committed)
+
+- Commit: `Place test window on the cursor's monitor` (find the hash with `git log`; it is not recorded here because this note is part of that commit).
+
+- Added `Placement.cs` (pure logical-to-physical and centering math, `PixelRect`), `Monitors.cs` (cursor monitor lookup: bounds, work area, effective DPI), `Native.cs` (shared `LastError`). `Program.cs` now centers an 800x500 logical window on the work area of the monitor under the cursor, replacing the hardcoded rect.
+- Added `ScratchGround.Tests` (xUnit 2.9.3, `net11.0-windows`, references the main project). The main project excludes `ScratchGround.Tests/**` from compilation. Build the tests with `dotnet test ScratchGround.Tests`; a bare `dotnet build` in the root only builds the main project.
+- `NativeMethods.txt` gained `GetCursorPos`, `GetDpiForMonitor`, `GetMonitorInfo`, `MonitorFromPoint`, and `MONITOR_FROM_FLAGS`. `POINT` is generated as `System.Drawing.Point` with these bindings.
+- Validation: `dotnet build` succeeded; `dotnet test ScratchGround.Tests` passed 12/12 (DPI scaling, centering, work-area offset, negative coordinates, clamping).
+- Manual check: the user ran it and reported that it works (window opens centered on the cursor's monitor). Which monitors/DPIs were tried was not recorded, so different-DPI behavior is not specifically confirmed. The agent did not run the window. The whole surface is still a drag region (temporary).
+- Decisions: status bar and dock are topmost; each gets a Close-only tray icon (slice 3b).
+- Known limitation: placement is computed once at startup; no `WM_DPICHANGED` or display-change handling yet.
+- Next small step: slice 2, status bar window (needs a small window owner so two windows can share the window procedure/class).
+
+### Handoff record: stage 2 direction
+
+- No code changed. Stage 2 was reworked from desktop-window behavior to window roles and monitor-relative placement.
 
 ### Handoff record: planning baseline
 

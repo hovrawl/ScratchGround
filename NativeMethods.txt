@@ -2,10 +2,14 @@ CreateWindowEx
 DefWindowProc
 DestroyWindow
 DispatchMessage
+GetCursorPos
+GetDpiForMonitor
 GetMessage
 GetModuleHandle
+GetMonitorInfo
 GetSysColorBrush
 LoadCursor
+MonitorFromPoint
 PostQuitMessage
 RegisterClass
 SetProcessDpiAwarenessContext
@@ -15,6 +19,7 @@ TranslateMessage
 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 HTCAPTION
 IDC_ARROW
+MONITOR_FROM_FLAGS
 WM_CLOSE
 WM_DESTROY
 WM_NCHITTEST

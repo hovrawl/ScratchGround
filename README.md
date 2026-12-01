@@ -26,7 +26,9 @@ The first checkpoint is complete:
 - Per-monitor-v2 DPI awareness enabled at startup.
 - A system-provided background brush; no custom drawing backend yet.
 
-The window is intentionally a bootstrap. It has no resize edges, custom controls, layout engine, or animation. Returning `HTCAPTION` for the entire surface means it cannot yet distinguish interactive content from drag regions. DPI-aware layout and monitor-change handling are still to come.
+Stage 2 is in progress. The window is now centered on the work area of the monitor under the cursor, at 800x500 logical units scaled to that monitor's DPI (see `Placement.cs`, `Monitors.cs`). Placement math has unit tests.
+
+The window is still a bootstrap. It has no resize edges, custom controls, layout engine, or animation. Returning `HTCAPTION` for the entire surface means it cannot yet distinguish interactive content from drag regions. Placement happens once at startup; monitor-change handling is still to come. The status bar and dock windows are not built yet.
 
 ## Requirements
 
@@ -46,15 +48,25 @@ dotnet build
 dotnet run
 ```
 
-Drag inside the window to move it. Use **Alt+F4** to close it. A console window is expected while `OutputType` is `Exe`; it keeps startup errors visible during exploration.
+The window opens on the monitor where the cursor is. Drag inside the window to move it. Use **Alt+F4** to close it. A console window is expected while `OutputType` is `Exe`; it keeps startup errors visible during exploration.
 
-There is no automated test project yet. Build validation and manual window checks are the current baseline; do not mistake a successful build for a verified interactive result.
+Run the unit tests (pure placement math only) with:
+
+```sh
+dotnet test ScratchGround.Tests
+```
+
+There are no automated window tests. Build and unit-test results plus manual window checks are the baseline; do not mistake a successful build for a verified interactive result.
 
 ## Project guide
 
 | File | Purpose |
 | --- | --- |
-| `Program.cs` | Current native-window bootstrap and message handling |
+| `Program.cs` | Native-window bootstrap and message handling |
+| `Placement.cs` | Pure logical-to-physical and centering math |
+| `Monitors.cs` | Finds the cursor's monitor: bounds, work area, DPI |
+| `Native.cs` | Shared Win32 error helper |
+| `ScratchGround.Tests/` | xUnit tests for the pure placement math |
 | `NativeMethods.txt` | Requested CsWin32 APIs and constants |
 | `ScratchGround.csproj` | .NET target, package references, and compiler settings |
 | `PLAN.md` | Milestones, acceptance checks, decisions, and thread handoff |
@@ -65,7 +77,7 @@ CsWin32 generates bindings during the build. Add API names to `NativeMethods.txt
 
 ## Next checkpoint
 
-**Make the borderless window behave like a desktop window:** retain custom appearance while adding native edge resizing, a dedicated drag region, sensible maximize/restore behavior, and DPI-aware geometry.
+**Window roles and placement:** compute window position and size from monitor geometry and presets. The first targets are a centered test window (placement done), a top status bar, and a bottom dock; the last two get tray icons with a Close command. Windows' resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
 
 See [PLAN.md](PLAN.md) for the full progression and a prompt for resuming in a new thread. Future milestones are hypotheses to test, not a promise to build a full toolkit.
 

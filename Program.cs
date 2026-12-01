@@ -1,6 +1,4 @@
-﻿using System.ComponentModel;
-using System.Runtime.InteropServices;
-using Windows.Win32;
+﻿using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.HiDpi;
@@ -14,6 +12,10 @@ internal static unsafe class Program
     // Keep the delegate rooted for the lifetime of the window class.
     private static readonly WNDPROC WindowProcedure = WndProc;
 
+    // Test window preset, in logical units (1 unit = 1 pixel at 96 DPI).
+    private const double TestWindowWidth = 800;
+    private const double TestWindowHeight = 500;
+
     [STAThread]
     private static int Main()
     {
@@ -21,7 +23,7 @@ internal static unsafe class Program
         if (!PInvoke.SetProcessDpiAwarenessContext(
                 DPI_AWARENESS_CONTEXT.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
         {
-            throw LastError("Setting DPI awareness failed.");
+            throw Native.LastError("Setting DPI awareness failed.");
         }
 
         // Use the native pointer overload, which returns the raw module handle.
@@ -29,8 +31,16 @@ internal static unsafe class Program
 
         if (instance.IsNull)
         {
-            throw LastError("Getting the module handle failed.");
+            throw Native.LastError("Getting the module handle failed.");
         }
+
+        // Center on the work area of the monitor under the cursor.
+        MonitorInfo monitor = Monitors.FromCursor();
+        PixelRect placement = Placement.Centered(
+            monitor.WorkArea,
+            monitor.Dpi,
+            TestWindowWidth,
+            TestWindowHeight);
 
         const string className = "ScratchGround.Window";
         const string windowTitle = "ScratchGround";
@@ -52,7 +62,7 @@ internal static unsafe class Program
 
             if (PInvoke.RegisterClass(in windowClass) == 0)
             {
-                throw LastError("Registering the window class failed.");
+                throw Native.LastError("Registering the window class failed.");
             }
 
             HWND window = PInvoke.CreateWindowEx(
@@ -60,10 +70,10 @@ internal static unsafe class Program
                 classNamePointer,
                 windowTitlePointer,
                 WINDOW_STYLE.WS_POPUP | WINDOW_STYLE.WS_SYSMENU,
-                100,
-                100,
-                1000,
-                700,
+                placement.X,
+                placement.Y,
+                placement.Width,
+                placement.Height,
                 default,
                 default,
                 instance,
@@ -71,7 +81,7 @@ internal static unsafe class Program
 
             if (window.IsNull)
             {
-                throw LastError("Creating the window failed.");
+                throw Native.LastError("Creating the window failed.");
             }
 
             PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_SHOW);
@@ -88,7 +98,7 @@ internal static unsafe class Program
 
                 if (result == -1)
                 {
-                    throw LastError("Reading the message queue failed.");
+                    throw Native.LastError("Reading the message queue failed.");
                 }
 
                 if (result == 0)
@@ -129,12 +139,5 @@ internal static unsafe class Program
                     wParam,
                     lParam);
         }
-    }
-
-    private static Win32Exception LastError(string message)
-    {
-        return new Win32Exception(
-            Marshal.GetLastPInvokeError(),
-            message);
     }
 }

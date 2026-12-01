@@ -27,7 +27,7 @@ Read `README.md`, `PLAN.md`, and `scratch.md` before proposing significant chang
 ## Implementation principles
 
 - Keep native window behavior, rendering, layout, animation, and interaction conceptually distinct. Extract code when a concrete responsibility emerges; do not scaffold a general-purpose engine.
-- Preserve native moving/resizing behavior through styles and hit-testing where possible instead of implementing pointer-driven window movement manually.
+- Window placement, moving, and resizing are application-controlled by design: no `WS_THICKFRAME`, maximize, or snap behavior. Compute placement from monitor geometry; implement any drag or resize explicitly (pointer capture, own hit regions) and only where a window role needs it.
 - Keep physical pixels, logical units, client coordinates, and screen coordinates explicit. Support signed coordinates on multi-monitor desktops.
 - Keep resting layout separate from animated presentation. Hit-testing must eventually account for presentation transforms and clipping.
 - Keep native window creation, message pumping, and thread-affine rendering work on the owning UI thread.
