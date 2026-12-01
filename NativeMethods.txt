@@ -13,6 +13,7 @@ GetMonitorInfo
 GetSysColorBrush
 ID2D1DeviceContext
 IDCompositionDevice
+IDCompositionEffectGroup
 IDCompositionSurface
 IDCompositionTarget
 IDCompositionVisual

@@ -235,7 +235,17 @@ Suggested starting prompt:
 
 At each handoff, append/update a short checkpoint entry below. Only mark a stage complete after recording its acceptance results; distinguish build success from manual verification.
 
-### Handoff record: stage 3 slice 3a (user-verified, not committed)
+### Handoff record: stage 3 slice 3b (user-verified, not committed)
+
+- `CompositionSpike.cs` now builds three visuals under an empty root visual, each with its own composition surface: a full-window base panel and two overlapping cards (blue overlay 1, orange overlay 2). Surfaces are drawn once; later changes only touch visual properties. A small `Layer` type holds a visual, its effect group, and its offset. Surface drawing takes a callback, so each layer supplies its own shapes.
+- Opacity is set through an `IDCompositionEffectGroup` attached to each visual with `SetEffect` (this interface version has no `SetOpacity` on the visual). Offsets use `SetOffsetX/Y` in physical pixels. Z-order uses `AddVisual(visual, insertAbove, referenceVisual)`.
+- Keys in the spike window: `1`/`2` toggle opacity of overlay 1/2, `Z` swaps overlay 2 above/below overlay 1 (remove and re-add), arrow keys move overlay 2. Each change calls `Commit` and redraws no surface.
+- Added `IDCompositionEffectGroup` to `NativeMethods.txt`.
+- Validation: `dotnet build` passes. The agent has not run the window. Manual check: the user ran it and reported that it works: toggling z-order and opacity works, and overlay 2 can be moved off both other surfaces entirely. Not recorded: whether an overlay is clipped at the window edge, flicker, or DPI behavior.
+- Open question to observe: an overlay moved past the window edge is clipped by the window, which sets how much margin shadows and bounce overshoot need.
+- Next small step: slice 3c (partial update with `BeginDraw` update rectangle).
+
+### Handoff record: stage 3 slice 3a (committed)
 
 - `PLAN.md` stage 2/3/8 were rewritten for the DirectComposition direction (see stage 3 for the spike slices and decisions).
 - Added `CompositionSpike.cs`, run with `dotnet run -- composition` (`Program.cs` branches on the argument after DPI awareness is set). It creates a `WS_EX_NOREDIRECTIONBITMAP` popup window, then a D3D11 (BGRA) device, DXGI device, D2D device and context, and a DirectComposition device, window target, one visual, and one premultiplied-alpha composition surface drawn by Direct2D (a translucent rounded panel inset from the window edge, plus two pills). The window is larger than the panel to leave a transparent margin.

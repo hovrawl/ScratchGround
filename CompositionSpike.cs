@@ -16,9 +16,10 @@ using Windows.Win32.UI.WindowsAndMessaging;
 namespace ScratchGround;
 
 /// <summary>
-/// Stage 3 spike (slice 3a): a transparent window presented through DirectComposition,
-/// with one visual whose composition surface is drawn by Direct2D.
-/// Throwaway exploration code, started with <c>dotnet run -- composition</c>.
+/// Stage 3 spike: a transparent window presented through DirectComposition, with several
+/// visuals whose composition surfaces are drawn by Direct2D.
+/// Slice 3a: one visual. Slice 3b: a base and two overlays with their own offset, opacity
+/// and z-order. Throwaway exploration code, started with <c>dotnet run -- composition</c>.
 /// </summary>
 internal static unsafe class CompositionSpike
 {
@@ -32,12 +33,18 @@ internal static unsafe class CompositionSpike
     private const float ShapeInset = 48;
     private const float CornerRadius = 20;
 
+    // How far an arrow key nudges overlay 2, in logical units.
+    private const double NudgeStep = 8;
+
     // Retained native callback: keep the delegate rooted.
     private static readonly WNDPROC WindowProcedure = WndProc;
 
     // A failure in the window procedure is captured here and rethrown after the loop,
     // because managed exceptions must not escape a native callback.
     private static Exception? callbackFailure;
+
+    // Set once the scene exists; the window procedure can run before then.
+    private static Scene? currentScene;
 
     public static int Run()
     {
@@ -94,6 +101,13 @@ internal static unsafe class CompositionSpike
             }
 
             using var scene = new Scene(window, placement.Width, placement.Height, monitor.Dpi);
+            currentScene = scene;
+
+            Console.WriteLine("Composition spike keys:");
+            Console.WriteLine("  1 / 2      toggle opacity of overlay 1 / overlay 2");
+            Console.WriteLine("  Z          swap the z-order of the two overlays");
+            Console.WriteLine("  Arrow keys move overlay 2");
+            Console.WriteLine("  Escape     close");
 
             PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_SHOW);
 
@@ -117,6 +131,8 @@ internal static unsafe class CompositionSpike
                 PInvoke.DispatchMessage(in message);
             }
 
+            currentScene = null;
+
             if (callbackFailure is not null)
             {
                 ExceptionDispatchInfo.Capture(callbackFailure).Throw();
@@ -136,8 +152,18 @@ internal static unsafe class CompositionSpike
                     // Temporary: the whole window drags. Hit-testing transparent margins is slice 3g.
                     return new LRESULT((nint)PInvoke.HTCAPTION);
 
-                case PInvoke.WM_KEYDOWN when (VIRTUAL_KEY)wParam.Value == VIRTUAL_KEY.VK_ESCAPE:
-                    PInvoke.DestroyWindow(window);
+                case PInvoke.WM_KEYDOWN:
+                    var key = (VIRTUAL_KEY)wParam.Value;
+
+                    if (key == VIRTUAL_KEY.VK_ESCAPE)
+                    {
+                        PInvoke.DestroyWindow(window);
+                    }
+                    else
+                    {
+                        currentScene?.HandleKey(key);
+                    }
+
                     return default;
 
                 case PInvoke.WM_CLOSE:
@@ -160,6 +186,40 @@ internal static unsafe class CompositionSpike
     }
 
     /// <summary>
+    /// One visual with its own composition surface. Moving, fading, and reordering a layer
+    /// only changes visual properties, so the surface is not redrawn.
+    /// </summary>
+    private sealed class Layer(IDCompositionVisual visual, IDCompositionEffectGroup effect)
+    {
+        private int offsetX;
+        private int offsetY;
+
+        public IDCompositionVisual Visual { get; } = visual;
+
+        public float Opacity { get; private set; } = 1;
+
+        /// <summary>Sets the offset from the parent visual, in physical pixels.</summary>
+        public void SetOffset(int x, int y)
+        {
+            offsetX = x;
+            offsetY = y;
+            Visual.SetOffsetX(x);
+            Visual.SetOffsetY(y);
+        }
+
+        public void MoveBy(int dx, int dy)
+        {
+            SetOffset(offsetX + dx, offsetY + dy);
+        }
+
+        public void SetOpacity(float opacity)
+        {
+            Opacity = opacity;
+            effect.SetOpacity(opacity);
+        }
+    }
+
+    /// <summary>
     /// Owns the graphics device chain and the visual tree for the spike window.
     /// Everything runs on the UI thread that created it.
     /// </summary>
@@ -171,6 +231,13 @@ internal static unsafe class CompositionSpike
         private readonly ID2D1DeviceContext d2dContext;
         private readonly IDCompositionDevice compositionDevice;
         private readonly uint dpi;
+
+        private readonly IDCompositionVisual root;
+        private readonly Layer overlay1;
+        private readonly Layer overlay2;
+
+        // Overlay 2 starts above overlay 1.
+        private bool overlay2IsAbove = true;
 
         public Scene(HWND window, int widthPixels, int heightPixels, uint dpi)
         {
@@ -214,22 +281,78 @@ internal static unsafe class CompositionSpike
                 compositionDevice.CreateTargetForHwnd(window, true, out IDCompositionTarget target);
                 Own(target);
 
-                compositionDevice.CreateVisual(out IDCompositionVisual visual);
-                Own(visual);
+                // The root has no content; it only orders its children.
+                compositionDevice.CreateVisual(out root);
+                Own(root);
 
-                // The surface is in physical pixels; Direct2D scales logical drawing to it using the DPI.
-                compositionDevice.CreateSurface(
-                    (uint)widthPixels,
-                    (uint)heightPixels,
-                    DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
-                    DXGI_ALPHA_MODE.DXGI_ALPHA_MODE_PREMULTIPLIED,
-                    out IDCompositionSurface surface);
-                Own(surface);
+                // Base panel: a full-window surface with a transparent margin around the panel.
+                Layer basePanel = CreateLayer(
+                    widthPixels * 96.0 / dpi,
+                    heightPixels * 96.0 / dpi,
+                    0,
+                    0,
+                    (width, height) => FillRoundedRectangle(
+                        ShapeInset,
+                        ShapeInset,
+                        width - ShapeInset,
+                        height - ShapeInset,
+                        CornerRadius,
+                        new D2D1_COLOR_F { r = 0.10f, g = 0.12f, b = 0.16f, a = 0.88f }));
 
-                DrawSurface(surface, widthPixels, heightPixels);
+                // Two overlapping cards, so the z-order is visible.
+                overlay1 = CreateLayer(
+                    260,
+                    150,
+                    80,
+                    80,
+                    (width, height) =>
+                    {
+                        FillRoundedRectangle(
+                            0,
+                            0,
+                            width,
+                            height,
+                            14,
+                            new D2D1_COLOR_F { r = 0.30f, g = 0.62f, b = 1.00f, a = 0.92f });
+                        FillRoundedRectangle(
+                            16,
+                            16,
+                            96,
+                            40,
+                            12,
+                            new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.9f });
+                    });
 
-                visual.SetContent(surface);
-                target.SetRoot(visual);
+                overlay2 = CreateLayer(
+                    260,
+                    150,
+                    220,
+                    150,
+                    (width, height) =>
+                    {
+                        FillRoundedRectangle(
+                            0,
+                            0,
+                            width,
+                            height,
+                            14,
+                            new D2D1_COLOR_F { r = 1.00f, g = 0.55f, b = 0.30f, a = 0.92f });
+                        FillRoundedRectangle(
+                            16,
+                            16,
+                            96,
+                            40,
+                            12,
+                            new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.9f });
+                    });
+
+                // Sibling order is explicit: each visual is inserted above the previous one.
+                // With no reference visual, insertAbove: true means topmost.
+                root.AddVisual(basePanel.Visual, true, null);
+                root.AddVisual(overlay1.Visual, true, basePanel.Visual);
+                root.AddVisual(overlay2.Visual, true, overlay1.Visual);
+
+                target.SetRoot(root);
                 compositionDevice.Commit();
             }
             catch
@@ -249,6 +372,52 @@ internal static unsafe class CompositionSpike
             owned.Clear();
         }
 
+        /// <summary>Changes visual properties only; no surface is redrawn.</summary>
+        public void HandleKey(VIRTUAL_KEY key)
+        {
+            int nudge = Placement.ToPhysical(NudgeStep, dpi);
+
+            switch (key)
+            {
+                case VIRTUAL_KEY.VK_1:
+                    overlay1.SetOpacity(overlay1.Opacity < 1 ? 1 : 0.4f);
+                    break;
+
+                case VIRTUAL_KEY.VK_2:
+                    overlay2.SetOpacity(overlay2.Opacity < 1 ? 1 : 0.4f);
+                    break;
+
+                case VIRTUAL_KEY.VK_Z:
+                    // Remove and re-insert overlay 2 on the other side of overlay 1.
+                    root.RemoveVisual(overlay2.Visual);
+                    root.AddVisual(overlay2.Visual, !overlay2IsAbove, overlay1.Visual);
+                    overlay2IsAbove = !overlay2IsAbove;
+                    break;
+
+                case VIRTUAL_KEY.VK_LEFT:
+                    overlay2.MoveBy(-nudge, 0);
+                    break;
+
+                case VIRTUAL_KEY.VK_RIGHT:
+                    overlay2.MoveBy(nudge, 0);
+                    break;
+
+                case VIRTUAL_KEY.VK_UP:
+                    overlay2.MoveBy(0, -nudge);
+                    break;
+
+                case VIRTUAL_KEY.VK_DOWN:
+                    overlay2.MoveBy(0, nudge);
+                    break;
+
+                default:
+                    return;
+            }
+
+            // Visual property changes take effect when the batch is committed.
+            compositionDevice.Commit();
+        }
+
         private T Own<T>(T comObject)
             where T : class
         {
@@ -261,7 +430,53 @@ internal static unsafe class CompositionSpike
             return comObject;
         }
 
-        private void DrawSurface(IDCompositionSurface surface, int widthPixels, int heightPixels)
+        /// <summary>
+        /// Creates a visual with its own surface, draws it once, and positions it.
+        /// Size and offset are in logical units; the surface itself is in physical pixels.
+        /// </summary>
+        private Layer CreateLayer(
+            double logicalWidth,
+            double logicalHeight,
+            double logicalX,
+            double logicalY,
+            Action<float, float> draw)
+        {
+            int widthPixels = Placement.ToPhysical(logicalWidth, dpi);
+            int heightPixels = Placement.ToPhysical(logicalHeight, dpi);
+
+            compositionDevice.CreateVisual(out IDCompositionVisual visual);
+            Own(visual);
+
+            // The surface is in physical pixels; Direct2D scales logical drawing to it using the DPI.
+            compositionDevice.CreateSurface(
+                (uint)widthPixels,
+                (uint)heightPixels,
+                DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+                DXGI_ALPHA_MODE.DXGI_ALPHA_MODE_PREMULTIPLIED,
+                out IDCompositionSurface surface);
+            Own(surface);
+
+            // Opacity is an effect-group property in this DirectComposition interface version.
+            compositionDevice.CreateEffectGroup(out IDCompositionEffectGroup effect);
+            Own(effect);
+
+            DrawSurface(surface, widthPixels, heightPixels, draw);
+
+            visual.SetContent(surface);
+            visual.SetEffect(effect);
+
+            var layer = new Layer(visual, effect);
+            layer.SetOffset(
+                Placement.ToPhysical(logicalX, dpi),
+                Placement.ToPhysical(logicalY, dpi));
+            return layer;
+        }
+
+        private void DrawSurface(
+            IDCompositionSurface surface,
+            int widthPixels,
+            int heightPixels,
+            Action<float, float> draw)
         {
             Guid surfaceId = typeof(IDXGISurface).GUID;
             Point offset;
@@ -306,34 +521,7 @@ internal static unsafe class CompositionSpike
                 var transparent = new D2D1_COLOR_F { r = 0, g = 0, b = 0, a = 0 };
                 d2dContext.Clear(&transparent);
 
-                float width = widthPixels * scale;
-                float height = heightPixels * scale;
-
-                // Translucent panel so the desktop is visible through it.
-                FillRoundedRectangle(
-                    ShapeInset,
-                    ShapeInset,
-                    width - ShapeInset,
-                    height - ShapeInset,
-                    CornerRadius,
-                    new D2D1_COLOR_F { r = 0.10f, g = 0.12f, b = 0.16f, a = 0.88f });
-
-                // Two small opaque pills to show anti-aliased edges at a different scale.
-                FillRoundedRectangle(
-                    ShapeInset + 24,
-                    ShapeInset + 24,
-                    ShapeInset + 24 + 160,
-                    ShapeInset + 24 + 32,
-                    16,
-                    new D2D1_COLOR_F { r = 0.30f, g = 0.62f, b = 1.00f, a = 1.00f });
-
-                FillRoundedRectangle(
-                    ShapeInset + 24 + 176,
-                    ShapeInset + 24,
-                    ShapeInset + 24 + 176 + 72,
-                    ShapeInset + 24 + 32,
-                    16,
-                    new D2D1_COLOR_F { r = 1.00f, g = 0.55f, b = 0.30f, a = 1.00f });
+                draw(widthPixels * scale, heightPixels * scale);
 
                 d2dContext.EndDraw(null, null).ThrowOnFailure();
             }
