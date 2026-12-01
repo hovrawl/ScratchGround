@@ -26,7 +26,7 @@ namespace ScratchGround;
 /// under non-uniform scale. Slice 3e: summon/dismiss animation driven from elapsed time, with
 /// frames scheduled only while animating. Slice 3f: each card gets a shadow as a separate visual
 /// behind it, rendered with the Direct2D Shadow effect (blue) or a nine-sliced pre-blurred tile
-/// (orange). Slice 3g: input over the transparent margin, with five switchable modes (the I key).
+/// (orange). Slice 3g: input over the transparent margin, with six switchable modes (the I key).
 /// Throwaway exploration code, started with <c>dotnet run -- composition</c>.
 /// </summary>
 internal static unsafe class CompositionSpike
@@ -79,8 +79,21 @@ internal static unsafe class CompositionSpike
         ClickThroughToggle,
 
         /// <summary>The window is only the panel at rest, and grows to the full envelope while animating.</summary>
-        TightWindow
+        TightWindow,
+
+        /// <summary>
+        /// The visual window is fully click-through; a separate empty, non-activating input window,
+        /// shaped to the panel with SetWindowRgn, captures input over the panel only. No polling.
+        /// </summary>
+        InputWindow
     }
+
+    private const string InputClassName = "ScratchGround.InputWindow";
+    private const string InputWindowTitle = "ScratchGround input window";
+
+    private static readonly WNDPROC InputWindowProcedure = InputWndProc;
+    private static bool inputClassRegistered;
+    private static bool hoverTracking;
 
     // Returned from WM_NCHITTEST to let the hit test continue to the window beneath.
     private const nint HitTransparent = -1;
@@ -174,7 +187,8 @@ internal static unsafe class CompositionSpike
             Console.WriteLine("  S          change the panel tint WITHOUT redrawing (makes the next partial update visible)");
             Console.WriteLine("  R          redraw the whole base surface");
             Console.WriteLine("  A          dismiss / summon both cards (bounce, squash, fade); prints frame statistics");
-            Console.WriteLine("  I          cycle input mode: capture all / HTTRANSPARENT / window region / click-through toggle / tight window");
+            Console.WriteLine("  I          cycle input mode: capture all / HTTRANSPARENT / window region / click-through toggle / tight window / input window");
+            Console.WriteLine("             (in input-window mode the spike window is click-through: Alt+Tab back to it to press keys)");
             Console.WriteLine("             (after clicking through to another app, click the panel to give this window focus before pressing keys)");
             Console.WriteLine("  X          re-render both shadows 30x and print CPU time per call (blue = Shadow effect, orange = nine-slice)");
             Console.WriteLine("  Q          cycle scale presets on both cards (blue = drawn rounding, orange = rounded clip)");
@@ -248,6 +262,86 @@ internal static unsafe class CompositionSpike
 
             return unchecked((int)message.wParam.Value);
         }
+    }
+
+    /// <summary>
+    /// Window procedure for the empty input window. It draws nothing and never activates; it only
+    /// proves that input over its region is captured, and reports hover, with no polling.
+    /// </summary>
+    private static LRESULT InputWndProc(HWND window, uint message, WPARAM wParam, LPARAM lParam)
+    {
+        try
+        {
+            switch (message)
+            {
+                case PInvoke.WM_NCHITTEST:
+                    return new LRESULT((nint)PInvoke.HTCLIENT);
+
+                case PInvoke.WM_MOUSEMOVE:
+                    if (!hoverTracking)
+                    {
+                        // Ask Windows to send WM_MOUSELEAVE when the cursor leaves this window.
+                        var track = new TRACKMOUSEEVENT
+                        {
+                            cbSize = (uint)sizeof(TRACKMOUSEEVENT),
+                            dwFlags = TRACKMOUSEEVENT_FLAGS.TME_LEAVE,
+                            hwndTrack = window
+                        };
+                        PInvoke.TrackMouseEvent(ref track);
+                        hoverTracking = true;
+                        Console.WriteLine("Input window: hover entered the bar.");
+                    }
+
+                    return default;
+
+                case PInvoke.WM_MOUSELEAVE:
+                    hoverTracking = false;
+                    Console.WriteLine("Input window: hover left the bar.");
+                    return default;
+
+                case PInvoke.WM_LBUTTONDOWN:
+                {
+                    int clientX = unchecked((short)(lParam.Value & 0xFFFF));
+                    int clientY = unchecked((short)((lParam.Value >> 16) & 0xFFFF));
+                    currentScene?.OnInputWindowClick(clientX, clientY);
+                    return default;
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            callbackFailure ??= exception;
+            PInvoke.PostQuitMessage(1);
+            return default;
+        }
+
+        return PInvoke.DefWindowProc(window, message, wParam, lParam);
+    }
+
+    private static void EnsureInputWindowClass(HMODULE instance)
+    {
+        if (inputClassRegistered)
+        {
+            return;
+        }
+
+        fixed (char* className = InputClassName)
+        {
+            var windowClass = new WNDCLASSW
+            {
+                lpfnWndProc = InputWindowProcedure,
+                hInstance = instance,
+                lpszClassName = className,
+                hCursor = PInvoke.LoadCursor(default, PInvoke.IDC_ARROW)
+            };
+
+            if (PInvoke.RegisterClass(in windowClass) == 0)
+            {
+                throw Native.LastError("Registering the input window class failed.");
+            }
+        }
+
+        inputClassRegistered = true;
     }
 
     private static LRESULT WndProc(HWND window, uint message, WPARAM wParam, LPARAM lParam)
@@ -642,6 +736,7 @@ internal static unsafe class CompositionSpike
         public void Dispose()
         {
             PInvoke.KillTimer(window, InputTimerId);
+            DestroyInputWindow();
 
             for (int i = owned.Count - 1; i >= 0; i--)
             {
@@ -931,6 +1026,7 @@ internal static unsafe class CompositionSpike
                 InputMode.WindowRegion => "The window is clipped to the panel with SetWindowRgn. Move a card past the panel edge to see what the region does to drawing.",
                 InputMode.ClickThroughToggle => "Click-through is switched on over the margin and off over the panel and cards, polling every 30 ms. Try clicking an app behind the margin.",
                 InputMode.TightWindow => "At rest the window is just the panel. Press A: it grows to the full envelope while animating, then shrinks back.",
+                InputMode.InputWindow => "The spike window is fully click-through (no timer). An invisible input window shaped to the panel captures clicks and hover over the panel only. Try clicking the margin (should reach the app behind) and the panel (should be blocked). Alt+Tab back to press keys.",
                 _ => string.Empty
             };
         }
@@ -940,12 +1036,22 @@ internal static unsafe class CompositionSpike
             switch (mode)
             {
                 case InputMode.WindowRegion:
-                    ApplyWindowRegion();
+                    ApplyWindowRegion(window, Placement.ToPhysical(2, dpi));
                     break;
 
                 case InputMode.ClickThroughToggle:
                     SetLayered(true);
                     PInvoke.SetTimer(window, InputTimerId, InputTimerMilliseconds, null);
+                    break;
+
+                case InputMode.InputWindow:
+                    // The visual window passes every click through, set once, with no timer. The input
+                    // window above takes over input for the panel. Both are topmost so that clicking an
+                    // app behind the margin does not bury them.
+                    SetLayered(true);
+                    SetClickThrough(true);
+                    SetTopmost(window, true);
+                    CreateInputWindow();
                     break;
 
                 case InputMode.TightWindow:
@@ -975,16 +1081,96 @@ internal static unsafe class CompositionSpike
                 case InputMode.TightWindow:
                     GrowToEnvelope();
                     break;
+
+                case InputMode.InputWindow:
+                    DestroyInputWindow();
+                    SetTopmost(window, false);
+                    SetLayered(false);
+                    break;
             }
+        }
+
+        private HWND inputWindow;
+
+        /// <summary>
+        /// An empty window over the same rectangle as the visual window. It has no composition target, so
+        /// it shows nothing, but it hit-tests normally; its region limits it to the panel. It never
+        /// activates, so clicking it does not take focus from the app underneath.
+        /// </summary>
+        private void CreateInputWindow()
+        {
+            HMODULE instance = PInvoke.GetModuleHandle((PCWSTR)null);
+            EnsureInputWindowClass(instance);
+            PixelRect rect = GetWindowRectNow();
+
+            fixed (char* className = InputClassName)
+            fixed (char* title = InputWindowTitle)
+            {
+                inputWindow = PInvoke.CreateWindowEx(
+                    WINDOW_EX_STYLE.WS_EX_NOREDIRECTIONBITMAP
+                    | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
+                    | WINDOW_EX_STYLE.WS_EX_NOACTIVATE
+                    | WINDOW_EX_STYLE.WS_EX_TOPMOST,
+                    className,
+                    title,
+                    WINDOW_STYLE.WS_POPUP,
+                    rect.X,
+                    rect.Y,
+                    rect.Width,
+                    rect.Height,
+                    default,
+                    default,
+                    instance,
+                    null);
+            }
+
+            if (inputWindow.IsNull)
+            {
+                throw Native.LastError("Creating the input window failed.");
+            }
+
+            // Exactly the panel's rounded rectangle, with no pad: nothing is drawn here.
+            ApplyWindowRegion(inputWindow, 0);
+            PInvoke.ShowWindow(inputWindow, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+        }
+
+        private void DestroyInputWindow()
+        {
+            if (!inputWindow.IsNull)
+            {
+                PInvoke.DestroyWindow(inputWindow);
+                inputWindow = default;
+            }
+
+            hoverTracking = false;
+        }
+
+        public void OnInputWindowClick(int clientX, int clientY)
+        {
+            Console.WriteLine($"Input window: click at ({clientX},{clientY}) captured over {Classify(clientX, clientY)}; nothing underneath received it.");
+        }
+
+        private static void SetTopmost(HWND target, bool topmost)
+        {
+            // HWND_TOPMOST is -1 and HWND_NOTOPMOST is -2.
+            PInvoke.SetWindowPos(
+                target,
+                new HWND(topmost ? -1 : -2),
+                0,
+                0,
+                0,
+                0,
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+                | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
         }
 
         /// <summary>
         /// Restricts the window (drawing and input) to the panel plus a small pad, so the pad keeps the
         /// panel's anti-aliased edge intact. Rounded with an aliased GDI region, so its own edge is hard.
         /// </summary>
-        private void ApplyWindowRegion()
+        private void ApplyWindowRegion(HWND target, int pad)
         {
-            int pad = Placement.ToPhysical(2, dpi);
             int inset = InsetPixels - pad;
             int radius = 2 * (Placement.ToPhysical(CornerRadius, dpi) + pad);
 
@@ -997,7 +1183,7 @@ internal static unsafe class CompositionSpike
                 radius);
 
             // On success the window owns the region; on failure we must delete it.
-            if (PInvoke.SetWindowRgn(window, region, true) == 0)
+            if (PInvoke.SetWindowRgn(target, region, true) == 0)
             {
                 PInvoke.DeleteObject(new HGDIOBJ(region.Value));
                 throw Native.LastError("Setting the window region failed.");

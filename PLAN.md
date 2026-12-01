@@ -13,8 +13,8 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | Stage | Status | Outcome |
 | --- | --- | --- |
 | 1. Native-window bootstrap | Complete | Borderless HWND and message loop |
-| 2. Window roles and placement | In progress | Slice 1 done (test window placement). Remaining slices wait for the stage 3 presentation spike. |
-| 3. Composition presentation and first drawing | Next | DirectComposition spike (alpha, multiple visuals, animation, shadow), then a Direct2D drawing path with a robust lifecycle |
+| 2. Window roles and placement | In progress | Slice 1 done (test window placement). Status bar, dock, and tray icons resume next, on the composition foundation. |
+| 3. Composition presentation and first drawing | Spike complete | DirectComposition spike done (slices 3a-3g, findings below). A proper Direct2D drawing path with a robust lifecycle (device loss, resize, disposal) is still to build. |
 | 4. First interactive element | Planned | Pointer input, hit-testing, and visible state changes |
 | 5. Text and a minimal drawing vocabulary | Planned | DirectWrite text and a small renderer-neutral command list |
 | 6. Layout experiment | Planned | Clay or compatible layout producing resting geometry |
@@ -100,7 +100,7 @@ Acceptance checks:
 
 Do not add a renderer, layout library, or AppBar registration in this stage unless separately agreed. Windows may be painted with solid colors to make placement visible. The test window closes with Alt+F4; the no-activate windows close from their tray icons.
 
-## 3. Composition presentation and first drawing — NEXT
+## 3. Composition presentation and first drawing — SPIKE COMPLETE
 
 Question: What is the smallest reliable path to anti-aliased, transparent, multi-surface windows, drawn with Direct2D and presented through DirectComposition?
 
@@ -123,7 +123,7 @@ Spike (code in `CompositionSpike.cs`, separate from the test window, started wit
 - 3e. Animation driven from our own elapsed-time math: bounce (translation with overshoot), non-uniform scale squish, and translate plus scale plus fade combined. Check corner and bitmap quality under scaling, and that frames stop when the animation ends.
 - 3f. Shadow as a separate visual: Direct2D `Shadow` effect vs a pre-rendered nine-slice bitmap; compare quality and cost.
 - 3g. Input over transparent margins and visuals outside the window. Agreed design principle: at rest the window and visuals are rigid and aligned; animation is the exception. Elements can be flagged as hit-testable-while-animating. For large movement (fly in/out) the hit region is not chased during the animation; for in-place effects (enlarge, shake) the hit region stays on the resting bounds, so input and visual align by design. A visual tree is clipped to its HWND's rectangle, so overshoot needs a larger window, and the larger window must not block clicks on apps beneath. Test, in order: `HTTRANSPARENT` (documented to pass through only to windows on the same thread, so expected to fail for other apps), `SetWindowRgn` over the interactive area (also clips drawing; not synchronized with `Commit`), toggling `WS_EX_LAYERED | WS_EX_TRANSPARENT` while tracking the cursor ourselves, and a tight-at-rest window that grows to the animation envelope only while animating (measure whether resizing the window and committing visual offsets causes a one-frame jump).
-- 3h. Findings: record the surface type (swap chain vs composition surface), rounding method, shadow method, margin sizes, and limits, in this file.
+- 3h. Findings: record the surface type (swap chain vs composition surface), rounding method, shadow method, margin sizes, and limits, in this file. Done: see "Spike findings" below.
 
 Then the first drawing path for the window roles:
 
@@ -132,6 +132,36 @@ Then the first drawing path for the window roles:
 - Define device-loss recreation and native resource disposal; shutdown releases owned resources.
 
 Acceptance: the spike windows are transparent with anti-aliased shapes, multiple visuals composite correctly, animations run smoothly and go idle, and each slice's finding is recorded. Mark checks unverified where the agent could not observe them (the desktop is user-verified). Record how device loss was exercised, or mark it unverified.
+
+Spike result: the first four acceptance points are met and user-verified at 150% DPI (see the slice records and the findings below). Device loss was not exercised: unverified. The drawing path for the window roles (surface resize, device-loss recreation, native resource disposal for several windows) is not built yet.
+
+### Spike findings (slice 3h)
+
+**Decisions the spike supports**
+
+- Presentation: DirectComposition through CsWin32 (no Vortice, no `Windows.UI.Composition`) on a `WS_EX_NOREDIRECTIONBITMAP` window. Content is premultiplied-alpha composition surfaces (`IDCompositionSurface`) drawn by Direct2D, one per visual. Several visuals per window each have their own offset, z-order, opacity, and scale. Everything CsWin32 generated works as marshalled COM (failures throw; release with `Marshal.FinalReleaseComObject`).
+- Surface type: composition surface, not swap chain. It supports updating a rectangle while the rest keeps its pixels, which suits a retained node tree. The first update must cover the whole surface; the update rectangle's previous contents are undefined, so every pixel in it must be written; the returned offset need not equal the rectangle's origin, so drawing is translated by it. The surface has a fixed size, so resizing means a new surface.
+- Rounding: drawn into the surface (anti-aliased, stretches with the content under squish). A rounded visual clip also works and keeps a constant radius, but its edge looked stair-stepped in the screenshots (agent reading, not confirmed by the user), so it is an option, not the default.
+- Shadows: a separate visual behind the element, sharing its offset, opacity, and scale. The nine-slice method (blur a small tile once, stretch nine regions) is the default for rounded rectangles: about 0.02-0.08 ms to re-render versus about 0.2-0.5 ms for the Direct2D Shadow effect (CPU submit time, not GPU). The effect remains for arbitrary silhouettes. The shadow surface is the element plus a margin of three standard deviations (30 logical units at sigma 10), shifted down 8 units.
+- Animation: values computed on the CPU from elapsed time and pushed to visual properties (not compositor-run animation). The resting layout is separate from the presentation (offset, scale, opacity) applied on top. Frames are produced only while animating: the loop uses `PeekMessage`, a `Tick`, and `DwmFlush`, and returns to blocking `GetMessage` when the transition ends. Observed about 16 ms per frame with no spikes, and idle between transitions. Compositor-run animation is a stage 8 comparison.
+- Input: hit-test against the current on-screen bounds (resting plus presentation), topmost first, so input follows what is visible. Over a transparent margin: `HTTRANSPARENT` does not reach other apps; `SetWindowRgn` works but also clips drawing; `WS_EX_LAYERED | WS_EX_TRANSPARENT` toggling works with a DirectComposition window and is precise; a window that is tight at rest and grows to the animation envelope works without a visible jump. A two-window design also works with no polling: a fully click-through visual window plus an invisible, non-activating input window shaped to the interactive area (clicks pass through the margin, are blocked over the shape, and hover is reported).
+
+**Decision (user): clicks pass through the shadow margin at rest.** A window that shows a shadow must therefore be click-through over it. The 30 ms click-through poll costs idle wakeups, so it is only acceptable where input is actually needed. Correction (user): the bar itself must block clicks (a click on the bar must not reach the app underneath, even if the bar does nothing); only the shadow margin passes through. So the bar cannot be fully click-through. Options: the polled toggle (tested, costs idle wakeups) or a separate empty input window shaped with `SetWindowRgn` to the bar's rounded rectangle, with the visual window fully click-through. The second is untested: it should need no polling, work across processes, and also give hover messages, at the cost of a second window per bar; z-order between the two should not matter for input because hit-testing skips a click-through window. Test the input-window approach in the spike before building the status bar on it. The user confirmed that the hover question is about summoning a hidden bar by moving to the screen edge: while the bar is hidden there is nothing to hover, so a thin invisible strip window along the edge is needed in that state (to be built and tested later); while the bar is visible, its own input window handles hover. The user also confirmed that shared graphics devices are fine for these test windows because the real applications will be separate projects. The window that grows during an animation (mode 5) still applies for overshoot.
+
+**Pitfalls found**
+
+- Direct2D context DPI: `SetTarget` does not change it and the bitmap DPI is not used for drawing. Call `SetDpi(dpi, dpi)` every time a target is set, or logical-unit drawing lands as raw pixels. This silently broke partial updates, which draw outside the update rectangle and are then ignored.
+- Visual diagnosis: a hands-off timed sequence is more reliable than pressing keys; pressing a key between steps can overwrite what you are trying to see.
+- Scale about the center is a pixel-space property of the transform, and a clip that should follow a scaled visual must be updated by us. Clip and scale are on separate visuals (container and child) to avoid depending on their order on one visual, which was not tested.
+- CsWin32 details: `POINT` is `System.Drawing.Point`; `D2D1CreateDevice` takes `D2D1_CREATION_PROPERTIES?` (pass `default`); `DCompositionCreateDevice2` returns `object` to cast; `GetWindowLongPtr`/`SetWindowLongPtr` are not generated for this target (the extended style fits in 32 bits, so `GetWindowLong`/`SetWindowLong` are used); the generated interfaces are `ComImport` marshalled interfaces.
+- Workflow: a running GUI locks `ScratchGround.exe`; close it before `dotnet run` or `dotnet build`.
+
+**Not tested (limits)**
+
+- Device loss and recreation; surface resize; window resize; `WM_DPICHANGED` and mixed-DPI monitors; monitors left of or above the primary (negative coordinates); more than one window and shared devices; text (DirectWrite); compositor-run animation; interrupting or reversing an animation; hit-testing for rounded shapes or rotated transforms; GPU timings and memory per surface; whether nine-slice seams exist (not specifically confirmed); a clip and a transform on the same visual; accessibility.
+- Platform: DirectComposition needs Windows 8 or later and the per-monitor DPI API needs Windows 10 1703 or later. The Windows version tested was not recorded.
+
+**Conclusion:** keep this path. Defer `Windows.UI.Composition` and Vortice. Next: resume stage 2 with the status bar and dock on this foundation (a small native-window owner that creates the device chain and visual tree, with the shared-device question decided as the second window appears), add the tray icons, and build the proper drawing path (resize, device loss, disposal).
 
 ## 4. First interactive element
 
@@ -235,7 +265,14 @@ Suggested starting prompt:
 
 At each handoff, append/update a short checkpoint entry below. Only mark a stage complete after recording its acceptance results; distinguish build success from manual verification.
 
-### Handoff record: stage 3 slice 3g (user-verified, not committed)
+### Handoff record: stage 3 slice 3g addendum, input window mode (user-verified, not committed)
+
+- Added a sixth input mode, `InputWindow` (`I` cycles to it): the spike window becomes fully click-through (`WS_EX_LAYERED | WS_EX_TRANSPARENT`, set once, no timer) and topmost, and a separate empty input window is created over the same rectangle with `WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST`. The input window has no composition target, so it shows nothing; `SetWindowRgn` limits it to exactly the panel's rounded rectangle (no pad). Its own window procedure (`InputWndProc`) returns `HTCLIENT` from `WM_NCHITTEST`, reports hover with `TrackMouseEvent(TME_LEAVE)` (`WM_MOUSEMOVE` first entry and `WM_MOUSELEAVE`), and reports clicks with the zone from `Classify`. `ApplyWindowRegion` now takes a target window and pad. Leaving the mode destroys the input window and restores the style and topmost state. In this mode the spike window cannot be clicked or dragged; Alt+Tab back to press keys.
+- Purpose: test the approach that lets the bar block clicks on its body, pass clicks through the shadow margin, and report hover, all without polling.
+- Validation: `dotnet build` passes. The agent has not run the window. Manual check: the user ran it with another app behind the margin and reported that it worked: the two-window design gives click-through over the margin, blocking over the panel, and hover, with no polling timer. Because the input window never activates, clicking it does not give keyboard focus to the spike window, so Escape does not close it; that is the intended non-activating behavior (close from the terminal with Ctrl+C, or Alt+Tab to the spike window). Not individually recorded: focus staying with the app underneath, the exact hover output, flicker, and stacking.
+- Next small step: build the status bar on the two-window design.
+
+### Handoff record: stage 3 slice 3g (user-verified, committed)
 
 - Goal: how the window handles input over its transparent margin and how a large window can avoid blocking apps beneath it. Five switchable input modes, cycled with the `I` key (the current mode is printed with a description):
   1. `CaptureAll`: the baseline; the whole window drags and captures every click.
