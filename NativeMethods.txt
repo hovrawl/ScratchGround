@@ -17,6 +17,7 @@ GetMonitorInfo
 GetSysColorBrush
 GetWindowLong
 GetWindowRect
+IsWindowVisible
 KillTimer
 
 D2D1_PROPERTY_TYPE
@@ -35,6 +36,7 @@ IDXGISurface
 LoadCursor
 MonitorFromPoint
 PeekMessage
+PostMessage
 PostQuitMessage
 RegisterClass
 SetLayeredWindowAttributes

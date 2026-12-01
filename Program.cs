@@ -32,6 +32,12 @@ internal static unsafe class Program
             return CompositionSpike.Run();
         }
 
+        // `dotnet run -- statusbar` runs the status bar test window.
+        if (args.Contains("statusbar"))
+        {
+            return StatusBar.Run(clickThrough: !args.Contains("plain"));
+        }
+
         // Use the native pointer overload, which returns the raw module handle.
         var instance = PInvoke.GetModuleHandle((PCWSTR)null);
 

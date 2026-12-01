@@ -9,6 +9,12 @@ public readonly record struct PixelRect(int X, int Y, int Width, int Height)
     public int Right => X + Width;
 
     public int Bottom => Y + Height;
+
+    /// <summary>The rectangle grown by <paramref name="amount"/> pixels on every side.</summary>
+    public PixelRect Inflate(int amount)
+    {
+        return new PixelRect(X - amount, Y - amount, Width + 2 * amount, Height + 2 * amount);
+    }
 }
 
 /// <summary>
