@@ -22,6 +22,10 @@ namespace ScratchGround;
 /// held, and releasing over it activates it (each activation adds a dot to the header, since there is no
 /// text yet). Only the rectangle that changed is redrawn, and only when the state changes.
 ///
+/// Text is drawn with DirectWrite through <see cref="TextService"/>: the button's label is measured and the
+/// button is sized from it, and the tiles carry labels that exercise trimming with an ellipsis, wrapping with
+/// clipping, right-to-left text, other scripts, and color emoji.
+///
 /// A new dot buds out of the previous one like a dividing cell (<see cref="DotStrip"/>). The dots are not
 /// their own visuals: they live in the dock's one surface, so while they move the dots' rectangle is
 /// redrawn every frame, and frames are produced only until they settle. The console reports what that
@@ -54,6 +58,27 @@ internal static class Dock
     private const float DotSize = 14;
     private const float DotGap = 6;
 
+    private const string ButtonLabel = "Add item";
+    private const double ButtonPadding = 20;
+    private const double ButtonMinimumWidth = 96;
+
+    private static readonly TextStyle ButtonTextStyle = new("Segoe UI", 14, 600);
+    private static readonly TextStyle TileTextStyle = new("Segoe UI", 14);
+
+    // Tile labels, chosen to exercise the text path: short, too long for the tile (ellipsis), Japanese,
+    // Arabic (right to left, mixed with Latin), emoji first (so the ellipsis cannot hide them) then Greek
+    // and Cyrillic, and a wrapping paragraph
+    // that is clipped at the bottom of its tile.
+    private static readonly (string Text, bool Wrap)[] TileLabels =
+    [
+        ("Inbox", false),
+        ("A very long title that cannot fit in a small tile, so it ends in an ellipsis", false),
+        ("日本語のテキストとカタカナ", false),
+        ("مرحبا بالعالم — right-to-left text", false),
+        ("🙂🎉 Ελληνικά, Кириллица", false),
+        ("This paragraph wraps onto several lines and is clipped at the bottom of its tile, because there is more text than room for it.", true)
+    ];
+
     // Logical units of room around the dots' slots that a per-frame redraw also covers (the overshoot,
     // and the antialiased edges).
     private const float DotRedrawMargin = 8;
@@ -82,7 +107,8 @@ internal static class Dock
     public static int Run()
     {
         using var devices = new GraphicsDevices();
-        using var dock = new DockController(devices);
+        using var text = new TextService(devices);
+        using var dock = new DockController(devices, text);
 
         IDisposable? hotKey = RegisterHotKey(dock);
 
@@ -180,7 +206,7 @@ internal static class Dock
     /// number of times it was activated, and placeholder tiles. Drawing reads this state, so a partial
     /// redraw of any rectangle shows the current appearance.
     /// </summary>
-    private sealed class DockContent(GraphicsDevices devices)
+    private sealed class DockContent(GraphicsDevices devices, TextService text)
     {
         private readonly ButtonModel button = new();
         private readonly DotStrip dots = new(DotSize, DotGap, (float)DockContentLayout.Padding, MaxDots);
@@ -188,12 +214,18 @@ internal static class Dock
         private uint dpi = Placement.BaseDpi;
         private PixelRect buttonBounds;
         private PixelRect headerBounds;
+        private TextSize labelSize;
 
-        /// <summary>Sets the geometry for a dock of this width and forgets any press in progress.</summary>
+        /// <summary>
+        /// Sets the geometry for a dock of this width and forgets any press in progress. The button is sized
+        /// from its measured label, so the box fits exactly the text that is drawn in it.
+        /// </summary>
         public void Layout(int dockWidthPixels, uint dpi)
         {
             this.dpi = dpi;
-            buttonBounds = DockContentLayout.Button(dockWidthPixels, dpi);
+            labelSize = text.Measure(ButtonLabel, ButtonTextStyle);
+            double buttonWidth = ButtonMetrics.Width(labelSize.Width, ButtonPadding, ButtonMinimumWidth);
+            buttonBounds = DockContentLayout.Button(dockWidthPixels, dpi, buttonWidth);
             headerBounds = DockContentLayout.Header(dockWidthPixels, dpi);
             button.Reset();
             dots.SettleAll();
@@ -330,13 +362,13 @@ internal static class Dock
 
             devices.FillRoundedRectangle(left, top, right, bottom, 8, fill);
 
-            // A plus sign, since there is no text yet.
-            float centerX = (left + right) / 2;
-            float centerY = (top + bottom) / 2;
-            var white = new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.95f };
-
-            devices.FillRoundedRectangle(centerX - 9, centerY - 1.5f, centerX + 9, centerY + 1.5f, 1.5f, white);
-            devices.FillRoundedRectangle(centerX - 1.5f, centerY - 9, centerX + 1.5f, centerY + 9, 1.5f, white);
+            // The label, centered using the same measured size the button was sized from.
+            text.DrawLine(
+                ButtonLabel,
+                ButtonTextStyle,
+                (left + right) / 2 - labelSize.Width / 2,
+                (top + bottom) / 2 - labelSize.Height / 2,
+                new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.98f });
         }
 
         /// <summary>Placeholder tiles filling the area below the header.</summary>
@@ -359,18 +391,31 @@ internal static class Dock
                         x + tileWidth,
                         y + tileHeight,
                         12,
-                        TileColors[index++ % TileColors.Length]);
+                        TileColors[index % TileColors.Length]);
+
+                    // Inset by 10 on every side; the text is clipped to this box.
+                    (string label, bool wrap) = TileLabels[index % TileLabels.Length];
+                    text.DrawInBox(
+                        label,
+                        TileTextStyle,
+                        x + 10,
+                        y + 10,
+                        tileWidth - 20,
+                        tileHeight - 20,
+                        wrap,
+                        new D2D1_COLOR_F { r = 0.07f, g = 0.09f, b = 0.12f, a = 1 });
+                    index++;
                 }
             }
         }
     }
 
     /// <summary>Owns the (at most one) dock and applies the commands from <see cref="DockVisibilityModel"/>.</summary>
-    private sealed class DockController(GraphicsDevices devices) : IDisposable
+    private sealed class DockController(GraphicsDevices devices, TextService text) : IDisposable
     {
         private readonly DockVisibilityModel model = new();
         private readonly PanelAnimator animator = new(devices, SummonTravel);
-        private readonly DockContent content = new(devices);
+        private readonly DockContent content = new(devices, text);
 
         private FloatingPanel? dock;
         private MonitorInfo summonMonitor;
@@ -417,6 +462,7 @@ internal static class Dock
                         dotsFinalFrame = false;
                         animator.Start(PanelAnimation.Dismiss);
                         Console.WriteLine("Dock: dismiss.");
+                        Console.WriteLine($"Dock: {text.CacheReport()}");
                         break;
 
                     case DockCommand.Recover:

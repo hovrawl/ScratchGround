@@ -112,13 +112,16 @@ public static class DockContentLayout
         return new PixelRect(0, 0, dockWidthPixels, Placement.ToPhysical(HeaderHeight, dpi));
     }
 
-    /// <summary>The button, right-aligned in the header and vertically centered in it, in the dock's pixels.</summary>
-    public static PixelRect Button(int dockWidthPixels, uint dpi)
+    /// <summary>
+    /// The button, right-aligned in the header and vertically centered in it, in the dock's pixels. Its
+    /// width in logical units defaults to <see cref="ButtonWidth"/> and is normally sized from its label.
+    /// </summary>
+    public static PixelRect Button(int dockWidthPixels, uint dpi, double buttonWidth = ButtonWidth)
     {
         return new PixelRect(
-            dockWidthPixels - Placement.ToPhysical(Padding + ButtonWidth, dpi),
+            dockWidthPixels - Placement.ToPhysical(Padding + buttonWidth, dpi),
             Placement.ToPhysical((HeaderHeight - ButtonHeight) / 2, dpi),
-            Placement.ToPhysical(ButtonWidth, dpi),
+            Placement.ToPhysical(buttonWidth, dpi),
             Placement.ToPhysical(ButtonHeight, dpi));
     }
 }
