@@ -39,6 +39,7 @@ internal sealed unsafe class FloatingPanel : IDisposable
     private IDCompositionScaleTransform? scale;
     private IDCompositionEffectGroup? panelEffect;
     private IDCompositionEffectGroup? shadowEffect;
+    private IDCompositionSurface? panelSurface;
 
     public FloatingPanel(
         GraphicsDevices devices,
@@ -76,9 +77,44 @@ internal sealed unsafe class FloatingPanel : IDisposable
     /// <summary>Creates the input window over the panel's rounded shape: clicks on the panel are captured.</summary>
     public void CreateInput(string title, Action? entered = null, Action? left = null, Action? clicked = null)
     {
-        var region = new InputRegion { Entered = entered, Left = left, Clicked = clicked };
+        CreateInput(title, new InputRegion { Entered = entered, Left = left, Clicked = clicked });
+    }
+
+    /// <summary>
+    /// Creates the input window with full pointer handling. Its client coordinates are the panel's own
+    /// pixels (the window is exactly the panel's rectangle).
+    /// </summary>
+    public void CreateInput(string title, InputRegion region)
+    {
         int diameter = 2 * Placement.ToPhysical(style.CornerRadius, dpi);
         inputWindow = FloatingWindows.CreateInputWindow(title, layout.Visual, region, diameter);
+    }
+
+    /// <summary>
+    /// Redraws only a rectangle of the panel (in the panel's pixels), replaying the draw callback clipped
+    /// to it, and commits. Call when state changes, never per frame.
+    /// </summary>
+    public void Redraw(PixelRect dirty)
+    {
+        PixelRect panel = layout.VisualInWindow;
+        int left = Math.Max(0, dirty.X);
+        int top = Math.Max(0, dirty.Y);
+        int right = Math.Min(panel.Width, dirty.Right);
+        int bottom = Math.Min(panel.Height, dirty.Bottom);
+
+        if (right <= left || bottom <= top || panelSurface is null)
+        {
+            return;
+        }
+
+        devices.DrawIntoSurface(
+            panelSurface,
+            panel.Width,
+            panel.Height,
+            dpi,
+            new RECT { left = left, top = top, right = right, bottom = bottom },
+            draw);
+        devices.Composition.Commit();
     }
 
     public void DestroyInput()
@@ -154,7 +190,7 @@ internal sealed unsafe class FloatingPanel : IDisposable
         shadowVisual.SetEffect(shadowOpacity);
 
         // The panel itself, drawn by the caller's callback.
-        IDCompositionSurface panelSurface = owner.Add(devices.CreateSurface(panel.Width, panel.Height));
+        panelSurface = owner.Add(devices.CreateSurface(panel.Width, panel.Height));
         devices.DrawIntoSurface(panelSurface, panel.Width, panel.Height, dpi, null, draw);
 
         composition.CreateVisual(out IDCompositionVisual panelVisual);

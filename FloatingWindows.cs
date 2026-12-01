@@ -16,6 +16,18 @@ internal sealed class InputRegion
 
     public Action? Clicked { get; init; }
 
+    /// <summary>The pointer moved over the window; client pixel coordinates (signed).</summary>
+    public Action<int, int>? PointerMoved { get; init; }
+
+    /// <summary>The left button went down; return true to capture the pointer so the release is seen anywhere.</summary>
+    public Func<int, int, bool>? ButtonDown { get; init; }
+
+    /// <summary>The left button was released (over the window or, with capture, anywhere).</summary>
+    public Action<int, int>? ButtonUp { get; init; }
+
+    /// <summary>The pointer capture ended, including after our own release.</summary>
+    public Action? CaptureLost { get; init; }
+
     public bool Tracking { get; set; }
 }
 
@@ -289,6 +301,12 @@ internal static unsafe class FloatingWindows
         }
     }
 
+    // Client coordinates in a mouse message are signed 16-bit values (negative while the pointer is
+    // captured and outside the window).
+    private static int X(LPARAM lParam) => unchecked((short)(lParam.Value & 0xFFFF));
+
+    private static int Y(LPARAM lParam) => unchecked((short)((lParam.Value >> 16) & 0xFFFF));
+
     private static LRESULT VisualWndProc(HWND window, uint message, WPARAM wParam, LPARAM lParam)
     {
         return PInvoke.DefWindowProc(window, message, wParam, lParam);
@@ -324,6 +342,7 @@ internal static unsafe class FloatingWindows
                             region.Entered?.Invoke();
                         }
 
+                        region.PointerMoved?.Invoke(X(lParam), Y(lParam));
                         return default;
 
                     case PInvoke.WM_MOUSELEAVE:
@@ -333,6 +352,28 @@ internal static unsafe class FloatingWindows
 
                     case PInvoke.WM_LBUTTONDOWN:
                         region.Clicked?.Invoke();
+
+                        if (region.ButtonDown?.Invoke(X(lParam), Y(lParam)) == true)
+                        {
+                            PInvoke.SetCapture(window);
+                        }
+
+                        return default;
+
+                    case PInvoke.WM_LBUTTONUP:
+                        // Report the release first: releasing capture reports capture lost, which would
+                        // otherwise cancel the press before it could activate.
+                        region.ButtonUp?.Invoke(X(lParam), Y(lParam));
+
+                        if (PInvoke.GetCapture().Value == window.Value)
+                        {
+                            PInvoke.ReleaseCapture();
+                        }
+
+                        return default;
+
+                    case PInvoke.WM_CAPTURECHANGED:
+                        region.CaptureLost?.Invoke();
                         return default;
                 }
             }

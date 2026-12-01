@@ -16,6 +16,7 @@ EnumDisplayMonitors
 DispatchMessage
 GetAsyncKeyState
 GetCursorPos
+GetCapture
 GetCurrentThreadId
 GetDpiForMonitor
 GetMessage
@@ -49,7 +50,9 @@ PostThreadMessage
 PostQuitMessage
 RegisterClass
 RegisterHotKey
+ReleaseCapture
 SendInput
+SetCapture
 SetWindowsHookEx
 UnhookWindowsHookEx
 RegisterWindowMessage
@@ -92,11 +95,13 @@ WM_DESTROY
 WM_KEYDOWN
 WM_APP
 WM_CONTEXTMENU
+WM_CAPTURECHANGED
 WM_HOTKEY
 WM_KEYUP
 WM_SYSKEYDOWN
 WM_SYSKEYUP
 WM_LBUTTONDOWN
+WM_LBUTTONUP
 WM_MOUSELEAVE
 WM_MOUSEMOVE
 WM_NULL

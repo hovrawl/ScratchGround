@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using Windows.Win32;
 using Windows.Win32.Graphics.Direct2D.Common;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
@@ -14,7 +15,17 @@ namespace ScratchGround;
 /// two fifths of its height, lifted off the bottom edge). Its shadow margin passes clicks through; clicks
 /// on the dock itself are captured by an invisible input window. It is not activated, so it takes no
 /// keyboard focus and cannot be closed from the keyboard except by the hotkey; the tray icon's Close
-/// command ends the program. Its content is placeholder tiles for now.
+/// command ends the program.
+///
+/// Its content is a header with one button and placeholder tiles. The button follows
+/// <see cref="ButtonModel"/>: hover and press change its appearance, the pointer is captured while it is
+/// held, and releasing over it activates it (each activation adds a dot to the header, since there is no
+/// text yet). Only the rectangle that changed is redrawn, and only when the state changes.
+///
+/// A new dot buds out of the previous one like a dividing cell (<see cref="DotStrip"/>). The dots are not
+/// their own visuals: they live in the dock's one surface, so while they move the dots' rectangle is
+/// redrawn every frame, and frames are produced only until they settle. The console reports what that
+/// cost.
 ///
 /// Win+Space is the Windows input-language switcher, and another program may own it too, so
 /// <c>RegisterHotKey</c> can fail (error 1409). The dock then logs that and falls back to a low-level
@@ -34,6 +45,20 @@ internal static class Dock
 
     // Negative: the dock rises in from below the screen edge instead of dropping in from above.
     private const float SummonTravel = -60;
+
+    private const int HotKeyAlreadyRegistered = 1409;
+
+    // Redraw a little beyond the button so anti-aliased edges are fully replaced.
+    private const int ButtonRedrawMargin = 2;
+    private const int MaxDots = 24;
+    private const float DotSize = 14;
+    private const float DotGap = 6;
+
+    // Logical units of room around the dots' slots that a per-frame redraw also covers (the overshoot,
+    // and the antialiased edges).
+    private const float DotRedrawMargin = 8;
+
+    private static double Now() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     private static readonly ShadowStyle Shadow = new(Sigma: 12, Margin: 36, Opacity: 0.5f, CornerRadius: DockCornerRadius);
     private static readonly PanelStyle Style = new(DockCornerRadius, ShadowOffsetY, Shadow);
@@ -80,12 +105,11 @@ internal static class Dock
         };
 
         Console.WriteLine($"Press {HotKeyModifiers} + {HotKeyKey} to show or hide the dock on the monitor under the cursor.");
+        Console.WriteLine("Click the button in the dock's header: each click adds a dot. Press on it and drag off before releasing to cancel.");
         Console.WriteLine("Clicks on the dock are captured; clicks on its shadow pass through. Right-click the tray icon and choose Close.");
 
         return FloatingWindows.RunLoop(() => dock.IsAnimating, dock.Tick);
     }
-
-    private const int HotKeyAlreadyRegistered = 1409;
 
     /// <summary>
     /// Registers the hotkey with <c>RegisterHotKey</c>. If the combination is already owned, falls back to a
@@ -151,35 +175,192 @@ internal static class Dock
         return result;
     }
 
-    /// <summary>Placeholder content: a grid of rounded tiles standing in for data items.</summary>
-    private static void DrawDock(GraphicsDevices devices, float width, float height)
+    /// <summary>
+    /// The dock's content and the state it is drawn from: one button (see <see cref="ButtonModel"/>), the
+    /// number of times it was activated, and placeholder tiles. Drawing reads this state, so a partial
+    /// redraw of any rectangle shows the current appearance.
+    /// </summary>
+    private sealed class DockContent(GraphicsDevices devices)
     {
-        devices.FillRoundedRectangle(
-            0,
-            0,
-            width,
-            height,
-            DockCornerRadius,
-            new D2D1_COLOR_F { r = 0.10f, g = 0.12f, b = 0.16f, a = 0.90f });
+        private readonly ButtonModel button = new();
+        private readonly DotStrip dots = new(DotSize, DotGap, (float)DockContentLayout.Padding, MaxDots);
+        private int activations;
+        private uint dpi = Placement.BaseDpi;
+        private PixelRect buttonBounds;
+        private PixelRect headerBounds;
 
-        const float padding = 24;
-        const float gap = 16;
-        const float tileWidth = 150;
-        const float tileHeight = 100;
-
-        int index = 0;
-
-        for (float y = padding; y + tileHeight <= height - padding; y += tileHeight + gap)
+        /// <summary>Sets the geometry for a dock of this width and forgets any press in progress.</summary>
+        public void Layout(int dockWidthPixels, uint dpi)
         {
-            for (float x = padding; x + tileWidth <= width - padding; x += tileWidth + gap)
+            this.dpi = dpi;
+            buttonBounds = DockContentLayout.Button(dockWidthPixels, dpi);
+            headerBounds = DockContentLayout.Header(dockWidthPixels, dpi);
+            button.Reset();
+            dots.SettleAll();
+        }
+
+        /// <summary>True while a dot is still moving, so frames are needed.</summary>
+        public bool DotsAnimating => dots.IsAnimating(Now());
+
+        /// <summary>
+        /// The rectangle covering every dot slot (and the room they overshoot into), for a per-frame redraw.
+        /// Shapes never leave it, so clearing it each frame erases the previous frame completely.
+        /// </summary>
+        public PixelRect? DotsDirtyRect()
+        {
+            if (dots.Count == 0)
             {
+                return null;
+            }
+
+            int margin = Placement.ToPhysical(DotRedrawMargin, dpi);
+            int left = Math.Max(0, Placement.ToPhysical(dots.Slot(0).Left, dpi) - margin);
+            int right = Placement.ToPhysical(dots.Slot(dots.Count - 1).Right, dpi) + margin;
+
+            return new PixelRect(left, 0, right - left, headerBounds.Height);
+        }
+
+        /// <summary>Forgets any hover or press, for example when the dock's input window goes away.</summary>
+        public void Reset()
+        {
+            button.Reset();
+        }
+
+        public int Activations => activations;
+
+        /// <summary>The rectangle to redraw for a result: the header after an activation, otherwise just the button.</summary>
+        public PixelRect? DirtyRect(ButtonResult result)
+        {
+            if (result.Activated)
+            {
+                return headerBounds;
+            }
+
+            return result.Changed ? buttonBounds.Inflate(ButtonRedrawMargin) : null;
+        }
+
+        public ButtonResult PointerMoved(int x, int y)
+        {
+            return button.PointerMoved(HitTesting.Contains(buttonBounds, x, y));
+        }
+
+        public ButtonResult PointerLeft()
+        {
+            return button.PointerLeft();
+        }
+
+        public ButtonResult ButtonDown(int x, int y)
+        {
+            return button.ButtonDown(HitTesting.Contains(buttonBounds, x, y));
+        }
+
+        public ButtonResult ButtonUp(int x, int y)
+        {
+            ButtonResult result = button.ButtonUp(HitTesting.Contains(buttonBounds, x, y));
+
+            if (result.Activated)
+            {
+                activations++;
+                dots.TryAdd(Now());
+            }
+
+            return result;
+        }
+
+        public ButtonResult CaptureLost()
+        {
+            return button.CaptureLost();
+        }
+
+        /// <summary>Draws the whole dock (width and height in logical units).</summary>
+        public void Draw(float width, float height)
+        {
+            float scale = (float)Placement.BaseDpi / dpi;
+
+            devices.FillRoundedRectangle(
+                0,
+                0,
+                width,
+                height,
+                DockCornerRadius,
+                new D2D1_COLOR_F { r = 0.10f, g = 0.12f, b = 0.16f, a = 0.90f });
+
+            DrawActivationDots();
+            DrawButton(scale);
+            DrawTiles(width, height);
+        }
+
+        /// <summary>One dot per activation, in the header's left side, in its shape at this instant.</summary>
+        private void DrawActivationDots()
+        {
+            float centerY = (float)DockContentLayout.HeaderHeight / 2;
+            var white = new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.85f };
+
+            foreach (DotRect dot in dots.Rects(Now()))
+            {
+                if (dot.Width <= 0 || dot.Height <= 0)
+                {
+                    continue;
+                }
+
+                // A capsule: fully rounded ends, so a stretched dot looks like a stretched cell.
                 devices.FillRoundedRectangle(
-                    x,
-                    y,
-                    x + tileWidth,
-                    y + tileHeight,
-                    12,
-                    TileColors[index++ % TileColors.Length]);
+                    dot.Left,
+                    centerY - dot.Height / 2,
+                    dot.Right,
+                    centerY + dot.Height / 2,
+                    Math.Min(dot.Width, dot.Height) / 2,
+                    white);
+            }
+        }
+
+        private void DrawButton(float scale)
+        {
+            float left = buttonBounds.X * scale;
+            float top = buttonBounds.Y * scale;
+            float right = buttonBounds.Right * scale;
+            float bottom = buttonBounds.Bottom * scale;
+
+            D2D1_COLOR_F fill = button.Visual switch
+            {
+                ButtonVisual.Pressed => new D2D1_COLOR_F { r = 0.16f, g = 0.42f, b = 0.78f, a = 1 },
+                ButtonVisual.Hover => new D2D1_COLOR_F { r = 0.45f, g = 0.72f, b = 1.00f, a = 1 },
+                _ => new D2D1_COLOR_F { r = 0.30f, g = 0.62f, b = 1.00f, a = 1 }
+            };
+
+            devices.FillRoundedRectangle(left, top, right, bottom, 8, fill);
+
+            // A plus sign, since there is no text yet.
+            float centerX = (left + right) / 2;
+            float centerY = (top + bottom) / 2;
+            var white = new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.95f };
+
+            devices.FillRoundedRectangle(centerX - 9, centerY - 1.5f, centerX + 9, centerY + 1.5f, 1.5f, white);
+            devices.FillRoundedRectangle(centerX - 1.5f, centerY - 9, centerX + 1.5f, centerY + 9, 1.5f, white);
+        }
+
+        /// <summary>Placeholder tiles filling the area below the header.</summary>
+        private void DrawTiles(float width, float height)
+        {
+            const float padding = 24;
+            const float gap = 16;
+            const float tileWidth = 150;
+            const float tileHeight = 100;
+
+            int index = 0;
+
+            for (float y = (float)DockContentLayout.HeaderHeight; y + tileHeight <= height - padding; y += tileHeight + gap)
+            {
+                for (float x = padding; x + tileWidth <= width - padding; x += tileWidth + gap)
+                {
+                    devices.FillRoundedRectangle(
+                        x,
+                        y,
+                        x + tileWidth,
+                        y + tileHeight,
+                        12,
+                        TileColors[index++ % TileColors.Length]);
+                }
             }
         }
     }
@@ -189,11 +370,21 @@ internal static class Dock
     {
         private readonly DockVisibilityModel model = new();
         private readonly PanelAnimator animator = new(devices, SummonTravel);
+        private readonly DockContent content = new(devices);
 
         private FloatingPanel? dock;
         private MonitorInfo summonMonitor;
 
-        public bool IsAnimating => animator.Running;
+        // Frames for the dots (they are drawn into the dock's surface, not their own visuals). One more
+        // frame is drawn after they stop, to show the settled state.
+        private bool dotsFinalFrame;
+        private long dotsLastFrame;
+        private int dotFrames;
+        private double dotLongestGapMilliseconds;
+        private double dotRedrawMilliseconds;
+        private double dotLongestRedrawMilliseconds;
+
+        public bool IsAnimating => animator.Running || (dock is not null && (dotsFinalFrame || content.DotsAnimating));
 
         public void Dispose()
         {
@@ -219,8 +410,11 @@ internal static class Dock
                         break;
 
                     case DockCommand.BeginDismiss:
-                        // A dismissing dock no longer needs to capture clicks.
+                        // A dismissing dock no longer needs to capture clicks; destroying the input window
+                        // also ends any capture, so forget the press.
                         dock?.DestroyInput();
+                        content.Reset();
+                        dotsFinalFrame = false;
                         animator.Start(PanelAnimation.Dismiss);
                         Console.WriteLine("Dock: dismiss.");
                         break;
@@ -236,13 +430,14 @@ internal static class Dock
         private void StartSummon()
         {
             BarLayout layout = DockPlacement.Bottom(summonMonitor.WorkArea, summonMonitor.Dpi, Preset);
+            content.Layout(layout.VisualInWindow.Width, summonMonitor.Dpi);
 
             dock = new FloatingPanel(
                 devices,
                 layout,
                 summonMonitor.Dpi,
                 Style,
-                (width, height) => DrawDock(devices, width, height),
+                content.Draw,
                 "ScratchGround dock");
 
             animator.PrepareSummon(dock);
@@ -251,33 +446,144 @@ internal static class Dock
             Console.WriteLine($"Dock: summon, visible dock {layout.Visual}, DPI {summonMonitor.Dpi}.");
         }
 
-        /// <summary>Produces one frame of the running animation, and finishes it when its time is up.</summary>
+        /// <summary>Redraws what a pointer event changed, if anything. Never runs per frame.</summary>
+        private void Apply(ButtonResult result)
+        {
+            PixelRect? dirty = content.DirtyRect(result);
+
+            if (dirty is PixelRect rect)
+            {
+                dock?.Redraw(rect);
+            }
+        }
+
+        private InputRegion CreateInputRegion()
+        {
+            return new InputRegion
+            {
+                PointerMoved = (x, y) => Apply(content.PointerMoved(x, y)),
+                Left = () => Apply(content.PointerLeft()),
+                ButtonDown = (x, y) =>
+                {
+                    ButtonResult result = content.ButtonDown(x, y);
+                    Apply(result);
+                    return result.CaptureWanted;
+                },
+                ButtonUp = (x, y) =>
+                {
+                    ButtonResult result = content.ButtonUp(x, y);
+
+                    if (result.Activated)
+                    {
+                        Console.WriteLine($"Dock: button activated ({content.Activations} so far).");
+                    }
+                    else
+                    {
+                        Console.WriteLine("Dock: press released without activating the button.");
+                    }
+
+                    Apply(result);
+                },
+                CaptureLost = () =>
+                {
+                    ButtonResult result = content.CaptureLost();
+
+                    if (result.Changed)
+                    {
+                        Console.WriteLine("Dock: capture lost, press cancelled.");
+                    }
+
+                    Apply(result);
+                }
+            };
+        }
+
+        /// <summary>Produces one frame: the panel animation if one is running, and the dots if they are moving.</summary>
         public void Tick()
         {
-            if (!animator.Running || dock is null)
+            if (dock is null)
             {
                 return;
             }
 
-            if (!animator.Advance(dock))
+            if (animator.Running && animator.Advance(dock))
             {
-                return;
+                FinishPanelAnimation(dock);
             }
 
+            if (dock is not null)
+            {
+                RedrawDots(dock);
+            }
+        }
+
+        private void FinishPanelAnimation(FloatingPanel finished)
+        {
             if (animator.Kind == PanelAnimation.Dismiss)
             {
-                dock.Dispose();
+                finished.Dispose();
                 dock = null;
             }
             else
             {
-                // Rest state: the dock blocks clicks.
-                dock.CreateInput(
-                    "ScratchGround dock input",
-                    clicked: () => Console.WriteLine("Dock: click captured (nothing underneath received it)."));
+                // Rest state: the dock blocks clicks and handles the pointer for its button.
+                finished.CreateInput("ScratchGround dock input", CreateInputRegion());
             }
 
             Execute(model.TransitionFinished());
+        }
+
+        /// <summary>
+        /// Redraws the dots' rectangle with their shapes at this instant. This is the cost of animating things
+        /// that are not their own visuals: a partial redraw (clear, replay the content clipped to the rectangle)
+        /// and a commit, every frame, until they settle; the console reports it.
+        /// </summary>
+        private void RedrawDots(FloatingPanel target)
+        {
+            bool moving = content.DotsAnimating;
+
+            if (!moving && !dotsFinalFrame)
+            {
+                return;
+            }
+
+            long now = Stopwatch.GetTimestamp();
+
+            if (!dotsFinalFrame)
+            {
+                // The first frame of a new run.
+                dotFrames = 0;
+                dotLongestGapMilliseconds = 0;
+                dotRedrawMilliseconds = 0;
+                dotLongestRedrawMilliseconds = 0;
+            }
+            else
+            {
+                dotLongestGapMilliseconds = Math.Max(
+                    dotLongestGapMilliseconds,
+                    Stopwatch.GetElapsedTime(dotsLastFrame, now).TotalMilliseconds);
+            }
+
+            dotsLastFrame = now;
+
+            if (content.DotsDirtyRect() is PixelRect rect)
+            {
+                long before = Stopwatch.GetTimestamp();
+                target.Redraw(rect);
+                double milliseconds = Stopwatch.GetElapsedTime(before).TotalMilliseconds;
+
+                dotFrames++;
+                dotRedrawMilliseconds += milliseconds;
+                dotLongestRedrawMilliseconds = Math.Max(dotLongestRedrawMilliseconds, milliseconds);
+            }
+
+            dotsFinalFrame = moving;
+
+            if (!moving)
+            {
+                Console.WriteLine(
+                    $"Dock: dots settled after {dotFrames} frames; redraw CPU time per frame average {dotRedrawMilliseconds / Math.Max(1, dotFrames):F2} ms, longest {dotLongestRedrawMilliseconds:F2} ms (not GPU time); longest gap between frames {dotLongestGapMilliseconds:F1} ms. Idle.");
+            }
         }
     }
 }
