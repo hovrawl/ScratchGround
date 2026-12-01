@@ -1,4 +1,7 @@
 CreateWindowEx
+D2D1CreateDevice
+D3D11CreateDevice
+DCompositionCreateDevice2
 DefWindowProc
 DestroyWindow
 DispatchMessage
@@ -8,6 +11,13 @@ GetMessage
 GetModuleHandle
 GetMonitorInfo
 GetSysColorBrush
+ID2D1DeviceContext
+IDCompositionDevice
+IDCompositionSurface
+IDCompositionTarget
+IDCompositionVisual
+IDXGIDevice
+IDXGISurface
 LoadCursor
 MonitorFromPoint
 PostQuitMessage
@@ -16,10 +26,13 @@ SetProcessDpiAwarenessContext
 ShowWindow
 TranslateMessage
 
+D3D11_SDK_VERSION
 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 HTCAPTION
 IDC_ARROW
 MONITOR_FROM_FLAGS
 WM_CLOSE
+VIRTUAL_KEY
 WM_DESTROY
+WM_KEYDOWN
 WM_NCHITTEST

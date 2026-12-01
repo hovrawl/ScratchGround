@@ -17,13 +17,19 @@ internal static unsafe class Program
     private const double TestWindowHeight = 500;
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         // Set this before creating any windows.
         if (!PInvoke.SetProcessDpiAwarenessContext(
                 DPI_AWARENESS_CONTEXT.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
         {
             throw Native.LastError("Setting DPI awareness failed.");
+        }
+
+        // `dotnet run -- composition` runs the stage 3 DirectComposition spike instead.
+        if (args.Contains("composition"))
+        {
+            return CompositionSpike.Run();
         }
 
         // Use the native pointer overload, which returns the raw module handle.

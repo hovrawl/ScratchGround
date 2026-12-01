@@ -13,13 +13,13 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | Stage | Status | Outcome |
 | --- | --- | --- |
 | 1. Native-window bootstrap | Complete | Borderless HWND and message loop |
-| 2. Window roles and placement | Next | Monitor-based placement for a test window, a status bar, and a dock; role styles; settings |
-| 3. First drawing backend | Planned | Direct2D shapes with a robust repaint lifecycle |
+| 2. Window roles and placement | In progress | Slice 1 done (test window placement). Remaining slices wait for the stage 3 presentation spike. |
+| 3. Composition presentation and first drawing | Next | DirectComposition spike (alpha, multiple visuals, animation, shadow), then a Direct2D drawing path with a robust lifecycle |
 | 4. First interactive element | Planned | Pointer input, hit-testing, and visible state changes |
 | 5. Text and a minimal drawing vocabulary | Planned | DirectWrite text and a small renderer-neutral command list |
 | 6. Layout experiment | Planned | Clay or compatible layout producing resting geometry |
 | 7. Animation and frame scheduling | Planned | Layout-independent presentation animation |
-| 8. Composition experiment | Planned | Independently composited visuals, evaluated against redraw |
+| 8. Compositor-driven animation and alternatives | Planned | Compositor-run animation vs CPU-driven, Windows.UI.Composition and backdrop blur evaluations |
 | 9. Integration and findings | Planned | End-to-end demo and documented conclusions |
 
 Treat each stage as several small changes if needed. Stages 6–8 can be reordered after discussing what the earlier experiments reveal. Each stage should end with a runnable example, a short review, and an optional user-authorized commit.
@@ -78,6 +78,7 @@ Agreed behavior:
 
 Work in small slices:
 
+0. **Visual rect vs window rect.** Because shadows extend past an element, the window must be larger than the visible shape. Keep the visual rect (what the presets describe) separate from the window rect (visual rect plus a transparent shadow margin), and let the margin pass clicks through. Settle this once the stage 3 spike shows how much margin is needed.
 1. **Placement math and the test window.** Resolve a placement for the cursor's monitor: bounds, work area, DPI, logical-to-physical conversion. Create the test window centered via that math. Unit-test the pure rect calculation.
 2. **Status bar window.** Add role styles (tool-window, no-activate, topmost) and the top-edge preset. Introduce a small native-window owner when a second window makes it necessary.
 3. **Dock window.** Add the bottom-edge `Large` preset using the same placement code.
@@ -99,18 +100,38 @@ Acceptance checks:
 
 Do not add a renderer, layout library, or AppBar registration in this stage unless separately agreed. Windows may be painted with solid colors to make placement visible. The test window closes with Alt+F4; the no-activate windows close from their tray icons.
 
-## 3. First drawing backend
+## 3. Composition presentation and first drawing — NEXT
 
-Question: What is the smallest reliable native drawing path for this window?
+Question: What is the smallest reliable path to anti-aliased, transparent, multi-surface windows, drawn with Direct2D and presented through DirectComposition?
 
-- Review and select compatible Vortice Direct2D packages with the user before installation.
-- Draw a background, rectangle, rounded rectangle, and line using Direct2D.
-- Start with an HWND render target if appropriate. Document that composition later requires a different presentation setup; do not prematurely introduce a swap chain.
-- Pair `WM_PAINT` validation with drawing, resize the target on client-size changes, and keep logical drawing size/DPI synchronized.
-- Handle minimized/zero-sized windows, render-target recreation, and native resource disposal.
-- Replace the bootstrap background-painting behavior deliberately to avoid redundant erases/flicker.
+Why this moved ahead of an HWND render target: an HWND render target presents an opaque window, so anti-aliased rounded floating windows with shadows need an alpha-capable presentation path. The retained node tree (state, z-order, hit-testing, events) is independent of this choice. Presentation affects surface granularity, damage tracking, animation ownership, and hit-testing.
 
-Acceptance: shapes repaint after cover/uncover, resize, and restore; geometry remains correctly scaled; idle behavior is not a busy loop; shutdown releases owned resources. Record how render-target loss was exercised, or mark that check unverified.
+Decisions (agreed with the user):
+
+- Use DirectComposition (plain COM) through CsWin32, not `Windows.UI.Composition`: the WinRT route needs a projection of the Windows SDK, a `DispatcherQueue`, and extra interop. Revisit in stage 8.
+- Vortice is not the first reach. It is a possible later convenience wrapper if raw COM becomes too painful. Check packages with the user before installing.
+- Do not build throwaway rounding with DWM corner preference or `SetWindowRgn`. Rounding is drawn into an alpha surface or applied as a visual clip; the spike decides.
+- Content visuals each hold one swap chain or composition surface. Several visuals per window are the intended design (for example a base and two overlays, plus separate shadow visuals).
+- Visuals change only from input (hover, click, summon, dismiss), not continuously. Frames are scheduled only while animating.
+
+Spike (code in `CompositionSpike.cs`, separate from the test window, started with `dotnet run -- composition`). Slices:
+
+- 3a. Bring-up: BGRA Direct3D 11 device, DXGI device, Direct2D device and context, DirectComposition device and window target, `WS_EX_NOREDIRECTIONBITMAP` window, one visual with a composition surface. Draw an anti-aliased rounded rectangle with transparent surroundings. Check alpha, DPI scaling, shutdown.
+- 3b. Multiple visuals: a base and two overlays with their own offset, z-order, and opacity.
+- 3c. Partial update: `BeginDraw` with an update rectangle; confirm the rest of the surface keeps its contents. Note resize and device-loss behavior.
+- 3d. Rounding: drawn rounding vs rounded visual clip; anti-aliasing quality, and whether the clip applies before or after the transform.
+- 3e. Animation driven from our own elapsed-time math: bounce (translation with overshoot), non-uniform scale squish, and translate plus scale plus fade combined. Check corner and bitmap quality under scaling, and that frames stop when the animation ends.
+- 3f. Shadow as a separate visual: Direct2D `Shadow` effect vs a pre-rendered nine-slice bitmap; compare quality and cost.
+- 3g. Input over transparent margins: `HTTRANSPARENT` and click-through.
+- 3h. Findings: record the surface type (swap chain vs composition surface), rounding method, shadow method, margin sizes, and limits, in this file.
+
+Then the first drawing path for the window roles:
+
+- Draw a background, rectangle, rounded rectangle, and line using Direct2D into the chosen surface type.
+- Resize surfaces on size changes, keep logical drawing size and DPI synchronized, and handle zero-sized windows.
+- Define device-loss recreation and native resource disposal; shutdown releases owned resources.
+
+Acceptance: the spike windows are transparent with anti-aliased shapes, multiple visuals composite correctly, animations run smoothly and go idle, and each slice's finding is recorded. Mark checks unverified where the agent could not observe them (the desktop is user-verified). Record how device loss was exercised, or mark it unverified.
 
 ## 4. First interactive element
 
@@ -160,19 +181,18 @@ Question: How do presentation transforms change without destabilizing layout or 
 
 Acceptance: the demo animates independently of layout, input follows visible geometry, interrupted animation is well-defined, and the application returns to an idle state when animations stop. Test animation/transform math separately from native rendering.
 
-## 8. Composition experiment
+## 8. Compositor-driven animation and alternatives
 
-Question: Does an application-level compositor provide useful benefits for this demo?
+Question: Does compositor-run animation, or another API, offer useful benefits over the CPU-driven approach from stages 3 and 7?
 
-- Compare DirectComposition and Windows.UI.Composition desktop interop for the current .NET/rendering stack. Choose one small experiment; record dependencies and minimum OS requirements.
-- Distinguish DWM desktop composition (already present) from an application-owned visual tree (not yet present).
-- Prototype the drawing-surface/presentation integration and required device/dispatcher lifetimes.
-- Animate a small number of independent visuals with transforms/opacity and demonstrate clipping/stacking.
-- Decide visual granularity: one surface for the entire UI cannot independently transform its internal elements through the compositor.
-- Decide how input geometry stays synchronized with compositor-driven animation. Do not assume CPU-side resting bounds match asynchronous presentation.
-- Record differences in complexity, quality, and observed behavior versus the redraw-based stage. Keep conclusions proportional to what was measured.
+- Compare DirectComposition animation curves (piecewise cubic segments sampled from our easing) with CPU-driven per-frame updates for smoothness, complexity, and thread-stall behavior.
+- Decide how input geometry stays synchronized with compositor-run animation. DirectComposition cannot report an animation's current value, so keep animation definitions as data we can also evaluate for hit-testing.
+- Evaluate `Windows.UI.Composition` (spring and expression animations, implicit animation, shadows). Check a scoped C#/WinRT projection (`CsWinRTIncludes`) and the `DispatcherQueue` and desktop interop requirements before adding it.
+- Evaluate backdrop blur (blur of what is behind the window) separately from blur of our own content. Check the Windows 11 system backdrop and its limits.
+- Evaluate a Vortice migration if the raw COM code has become costly.
+- Record differences in complexity, quality, and observed behavior. Keep conclusions proportional to what was measured.
 
-Acceptance: a small composition-backed demo works, ownership/device recovery responsibilities are documented, and there is a reasoned decision to keep, defer, or reject this path. Skia remains an optional later comparison, not an automatic extra backend.
+Acceptance: there is a reasoned decision to keep, defer, or reject each alternative, with ownership and device-recovery responsibilities documented. Skia remains an optional later comparison, not an automatic extra backend.
 
 ## 9. Integration and findings
 
@@ -190,6 +210,7 @@ Acceptance: the end-to-end demonstration meets the original visual goals to the 
 Established:
 
 - Own Win32 windowing; use CsWin32 for generated bindings, not manual extern declarations.
+- Presentation is DirectComposition via CsWin32 with an alpha-capable, multi-visual design. Vortice is a possible later wrapper. `Windows.UI.Composition` is deferred to stage 8.
 - Do not use Windows resize/maximize/snap behavior. The first window roles are a test window, a status bar, and a dock, with preset, monitor-relative placement (see stage 2).
 - No AppBar registration for now.
 - Avoid Silk.NET and conventional UI frameworks for this experiment.
@@ -199,9 +220,9 @@ Established:
 
 Not yet decided:
 
-- Exact Direct2D/DirectWrite binding packages and versions.
+- Whether the Direct2D/DirectWrite bindings come from CsWin32 alone or Vortice (CsWin32 is tried first).
 - Layout library/binding.
-- Composition API, rendering-surface bridge, and visual granularity.
+- Surface type per visual (swap chain or composition surface), rounding method, shadow method, and visual granularity (stage 3 spike).
 - Whether a second renderer is useful enough to build.
 
 Not required up front: cross-platform support, a general-purpose widget library, editable text, complete accessibility, docking, multiple windows, installers, or a packaged release. These are real responsibilities for production GUI software, not prerequisites for the first experiments.
@@ -213,6 +234,16 @@ Suggested starting prompt:
 > Read AGENTS.md, README.md, PLAN.md, and scratch.md, then inspect the current source and Git status. We are learning to build a Windows .NET GUI from scratch together. Start with the next incomplete checkpoint, propose the smallest useful slice and its acceptance checks, and explain it before implementation. Do not implement later stages or commit without asking.
 
 At each handoff, append/update a short checkpoint entry below. Only mark a stage complete after recording its acceptance results; distinguish build success from manual verification.
+
+### Handoff record: stage 3 slice 3a (user-verified, not committed)
+
+- `PLAN.md` stage 2/3/8 were rewritten for the DirectComposition direction (see stage 3 for the spike slices and decisions).
+- Added `CompositionSpike.cs`, run with `dotnet run -- composition` (`Program.cs` branches on the argument after DPI awareness is set). It creates a `WS_EX_NOREDIRECTIONBITMAP` popup window, then a D3D11 (BGRA) device, DXGI device, D2D device and context, and a DirectComposition device, window target, one visual, and one premultiplied-alpha composition surface drawn by Direct2D (a translucent rounded panel inset from the window edge, plus two pills). The window is larger than the panel to leave a transparent margin.
+- CsWin32 generated all required interfaces from `NativeMethods.txt` (no Vortice): `D3D11CreateDevice`, `D2D1CreateDevice`, `DCompositionCreateDevice2`, `ID2D1DeviceContext`, `IDCompositionDevice/Target/Visual/Surface`, `IDXGIDevice/Surface`. They are generated as classic marshalled COM interfaces (`ComImport`), so HRESULT failures throw and `Marshal.FinalReleaseComObject` is used for release. `D2D1CreateDevice` takes `D2D1_CREATION_PROPERTIES?` (pass `default` to avoid ambiguity with the pointer overload); `DCompositionCreateDevice2` returns `object` to cast.
+- The Direct2D bitmap is created with the monitor DPI, so drawing code uses logical units and the surface is physical pixels. The `BeginDraw` offset is applied as a transform, converted to logical units.
+- Exit: Escape or Alt+F4. The whole window is still `HTCAPTION` (draggable); transparent-margin hit-testing is slice 3g.
+- Validation: `dotnet build` and `dotnet test ScratchGround.Tests` (12/12) pass. The agent has not run the window. Manual check: the user ran it and confirmed from a screenshot that the surroundings are transparent, the translucent rounded panel composites over the desktop, and the rounded corners and pills are anti-aliased. Not yet confirmed: size at a non-100% DPI monitor and clean exit (Escape/Alt+F4). Observation: the 0.88-alpha panel lets the desktop show through noticeably; adjust alpha as a styling choice.
+- Next small step: slice 3b (multiple visuals), after the 3a check.
 
 ### Handoff record: stage 2 slice 1 (committed)
 
