@@ -15,6 +15,8 @@ GetSysColorBrush
 ID2D1DeviceContext
 IDCompositionDevice
 IDCompositionEffectGroup
+IDCompositionRectangleClip
+IDCompositionScaleTransform
 IDCompositionSurface
 IDCompositionTarget
 IDCompositionVisual

@@ -235,7 +235,19 @@ Suggested starting prompt:
 
 At each handoff, append/update a short checkpoint entry below. Only mark a stage complete after recording its acceptance results; distinguish build success from manual verification.
 
-### Handoff record: stage 3 slice 3c (user-verified, not committed)
+### Handoff record: stage 3 slice 3d (user-verified, committed)
+
+- Goal: compare drawn rounding with a rounded visual clip, including under non-uniform scale (squish/stretch).
+- `CompositionSpike.cs`: the blue card (overlay 1) draws its rounded corners into its surface. The orange card (overlay 2) has a plain rectangle in its surface; a container visual carries an `IDCompositionRectangleClip` with 14 logical units of corner radius, and holds the content visual. Both content visuals have an `IDCompositionScaleTransform` about their center. `Layer` now has an `Outer` visual (the container for the orange card, otherwise the content visual) that the root orders and offsets, plus `Clip`, `Scale`, and `SetScale`. When scale changes, the clip rectangle is set to the scaled bounds, so the clip's radius stays constant while the content stretches. The cards now start side by side (blue left, orange right); arrow keys still move the orange card, `Z` still swaps z-order.
+- New key `Q` cycles scale presets on both cards at once: rest, squish (1.25 x 0.55), stretch (0.75 x 1.30). `NativeMethods.txt` gained `IDCompositionRectangleClip` and `IDCompositionScaleTransform`.
+- Questions to answer by looking: (1) At rest, which corner edge is smoother (drawn vs clip)? (2) Under squish/stretch, do the blue card's drawn corners become elliptical and the text bar stretch, while the orange card's clipped corners stay circular? (3) Does either look blurry or jagged when scaled? (4) Does moving the orange card over the blue one, and `Z`, still look right with the container/clip? (5) Anything cut off or misaligned when the clip follows the scale?
+- Validation: `dotnet build` passes. The agent has not run the window. Manual check: the user ran it, sent screenshots at rest, squish, and stretch, and reported that it behaves as described.
+- Decision (user): the bar defaults to drawn rounding that stretches with the content. The rounded clip stays available per layer but is not a priority. Animation primitives are rounding-agnostic (offset, scale, opacity); for clip layers the clip bounds follow the scale (already in `Layer.SetScale`).
+- Agent's reading of the screenshots (not confirmed by the user): the clipped orange card's edges look stair-stepped (not anti-aliased) compared with the blue card's smooth drawn edges, and under squish/stretch the blue card's corners distort while the orange card's stay circular. This supports drawn rounding as the default.
+- Not tested: clip applied after vs before a transform on the *same* visual (the clip lives on a container so it is unaffected by the child's scale; the clip bounds are updated by us). Whether the clip is anti-aliased is the main thing to observe.
+- Next small step: slice 3e (animation driven from our own elapsed-time math: bounce, squish, combined).
+
+### Handoff record: stage 3 slice 3c (committed)
 
 - `CompositionSpike.cs`: `DrawSurface(layer, dirtyRect)` redraws only a rectangle of a layer's surface (a null rectangle redraws everything). `Layer` keeps its surface, pixel size, and draw callback so content can be replayed. The base panel's content depends on state (`tintIndex`, `pillHighlighted`), so a replay can differ from what the surface currently holds.
 - Partial update recipe: `BeginDraw` with the dirty RECT (physical pixels, surface coordinates) returns the texture and an offset; the Direct2D transform maps surface point p to texture point `offset + p - dirty.TopLeft`; an axis-aligned clip at the dirty rectangle prevents touching other pixels; `Clear` then replays the draw callback. Observed at 150% DPI on a 960x630 surface: the returned offset equalled the rectangle's own origin (the whole surface texture is returned), but the docs say it need not, so the translation is kept.

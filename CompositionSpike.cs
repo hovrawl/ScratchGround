@@ -19,7 +19,9 @@ namespace ScratchGround;
 /// Stage 3 spike: a transparent window presented through DirectComposition, with several
 /// visuals whose composition surfaces are drawn by Direct2D.
 /// Slice 3a: one visual. Slice 3b: a base and two overlays with their own offset, opacity
-/// and z-order. Slice 3c: redrawing only a dirty rectangle of a surface.
+/// and z-order. Slice 3c: redrawing only a dirty rectangle of a surface. Slice 3d: rounded
+/// corners drawn into a surface (blue card) vs a rounded visual clip (orange card), compared
+/// under non-uniform scale.
 /// Throwaway exploration code, started with <c>dotnet run -- composition</c>.
 /// </summary>
 internal static unsafe class CompositionSpike
@@ -39,6 +41,16 @@ internal static unsafe class CompositionSpike
 
     // Extra logical units around a pill that a partial update redraws.
     private const float DirtyMargin = 6;
+
+    private const float CardCornerRadius = 14;
+
+    // Presets the Q key cycles through for both cards: scale X, scale Y, description.
+    private static readonly (float X, float Y, string Name)[] ScalePresets =
+    [
+        (1f, 1f, "rest"),
+        (1.25f, 0.55f, "squish: wider and shorter"),
+        (0.75f, 1.30f, "stretch: narrower and taller")
+    ];
 
     // Retained native callback: keep the delegate rooted.
     private static readonly WNDPROC WindowProcedure = WndProc;
@@ -114,6 +126,7 @@ internal static unsafe class CompositionSpike
             Console.WriteLine("  H          toggle the blue pill highlight (redraws only its rectangle)");
             Console.WriteLine("  S          change the panel tint WITHOUT redrawing (makes the next partial update visible)");
             Console.WriteLine("  R          redraw the whole base surface");
+            Console.WriteLine("  Q          cycle scale presets on both cards (blue = drawn rounding, orange = rounded clip)");
             Console.WriteLine("  Escape     close");
 
             PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_SHOW);
@@ -208,7 +221,18 @@ internal static unsafe class CompositionSpike
         private int offsetX;
         private int offsetY;
 
+        /// <summary>The visual that holds the surface.</summary>
         public IDCompositionVisual Visual { get; } = visual;
+
+        /// <summary>
+        /// The visual the root orders and offsets: the content visual itself, or a container
+        /// that carries a rounded clip when rounding is done by clipping.
+        /// </summary>
+        public IDCompositionVisual Outer { get; set; } = visual;
+
+        public IDCompositionRectangleClip? Clip { get; set; }
+
+        public IDCompositionScaleTransform? Scale { get; set; }
 
         public IDCompositionSurface Surface { get; } = surface;
 
@@ -225,8 +249,33 @@ internal static unsafe class CompositionSpike
         {
             offsetX = x;
             offsetY = y;
-            Visual.SetOffsetX(x);
-            Visual.SetOffsetY(y);
+            Outer.SetOffsetX(x);
+            Outer.SetOffsetY(y);
+        }
+
+        /// <summary>
+        /// Scales the content about its center. When rounding is done by a clip on the container,
+        /// the clip rectangle follows the scaled bounds, so the corner radius stays constant.
+        /// </summary>
+        public void SetScale(float scaleX, float scaleY)
+        {
+            if (Scale is null)
+            {
+                return;
+            }
+
+            Scale.SetScaleX(scaleX);
+            Scale.SetScaleY(scaleY);
+
+            if (Clip is not null)
+            {
+                float halfWidth = WidthPixels / 2f;
+                float halfHeight = HeightPixels / 2f;
+                Clip.SetLeft(halfWidth * (1 - scaleX));
+                Clip.SetRight(halfWidth * (1 + scaleX));
+                Clip.SetTop(halfHeight * (1 - scaleY));
+                Clip.SetBottom(halfHeight * (1 + scaleY));
+            }
         }
 
         public void MoveBy(int dx, int dy)
@@ -273,6 +322,7 @@ internal static unsafe class CompositionSpike
         // State the base panel is drawn from. Changing it does not redraw by itself.
         private int tintIndex;
         private bool pillHighlighted;
+        private int scalePreset;
 
         public Scene(HWND window, int widthPixels, int heightPixels, uint dpi)
         {
@@ -328,32 +378,37 @@ internal static unsafe class CompositionSpike
                     0,
                     DrawBasePanel);
 
-                // Two overlapping cards, so the z-order is visible.
+                // Blue card: rounded corners drawn into its surface.
                 overlay1 = CreateLayer(
                     260,
                     150,
-                    80,
-                    80,
+                    50,
+                    70,
                     (width, height) => DrawCard(
                         width,
                         height,
+                        CardCornerRadius,
                         new D2D1_COLOR_F { r = 0.30f, g = 0.62f, b = 1.00f, a = 0.92f }));
 
+                // Orange card: a plain rectangle in its surface; a rounded clip on a container visual
+                // does the rounding. Move it over the blue card with the arrow keys to compare z-order.
                 overlay2 = CreateLayer(
                     260,
                     150,
-                    220,
-                    150,
+                    320,
+                    70,
                     (width, height) => DrawCard(
                         width,
                         height,
-                        new D2D1_COLOR_F { r = 1.00f, g = 0.55f, b = 0.30f, a = 0.92f }));
+                        0,
+                        new D2D1_COLOR_F { r = 1.00f, g = 0.55f, b = 0.30f, a = 0.92f }),
+                    clipRadiusLogical: CardCornerRadius);
 
                 // Sibling order is explicit: each visual is inserted above the previous one.
                 // With no reference visual, insertAbove: true means topmost.
-                root.AddVisual(basePanel.Visual, true, null);
-                root.AddVisual(overlay1.Visual, true, basePanel.Visual);
-                root.AddVisual(overlay2.Visual, true, overlay1.Visual);
+                root.AddVisual(basePanel.Outer, true, null);
+                root.AddVisual(overlay1.Outer, true, basePanel.Outer);
+                root.AddVisual(overlay2.Outer, true, overlay1.Outer);
 
                 target.SetRoot(root);
                 compositionDevice.Commit();
@@ -392,8 +447,8 @@ internal static unsafe class CompositionSpike
 
                 case VIRTUAL_KEY.VK_Z:
                     // Remove and re-insert overlay 2 on the other side of overlay 1.
-                    root.RemoveVisual(overlay2.Visual);
-                    root.AddVisual(overlay2.Visual, !overlay2IsAbove, overlay1.Visual);
+                    root.RemoveVisual(overlay2.Outer);
+                    root.AddVisual(overlay2.Outer, !overlay2IsAbove, overlay1.Outer);
                     overlay2IsAbove = !overlay2IsAbove;
                     break;
 
@@ -429,6 +484,14 @@ internal static unsafe class CompositionSpike
                     DrawSurface(basePanel, null);
                     break;
 
+                case VIRTUAL_KEY.VK_Q:
+                    scalePreset = (scalePreset + 1) % ScalePresets.Length;
+                    (float scaleX, float scaleY, string name) = ScalePresets[scalePreset];
+                    overlay1.SetScale(scaleX, scaleY);
+                    overlay2.SetScale(scaleX, scaleY);
+                    Console.WriteLine($"Scale preset: {name} ({scaleX} x {scaleY}).");
+                    break;
+
                 default:
                     return;
             }
@@ -458,7 +521,8 @@ internal static unsafe class CompositionSpike
             double logicalHeight,
             double logicalX,
             double logicalY,
-            Action<float, float> draw)
+            Action<float, float> draw,
+            float? clipRadiusLogical = null)
         {
             int widthPixels = Placement.ToPhysical(logicalWidth, dpi);
             int heightPixels = Placement.ToPhysical(logicalHeight, dpi);
@@ -485,6 +549,46 @@ internal static unsafe class CompositionSpike
 
             visual.SetContent(surface);
             visual.SetEffect(effect);
+
+            // Scale about the content's center. Created for every layer, at 1x1.
+            compositionDevice.CreateScaleTransform(out IDCompositionScaleTransform scale);
+            Own(scale);
+            scale.SetCenterX(widthPixels / 2f);
+            scale.SetCenterY(heightPixels / 2f);
+            scale.SetScaleX(1);
+            scale.SetScaleY(1);
+            visual.SetTransform(scale);
+            layer.Scale = scale;
+
+            if (clipRadiusLogical is float radiusLogical)
+            {
+                // A container visual carries the rounded clip, in the container's own (pixel)
+                // coordinates, and holds the content visual at (0, 0).
+                compositionDevice.CreateVisual(out IDCompositionVisual container);
+                Own(container);
+                container.AddVisual(visual, true, null);
+
+                compositionDevice.CreateRectangleClip(out IDCompositionRectangleClip clip);
+                Own(clip);
+
+                float radius = Placement.ToPhysical(radiusLogical, dpi);
+                clip.SetLeft(0);
+                clip.SetTop(0);
+                clip.SetRight(widthPixels);
+                clip.SetBottom(heightPixels);
+                clip.SetTopLeftRadiusX(radius);
+                clip.SetTopLeftRadiusY(radius);
+                clip.SetTopRightRadiusX(radius);
+                clip.SetTopRightRadiusY(radius);
+                clip.SetBottomLeftRadiusX(radius);
+                clip.SetBottomLeftRadiusY(radius);
+                clip.SetBottomRightRadiusX(radius);
+                clip.SetBottomRightRadiusY(radius);
+                container.SetClip(clip);
+
+                layer.Outer = container;
+                layer.Clip = clip;
+            }
 
             layer.SetOffset(
                 Placement.ToPhysical(logicalX, dpi),
@@ -667,9 +771,9 @@ internal static unsafe class CompositionSpike
                 new D2D1_COLOR_F { r = 1.00f, g = 0.55f, b = 0.30f, a = 1.00f });
         }
 
-        private void DrawCard(float width, float height, D2D1_COLOR_F color)
+        private void DrawCard(float width, float height, float cornerRadius, D2D1_COLOR_F color)
         {
-            FillRoundedRectangle(0, 0, width, height, 14, color);
+            FillRoundedRectangle(0, 0, width, height, cornerRadius, color);
             FillRoundedRectangle(16, 16, 96, 40, 12, new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.9f });
         }
 
