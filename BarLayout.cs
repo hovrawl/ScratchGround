@@ -47,4 +47,14 @@ public static class BarPlacement
 
         return new BarLayout(visual, visual.Inflate(windowMargin));
     }
+
+    /// <summary>
+    /// A thin strip along the top edge of a monitor's full bounds (not its work area). Hovering it
+    /// summons the bar.
+    /// </summary>
+    public static PixelRect TopEdgeZone(PixelRect monitorBounds, uint dpi, double thickness)
+    {
+        int height = Math.Max(1, Placement.ToPhysical(thickness, dpi));
+        return new PixelRect(monitorBounds.X, monitorBounds.Y, monitorBounds.Width, height);
+    }
 }

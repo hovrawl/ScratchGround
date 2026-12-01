@@ -11,8 +11,10 @@ DefWindowProc
 DestroyMenu
 DestroyWindow
 DwmFlush
+EnumDisplayMonitors
 DispatchMessage
 GetCursorPos
+GetCurrentThreadId
 GetDpiForMonitor
 GetMessage
 GetModuleHandle
@@ -41,6 +43,7 @@ LoadCursor
 MonitorFromPoint
 PeekMessage
 PostMessage
+PostThreadMessage
 PostQuitMessage
 RegisterClass
 RegisterWindowMessage

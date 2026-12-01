@@ -88,6 +88,37 @@ public class BarLayoutTests
         Assert.Equal(0, layout.Visual.Width);
     }
 
+    [Theory]
+    [InlineData(96u, 2)]
+    [InlineData(144u, 3)]
+    [InlineData(192u, 4)]
+    public void TopEdgeZone_IsAThinStripAcrossTheMonitorTop(uint dpi, int expectedHeight)
+    {
+        var bounds = new PixelRect(-2560, -300, 2560, 1440);
+
+        Assert.Equal(new PixelRect(-2560, -300, 2560, expectedHeight), BarPlacement.TopEdgeZone(bounds, dpi, 2));
+    }
+
+    [Fact]
+    public void TopEdgeZone_IsAlwaysAtLeastOnePixelTall()
+    {
+        Assert.Equal(1, BarPlacement.TopEdgeZone(new PixelRect(0, 0, 100, 100), 96, 0.1).Height);
+    }
+
+    [Fact]
+    public void TopEdgeZone_DoesNotOverlapTheBar()
+    {
+        var bounds = new PixelRect(0, 0, 1920, 1080);
+
+        foreach (uint dpi in new uint[] { 96, 144, 192 })
+        {
+            PixelRect zone = BarPlacement.TopEdgeZone(bounds, dpi, 2);
+            BarLayout layout = BarPlacement.Top(bounds, dpi, Preset);
+
+            Assert.True(zone.Bottom <= layout.Visual.Y, $"dpi {dpi}");
+        }
+    }
+
     [Fact]
     public void PixelRect_InflateGrowsOnEverySide()
     {

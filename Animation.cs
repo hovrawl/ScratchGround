@@ -13,6 +13,17 @@ public readonly record struct Presentation(
     float Opacity)
 {
     public static Presentation Rest { get; } = new(0, 0, 1, 1, 1);
+
+    /// <summary>Linear blend of every component: <paramref name="t"/> 0 gives <paramref name="from"/>, 1 gives <paramref name="to"/>.</summary>
+    public static Presentation Lerp(Presentation from, Presentation to, float t)
+    {
+        return new Presentation(
+            Easing.Lerp(from.OffsetX, to.OffsetX, t),
+            Easing.Lerp(from.OffsetY, to.OffsetY, t),
+            Easing.Lerp(from.ScaleX, to.ScaleX, t),
+            Easing.Lerp(from.ScaleY, to.ScaleY, t),
+            Easing.Lerp(from.Opacity, to.Opacity, t));
+    }
 }
 
 /// <summary>
@@ -90,6 +101,8 @@ public static class Transitions
 
     public const double DismissSeconds = 0.28;
 
+    public const double RecoverSeconds = 0.2;
+
     // The fade-in finishes this fraction of the way through the summon.
     private const float SummonFadeFraction = 0.3f;
 
@@ -108,6 +121,16 @@ public static class Transitions
             Easing.Lerp(0.7f, 1, settle),
             Easing.Lerp(1.35f, 1, settle),
             Easing.OutCubic(t / SummonFadeFraction));
+    }
+
+    /// <summary>
+    /// Glides from <paramref name="from"/> (typically where an interrupted dismissal had reached) back to
+    /// rest, so an interruption never jumps.
+    /// </summary>
+    public static Presentation Recover(Presentation from, double seconds)
+    {
+        float t = Easing.Clamp01((float)(seconds / RecoverSeconds));
+        return Presentation.Lerp(from, Presentation.Rest, Easing.OutCubic(t));
     }
 
     /// <summary>

@@ -167,6 +167,56 @@ public class AnimationTests
     }
 
     [Fact]
+    public void Recover_StartsWhereTheInterruptedDismissalWas()
+    {
+        Presentation midDismiss = Transitions.Dismiss(Transitions.DismissSeconds / 2, 90);
+
+        Assert.Equal(midDismiss, Transitions.Recover(midDismiss, 0));
+    }
+
+    [Theory]
+    [InlineData(Transitions.RecoverSeconds)]
+    [InlineData(Transitions.RecoverSeconds + 5)]
+    public void Recover_EndsAtRest(double seconds)
+    {
+        Presentation midDismiss = Transitions.Dismiss(Transitions.DismissSeconds / 2, 90);
+
+        Presentation end = Transitions.Recover(midDismiss, seconds);
+
+        Assert.Equal(Presentation.Rest.OffsetY, end.OffsetY, Tolerance);
+        Assert.Equal(Presentation.Rest.ScaleX, end.ScaleX, Tolerance);
+        Assert.Equal(Presentation.Rest.ScaleY, end.ScaleY, Tolerance);
+        Assert.Equal(Presentation.Rest.Opacity, end.Opacity, Tolerance);
+    }
+
+    [Fact]
+    public void Recover_MovesMonotonicallyTowardRestWithoutOvershoot()
+    {
+        Presentation midDismiss = Transitions.Dismiss(Transitions.DismissSeconds * 0.8, 90);
+        float previousOpacity = midDismiss.Opacity;
+
+        for (int i = 0; i <= 50; i++)
+        {
+            Presentation p = Transitions.Recover(midDismiss, i / 50.0 * Transitions.RecoverSeconds);
+
+            Assert.InRange(p.Opacity, previousOpacity - Tolerance, 1f);
+            Assert.InRange(p.ScaleY, midDismiss.ScaleY - Tolerance, 1f + Tolerance);
+            previousOpacity = p.Opacity;
+        }
+    }
+
+    [Fact]
+    public void Lerp_BlendsEveryComponent()
+    {
+        var from = new Presentation(0, -10, 1, 2, 0);
+        var to = new Presentation(10, 10, 3, 4, 1);
+
+        Assert.Equal(new Presentation(5, 0, 2, 3, 0.5f), Presentation.Lerp(from, to, 0.5f));
+        Assert.Equal(from, Presentation.Lerp(from, to, 0));
+        Assert.Equal(to, Presentation.Lerp(from, to, 1));
+    }
+
+    [Fact]
     public void Transitions_NegativeElapsedTimeBehavesLikeTheStart()
     {
         Assert.Equal(Transitions.Summon(0, 90), Transitions.Summon(-1, 90));

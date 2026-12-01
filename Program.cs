@@ -35,7 +35,7 @@ internal static unsafe class Program
         // `dotnet run -- statusbar` runs the status bar test window.
         if (args.Contains("statusbar"))
         {
-            return StatusBar.Run(clickThrough: !args.Contains("plain"));
+            return StatusBar.Run();
         }
 
         // Use the native pointer overload, which returns the raw module handle.

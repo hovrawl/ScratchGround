@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -10,18 +11,19 @@ using Windows.Win32.UI.WindowsAndMessaging;
 namespace ScratchGround;
 
 /// <summary>
-/// The status bar test window, started with <c>dotnet run -- statusbar</c>: a floating bar along the
-/// top of the monitor under the cursor.
+/// The status bar test window, started with <c>dotnet run -- statusbar</c>. The bar is hidden until the
+/// cursor touches the top edge of a monitor, appears there with a summon animation, and is dismissed
+/// after the cursor has been away from it for a moment.
 /// </summary>
 /// <remarks>
-/// It is two windows. The visual window is fully click-through (so its shadow margin passes clicks to
-/// the apps beneath it) and shows the composition visuals. A separate invisible, non-activating input
-/// window is shaped to the bar, so clicks on the bar are captured and never reach the app underneath,
-/// and hover can be reported, without any polling.
+/// Each monitor has a thin invisible "hot zone" window along its top edge. When the cursor enters one
+/// the bar is created on that monitor. The bar is two windows: a click-through visual window (so its
+/// shadow margin passes clicks through) and an invisible, non-activating input window shaped to the bar
+/// (so clicks on the bar are captured and hover is reported). Everything is driven by window messages;
+/// there is no polling, and frames are produced only while an animation is running.
 ///
 /// Closing: the tray icon's Close command, or Ctrl+C in the terminal. Not handled yet: DPI or display
-/// changes, the taskbar/Alt+Tab setting, hover-summon, and device loss. The placement is computed once
-/// at startup.
+/// changes (monitors are read once at startup), the taskbar/Alt+Tab setting, and device loss.
 /// </remarks>
 internal static unsafe class StatusBar
 {
@@ -31,6 +33,10 @@ internal static unsafe class StatusBar
     // Logical units. The window is the bar plus the shadow's margin and its downward offset.
     private const float BarCornerRadius = 12;
     private const float ShadowOffsetY = 3;
+    private const double HotZoneThickness = 2;
+    private const float SummonTravel = 50;
+    private const uint DismissDelayMilliseconds = 500;
+
     private static readonly ShadowStyle Shadow = new(Sigma: 6, Margin: 18, Opacity: 0.45f, CornerRadius: BarCornerRadius);
 
     private static readonly BarPreset Preset = new(
@@ -42,55 +48,77 @@ internal static unsafe class StatusBar
     // Retained native callbacks: keep the delegates rooted.
     private static readonly WNDPROC VisualProcedure = VisualWndProc;
     private static readonly WNDPROC InputProcedure = InputWndProc;
+    private static readonly TIMERPROC DismissTimerProcedure = DismissTimerCallback;
     private static bool classesRegistered;
 
-    // A failure in a window procedure is captured here and rethrown after the loop, because managed
+    // A failure in a native callback is captured here and rethrown after the loop, because managed
     // exceptions must not escape a native callback.
     private static Exception? callbackFailure;
 
-    // Single instance for now; a second bar (the dock) will need a handle-to-window lookup.
-    private static BarWindow? current;
-    private static bool hoverTracking;
+    private static BarController? controller;
+    private static readonly Dictionary<nint, InputRegion> Regions = [];
 
-    /// <param name="clickThrough">
-    /// False (<c>dotnet run -- statusbar plain</c>) skips the layered, click-through styling. Only for
-    /// diagnosing a window that does not appear: the visual window then captures clicks on its whole
-    /// rectangle, including the shadow margin.
-    /// </param>
-    public static int Run(bool clickThrough = true)
+    public static int Run()
     {
-        MonitorInfo monitor = Monitors.FromCursor();
-        BarLayout layout = BarPlacement.Top(monitor.WorkArea, monitor.Dpi, Preset);
-
         using var devices = new GraphicsDevices();
-        using var bar = new BarWindow(devices, layout, monitor.Dpi);
-        current = bar;
+        using var bars = new BarController(devices);
+        controller = bars;
 
-        // A non-activating window cannot take Escape or Alt+F4, so the tray icon's Close command is the
-        // way to close it. It is removed from the tray when disposed, before the bar.
-        using var tray = new TrayIcon("ScratchGround status bar", bar.RequestClose);
+        // Declared last so it is disposed first, removing the icon before the bar goes away.
+        using var tray = new TrayIcon("ScratchGround status bar", () => PInvoke.PostQuitMessage(0));
 
-        // Ctrl+C in the terminal also asks the window to close cleanly. The handler runs on another
-        // thread; posting a message is thread-safe.
+        // Ctrl+C ends the message loop. The handler runs on another thread; posting WM_QUIT to the UI
+        // thread is thread-safe.
+        uint uiThread = PInvoke.GetCurrentThreadId();
         Console.CancelKeyPress += (_, e) =>
         {
             e.Cancel = true;
-            bar.RequestClose();
+            PInvoke.PostThreadMessage(uiThread, PInvoke.WM_QUIT, default, default);
         };
 
-        Console.WriteLine($"Status bar: monitor work area {monitor.WorkArea}, DPI {monitor.Dpi}.");
-        Console.WriteLine($"  visible bar {layout.Visual}");
-        Console.WriteLine($"  window      {layout.Window}");
-        Console.WriteLine("Clicks on the bar are captured; clicks on the shadow margin pass through.");
-        Console.WriteLine("Right-click the tray icon and choose Close, or press Ctrl+C in the terminal, to close it.");
-
-        bar.Show(clickThrough);
-        bar.PrintState();
+        Console.WriteLine("Move the cursor to the top edge of a monitor to summon the status bar.");
+        Console.WriteLine("It is dismissed half a second after the cursor leaves it. Clicks on the bar are captured;");
+        Console.WriteLine("clicks on its shadow pass through. Right-click the tray icon and choose Close, or press Ctrl+C.");
 
         MSG message = default;
+        bool quit = false;
 
-        while (true)
+        while (!quit)
         {
+            if (bars.IsAnimating)
+            {
+                // Frame mode: drain pending messages without blocking, draw one frame, then wait for the
+                // next display refresh. This is not a busy loop: DwmFlush blocks until DWM has composed,
+                // and the loop returns to GetMessage when the animation ends.
+                while (PInvoke.PeekMessage(&message, default, 0, 0, PEEK_MESSAGE_REMOVE_TYPE.PM_REMOVE))
+                {
+                    if (message.message == PInvoke.WM_QUIT)
+                    {
+                        quit = true;
+                        break;
+                    }
+
+                    PInvoke.TranslateMessage(in message);
+                    PInvoke.DispatchMessage(in message);
+                }
+
+                if (quit)
+                {
+                    break;
+                }
+
+                bars.Tick();
+
+                // If DWM composition is unavailable DwmFlush fails immediately; sleep instead of spinning.
+                if (PInvoke.DwmFlush().Failed)
+                {
+                    Thread.Sleep(8);
+                }
+
+                continue;
+            }
+
+            // Idle: block until a message arrives. No frames are produced.
             int result = PInvoke.GetMessage(&message, default, 0, 0).Value;
 
             if (result == -1)
@@ -107,7 +135,7 @@ internal static unsafe class StatusBar
             PInvoke.DispatchMessage(in message);
         }
 
-        current = null;
+        controller = null;
 
         if (callbackFailure is not null)
         {
@@ -119,18 +147,50 @@ internal static unsafe class StatusBar
 
     private static LRESULT VisualWndProc(HWND window, uint message, WPARAM wParam, LPARAM lParam)
     {
+        return PInvoke.DefWindowProc(window, message, wParam, lParam);
+    }
+
+    /// <summary>
+    /// The window procedure of every invisible input window (hot zones and the bar's input window): it
+    /// captures input over its region and reports hover entering and leaving.
+    /// </summary>
+    private static LRESULT InputWndProc(HWND window, uint message, WPARAM wParam, LPARAM lParam)
+    {
         try
         {
-            switch (message)
+            if (Regions.TryGetValue((nint)window.Value, out InputRegion? region))
             {
-                case PInvoke.WM_CLOSE:
-                    PInvoke.DestroyWindow(window);
-                    return default;
+                switch (message)
+                {
+                    case PInvoke.WM_NCHITTEST:
+                        return new LRESULT((nint)PInvoke.HTCLIENT);
 
-                case PInvoke.WM_DESTROY:
-                    current?.OnVisualDestroyed();
-                    PInvoke.PostQuitMessage(0);
-                    return default;
+                    case PInvoke.WM_MOUSEMOVE:
+                        if (!region.Tracking)
+                        {
+                            // Ask Windows to send WM_MOUSELEAVE when the cursor leaves this window.
+                            var track = new TRACKMOUSEEVENT
+                            {
+                                cbSize = (uint)sizeof(TRACKMOUSEEVENT),
+                                dwFlags = TRACKMOUSEEVENT_FLAGS.TME_LEAVE,
+                                hwndTrack = window
+                            };
+                            PInvoke.TrackMouseEvent(ref track);
+                            region.Tracking = true;
+                            region.Entered?.Invoke();
+                        }
+
+                        return default;
+
+                    case PInvoke.WM_MOUSELEAVE:
+                        region.Tracking = false;
+                        region.Left?.Invoke();
+                        return default;
+
+                    case PInvoke.WM_LBUTTONDOWN:
+                        region.Clicked?.Invoke();
+                        return default;
+                }
             }
         }
         catch (Exception exception)
@@ -143,51 +203,17 @@ internal static unsafe class StatusBar
         return PInvoke.DefWindowProc(window, message, wParam, lParam);
     }
 
-    /// <summary>The invisible input window: captures input over the bar and reports hover.</summary>
-    private static LRESULT InputWndProc(HWND window, uint message, WPARAM wParam, LPARAM lParam)
+    private static void DismissTimerCallback(HWND window, uint message, nuint timerId, uint time)
     {
         try
         {
-            switch (message)
-            {
-                case PInvoke.WM_NCHITTEST:
-                    return new LRESULT((nint)PInvoke.HTCLIENT);
-
-                case PInvoke.WM_MOUSEMOVE:
-                    if (!hoverTracking)
-                    {
-                        // Ask Windows to send WM_MOUSELEAVE when the cursor leaves this window.
-                        var track = new TRACKMOUSEEVENT
-                        {
-                            cbSize = (uint)sizeof(TRACKMOUSEEVENT),
-                            dwFlags = TRACKMOUSEEVENT_FLAGS.TME_LEAVE,
-                            hwndTrack = window
-                        };
-                        PInvoke.TrackMouseEvent(ref track);
-                        hoverTracking = true;
-                        Console.WriteLine("Status bar: hover entered.");
-                    }
-
-                    return default;
-
-                case PInvoke.WM_MOUSELEAVE:
-                    hoverTracking = false;
-                    Console.WriteLine("Status bar: hover left.");
-                    return default;
-
-                case PInvoke.WM_LBUTTONDOWN:
-                    Console.WriteLine("Status bar: click captured (nothing underneath received it).");
-                    return default;
-            }
+            controller?.OnDismissTimer();
         }
         catch (Exception exception)
         {
             callbackFailure ??= exception;
             PInvoke.PostQuitMessage(1);
-            return default;
         }
-
-        return PInvoke.DefWindowProc(window, message, wParam, lParam);
     }
 
     private static void RegisterClasses(HMODULE instance)
@@ -205,7 +231,7 @@ internal static unsafe class StatusBar
         {
             fixed (char* className = name)
             {
-                // No background brush: neither window has GDI-drawn content.
+                // No background brush: none of these windows has GDI-drawn content.
                 var windowClass = new WNDCLASSW
                 {
                     lpfnWndProc = procedure,
@@ -222,36 +248,138 @@ internal static unsafe class StatusBar
         }
     }
 
-    /// <summary>The two windows and the composition visuals of one bar.</summary>
-    private sealed class BarWindow : IDisposable
+    /// <summary>What an invisible input window reports. Tracking is true while the cursor is over it.</summary>
+    private sealed class InputRegion
+    {
+        public Action? Entered { get; init; }
+
+        public Action? Left { get; init; }
+
+        public Action? Clicked { get; init; }
+
+        public bool Tracking { get; set; }
+    }
+
+    /// <summary>
+    /// An invisible, non-activating, topmost window with no composition target, so it draws nothing but
+    /// receives input. Optionally limited to a rounded rectangle.
+    /// </summary>
+    private static HWND CreateInputWindow(HMODULE instance, string title, PixelRect rect, InputRegion region, int cornerDiameter)
+    {
+        fixed (char* className = InputClassName)
+        fixed (char* titleText = title)
+        {
+            HWND window = PInvoke.CreateWindowEx(
+                WINDOW_EX_STYLE.WS_EX_NOREDIRECTIONBITMAP
+                | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
+                | WINDOW_EX_STYLE.WS_EX_NOACTIVATE
+                | WINDOW_EX_STYLE.WS_EX_TOPMOST,
+                className,
+                titleText,
+                WINDOW_STYLE.WS_POPUP,
+                rect.X,
+                rect.Y,
+                rect.Width,
+                rect.Height,
+                default,
+                default,
+                instance,
+                null);
+
+            if (window.IsNull)
+            {
+                throw Native.LastError($"Creating the {title} window failed.");
+            }
+
+            if (cornerDiameter > 0)
+            {
+                HRGN shape = PInvoke.CreateRoundRectRgn(0, 0, rect.Width + 1, rect.Height + 1, cornerDiameter, cornerDiameter);
+
+                // On success the window owns the region; on failure we must delete it.
+                if (PInvoke.SetWindowRgn(window, shape, true) == 0)
+                {
+                    PInvoke.DeleteObject(new HGDIOBJ(shape.Value));
+                    PInvoke.DestroyWindow(window);
+                    throw Native.LastError($"Setting the {title} region failed.");
+                }
+            }
+
+            Regions[(nint)window.Value] = region;
+            PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+            return window;
+        }
+    }
+
+    private static void DestroyInputWindow(ref HWND window)
+    {
+        if (!window.IsNull)
+        {
+            Regions.Remove((nint)window.Value);
+            PInvoke.DestroyWindow(window);
+            window = default;
+        }
+    }
+
+    /// <summary>
+    /// Owns the hot zones and the (at most one) bar, applies the commands from
+    /// <see cref="BarVisibilityModel"/>, and runs the summon and dismiss animations.
+    /// </summary>
+    private sealed class BarController : IDisposable
     {
         private readonly GraphicsDevices devices;
-        private readonly BarLayout layout;
-        private readonly uint dpi;
-        private readonly ComOwner owner = new();
+        private readonly BarVisibilityModel model = new();
+        private readonly IReadOnlyList<MonitorInfo> monitors;
+        private readonly HMODULE instance;
+        private readonly HWND[] hotZones;
 
-        private HWND visualWindow;
-        private HWND inputWindow;
+        private BarWindow? bar;
+        private nuint dismissTimer;
 
-        public BarWindow(GraphicsDevices devices, BarLayout layout, uint dpi)
+        private enum Animation
+        {
+            Summon,
+            Dismiss,
+            Recover
+        }
+
+        private bool animating;
+        private Animation animation;
+        private long animationStart;
+
+        // The last frame shown, so an interrupted dismissal can glide back from exactly where it was.
+        private Presentation lastPresentation = Presentation.Rest;
+        private Presentation recoverFrom = Presentation.Rest;
+
+        public BarController(GraphicsDevices devices)
         {
             this.devices = devices;
-            this.layout = layout;
-            this.dpi = dpi;
+            instance = PInvoke.GetModuleHandle((PCWSTR)null);
+
+            if (instance.IsNull)
+            {
+                throw Native.LastError("Getting the module handle failed.");
+            }
+
+            RegisterClasses(instance);
+            monitors = Monitors.All();
+            hotZones = new HWND[monitors.Count];
 
             try
             {
-                HMODULE instance = PInvoke.GetModuleHandle((PCWSTR)null);
-
-                if (instance.IsNull)
+                for (int i = 0; i < monitors.Count; i++)
                 {
-                    throw Native.LastError("Getting the module handle failed.");
-                }
+                    int monitor = i;
+                    PixelRect zone = BarPlacement.TopEdgeZone(monitors[i].Bounds, monitors[i].Dpi, HotZoneThickness);
 
-                RegisterClasses(instance);
-                visualWindow = CreateVisualWindow(instance);
-                BuildVisuals();
-                inputWindow = CreateInputWindow(instance);
+                    var region = new InputRegion
+                    {
+                        Entered = () => Execute(model.HotZoneEntered(monitor)),
+                        Left = () => Execute(model.HotZoneLeft(monitor))
+                    };
+
+                    hotZones[i] = CreateInputWindow(instance, $"ScratchGround hot zone {i}", zone, region, 0);
+                    Console.WriteLine($"Monitor {i}: bounds {monitors[i].Bounds}, DPI {monitors[i].Dpi}, hot zone {zone}.");
+                }
             }
             catch
             {
@@ -260,30 +388,295 @@ internal static unsafe class StatusBar
             }
         }
 
-        public void Show(bool clickThrough)
-        {
-            PInvoke.ShowWindow(visualWindow, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
-            PInvoke.ShowWindow(inputWindow, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+        public bool IsAnimating => animating;
 
-            // The layered, click-through styles are applied after the window is shown and has its
-            // composition tree, the order the spike proved, not at creation.
-            if (clickThrough)
+        public void Dispose()
+        {
+            CancelTimer();
+            bar?.Dispose();
+            bar = null;
+
+            for (int i = 0; i < hotZones.Length; i++)
             {
-                MakeClickThrough();
+                DestroyInputWindow(ref hotZones[i]);
             }
         }
 
-        /// <summary>Prints whether each window is visible and where Windows actually put it.</summary>
-        public void PrintState()
+        public void OnDismissTimer()
         {
-            Console.WriteLine($"  visual window: visible={(bool)PInvoke.IsWindowVisible(visualWindow)}, rect {RectOf(visualWindow)}");
-            Console.WriteLine($"  input window:  visible={(bool)PInvoke.IsWindowVisible(inputWindow)}, rect {RectOf(inputWindow)}");
+            // The timer is one-shot: stop it before acting.
+            CancelTimer();
+            Execute(model.DismissTimerElapsed());
         }
 
-        private static PixelRect RectOf(HWND window)
+        private void Execute(IReadOnlyList<BarCommand> commands)
         {
-            PInvoke.GetWindowRect(window, out RECT rect);
-            return new PixelRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+            foreach (BarCommand command in commands)
+            {
+                switch (command.Kind)
+                {
+                    case BarCommandKind.Summon:
+                        StartSummon(command.Monitor);
+                        break;
+
+                    case BarCommandKind.BeginDismiss:
+                        StartDismiss();
+                        break;
+
+                    case BarCommandKind.Recover:
+                        StartRecover();
+                        break;
+
+                    case BarCommandKind.DiscardBar:
+                        DiscardBar();
+                        break;
+
+                    case BarCommandKind.ArmDismissTimer:
+                        CancelTimer();
+                        dismissTimer = PInvoke.SetTimer(default, 0, DismissDelayMilliseconds, DismissTimerProcedure);
+                        break;
+
+                    case BarCommandKind.CancelDismissTimer:
+                        CancelTimer();
+                        break;
+                }
+            }
+        }
+
+        private void CancelTimer()
+        {
+            if (dismissTimer != 0)
+            {
+                PInvoke.KillTimer(default, dismissTimer);
+                dismissTimer = 0;
+            }
+        }
+
+        private void StartSummon(int monitorIndex)
+        {
+            MonitorInfo monitor = monitors[monitorIndex];
+            BarLayout layout = BarPlacement.Top(monitor.WorkArea, monitor.Dpi, Preset);
+
+            bar = new BarWindow(devices, layout, monitor.Dpi);
+
+            // Apply the first frame (invisible) and commit it before showing: property changes only take
+            // effect on Commit, and the tree was last committed at rest, so without this the bar would be
+            // visible at rest until the first animation tick.
+            lastPresentation = Transitions.Summon(0, SummonTravel);
+            bar.SetPresentation(lastPresentation);
+            devices.Composition.Commit();
+            bar.Show();
+
+            animation = Animation.Summon;
+            animating = true;
+            animationStart = Stopwatch.GetTimestamp();
+            Console.WriteLine($"Summon on monitor {monitorIndex}: visible bar {layout.Visual}.");
+        }
+
+        private void StartDismiss()
+        {
+            // The cursor is not over the bar when it is dismissed, so its input window is not needed.
+            bar?.DestroyInput();
+
+            animation = Animation.Dismiss;
+            animating = true;
+            animationStart = Stopwatch.GetTimestamp();
+            Console.WriteLine("Dismiss.");
+        }
+
+        /// <summary>A dismissal was interrupted on the same monitor: glide back to rest from the last frame shown.</summary>
+        private void StartRecover()
+        {
+            recoverFrom = lastPresentation;
+            animation = Animation.Recover;
+            animating = true;
+            animationStart = Stopwatch.GetTimestamp();
+            Console.WriteLine("Dismissal interrupted: recovering.");
+        }
+
+        /// <summary>A dismissal was interrupted on another monitor: remove the bar at once.</summary>
+        private void DiscardBar()
+        {
+            animating = false;
+            bar?.Dispose();
+            bar = null;
+            Console.WriteLine("Dismissal interrupted on another monitor: bar discarded.");
+        }
+
+        /// <summary>Produces one frame of the running animation from elapsed time, then commits it.</summary>
+        public void Tick()
+        {
+            if (!animating || bar is null)
+            {
+                return;
+            }
+
+            double elapsed = Stopwatch.GetElapsedTime(animationStart).TotalSeconds;
+
+            lastPresentation = animation switch
+            {
+                Animation.Summon => Transitions.Summon(elapsed, SummonTravel),
+                Animation.Dismiss => Transitions.Dismiss(elapsed, SummonTravel),
+                _ => Transitions.Recover(recoverFrom, elapsed)
+            };
+            bar.SetPresentation(lastPresentation);
+            devices.Composition.Commit();
+
+            double duration = animation switch
+            {
+                Animation.Summon => Transitions.SummonSeconds,
+                Animation.Dismiss => Transitions.DismissSeconds,
+                _ => Transitions.RecoverSeconds
+            };
+
+            if (elapsed < duration)
+            {
+                return;
+            }
+
+            animating = false;
+
+            if (animation != Animation.Dismiss)
+            {
+                // Rest state: the bar blocks clicks and reports hover from now on.
+                bar.CreateInput(
+                    () => Execute(model.BarEntered()),
+                    () => Execute(model.BarLeft()),
+                    () => Console.WriteLine("Status bar: click captured (nothing underneath received it)."));
+            }
+            else
+            {
+                bar.Dispose();
+                bar = null;
+            }
+
+            Execute(model.TransitionFinished());
+        }
+    }
+
+    /// <summary>The visual window, its composition visuals, and (at rest) its input window for one bar.</summary>
+    private sealed class BarWindow : IDisposable
+    {
+        private readonly GraphicsDevices devices;
+        private readonly BarLayout layout;
+        private readonly uint dpi;
+        private readonly HMODULE instance;
+        private readonly ComOwner owner = new();
+
+        private HWND visualWindow;
+        private HWND inputWindow;
+
+        private IDCompositionVisual? group;
+        private IDCompositionScaleTransform? scale;
+        private IDCompositionEffectGroup? barEffect;
+        private IDCompositionEffectGroup? shadowEffect;
+
+        public BarWindow(GraphicsDevices devices, BarLayout layout, uint dpi)
+        {
+            this.devices = devices;
+            this.layout = layout;
+            this.dpi = dpi;
+            instance = PInvoke.GetModuleHandle((PCWSTR)null);
+
+            try
+            {
+                visualWindow = CreateVisualWindow();
+                BuildVisuals();
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Shows the window, then makes it layered and click-through: the order the composition spike
+        /// proved (a window created layered and transparent did not appear).
+        /// </summary>
+        public void Show()
+        {
+            PInvoke.ShowWindow(visualWindow, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+            MakeClickThrough();
+        }
+
+        public void CreateInput(Action entered, Action left, Action clicked)
+        {
+            var region = new InputRegion { Entered = entered, Left = left, Clicked = clicked };
+
+            // The ellipse size of a rounded region is a diameter, so twice the corner radius.
+            int diameter = 2 * Placement.ToPhysical(BarCornerRadius, dpi);
+            inputWindow = CreateInputWindow(instance, "ScratchGround status bar input", layout.Visual, region, diameter);
+        }
+
+        public void DestroyInput()
+        {
+            DestroyInputWindow(ref inputWindow);
+        }
+
+        /// <summary>
+        /// Applies a summon or dismiss frame: offset and scale (about the bar's center) on the group that
+        /// holds the bar and its shadow, and opacity on each of them.
+        /// </summary>
+        public void SetPresentation(Presentation presentation)
+        {
+            float pixelsPerLogical = (float)dpi / Placement.BaseDpi;
+
+            group!.SetOffsetX(presentation.OffsetX * pixelsPerLogical);
+            group.SetOffsetY(presentation.OffsetY * pixelsPerLogical);
+            scale!.SetScaleX(presentation.ScaleX);
+            scale.SetScaleY(presentation.ScaleY);
+            barEffect!.SetOpacity(presentation.Opacity);
+            shadowEffect!.SetOpacity(presentation.Opacity);
+        }
+
+        public void Dispose()
+        {
+            DestroyInput();
+
+            if (!visualWindow.IsNull)
+            {
+                PInvoke.DestroyWindow(visualWindow);
+                visualWindow = default;
+            }
+
+            owner.Dispose();
+        }
+
+        /// <summary>
+        /// The window that shows the bar and its shadow: composition-only (no redirection bitmap), hidden
+        /// from the taskbar and Alt+Tab, never activated, and always on top. It is made layered and
+        /// click-through after it is shown (see <see cref="MakeClickThrough"/>).
+        /// </summary>
+        private HWND CreateVisualWindow()
+        {
+            fixed (char* className = VisualClassName)
+            fixed (char* title = "ScratchGround status bar")
+            {
+                HWND window = PInvoke.CreateWindowEx(
+                    WINDOW_EX_STYLE.WS_EX_NOREDIRECTIONBITMAP
+                    | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
+                    | WINDOW_EX_STYLE.WS_EX_NOACTIVATE
+                    | WINDOW_EX_STYLE.WS_EX_TOPMOST,
+                    className,
+                    title,
+                    WINDOW_STYLE.WS_POPUP,
+                    layout.Window.X,
+                    layout.Window.Y,
+                    layout.Window.Width,
+                    layout.Window.Height,
+                    default,
+                    default,
+                    instance,
+                    null);
+
+                if (window.IsNull)
+                {
+                    throw Native.LastError("Creating the status bar window failed.");
+                }
+
+                return window;
+            }
         }
 
         /// <summary>
@@ -318,131 +711,10 @@ internal static unsafe class StatusBar
                 | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
         }
 
-        /// <summary>Asks the window to close. Safe to call from any thread.</summary>
-        public void RequestClose()
-        {
-            PInvoke.PostMessage(visualWindow, PInvoke.WM_CLOSE, default, default);
-        }
-
-        /// <summary>The visual window is gone; the input window goes with it.</summary>
-        public void OnVisualDestroyed()
-        {
-            visualWindow = default;
-
-            if (!inputWindow.IsNull)
-            {
-                PInvoke.DestroyWindow(inputWindow);
-                inputWindow = default;
-            }
-
-            hoverTracking = false;
-        }
-
-        public void Dispose()
-        {
-            if (!inputWindow.IsNull)
-            {
-                PInvoke.DestroyWindow(inputWindow);
-                inputWindow = default;
-            }
-
-            if (!visualWindow.IsNull)
-            {
-                PInvoke.DestroyWindow(visualWindow);
-                visualWindow = default;
-            }
-
-            owner.Dispose();
-        }
-
         /// <summary>
-        /// The window that shows the bar and its shadow: composition-only (no redirection bitmap), hidden
-        /// from the taskbar and Alt+Tab, never activated, and always on top. It is made layered and
-        /// click-through after it is shown (see <see cref="MakeClickThrough"/>).
-        /// </summary>
-        private HWND CreateVisualWindow(HMODULE instance)
-        {
-            fixed (char* className = VisualClassName)
-            fixed (char* title = "ScratchGround status bar")
-            {
-                HWND window = PInvoke.CreateWindowEx(
-                    WINDOW_EX_STYLE.WS_EX_NOREDIRECTIONBITMAP
-                    | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
-                    | WINDOW_EX_STYLE.WS_EX_NOACTIVATE
-                    | WINDOW_EX_STYLE.WS_EX_TOPMOST,
-                    className,
-                    title,
-                    WINDOW_STYLE.WS_POPUP,
-                    layout.Window.X,
-                    layout.Window.Y,
-                    layout.Window.Width,
-                    layout.Window.Height,
-                    default,
-                    default,
-                    instance,
-                    null);
-
-                if (window.IsNull)
-                {
-                    throw Native.LastError("Creating the status bar window failed.");
-                }
-
-                return window;
-            }
-        }
-
-        /// <summary>
-        /// The invisible window that owns input for the bar: exactly the bar's rectangle, limited to its
-        /// rounded shape, with no composition target so it draws nothing, and never activating.
-        /// </summary>
-        private HWND CreateInputWindow(HMODULE instance)
-        {
-            PixelRect rect = layout.Visual;
-
-            fixed (char* className = InputClassName)
-            fixed (char* title = "ScratchGround status bar input")
-            {
-                HWND window = PInvoke.CreateWindowEx(
-                    WINDOW_EX_STYLE.WS_EX_NOREDIRECTIONBITMAP
-                    | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
-                    | WINDOW_EX_STYLE.WS_EX_NOACTIVATE
-                    | WINDOW_EX_STYLE.WS_EX_TOPMOST,
-                    className,
-                    title,
-                    WINDOW_STYLE.WS_POPUP,
-                    rect.X,
-                    rect.Y,
-                    rect.Width,
-                    rect.Height,
-                    default,
-                    default,
-                    instance,
-                    null);
-
-                if (window.IsNull)
-                {
-                    throw Native.LastError("Creating the status bar input window failed.");
-                }
-
-                // The ellipse size of a rounded region is a diameter, so twice the corner radius.
-                int diameter = 2 * Placement.ToPhysical(BarCornerRadius, dpi);
-                HRGN region = PInvoke.CreateRoundRectRgn(0, 0, rect.Width + 1, rect.Height + 1, diameter, diameter);
-
-                // On success the window owns the region; on failure we must delete it.
-                if (PInvoke.SetWindowRgn(window, region, true) == 0)
-                {
-                    PInvoke.DeleteObject(new HGDIOBJ(region.Value));
-                    PInvoke.DestroyWindow(window);
-                    throw Native.LastError("Setting the input window region failed.");
-                }
-
-                return window;
-            }
-        }
-
-        /// <summary>
-        /// Builds the visual tree: a shadow visual (the bar plus the shadow margin, shifted down) behind a
-        /// bar visual, each with its own composition surface.
+        /// Builds the visual tree: a root holding a group, which holds a shadow visual (the bar plus the
+        /// shadow margin, shifted down) behind a bar visual, each with its own composition surface. The
+        /// group carries the animated offset and scale; the shadow and bar each carry their own opacity.
         /// </summary>
         private void BuildVisuals()
         {
@@ -454,9 +726,21 @@ internal static unsafe class StatusBar
             composition.CreateVisual(out IDCompositionVisual root);
             owner.Add(root);
 
+            composition.CreateVisual(out IDCompositionVisual groupVisual);
+            group = owner.Add(groupVisual);
+
             PixelRect bar = layout.VisualInWindow;
             int shadowMargin = Shadow.MarginPixels(dpi);
             int shadowOffsetY = Placement.ToPhysical(ShadowOffsetY, dpi);
+
+            // Scale about the bar's center, in the group's (window) coordinates.
+            composition.CreateScaleTransform(out IDCompositionScaleTransform scaleTransform);
+            scale = owner.Add(scaleTransform);
+            scaleTransform.SetCenterX(bar.X + bar.Width / 2f);
+            scaleTransform.SetCenterY(bar.Y + bar.Height / 2f);
+            scaleTransform.SetScaleX(1);
+            scaleTransform.SetScaleY(1);
+            groupVisual.SetTransform(scaleTransform);
 
             // Shadow: the bar plus the shadow margin on every side, drawn once by stretching the tile.
             int shadowWidth = bar.Width + 2 * shadowMargin;
@@ -469,6 +753,9 @@ internal static unsafe class StatusBar
             shadowVisual.SetContent(shadowSurface);
             shadowVisual.SetOffsetX(bar.X - shadowMargin);
             shadowVisual.SetOffsetY(bar.Y - shadowMargin + shadowOffsetY);
+            composition.CreateEffectGroup(out IDCompositionEffectGroup shadowOpacity);
+            shadowEffect = owner.Add(shadowOpacity);
+            shadowVisual.SetEffect(shadowOpacity);
 
             // Bar: drawn rounding, translucent, with placeholder pills (no text yet).
             IDCompositionSurface barSurface = owner.Add(devices.CreateSurface(bar.Width, bar.Height));
@@ -479,10 +766,14 @@ internal static unsafe class StatusBar
             barVisual.SetContent(barSurface);
             barVisual.SetOffsetX(bar.X);
             barVisual.SetOffsetY(bar.Y);
+            composition.CreateEffectGroup(out IDCompositionEffectGroup barOpacity);
+            barEffect = owner.Add(barOpacity);
+            barVisual.SetEffect(barOpacity);
 
             // Sibling order is explicit: the bar is inserted above the shadow.
-            root.AddVisual(shadowVisual, true, null);
-            root.AddVisual(barVisual, true, shadowVisual);
+            groupVisual.AddVisual(shadowVisual, true, null);
+            groupVisual.AddVisual(barVisual, true, shadowVisual);
+            root.AddVisual(groupVisual, true, null);
 
             target.SetRoot(root);
             composition.Commit();

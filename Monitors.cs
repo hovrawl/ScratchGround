@@ -23,6 +23,31 @@ internal static unsafe class Monitors
             cursor,
             MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
 
+        return Describe(monitor);
+    }
+
+    /// <summary>All attached monitors, in the order Windows enumerates them.</summary>
+    public static IReadOnlyList<MonitorInfo> All()
+    {
+        var monitors = new List<MonitorInfo>();
+
+        // The callback runs synchronously inside EnumDisplayMonitors, so it needs no further rooting.
+        MONITORENUMPROC callback = (HMONITOR monitor, HDC _, RECT* _, LPARAM _) =>
+        {
+            monitors.Add(Describe(monitor));
+            return true;
+        };
+
+        if (!PInvoke.EnumDisplayMonitors(default, (RECT?)null, callback, default))
+        {
+            throw Native.LastError("Enumerating the monitors failed.");
+        }
+
+        return monitors;
+    }
+
+    private static MonitorInfo Describe(HMONITOR monitor)
+    {
         MONITORINFO info = new() { cbSize = (uint)sizeof(MONITORINFO) };
 
         if (!PInvoke.GetMonitorInfo(monitor, &info))

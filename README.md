@@ -48,7 +48,7 @@ dotnet build
 dotnet run
 ```
 
-To try the status bar window (a floating bar along the top of the monitor under the cursor), run `dotnet run -- statusbar`. It cannot take keyboard focus, so close it from its tray icon (right-click, **Close**) or with **Ctrl+C** in the terminal. Close any running copy first, since a running app locks `ScratchGround.exe` and `dotnet run` cannot rebuild it. If no bar appears, the console prints whether each window is visible and where it is; `dotnet run -- statusbar plain` is a diagnostic variant without the click-through styling.
+To try the status bar, run `dotnet run -- statusbar`. It is hidden until you move the cursor to the top edge of a monitor, appears there with an animation, and goes away half a second after the cursor leaves it. It cannot take keyboard focus, so close it from its tray icon (right-click, **Close**). Ctrl+C only works while the terminal itself has focus. Close any running copy first, since a running app locks `ScratchGround.exe` and `dotnet run` cannot rebuild it. The console prints each monitor's hot zone at startup.
 
 To try the DirectComposition spike (a transparent window with an anti-aliased rounded panel, drawn with Direct2D), run `dotnet run -- composition`; close it with **Escape** or **Alt+F4**. Extra keys are listed in the console when it starts.
 
@@ -77,7 +77,8 @@ There are no automated window tests. Build and unit-test results plus manual win
 | `Shadow.cs` | Pure shadow sizes and nine-slice geometry |
 | `GraphicsDevices.cs` | Shared Direct3D/Direct2D/DirectComposition devices and drawing helpers |
 | `ComOwner.cs` | Releases COM objects in reverse order |
-| `StatusBar.cs` | The status bar test window: a click-through visual window plus an invisible input window |
+| `StatusBar.cs` | The status bar test window: top-edge hot zones, a click-through visual window, and an invisible input window |
+| `BarVisibility.cs` | Pure state machine for when the bar is summoned and dismissed |
 | `TrayIcon.cs` | A notification-area icon with a Close menu |
 | `ScratchGround.Tests/` | xUnit tests for the pure placement math |
 | `NativeMethods.txt` | Requested CsWin32 APIs and constants |
@@ -92,7 +93,7 @@ CsWin32 generates bindings during the build. Add API names to `NativeMethods.txt
 
 **Stage 3 composition spike: complete.** `dotnet run -- composition` runs it (the keys are listed in the console). Transparent anti-aliased rounded windows, several independent visuals, partial surface updates, input-driven animation, shadows as separate visuals, and input over the transparent margin all work. The decisions, pitfalls, and untested limits are recorded in [PLAN.md](PLAN.md).
 
-**Next: resume stage 2 on the composition foundation.** The status bar window works (`dotnet run -- statusbar`), and its Close-only tray icon works. Next are hover-summon, then the dock window with its own tray icon, plus a proper drawing path with resize, device-loss recovery, and disposal. Windows resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
+**Next: resume stage 2 on the composition foundation.** The status bar window works (`dotnet run -- statusbar`), and its Close-only tray icon works. Hover-summon is implemented and awaiting a manual check. Next is the dock window with its own tray icon, plus a proper drawing path with resize, device-loss recovery, and disposal. Windows resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
 
 See [PLAN.md](PLAN.md) for the full progression and a prompt for resuming in a new thread. Future milestones are hypotheses to test, not a promise to build a full toolkit.
 
