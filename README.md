@@ -52,7 +52,7 @@ To try the DirectComposition spike (a transparent window with an anti-aliased ro
 
 The window opens on the monitor where the cursor is. Drag inside the window to move it. Use **Alt+F4** to close it. A console window is expected while `OutputType` is `Exe`; it keeps startup errors visible during exploration.
 
-Run the unit tests (pure placement math only) with:
+Run the unit tests (pure placement and animation math only) with:
 
 ```sh
 dotnet test ScratchGround.Tests
@@ -69,6 +69,7 @@ There are no automated window tests. Build and unit-test results plus manual win
 | `Monitors.cs` | Finds the cursor's monitor: bounds, work area, DPI |
 | `Native.cs` | Shared Win32 error helper |
 | `CompositionSpike.cs` | Stage 3 spike: DirectComposition + Direct2D transparent window |
+| `Animation.cs` | Pure easing and summon/dismiss presentation math |
 | `ScratchGround.Tests/` | xUnit tests for the pure placement math |
 | `NativeMethods.txt` | Requested CsWin32 APIs and constants |
 | `ScratchGround.csproj` | .NET target, package references, and compiler settings |
@@ -80,7 +81,7 @@ CsWin32 generates bindings during the build. Add API names to `NativeMethods.txt
 
 ## Next checkpoint
 
-**Composition presentation spike (stage 3):** find out how far DirectComposition with Direct2D drawing gets us: transparent anti-aliased rounded windows, several independent visuals, input-driven animation (bounce, squish, fade), and shadows. Slice 3a (one visual, `dotnet run -- composition`) works: a transparent window with an anti-aliased rounded panel. Slice 3b (a base and two overlay visuals) works. In the spike window, `1`/`2` toggle overlay opacity, `Z` swaps overlay z-order, and the arrow keys move overlay 2. Slice 3c (partial surface updates) works: `H` redraws only a pill's rectangle, `S` changes the tint without redrawing, `R` redraws everything. Slice 3d (drawn vs clipped rounding under scale) works: `Q` cycles squish and stretch presets on both cards. Decision: bars default to drawn rounding that stretches; the rounded clip stays an option.
+**Composition presentation spike (stage 3):** find out how far DirectComposition with Direct2D drawing gets us: transparent anti-aliased rounded windows, several independent visuals, input-driven animation (bounce, squish, fade), and shadows. Slice 3a (one visual, `dotnet run -- composition`) works: a transparent window with an anti-aliased rounded panel. Slice 3b (a base and two overlay visuals) works. In the spike window, `1`/`2` toggle overlay opacity, `Z` swaps overlay z-order, and the arrow keys move overlay 2. Slice 3c (partial surface updates) works: `H` redraws only a pill's rectangle, `S` changes the tint without redrawing, `R` redraws everything. Slice 3d (drawn vs clipped rounding under scale) works: `Q` cycles squish and stretch presets on both cards. Decision: bars default to drawn rounding that stretches; the rounded clip stays an option. Slice 3e (summon/dismiss animation from elapsed time, frames only while animating) is implemented and awaiting a manual check: `A` dismisses and summons both cards, and the console prints frame statistics.
 
 After the spike, stage 2 resumes with the status bar (top) and dock (bottom), each with a Close-only tray icon. Windows' resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
 

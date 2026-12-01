@@ -4,6 +4,7 @@ D3D11CreateDevice
 DCompositionCreateDevice2
 DefWindowProc
 DestroyWindow
+DwmFlush
 DispatchMessage
 GetCursorPos
 GetDpiForMonitor
@@ -24,6 +25,7 @@ IDXGIDevice
 IDXGISurface
 LoadCursor
 MonitorFromPoint
+PeekMessage
 PostQuitMessage
 RegisterClass
 
@@ -36,9 +38,11 @@ DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 HTCAPTION
 IDC_ARROW
 MONITOR_FROM_FLAGS
+PEEK_MESSAGE_REMOVE_TYPE
 WM_CLOSE
 VIRTUAL_KEY
 WM_DESTROY
 WM_KEYDOWN
 WM_NCHITTEST
+WM_QUIT
 

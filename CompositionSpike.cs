@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -21,7 +22,8 @@ namespace ScratchGround;
 /// Slice 3a: one visual. Slice 3b: a base and two overlays with their own offset, opacity
 /// and z-order. Slice 3c: redrawing only a dirty rectangle of a surface. Slice 3d: rounded
 /// corners drawn into a surface (blue card) vs a rounded visual clip (orange card), compared
-/// under non-uniform scale.
+/// under non-uniform scale. Slice 3e: summon/dismiss animation driven from elapsed time, with
+/// frames scheduled only while animating.
 /// Throwaway exploration code, started with <c>dotnet run -- composition</c>.
 /// </summary>
 internal static unsafe class CompositionSpike
@@ -43,6 +45,9 @@ internal static unsafe class CompositionSpike
     private const float DirtyMargin = 6;
 
     private const float CardCornerRadius = 14;
+
+    // How far above its resting position a summoned card starts, in logical units.
+    private const float SummonTravel = 90;
 
     // Presets the Q key cycles through for both cards: scale X, scale Y, description.
     private static readonly (float X, float Y, string Name)[] ScalePresets =
@@ -126,15 +131,53 @@ internal static unsafe class CompositionSpike
             Console.WriteLine("  H          toggle the blue pill highlight (redraws only its rectangle)");
             Console.WriteLine("  S          change the panel tint WITHOUT redrawing (makes the next partial update visible)");
             Console.WriteLine("  R          redraw the whole base surface");
+            Console.WriteLine("  A          dismiss / summon both cards (bounce, squash, fade); prints frame statistics");
             Console.WriteLine("  Q          cycle scale presets on both cards (blue = drawn rounding, orange = rounded clip)");
             Console.WriteLine("  Escape     close");
 
             PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_SHOW);
 
             MSG message = default;
+            bool quit = false;
 
-            while (true)
+            while (!quit)
             {
+                if (scene.IsAnimating)
+                {
+                    // Frame mode: drain pending messages without blocking, draw one frame, then
+                    // wait for the next display refresh. This is not a busy loop: DwmFlush blocks
+                    // until DWM has composed, and the loop returns to GetMessage when the
+                    // animation ends.
+                    while (PInvoke.PeekMessage(&message, default, 0, 0, PEEK_MESSAGE_REMOVE_TYPE.PM_REMOVE))
+                    {
+                        if (message.message == PInvoke.WM_QUIT)
+                        {
+                            quit = true;
+                            break;
+                        }
+
+                        PInvoke.TranslateMessage(in message);
+                        PInvoke.DispatchMessage(in message);
+                    }
+
+                    if (quit)
+                    {
+                        break;
+                    }
+
+                    scene.Tick();
+
+                    // If DWM composition is unavailable DwmFlush fails immediately; sleep instead
+                    // of spinning.
+                    if (PInvoke.DwmFlush().Failed)
+                    {
+                        Thread.Sleep(8);
+                    }
+
+                    continue;
+                }
+
+                // Idle: block until a message arrives. No frames are produced.
                 int result = PInvoke.GetMessage(&message, default, 0, 0).Value;
 
                 if (result == -1)
@@ -218,8 +261,13 @@ internal static unsafe class CompositionSpike
         int heightPixels,
         Action<float, float> draw)
     {
-        private int offsetX;
-        private int offsetY;
+        // Resting state: set by layout/keys. The presentation (animation) is applied on top of it.
+        private float restX;
+        private float restY;
+        private float baseScaleX = 1;
+        private float baseScaleY = 1;
+        private Presentation presentation = Presentation.Rest;
+        private float pixelsPerLogical = 1;
 
         /// <summary>The visual that holds the surface.</summary>
         public IDCompositionVisual Visual { get; } = visual;
@@ -242,27 +290,76 @@ internal static unsafe class CompositionSpike
 
         public Action<float, float> Draw { get; } = draw;
 
-        public float Opacity { get; private set; } = 1;
+        /// <summary>The resting opacity (set by the 1/2 keys). The presentation multiplies it.</summary>
+        public float BaseOpacity { get; private set; } = 1;
 
-        /// <summary>Sets the offset from the parent visual, in physical pixels.</summary>
+        /// <summary>Sets the resting offset from the parent visual, in physical pixels.</summary>
         public void SetOffset(int x, int y)
         {
-            offsetX = x;
-            offsetY = y;
-            Outer.SetOffsetX(x);
-            Outer.SetOffsetY(y);
+            restX = x;
+            restY = y;
+            ApplyOffset();
+        }
+
+        public void MoveBy(int dx, int dy)
+        {
+            restX += dx;
+            restY += dy;
+            ApplyOffset();
+        }
+
+        public void SetBaseOpacity(float opacity)
+        {
+            BaseOpacity = opacity;
+            ApplyOpacity();
+        }
+
+        /// <summary>Sets the resting scale (the Q key presets). The presentation multiplies it.</summary>
+        public void SetBaseScale(float scaleX, float scaleY)
+        {
+            baseScaleX = scaleX;
+            baseScaleY = scaleY;
+            ApplyScale();
+        }
+
+        /// <summary>
+        /// Applies an animated presentation on top of the resting state. Offsets in the presentation
+        /// are logical units and are converted with <paramref name="pixelsPerLogical"/>. The resting
+        /// state is never modified, so clearing the presentation returns to it exactly.
+        /// </summary>
+        public void SetPresentation(Presentation value, float pixelsPerLogical)
+        {
+            presentation = value;
+            this.pixelsPerLogical = pixelsPerLogical;
+            ApplyOffset();
+            ApplyScale();
+            ApplyOpacity();
+        }
+
+        private void ApplyOffset()
+        {
+            Outer.SetOffsetX(restX + presentation.OffsetX * pixelsPerLogical);
+            Outer.SetOffsetY(restY + presentation.OffsetY * pixelsPerLogical);
+        }
+
+        private void ApplyOpacity()
+        {
+            effect.SetOpacity(BaseOpacity * presentation.Opacity);
         }
 
         /// <summary>
         /// Scales the content about its center. When rounding is done by a clip on the container,
         /// the clip rectangle follows the scaled bounds, so the corner radius stays constant.
         /// </summary>
-        public void SetScale(float scaleX, float scaleY)
+        private void ApplyScale()
         {
             if (Scale is null)
             {
                 return;
             }
+
+            float scaleX = baseScaleX * presentation.ScaleX;
+            float scaleY = baseScaleY * presentation.ScaleY;
 
             Scale.SetScaleX(scaleX);
             Scale.SetScaleY(scaleY);
@@ -276,17 +373,6 @@ internal static unsafe class CompositionSpike
                 Clip.SetTop(halfHeight * (1 - scaleY));
                 Clip.SetBottom(halfHeight * (1 + scaleY));
             }
-        }
-
-        public void MoveBy(int dx, int dy)
-        {
-            SetOffset(offsetX + dx, offsetY + dy);
-        }
-
-        public void SetOpacity(float opacity)
-        {
-            Opacity = opacity;
-            effect.SetOpacity(opacity);
         }
     }
 
@@ -323,6 +409,18 @@ internal static unsafe class CompositionSpike
         private int tintIndex;
         private bool pillHighlighted;
         private int scalePreset;
+
+        // Transition state. The cards start visible.
+        private bool cardsVisible = true;
+        private bool animating;
+        private bool transitionToVisible;
+        private long transitionStart;
+        private long lastFrame;
+        private int frameCount;
+        private double longestFrameMilliseconds;
+
+        /// <summary>True while a transition is running and frames must be produced.</summary>
+        public bool IsAnimating => animating;
 
         public Scene(HWND window, int widthPixels, int heightPixels, uint dpi)
         {
@@ -438,11 +536,11 @@ internal static unsafe class CompositionSpike
             switch (key)
             {
                 case VIRTUAL_KEY.VK_1:
-                    overlay1.SetOpacity(overlay1.Opacity < 1 ? 1 : 0.4f);
+                    overlay1.SetBaseOpacity(overlay1.BaseOpacity < 1 ? 1 : 0.4f);
                     break;
 
                 case VIRTUAL_KEY.VK_2:
-                    overlay2.SetOpacity(overlay2.Opacity < 1 ? 1 : 0.4f);
+                    overlay2.SetBaseOpacity(overlay2.BaseOpacity < 1 ? 1 : 0.4f);
                     break;
 
                 case VIRTUAL_KEY.VK_Z:
@@ -484,11 +582,15 @@ internal static unsafe class CompositionSpike
                     DrawSurface(basePanel, null);
                     break;
 
+                case VIRTUAL_KEY.VK_A:
+                    StartTransition();
+                    return;
+
                 case VIRTUAL_KEY.VK_Q:
                     scalePreset = (scalePreset + 1) % ScalePresets.Length;
                     (float scaleX, float scaleY, string name) = ScalePresets[scalePreset];
-                    overlay1.SetScale(scaleX, scaleY);
-                    overlay2.SetScale(scaleX, scaleY);
+                    overlay1.SetBaseScale(scaleX, scaleY);
+                    overlay2.SetBaseScale(scaleX, scaleY);
                     Console.WriteLine($"Scale preset: {name} ({scaleX} x {scaleY}).");
                     break;
 
@@ -498,6 +600,69 @@ internal static unsafe class CompositionSpike
 
             // Visual property changes and finished surface updates take effect on commit.
             compositionDevice.Commit();
+        }
+
+        /// <summary>
+        /// Starts dismissing the cards if they are visible, or summoning them if hidden. Ignored while
+        /// a transition is running; interruption and reversal are a stage 7 question.
+        /// </summary>
+        private void StartTransition()
+        {
+            if (animating)
+            {
+                return;
+            }
+
+            transitionToVisible = !cardsVisible;
+            animating = true;
+            frameCount = 0;
+            longestFrameMilliseconds = 0;
+            transitionStart = Stopwatch.GetTimestamp();
+            lastFrame = transitionStart;
+
+            Console.WriteLine(transitionToVisible ? "Summon started." : "Dismiss started.");
+        }
+
+        /// <summary>
+        /// Produces one frame of the running transition from elapsed time (not from a frame count, so
+        /// the animation takes the same time at any refresh rate), then commits it.
+        /// </summary>
+        public void Tick()
+        {
+            if (!animating)
+            {
+                return;
+            }
+
+            long now = Stopwatch.GetTimestamp();
+            double elapsed = Stopwatch.GetElapsedTime(transitionStart, now).TotalSeconds;
+
+            frameCount++;
+            longestFrameMilliseconds = Math.Max(
+                longestFrameMilliseconds,
+                Stopwatch.GetElapsedTime(lastFrame, now).TotalMilliseconds);
+            lastFrame = now;
+
+            Presentation presentation = transitionToVisible
+                ? Transitions.Summon(elapsed, SummonTravel)
+                : Transitions.Dismiss(elapsed, SummonTravel);
+
+            float pixelsPerLogical = (float)dpi / Placement.BaseDpi;
+            overlay1.SetPresentation(presentation, pixelsPerLogical);
+            overlay2.SetPresentation(presentation, pixelsPerLogical);
+            compositionDevice.Commit();
+
+            double duration = transitionToVisible ? Transitions.SummonSeconds : Transitions.DismissSeconds;
+
+            if (elapsed >= duration)
+            {
+                animating = false;
+                cardsVisible = transitionToVisible;
+
+                Console.WriteLine(
+                    $"{(transitionToVisible ? "Summon" : "Dismiss")} finished: {frameCount} frames in {elapsed * 1000:F0} ms " +
+                    $"(average {elapsed * 1000 / frameCount:F1} ms per frame, longest gap {longestFrameMilliseconds:F1} ms). Idle.");
+            }
         }
 
         private T Own<T>(T comObject)
