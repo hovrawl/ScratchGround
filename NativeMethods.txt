@@ -1,4 +1,6 @@
+AppendMenu
 CLSID_D2D1Shadow
+CreatePopupMenu
 CreateRoundRectRgn
 CreateWindowEx
 DeleteObject
@@ -6,6 +8,7 @@ D2D1CreateDevice
 D3D11CreateDevice
 DCompositionCreateDevice2
 DefWindowProc
+DestroyMenu
 DestroyWindow
 DwmFlush
 DispatchMessage
@@ -18,6 +21,7 @@ GetSysColorBrush
 GetWindowLong
 GetWindowRect
 IsWindowVisible
+LoadIcon
 KillTimer
 
 D2D1_PROPERTY_TYPE
@@ -39,12 +43,16 @@ PeekMessage
 PostMessage
 PostQuitMessage
 RegisterClass
+RegisterWindowMessage
+SetForegroundWindow
 SetLayeredWindowAttributes
+Shell_NotifyIcon
 SetTimer
 SetWindowLong
 SetWindowPos
 SetWindowRgn
 TrackMouseEvent
+TrackPopupMenuEx
 
 SetProcessDpiAwarenessContext
 ShowWindow
@@ -54,7 +62,9 @@ D3D11_SDK_VERSION
 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 HTCAPTION
 HTCLIENT
+IDI_APPLICATION
 LAYERED_WINDOW_ATTRIBUTES_FLAGS
+TRACK_POPUP_MENU_FLAGS
 TRACKMOUSEEVENT_FLAGS
 SET_WINDOW_POS_FLAGS
 WINDOW_LONG_PTR_INDEX
@@ -65,9 +75,13 @@ WM_CLOSE
 VIRTUAL_KEY
 WM_DESTROY
 WM_KEYDOWN
+WM_APP
+WM_CONTEXTMENU
 WM_LBUTTONDOWN
 WM_MOUSELEAVE
 WM_MOUSEMOVE
+WM_NULL
+WM_RBUTTONUP
 WM_TIMER
 WM_NCHITTEST
 WM_QUIT

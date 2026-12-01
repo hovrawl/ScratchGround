@@ -19,8 +19,9 @@ namespace ScratchGround;
 /// window is shaped to the bar, so clicks on the bar are captured and never reach the app underneath,
 /// and hover can be reported, without any polling.
 ///
-/// Not handled yet: tray icon (close with Ctrl+C in the terminal), DPI or display changes, the
-/// taskbar/Alt+Tab setting, hover-summon, and device loss. The placement is computed once at startup.
+/// Closing: the tray icon's Close command, or Ctrl+C in the terminal. Not handled yet: DPI or display
+/// changes, the taskbar/Alt+Tab setting, hover-summon, and device loss. The placement is computed once
+/// at startup.
 /// </remarks>
 internal static unsafe class StatusBar
 {
@@ -65,8 +66,12 @@ internal static unsafe class StatusBar
         using var bar = new BarWindow(devices, layout, monitor.Dpi);
         current = bar;
 
-        // A non-activating window cannot take Escape or Alt+F4, so for now Ctrl+C in the terminal asks the
-        // window to close cleanly. The handler runs on another thread; posting a message is thread-safe.
+        // A non-activating window cannot take Escape or Alt+F4, so the tray icon's Close command is the
+        // way to close it. It is removed from the tray when disposed, before the bar.
+        using var tray = new TrayIcon("ScratchGround status bar", bar.RequestClose);
+
+        // Ctrl+C in the terminal also asks the window to close cleanly. The handler runs on another
+        // thread; posting a message is thread-safe.
         Console.CancelKeyPress += (_, e) =>
         {
             e.Cancel = true;
@@ -76,7 +81,8 @@ internal static unsafe class StatusBar
         Console.WriteLine($"Status bar: monitor work area {monitor.WorkArea}, DPI {monitor.Dpi}.");
         Console.WriteLine($"  visible bar {layout.Visual}");
         Console.WriteLine($"  window      {layout.Window}");
-        Console.WriteLine("Clicks on the bar are captured; clicks on the shadow margin pass through. Ctrl+C closes it.");
+        Console.WriteLine("Clicks on the bar are captured; clicks on the shadow margin pass through.");
+        Console.WriteLine("Right-click the tray icon and choose Close, or press Ctrl+C in the terminal, to close it.");
 
         bar.Show(clickThrough);
         bar.PrintState();

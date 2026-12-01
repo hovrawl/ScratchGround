@@ -7,6 +7,9 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <!-- Shell_NotifyIcon's structure layout depends on the CPU architecture, so CsWin32 only generates it for
+         a named architecture. The project stays AnyCPU; only x64 layouts are generated. -->
+    <CsWin32PlatformTarget>x64</CsWin32PlatformTarget>
   </PropertyGroup>
 
   <ItemGroup>
