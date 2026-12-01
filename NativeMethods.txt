@@ -1,5 +1,7 @@
 CLSID_D2D1Shadow
+CreateRoundRectRgn
 CreateWindowEx
+DeleteObject
 D2D1CreateDevice
 D3D11CreateDevice
 DCompositionCreateDevice2
@@ -13,6 +15,9 @@ GetMessage
 GetModuleHandle
 GetMonitorInfo
 GetSysColorBrush
+GetWindowLong
+GetWindowRect
+KillTimer
 
 D2D1_PROPERTY_TYPE
 D2D1_SHADOW_PROP
@@ -32,6 +37,11 @@ MonitorFromPoint
 PeekMessage
 PostQuitMessage
 RegisterClass
+SetLayeredWindowAttributes
+SetTimer
+SetWindowLong
+SetWindowPos
+SetWindowRgn
 
 SetProcessDpiAwarenessContext
 ShowWindow
@@ -40,6 +50,10 @@ TranslateMessage
 D3D11_SDK_VERSION
 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 HTCAPTION
+HTCLIENT
+LAYERED_WINDOW_ATTRIBUTES_FLAGS
+SET_WINDOW_POS_FLAGS
+WINDOW_LONG_PTR_INDEX
 IDC_ARROW
 MONITOR_FROM_FLAGS
 PEEK_MESSAGE_REMOVE_TYPE
@@ -47,6 +61,8 @@ WM_CLOSE
 VIRTUAL_KEY
 WM_DESTROY
 WM_KEYDOWN
+WM_LBUTTONDOWN
+WM_TIMER
 WM_NCHITTEST
 WM_QUIT
 

@@ -52,7 +52,7 @@ To try the DirectComposition spike (a transparent window with an anti-aliased ro
 
 The window opens on the monitor where the cursor is. Drag inside the window to move it. Use **Alt+F4** to close it. A console window is expected while `OutputType` is `Exe`; it keeps startup errors visible during exploration.
 
-Run the unit tests (pure placement and animation math only) with:
+Run the unit tests (pure placement, animation, and hit-testing math only) with:
 
 ```sh
 dotnet test ScratchGround.Tests
@@ -70,6 +70,7 @@ There are no automated window tests. Build and unit-test results plus manual win
 | `Native.cs` | Shared Win32 error helper |
 | `CompositionSpike.cs` | Stage 3 spike: DirectComposition + Direct2D transparent window |
 | `Animation.cs` | Pure easing and summon/dismiss presentation math |
+| `HitTesting.cs` | Pure rectangle hit-testing and scale-about-center geometry |
 | `ScratchGround.Tests/` | xUnit tests for the pure placement math |
 | `NativeMethods.txt` | Requested CsWin32 APIs and constants |
 | `ScratchGround.csproj` | .NET target, package references, and compiler settings |
@@ -81,7 +82,7 @@ CsWin32 generates bindings during the build. Add API names to `NativeMethods.txt
 
 ## Next checkpoint
 
-**Composition presentation spike (stage 3):** find out how far DirectComposition with Direct2D drawing gets us: transparent anti-aliased rounded windows, several independent visuals, input-driven animation (bounce, squish, fade), and shadows. Slice 3a (one visual, `dotnet run -- composition`) works: a transparent window with an anti-aliased rounded panel. Slice 3b (a base and two overlay visuals) works. In the spike window, `1`/`2` toggle overlay opacity, `Z` swaps overlay z-order, and the arrow keys move overlay 2. Slice 3c (partial surface updates) works: `H` redraws only a pill's rectangle, `S` changes the tint without redrawing, `R` redraws everything. Slice 3d (drawn vs clipped rounding under scale) works: `Q` cycles squish and stretch presets on both cards. Decision: bars default to drawn rounding that stretches; the rounded clip stays an option. Slice 3e (summon/dismiss animation from elapsed time, frames only while animating) works: `A` dismisses and summons both cards, and the console prints frame statistics. Slice 3f (shadows as separate visuals, Direct2D Shadow effect vs nine-slice) works and follows the cards through animation: `X` prints the CPU time to re-render each shadow.
+**Composition presentation spike (stage 3):** find out how far DirectComposition with Direct2D drawing gets us: transparent anti-aliased rounded windows, several independent visuals, input-driven animation (bounce, squish, fade), and shadows. Slice 3a (one visual, `dotnet run -- composition`) works: a transparent window with an anti-aliased rounded panel. Slice 3b (a base and two overlay visuals) works. In the spike window, `1`/`2` toggle overlay opacity, `Z` swaps overlay z-order, and the arrow keys move overlay 2. Slice 3c (partial surface updates) works: `H` redraws only a pill's rectangle, `S` changes the tint without redrawing, `R` redraws everything. Slice 3d (drawn vs clipped rounding under scale) works: `Q` cycles squish and stretch presets on both cards. Decision: bars default to drawn rounding that stretches; the rounded clip stays an option. Slice 3e (summon/dismiss animation from elapsed time, frames only while animating) works: `A` dismisses and summons both cards, and the console prints frame statistics. Slice 3f (shadows as separate visuals, Direct2D Shadow effect vs nine-slice) works and follows the cards through animation: `X` prints the CPU time to re-render each shadow. Slice 3g (input over the transparent margin) works: `I` cycles five input modes. Layered click-through and a window that grows only while animating both work without visual problems; the choice between them is still to settle.
 
 After the spike, stage 2 resumes with the status bar (top) and dock (bottom), each with a Close-only tray icon. Windows' resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
 

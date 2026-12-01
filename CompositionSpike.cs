@@ -9,6 +9,7 @@ using Windows.Win32.Graphics.Direct2D.Common;
 using Windows.Win32.Graphics.Direct3D;
 using Windows.Win32.Graphics.Direct3D11;
 using Windows.Win32.Graphics.DirectComposition;
+using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.Graphics.Dxgi;
 using Windows.Win32.Graphics.Dxgi.Common;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
@@ -25,7 +26,7 @@ namespace ScratchGround;
 /// under non-uniform scale. Slice 3e: summon/dismiss animation driven from elapsed time, with
 /// frames scheduled only while animating. Slice 3f: each card gets a shadow as a separate visual
 /// behind it, rendered with the Direct2D Shadow effect (blue) or a nine-sliced pre-blurred tile
-/// (orange).
+/// (orange). Slice 3g: input over the transparent margin, with five switchable modes (the I key).
 /// Throwaway exploration code, started with <c>dotnet run -- composition</c>.
 /// </summary>
 internal static unsafe class CompositionSpike
@@ -61,6 +62,31 @@ internal static unsafe class CompositionSpike
         Effect,
         NineSlice
     }
+
+    /// <summary>How the window treats clicks over its transparent margin (the I key cycles).</summary>
+    private enum InputMode
+    {
+        /// <summary>The whole window is a drag region and captures every click (the baseline).</summary>
+        CaptureAll,
+
+        /// <summary>WM_NCHITTEST returns HTTRANSPARENT over the margin.</summary>
+        HitTestTransparent,
+
+        /// <summary>SetWindowRgn restricts the window to the panel; the margin is not part of the window.</summary>
+        WindowRegion,
+
+        /// <summary>WS_EX_LAYERED | WS_EX_TRANSPARENT is toggled from a timer that polls the cursor.</summary>
+        ClickThroughToggle,
+
+        /// <summary>The window is only the panel at rest, and grows to the full envelope while animating.</summary>
+        TightWindow
+    }
+
+    // Returned from WM_NCHITTEST to let the hit test continue to the window beneath.
+    private const nint HitTransparent = -1;
+
+    private const uint InputTimerId = 2;
+    private const uint InputTimerMilliseconds = 30;
 
     // How far above its resting position a summoned card starts, in logical units.
     private const float SummonTravel = 90;
@@ -137,7 +163,7 @@ internal static unsafe class CompositionSpike
                 throw Native.LastError("Creating the spike window failed.");
             }
 
-            using var scene = new Scene(window, placement.Width, placement.Height, monitor.Dpi);
+            using var scene = new Scene(window, placement.Width, placement.Height, monitor.Dpi, placement);
             currentScene = scene;
 
             Console.WriteLine("Composition spike keys:");
@@ -148,6 +174,8 @@ internal static unsafe class CompositionSpike
             Console.WriteLine("  S          change the panel tint WITHOUT redrawing (makes the next partial update visible)");
             Console.WriteLine("  R          redraw the whole base surface");
             Console.WriteLine("  A          dismiss / summon both cards (bounce, squash, fade); prints frame statistics");
+            Console.WriteLine("  I          cycle input mode: capture all / HTTRANSPARENT / window region / click-through toggle / tight window");
+            Console.WriteLine("             (after clicking through to another app, click the panel to give this window focus before pressing keys)");
             Console.WriteLine("  X          re-render both shadows 30x and print CPU time per call (blue = Shadow effect, orange = nine-slice)");
             Console.WriteLine("  Q          cycle scale presets on both cards (blue = drawn rounding, orange = rounded clip)");
             Console.WriteLine("  Escape     close");
@@ -229,8 +257,26 @@ internal static unsafe class CompositionSpike
             switch (message)
             {
                 case PInvoke.WM_NCHITTEST:
-                    // Temporary: the whole window drags. Hit-testing transparent margins is slice 3g.
-                    return new LRESULT((nint)PInvoke.HTCAPTION);
+                {
+                    // lParam holds signed screen coordinates (negative on monitors left of or above the primary).
+                    int screenX = unchecked((short)(lParam.Value & 0xFFFF));
+                    int screenY = unchecked((short)((lParam.Value >> 16) & 0xFFFF));
+
+                    return new LRESULT(currentScene?.HitTestWindow(window, screenX, screenY) ?? (nint)PInvoke.HTCAPTION);
+                }
+
+                case PInvoke.WM_LBUTTONDOWN:
+                {
+                    // lParam holds signed client coordinates.
+                    int clientX = unchecked((short)(lParam.Value & 0xFFFF));
+                    int clientY = unchecked((short)((lParam.Value >> 16) & 0xFFFF));
+                    currentScene?.OnClick(clientX, clientY);
+                    return default;
+                }
+
+                case PInvoke.WM_TIMER:
+                    currentScene?.OnTimer();
+                    return default;
 
                 case PInvoke.WM_KEYDOWN:
                     var key = (VIRTUAL_KEY)wParam.Value;
@@ -323,6 +369,28 @@ internal static unsafe class CompositionSpike
 
         /// <summary>The resting opacity (set by the 1/2 keys). The presentation multiplies it.</summary>
         public float BaseOpacity { get; private set; } = 1;
+
+        /// <summary>False once the card is effectively invisible (fully faded or dismissed).</summary>
+        public bool IsVisible => BaseOpacity * presentation.Opacity > 0.05f;
+
+        /// <summary>
+        /// Where the content is on screen right now, in the parent's pixel coordinates: the resting
+        /// offset plus the animated offset, scaled about the center by the resting and animated scale.
+        /// This is what input should hit-test against, not the resting rectangle.
+        /// </summary>
+        public PixelRect CurrentBounds()
+        {
+            var rect = new PixelRect(
+                (int)MathF.Round(restX + presentation.OffsetX * pixelsPerLogical),
+                (int)MathF.Round(restY + presentation.OffsetY * pixelsPerLogical),
+                WidthPixels,
+                HeightPixels);
+
+            return HitTesting.ScaledAboutCenter(
+                rect,
+                baseScaleX * presentation.ScaleX,
+                baseScaleY * presentation.ScaleY);
+        }
 
         /// <summary>Sets the resting offset from the parent visual, in physical pixels.</summary>
         public void SetOffset(int x, int y)
@@ -448,6 +516,18 @@ internal static unsafe class CompositionSpike
         // Pre-blurred tile shared by all nine-slice shadows; created on first use.
         private ID2D1Bitmap1? shadowTile;
 
+        // Input experiment state.
+        private readonly HWND window;
+        private PixelRect fullWindowRect;
+        private InputMode inputMode = InputMode.CaptureAll;
+        private bool clickThrough;
+
+        // Where the window's top-left corner is in content (layout) coordinates. Zero normally; the
+        // tight window is offset by the margin, and the root visual is shifted the opposite way so the
+        // content stays where it is on screen.
+        private int contentOriginX;
+        private int contentOriginY;
+
         // Transition state. The cards start visible.
         private bool cardsVisible = true;
         private bool animating;
@@ -460,9 +540,11 @@ internal static unsafe class CompositionSpike
         /// <summary>True while a transition is running and frames must be produced.</summary>
         public bool IsAnimating => animating;
 
-        public Scene(HWND window, int widthPixels, int heightPixels, uint dpi)
+        public Scene(HWND window, int widthPixels, int heightPixels, uint dpi, PixelRect windowRect)
         {
             this.dpi = dpi;
+            this.window = window;
+            fullWindowRect = windowRect;
 
             try
             {
@@ -559,6 +641,8 @@ internal static unsafe class CompositionSpike
 
         public void Dispose()
         {
+            PInvoke.KillTimer(window, InputTimerId);
+
             for (int i = owned.Count - 1; i >= 0; i--)
             {
                 Marshal.FinalReleaseComObject(owned[i]);
@@ -625,6 +709,10 @@ internal static unsafe class CompositionSpike
                     StartTransition();
                     return;
 
+                case VIRTUAL_KEY.VK_I:
+                    SetInputMode((InputMode)(((int)inputMode + 1) % Enum.GetValues<InputMode>().Length));
+                    return;
+
                 case VIRTUAL_KEY.VK_X:
                     TimeShadows();
                     break;
@@ -664,6 +752,11 @@ internal static unsafe class CompositionSpike
             lastFrame = transitionStart;
 
             Console.WriteLine(transitionToVisible ? "Summon started." : "Dismiss started.");
+
+            if (inputMode == InputMode.TightWindow)
+            {
+                GrowToEnvelope();
+            }
         }
 
         /// <summary>
@@ -702,10 +795,315 @@ internal static unsafe class CompositionSpike
                 animating = false;
                 cardsVisible = transitionToVisible;
 
+                if (inputMode == InputMode.TightWindow)
+                {
+                    ShrinkToRest();
+                }
+
                 Console.WriteLine(
                     $"{(transitionToVisible ? "Summon" : "Dismiss")} finished: {frameCount} frames in {elapsed * 1000:F0} ms " +
                     $"(average {elapsed * 1000 / frameCount:F1} ms per frame, longest gap {longestFrameMilliseconds:F1} ms). Idle.");
             }
+        }
+
+        private enum HitZone
+        {
+            Margin,
+            Panel,
+            BlueCard,
+            OrangeCard
+        }
+
+        private int InsetPixels => Placement.ToPhysical(ShapeInset, dpi);
+
+        /// <summary>
+        /// Classifies a point in content (layout) coordinates: a visible card, the panel, or the
+        /// transparent margin. Cards are tested at their current on-screen bounds (resting layout plus
+        /// the animated presentation), topmost first, so input follows what is visible.
+        /// </summary>
+        private HitZone Classify(int contentX, int contentY)
+        {
+            var targets = new List<HitTarget>(3);
+            Layer[] topToBottom = overlay2IsAbove ? [overlay2, overlay1] : [overlay1, overlay2];
+
+            foreach (Layer card in topToBottom)
+            {
+                if (card.IsVisible)
+                {
+                    targets.Add(new HitTarget(card == overlay1 ? 1 : 2, card.CurrentBounds()));
+                }
+            }
+
+            int inset = InsetPixels;
+            targets.Add(new HitTarget(
+                0,
+                new PixelRect(inset, inset, basePanel.WidthPixels - 2 * inset, basePanel.HeightPixels - 2 * inset)));
+
+            return HitTesting.Test(targets, contentX, contentY) switch
+            {
+                1 => HitZone.BlueCard,
+                2 => HitZone.OrangeCard,
+                0 => HitZone.Panel,
+                _ => HitZone.Margin
+            };
+        }
+
+        private PixelRect GetWindowRectNow()
+        {
+            PInvoke.GetWindowRect(window, out RECT rect);
+            return new PixelRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+        }
+
+        private void SetWindowRect(PixelRect rect)
+        {
+            PInvoke.SetWindowPos(
+                window,
+                default,
+                rect.X,
+                rect.Y,
+                rect.Width,
+                rect.Height,
+                SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+        }
+
+        /// <summary>
+        /// The WM_NCHITTEST answer for a screen point. Cards are client areas (they receive clicks),
+        /// the panel is a drag region, and the margin depends on the input mode.
+        /// </summary>
+        public nint HitTestWindow(HWND hwnd, int screenX, int screenY)
+        {
+            if (inputMode == InputMode.CaptureAll)
+            {
+                return (nint)PInvoke.HTCAPTION;
+            }
+
+            PixelRect rect = GetWindowRectNow();
+            HitZone zone = Classify(screenX - rect.X + contentOriginX, screenY - rect.Y + contentOriginY);
+
+            return zone switch
+            {
+                HitZone.BlueCard or HitZone.OrangeCard => (nint)PInvoke.HTCLIENT,
+                HitZone.Panel => (nint)PInvoke.HTCAPTION,
+                _ => inputMode == InputMode.HitTestTransparent ? HitTransparent : (nint)PInvoke.HTCLIENT
+            };
+        }
+
+        /// <summary>A client click (only cards are client areas), in client pixel coordinates.</summary>
+        public void OnClick(int clientX, int clientY)
+        {
+            HitZone zone = Classify(clientX + contentOriginX, clientY + contentOriginY);
+            Console.WriteLine($"Click at ({clientX},{clientY}): {zone}.");
+        }
+
+        /// <summary>Polls the cursor to toggle click-through (the only way to know while the window gets no mouse input).</summary>
+        public void OnTimer()
+        {
+            if (inputMode != InputMode.ClickThroughToggle || !PInvoke.GetCursorPos(out Point cursor))
+            {
+                return;
+            }
+
+            PixelRect rect = GetWindowRectNow();
+            bool overMargin = Classify(cursor.X - rect.X + contentOriginX, cursor.Y - rect.Y + contentOriginY)
+                == HitZone.Margin;
+
+            if (overMargin != clickThrough)
+            {
+                SetClickThrough(overMargin);
+            }
+        }
+
+        private void SetInputMode(InputMode mode)
+        {
+            LeaveInputMode(inputMode);
+            inputMode = mode;
+            EnterInputMode(mode);
+
+            Console.WriteLine($"Input mode: {mode}. {DescribeInputMode(mode)}");
+        }
+
+        private static string DescribeInputMode(InputMode mode)
+        {
+            return mode switch
+            {
+                InputMode.CaptureAll => "The whole window drags and captures every click.",
+                InputMode.HitTestTransparent => "Panel drags, cards are clickable, the margin returns HTTRANSPARENT. Try clicking an app behind the margin.",
+                InputMode.WindowRegion => "The window is clipped to the panel with SetWindowRgn. Move a card past the panel edge to see what the region does to drawing.",
+                InputMode.ClickThroughToggle => "Click-through is switched on over the margin and off over the panel and cards, polling every 30 ms. Try clicking an app behind the margin.",
+                InputMode.TightWindow => "At rest the window is just the panel. Press A: it grows to the full envelope while animating, then shrinks back.",
+                _ => string.Empty
+            };
+        }
+
+        private void EnterInputMode(InputMode mode)
+        {
+            switch (mode)
+            {
+                case InputMode.WindowRegion:
+                    ApplyWindowRegion();
+                    break;
+
+                case InputMode.ClickThroughToggle:
+                    SetLayered(true);
+                    PInvoke.SetTimer(window, InputTimerId, InputTimerMilliseconds, null);
+                    break;
+
+                case InputMode.TightWindow:
+                    if (!animating)
+                    {
+                        ShrinkToRest();
+                    }
+
+                    break;
+            }
+        }
+
+        private void LeaveInputMode(InputMode mode)
+        {
+            switch (mode)
+            {
+                case InputMode.WindowRegion:
+                    // A null region removes the restriction. The system owns the old region handle.
+                    PInvoke.SetWindowRgn(window, default, true);
+                    break;
+
+                case InputMode.ClickThroughToggle:
+                    PInvoke.KillTimer(window, InputTimerId);
+                    SetLayered(false);
+                    break;
+
+                case InputMode.TightWindow:
+                    GrowToEnvelope();
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Restricts the window (drawing and input) to the panel plus a small pad, so the pad keeps the
+        /// panel's anti-aliased edge intact. Rounded with an aliased GDI region, so its own edge is hard.
+        /// </summary>
+        private void ApplyWindowRegion()
+        {
+            int pad = Placement.ToPhysical(2, dpi);
+            int inset = InsetPixels - pad;
+            int radius = 2 * (Placement.ToPhysical(CornerRadius, dpi) + pad);
+
+            HRGN region = PInvoke.CreateRoundRectRgn(
+                inset,
+                inset,
+                basePanel.WidthPixels - inset + 1,
+                basePanel.HeightPixels - inset + 1,
+                radius,
+                radius);
+
+            // On success the window owns the region; on failure we must delete it.
+            if (PInvoke.SetWindowRgn(window, region, true) == 0)
+            {
+                PInvoke.DeleteObject(new HGDIOBJ(region.Value));
+                throw Native.LastError("Setting the window region failed.");
+            }
+        }
+
+        private void SetLayered(bool layered)
+        {
+            // The extended style is 32 bits wide, so the non-Ptr accessors are sufficient.
+            int style = PInvoke.GetWindowLong(window, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+
+            if (layered)
+            {
+                style |= (int)WINDOW_EX_STYLE.WS_EX_LAYERED;
+            }
+            else
+            {
+                style &= ~((int)WINDOW_EX_STYLE.WS_EX_LAYERED | (int)WINDOW_EX_STYLE.WS_EX_TRANSPARENT);
+                clickThrough = false;
+            }
+
+            PInvoke.SetWindowLong(window, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, style);
+
+            if (layered)
+            {
+                // A layered window shows nothing until its attributes are set; fully opaque here.
+                PInvoke.SetLayeredWindowAttributes(
+                    window,
+                    default,
+                    255,
+                    LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
+            }
+
+            PInvoke.SetWindowPos(
+                window,
+                default,
+                0,
+                0,
+                0,
+                0,
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+                | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                | SET_WINDOW_POS_FLAGS.SWP_NOZORDER
+                | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+                | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
+        }
+
+        private void SetClickThrough(bool on)
+        {
+            int style = PInvoke.GetWindowLong(window, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+            int flag = (int)WINDOW_EX_STYLE.WS_EX_TRANSPARENT;
+
+            PInvoke.SetWindowLong(
+                window,
+                WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE,
+                on ? style | flag : style & ~flag);
+            clickThrough = on;
+        }
+
+        /// <summary>Grows the window to the full envelope (the original window rectangle), keeping the content where it is on screen.</summary>
+        private void GrowToEnvelope()
+        {
+            if (contentOriginX == 0 && contentOriginY == 0)
+            {
+                return;
+            }
+
+            PixelRect current = GetWindowRectNow();
+            SetWindowRect(new PixelRect(
+                current.X - contentOriginX,
+                current.Y - contentOriginY,
+                fullWindowRect.Width,
+                fullWindowRect.Height));
+
+            contentOriginX = 0;
+            contentOriginY = 0;
+            ApplyRootOffset();
+            compositionDevice.Commit();
+        }
+
+        /// <summary>Shrinks the window to the panel's rectangle, shifting the visual tree the opposite way so nothing moves on screen.</summary>
+        private void ShrinkToRest()
+        {
+            if (contentOriginX != 0 || contentOriginY != 0)
+            {
+                return;
+            }
+
+            int inset = InsetPixels;
+            PixelRect current = GetWindowRectNow();
+            SetWindowRect(new PixelRect(
+                current.X + inset,
+                current.Y + inset,
+                fullWindowRect.Width - 2 * inset,
+                fullWindowRect.Height - 2 * inset));
+
+            contentOriginX = inset;
+            contentOriginY = inset;
+            ApplyRootOffset();
+            compositionDevice.Commit();
+        }
+
+        private void ApplyRootOffset()
+        {
+            root.SetOffsetX(-contentOriginX);
+            root.SetOffsetY(-contentOriginY);
         }
 
         private T Own<T>(T comObject)
