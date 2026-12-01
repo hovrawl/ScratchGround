@@ -1,3 +1,4 @@
+CLSID_D2D1Shadow
 CreateWindowEx
 D2D1CreateDevice
 D3D11CreateDevice
@@ -13,7 +14,10 @@ GetModuleHandle
 GetMonitorInfo
 GetSysColorBrush
 
+D2D1_PROPERTY_TYPE
+D2D1_SHADOW_PROP
 ID2D1DeviceContext
+ID2D1Effect
 IDCompositionDevice
 IDCompositionEffectGroup
 IDCompositionRectangleClip

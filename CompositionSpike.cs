@@ -23,7 +23,9 @@ namespace ScratchGround;
 /// and z-order. Slice 3c: redrawing only a dirty rectangle of a surface. Slice 3d: rounded
 /// corners drawn into a surface (blue card) vs a rounded visual clip (orange card), compared
 /// under non-uniform scale. Slice 3e: summon/dismiss animation driven from elapsed time, with
-/// frames scheduled only while animating.
+/// frames scheduled only while animating. Slice 3f: each card gets a shadow as a separate visual
+/// behind it, rendered with the Direct2D Shadow effect (blue) or a nine-sliced pre-blurred tile
+/// (orange).
 /// Throwaway exploration code, started with <c>dotnet run -- composition</c>.
 /// </summary>
 internal static unsafe class CompositionSpike
@@ -45,6 +47,20 @@ internal static unsafe class CompositionSpike
     private const float DirtyMargin = 6;
 
     private const float CardCornerRadius = 14;
+
+    // Shadow, in logical units. The margin is about three standard deviations, where the blur has
+    // faded out; the shadow surface is the card plus this margin on every side.
+    private const float ShadowSigma = 10;
+    private const float ShadowMargin = 30;
+    private const float ShadowOffsetY = 8;
+    private const float ShadowOpacity = 0.5f;
+
+    private enum ShadowKind
+    {
+        None,
+        Effect,
+        NineSlice
+    }
 
     // How far above its resting position a summoned card starts, in logical units.
     private const float SummonTravel = 90;
@@ -132,6 +148,7 @@ internal static unsafe class CompositionSpike
             Console.WriteLine("  S          change the panel tint WITHOUT redrawing (makes the next partial update visible)");
             Console.WriteLine("  R          redraw the whole base surface");
             Console.WriteLine("  A          dismiss / summon both cards (bounce, squash, fade); prints frame statistics");
+            Console.WriteLine("  X          re-render both shadows 30x and print CPU time per call (blue = Shadow effect, orange = nine-slice)");
             Console.WriteLine("  Q          cycle scale presets on both cards (blue = drawn rounding, orange = rounded clip)");
             Console.WriteLine("  Escape     close");
 
@@ -290,6 +307,20 @@ internal static unsafe class CompositionSpike
 
         public Action<float, float> Draw { get; } = draw;
 
+        // Shadow: a separate visual behind the content. It has its own surface (the card plus the
+        // shadow margin), opacity, and scale, all kept in step with the content.
+        public ShadowKind Shadow { get; set; }
+
+        public IDCompositionSurface? ShadowSurface { get; set; }
+
+        public IDCompositionEffectGroup? ShadowEffect { get; set; }
+
+        public IDCompositionScaleTransform? ShadowScale { get; set; }
+
+        public int ShadowWidthPixels { get; set; }
+
+        public int ShadowHeightPixels { get; set; }
+
         /// <summary>The resting opacity (set by the 1/2 keys). The presentation multiplies it.</summary>
         public float BaseOpacity { get; private set; } = 1;
 
@@ -344,7 +375,9 @@ internal static unsafe class CompositionSpike
 
         private void ApplyOpacity()
         {
-            effect.SetOpacity(BaseOpacity * presentation.Opacity);
+            float opacity = BaseOpacity * presentation.Opacity;
+            effect.SetOpacity(opacity);
+            ShadowEffect?.SetOpacity(opacity);
         }
 
         /// <summary>
@@ -363,6 +396,8 @@ internal static unsafe class CompositionSpike
 
             Scale.SetScaleX(scaleX);
             Scale.SetScaleY(scaleY);
+            ShadowScale?.SetScaleX(scaleX);
+            ShadowScale?.SetScaleY(scaleY);
 
             if (Clip is not null)
             {
@@ -409,6 +444,9 @@ internal static unsafe class CompositionSpike
         private int tintIndex;
         private bool pillHighlighted;
         private int scalePreset;
+
+        // Pre-blurred tile shared by all nine-slice shadows; created on first use.
+        private ID2D1Bitmap1? shadowTile;
 
         // Transition state. The cards start visible.
         private bool cardsVisible = true;
@@ -476,7 +514,7 @@ internal static unsafe class CompositionSpike
                     0,
                     DrawBasePanel);
 
-                // Blue card: rounded corners drawn into its surface.
+                // Blue card: drawn rounding; shadow from the Direct2D Shadow effect.
                 overlay1 = CreateLayer(
                     260,
                     150,
@@ -486,10 +524,11 @@ internal static unsafe class CompositionSpike
                         width,
                         height,
                         CardCornerRadius,
-                        new D2D1_COLOR_F { r = 0.30f, g = 0.62f, b = 1.00f, a = 0.92f }));
+                        new D2D1_COLOR_F { r = 0.30f, g = 0.62f, b = 1.00f, a = 0.92f }),
+                    shadow: ShadowKind.Effect);
 
-                // Orange card: a plain rectangle in its surface; a rounded clip on a container visual
-                // does the rounding. Move it over the blue card with the arrow keys to compare z-order.
+                // Orange card: drawn rounding too (the default, see PLAN.md); shadow from a nine-sliced
+                // pre-blurred tile. Move it over the blue card with the arrow keys to see the shadow cast.
                 overlay2 = CreateLayer(
                     260,
                     150,
@@ -498,9 +537,9 @@ internal static unsafe class CompositionSpike
                     (width, height) => DrawCard(
                         width,
                         height,
-                        0,
+                        CardCornerRadius,
                         new D2D1_COLOR_F { r = 1.00f, g = 0.55f, b = 0.30f, a = 0.92f }),
-                    clipRadiusLogical: CardCornerRadius);
+                    shadow: ShadowKind.NineSlice);
 
                 // Sibling order is explicit: each visual is inserted above the previous one.
                 // With no reference visual, insertAbove: true means topmost.
@@ -585,6 +624,10 @@ internal static unsafe class CompositionSpike
                 case VIRTUAL_KEY.VK_A:
                     StartTransition();
                     return;
+
+                case VIRTUAL_KEY.VK_X:
+                    TimeShadows();
+                    break;
 
                 case VIRTUAL_KEY.VK_Q:
                     scalePreset = (scalePreset + 1) % ScalePresets.Length;
@@ -687,8 +730,13 @@ internal static unsafe class CompositionSpike
             double logicalX,
             double logicalY,
             Action<float, float> draw,
-            float? clipRadiusLogical = null)
+            float? clipRadiusLogical = null,
+            ShadowKind shadow = ShadowKind.None)
         {
+            if (clipRadiusLogical is not null && shadow != ShadowKind.None)
+            {
+                throw new ArgumentException("A clipped layer cannot also have a shadow in this spike.");
+            }
             int widthPixels = Placement.ToPhysical(logicalWidth, dpi);
             int heightPixels = Placement.ToPhysical(logicalHeight, dpi);
 
@@ -755,22 +803,37 @@ internal static unsafe class CompositionSpike
                 layer.Clip = clip;
             }
 
+            if (shadow != ShadowKind.None)
+            {
+                CreateShadow(layer, shadow);
+            }
+
             layer.SetOffset(
                 Placement.ToPhysical(logicalX, dpi),
                 Placement.ToPhysical(logicalY, dpi));
             return layer;
         }
 
-        /// <summary>
-        /// Draws a layer's content into its surface. With a dirty rectangle (physical pixels,
-        /// surface coordinates), only that rectangle is updated: the draw callback is replayed
-        /// clipped to it, and the rest of the surface keeps its previous pixels.
-        /// </summary>
         private void DrawSurface(Layer layer, RECT? dirtyRect)
         {
-            IDCompositionSurface surface = layer.Surface;
+            DrawIntoSurface(layer.Surface, layer.WidthPixels, layer.HeightPixels, dirtyRect, layer.Draw);
+        }
+
+        /// <summary>
+        /// Draws into a composition surface. With a dirty rectangle (physical pixels, surface
+        /// coordinates), only that rectangle is updated: the draw callback is replayed clipped to it,
+        /// and the rest of the surface keeps its previous pixels. The callback receives the surface
+        /// size in logical units.
+        /// </summary>
+        private void DrawIntoSurface(
+            IDCompositionSurface surface,
+            int widthPixels,
+            int heightPixels,
+            RECT? dirtyRect,
+            Action<float, float> draw)
+        {
             RECT dirty = dirtyRect
-                ?? new RECT { left = 0, top = 0, right = layer.WidthPixels, bottom = layer.HeightPixels };
+                ?? new RECT { left = 0, top = 0, right = widthPixels, bottom = heightPixels };
 
             Guid surfaceId = typeof(IDXGISurface).GUID;
             Point offset;
@@ -838,7 +901,7 @@ internal static unsafe class CompositionSpike
                 var transparent = new D2D1_COLOR_F { r = 0, g = 0, b = 0, a = 0 };
                 d2dContext.Clear(&transparent);
 
-                layer.Draw(layer.WidthPixels * scale, layer.HeightPixels * scale);
+                draw(widthPixels * scale, heightPixels * scale);
 
                 if (clipPushed)
                 {
@@ -860,6 +923,366 @@ internal static unsafe class CompositionSpike
                 Marshal.FinalReleaseComObject(dxgiSurface);
                 surface.EndDraw();
             }
+        }
+
+        /// <summary>
+        /// Builds the shadow for a card as a separate visual behind it, and groups the two so they
+        /// share the card's offset. The shadow visual is the card plus a transparent margin on every
+        /// side, shifted down by <see cref="ShadowOffsetY"/>.
+        /// </summary>
+        private void CreateShadow(Layer layer, ShadowKind kind)
+        {
+            int margin = Placement.ToPhysical(ShadowMargin, dpi);
+            int offsetY = Placement.ToPhysical(ShadowOffsetY, dpi);
+            int width = layer.WidthPixels + 2 * margin;
+            int height = layer.HeightPixels + 2 * margin;
+
+            compositionDevice.CreateVisual(out IDCompositionVisual shadowVisual);
+            Own(shadowVisual);
+
+            compositionDevice.CreateSurface(
+                (uint)width,
+                (uint)height,
+                DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+                DXGI_ALPHA_MODE.DXGI_ALPHA_MODE_PREMULTIPLIED,
+                out IDCompositionSurface shadowSurface);
+            Own(shadowSurface);
+
+            compositionDevice.CreateEffectGroup(out IDCompositionEffectGroup shadowEffect);
+            Own(shadowEffect);
+
+            // Scale about the card's center, expressed in the shadow visual's own coordinates, so the
+            // shadow's distance from the card scales along with it.
+            compositionDevice.CreateScaleTransform(out IDCompositionScaleTransform shadowScale);
+            Own(shadowScale);
+            shadowScale.SetCenterX(margin + layer.WidthPixels / 2f);
+            shadowScale.SetCenterY(margin + layer.HeightPixels / 2f - offsetY);
+            shadowScale.SetScaleX(1);
+            shadowScale.SetScaleY(1);
+
+            shadowVisual.SetEffect(shadowEffect);
+            shadowVisual.SetTransform(shadowScale);
+            shadowVisual.SetOffsetX(-margin);
+            shadowVisual.SetOffsetY(-margin + offsetY);
+
+            layer.Shadow = kind;
+            layer.ShadowSurface = shadowSurface;
+            layer.ShadowEffect = shadowEffect;
+            layer.ShadowScale = shadowScale;
+            layer.ShadowWidthPixels = width;
+            layer.ShadowHeightPixels = height;
+
+            RenderShadow(layer);
+            shadowVisual.SetContent(shadowSurface);
+
+            // The group is what the root orders and offsets. The shadow is added first (below).
+            compositionDevice.CreateVisual(out IDCompositionVisual group);
+            Own(group);
+            group.AddVisual(shadowVisual, true, null);
+            group.AddVisual(layer.Visual, true, shadowVisual);
+            layer.Outer = group;
+        }
+
+        private void RenderShadow(Layer layer)
+        {
+            switch (layer.Shadow)
+            {
+                case ShadowKind.Effect:
+                    RenderShadowWithEffect(layer);
+                    break;
+
+                case ShadowKind.NineSlice:
+                    RenderShadowNineSlice(layer);
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Method 1: render the card's silhouette into a bitmap, blur it with the Direct2D Shadow
+        /// effect, and draw the effect output into the shadow surface. Cost scales with the shadow
+        /// area every time the shadow is re-rendered.
+        /// </summary>
+        private void RenderShadowWithEffect(Layer layer)
+        {
+            float scale = (float)Placement.BaseDpi / dpi;
+            float cardWidth = layer.WidthPixels * scale;
+            float cardHeight = layer.HeightPixels * scale;
+            var black = new D2D1_COLOR_F { r = 0, g = 0, b = 0, a = 1 };
+
+            ID2D1Bitmap1 silhouette = CreateTargetBitmap(layer.ShadowWidthPixels, layer.ShadowHeightPixels);
+            ID2D1Effect? effect = null;
+            ID2D1Image? output = null;
+
+            try
+            {
+                DrawIntoBitmap(
+                    silhouette,
+                    () => FillRoundedRectangle(
+                        ShadowMargin,
+                        ShadowMargin,
+                        ShadowMargin + cardWidth,
+                        ShadowMargin + cardHeight,
+                        CardCornerRadius,
+                        black));
+
+                effect = CreateShadowEffect(silhouette);
+                effect.GetOutput(out output);
+                ID2D1Image image = output;
+
+                DrawIntoSurface(
+                    layer.ShadowSurface!,
+                    layer.ShadowWidthPixels,
+                    layer.ShadowHeightPixels,
+                    null,
+                    (_, _) => DrawEffectOutput(image));
+            }
+            finally
+            {
+                ReleaseCom(output);
+                ReleaseCom(effect);
+                ReleaseCom(silhouette);
+            }
+        }
+
+        /// <summary>
+        /// Method 2: blur a small tile once, then stretch its nine regions to the shadow surface size.
+        /// The corners are copied 1:1 and the edges and center are stretched, which is correct because
+        /// the blur is flat along an edge. Re-rendering at any size is just nine cheap bitmap draws.
+        /// </summary>
+        private void RenderShadowNineSlice(Layer layer)
+        {
+            ID2D1Bitmap1 tile = GetShadowTile();
+            int border = 2 * Placement.ToPhysical(ShadowMargin, dpi);
+            int tileSize = 2 * border + 2;
+            int width = layer.ShadowWidthPixels;
+            int height = layer.ShadowHeightPixels;
+
+            DrawIntoSurface(
+                layer.ShadowSurface!,
+                width,
+                height,
+                null,
+                (_, _) => DrawNineSlice(tile, width, height, tileSize, border));
+        }
+
+        private void DrawNineSlice(ID2D1Bitmap1 tile, int width, int height, int tileSize, int border)
+        {
+            float scale = (float)Placement.BaseDpi / dpi;
+            int[] destinationX = [0, border, width - border, width];
+            int[] destinationY = [0, border, height - border, height];
+            int[] source = [0, border, tileSize - border, tileSize];
+
+            for (int row = 0; row < 3; row++)
+            {
+                for (int column = 0; column < 3; column++)
+                {
+                    var destination = new D2D_RECT_F
+                    {
+                        left = destinationX[column] * scale,
+                        top = destinationY[row] * scale,
+                        right = destinationX[column + 1] * scale,
+                        bottom = destinationY[row + 1] * scale
+                    };
+                    var sourceRectangle = new D2D_RECT_F
+                    {
+                        left = source[column] * scale,
+                        top = source[row] * scale,
+                        right = source[column + 1] * scale,
+                        bottom = source[row + 1] * scale
+                    };
+
+                    d2dContext.DrawBitmap(
+                        tile,
+                        &destination,
+                        1f,
+                        D2D1_BITMAP_INTERPOLATION_MODE.D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                        &sourceRectangle);
+                }
+            }
+        }
+
+        /// <summary>
+        /// The pre-blurred source for nine-slicing. Its border is two margins wide (the blur reaches a
+        /// margin outside the edge and a margin inside it), around a 2-pixel flat center.
+        /// </summary>
+        private ID2D1Bitmap1 GetShadowTile()
+        {
+            if (shadowTile is not null)
+            {
+                return shadowTile;
+            }
+
+            float scale = (float)Placement.BaseDpi / dpi;
+            int margin = Placement.ToPhysical(ShadowMargin, dpi);
+            int tileSize = 4 * margin + 2;
+            float marginLogical = margin * scale;
+            float cardLogical = (2 * margin + 2) * scale;
+            var black = new D2D1_COLOR_F { r = 0, g = 0, b = 0, a = 1 };
+
+            ID2D1Bitmap1 silhouette = CreateTargetBitmap(tileSize, tileSize);
+            ID2D1Bitmap1 tile = CreateTargetBitmap(tileSize, tileSize);
+            ID2D1Effect? effect = null;
+            ID2D1Image? output = null;
+
+            try
+            {
+                DrawIntoBitmap(
+                    silhouette,
+                    () => FillRoundedRectangle(
+                        marginLogical,
+                        marginLogical,
+                        marginLogical + cardLogical,
+                        marginLogical + cardLogical,
+                        CardCornerRadius,
+                        black));
+
+                effect = CreateShadowEffect(silhouette);
+                effect.GetOutput(out output);
+                ID2D1Image image = output;
+                DrawIntoBitmap(tile, () => DrawEffectOutput(image));
+            }
+            catch
+            {
+                ReleaseCom(tile);
+                throw;
+            }
+            finally
+            {
+                ReleaseCom(output);
+                ReleaseCom(effect);
+                ReleaseCom(silhouette);
+            }
+
+            Own(tile);
+            shadowTile = tile;
+            return tile;
+        }
+
+        private ID2D1Effect CreateShadowEffect(ID2D1Bitmap1 silhouette)
+        {
+            Guid shadowId = PInvoke.CLSID_D2D1Shadow;
+            d2dContext.CreateEffect(&shadowId, out ID2D1Effect effect);
+            effect.SetInput(0, silhouette, true);
+
+            effect.SetValue(
+                (uint)D2D1_SHADOW_PROP.D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION,
+                D2D1_PROPERTY_TYPE.D2D1_PROPERTY_TYPE_UNKNOWN,
+                BitConverter.GetBytes(ShadowSigma),
+                sizeof(float));
+
+            float[] color = [0, 0, 0, ShadowOpacity];
+            effect.SetValue(
+                (uint)D2D1_SHADOW_PROP.D2D1_SHADOW_PROP_COLOR,
+                D2D1_PROPERTY_TYPE.D2D1_PROPERTY_TYPE_UNKNOWN,
+                MemoryMarshal.AsBytes<float>(color).ToArray(),
+                4 * sizeof(float));
+
+            return effect;
+        }
+
+        private void DrawEffectOutput(ID2D1Image image)
+        {
+            d2dContext.DrawImage(
+                image,
+                null,
+                null,
+                D2D1_INTERPOLATION_MODE.D2D1_INTERPOLATION_MODE_LINEAR,
+                D2D1_COMPOSITE_MODE.D2D1_COMPOSITE_MODE_SOURCE_OVER);
+        }
+
+        /// <summary>A premultiplied BGRA bitmap Direct2D can render to and draw from, at the window DPI.</summary>
+        private ID2D1Bitmap1 CreateTargetBitmap(int widthPixels, int heightPixels)
+        {
+            var properties = new D2D1_BITMAP_PROPERTIES1
+            {
+                pixelFormat = new D2D1_PIXEL_FORMAT
+                {
+                    format = DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode = D2D1_ALPHA_MODE.D2D1_ALPHA_MODE_PREMULTIPLIED
+                },
+                dpiX = dpi,
+                dpiY = dpi,
+                bitmapOptions = D2D1_BITMAP_OPTIONS.D2D1_BITMAP_OPTIONS_TARGET
+            };
+
+            d2dContext.CreateBitmap(
+                new D2D_SIZE_U { width = (uint)widthPixels, height = (uint)heightPixels },
+                null,
+                0,
+                in properties,
+                out ID2D1Bitmap1 bitmap);
+            return bitmap;
+        }
+
+        /// <summary>Renders into an ordinary bitmap, in logical units, clearing it first.</summary>
+        private void DrawIntoBitmap(ID2D1Bitmap1 bitmap, Action draw)
+        {
+            d2dContext.SetTarget(bitmap);
+            d2dContext.SetDpi(dpi, dpi);
+
+            var identity = new D2D_MATRIX_3X2_F();
+            identity.m11 = 1;
+            identity.m22 = 1;
+
+            d2dContext.BeginDraw();
+
+            try
+            {
+                d2dContext.SetTransform(&identity);
+
+                var transparent = new D2D1_COLOR_F { r = 0, g = 0, b = 0, a = 0 };
+                d2dContext.Clear(&transparent);
+
+                draw();
+
+                d2dContext.EndDraw(null, null).ThrowOnFailure();
+            }
+            finally
+            {
+                d2dContext.SetTarget(null);
+            }
+        }
+
+        private static void ReleaseCom(object? comObject)
+        {
+            if (comObject is not null)
+            {
+                Marshal.FinalReleaseComObject(comObject);
+            }
+        }
+
+        /// <summary>
+        /// Re-renders both shadows repeatedly and prints the CPU time per call. This is the time to
+        /// record and submit the Direct2D work, not GPU time, so treat it as a rough comparison of
+        /// how much work each method does.
+        /// </summary>
+        private void TimeShadows()
+        {
+            const int repeats = 30;
+
+            // Warm up, so one-time setup (the nine-slice tile) is not counted.
+            RenderShadow(overlay1);
+            RenderShadow(overlay2);
+
+            var stopwatch = Stopwatch.StartNew();
+
+            for (int i = 0; i < repeats; i++)
+            {
+                RenderShadow(overlay1);
+            }
+
+            double effectMilliseconds = stopwatch.Elapsed.TotalMilliseconds / repeats;
+            stopwatch.Restart();
+
+            for (int i = 0; i < repeats; i++)
+            {
+                RenderShadow(overlay2);
+            }
+
+            double nineSliceMilliseconds = stopwatch.Elapsed.TotalMilliseconds / repeats;
+
+            Console.WriteLine(
+                $"Shadow re-render, CPU time per call (not GPU time): Shadow effect {effectMilliseconds:F2} ms, nine-slice {nineSliceMilliseconds:F2} ms.");
         }
 
         /// <summary>The blue pill's bounds plus a margin, in physical pixels of the base surface.</summary>
