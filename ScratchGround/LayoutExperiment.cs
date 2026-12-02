@@ -8,6 +8,7 @@ namespace ScratchGround;
 /// <summary>Event-driven descriptions, Clay geometry, managed pointer interaction, and drawing commands.</summary>
 public static class LayoutExperiment
 {
+    private const int TileCapacity = 6;
     private const float CornerRadius = 20;
     private const float ShadowOffsetY = 6;
     private static readonly ShadowStyle Shadow = new(12, 36, 0.5f, CornerRadius);
@@ -23,10 +24,13 @@ public static class LayoutExperiment
     [
         ("inbox", "Inbox", "Inbox — everything waiting for your attention", "Latin · café", new(0.30f, 0.62f, 1.00f)),
         ("japanese", "日本語", "日本語のテキストとカタカナの長いラベル", "ひらがな · 漢字", new(0.40f, 0.80f, 0.55f)),
-        ("arabic", "مرحبا بالعالم", "مرحبا بالعالم — a longer multilingual label", "Arabic · العربية", new(1.00f, 0.65f, 0.40f)),
+        ("arabic", "مرحبا بالعالم", "مرحبا بالعالم — a longer multilingual label", "Arabic · العربية",
+            new(1.00f, 0.65f, 0.40f)),
         ("greek", "Ελληνικά", "Ελληνικά — μια μεγαλύτερη ετικέτα", "Greek · Καλημέρα", new(0.80f, 0.60f, 0.95f)),
-        ("cyrillic", "Кириллица", "Кириллица — длинная подпись для проверки", "Cyrillic · Привет", new(0.95f, 0.80f, 0.40f)),
-        ("emoji", "🙂 🎉", "🙂 🎉 Emoji and a deliberately much longer title", "Emoji · Unicode", new(0.45f, 0.80f, 0.85f))
+        ("cyrillic", "Кириллица", "Кириллица — длинная подпись для проверки", "Cyrillic · Привет",
+            new(0.95f, 0.80f, 0.40f)),
+        ("emoji", "🙂 🎉", "🙂 🎉 Emoji and a deliberately much longer title", "Emoji · Unicode",
+            new(0.45f, 0.80f, 0.85f))
     ];
 
     /// <summary>Call on the application's DPI-aware UI thread, like the other floating-window modes.</summary>
@@ -45,14 +49,16 @@ public static class LayoutExperiment
         ElementFrame? restingFrame = null;
         var addTranslation = new ElementTranslation();
         var surfaceTransition = new SurfaceTransition();
+        var buddingItems = new BuddingItems();
         long animationClockStart = Stopwatch.GetTimestamp();
         var addButton = new ButtonModel();
+        var removeButton = new ButtonModel();
         var resetButton = new ButtonModel();
         LayoutPointerState? pointerState = null;
         LayoutKeyboardState? keyboardState = null;
         string? addPath = null;
+        string? removePath = null;
         string? resetPath = null;
-        int activationCount = 0;
         bool recreating = false;
         bool wide = true;
         bool longLabels = false;
@@ -66,10 +72,13 @@ public static class LayoutExperiment
 
         void SetPresentedFrame()
         {
-            ElementFrame arranged = restingFrame ?? throw new InvalidOperationException("The layout has not been arranged.");
+            ElementFrame arranged =
+                restingFrame ?? throw new InvalidOperationException("The layout has not been arranged.");
+            ElementFrame itemsPresented =
+                wrapping ? arranged : buddingItems.Present(arranged, OrderedTilePaths(arranged, reverseOrder));
             ElementFrame presented = addTranslation.Value == 0
-                ? arranged
-                : ElementPresentation.TranslateSubtree(arranged, addPath!, 0, addTranslation.Value);
+                ? itemsPresented
+                : ElementPresentation.TranslateSubtree(itemsPresented, addPath!, 0, addTranslation.Value);
             frame = presented;
             commands = keyboardState?.FocusIndicator(presented) is { } focusIndicator
                 ? presented.Commands.Append<DrawCommand>(focusIndicator).ToArray()
@@ -90,30 +99,41 @@ public static class LayoutExperiment
                     reverseOrder: reverseOrder,
                     spacious: useSpacious,
                     buttonVisual: keyboardState is null ? addButton.Visual : keyboardState.VisualFor(addPath!),
-                    activationCount: activationCount,
                     outlineButton: outlineButton,
-                    wrappedWidth: wrapping && wrappingWidth == ElementSizeMode.Fixed ? Math.Min(wide ? 320 : 180, width - 2 * (useSpacious ? 24 : 12)) : null,
+                    wrappedWidth: wrapping && wrappingWidth == ElementSizeMode.Fixed
+                        ? Math.Min(wide ? 320 : 180, width - 2 * (useSpacious ? 24 : 12))
+                        : null,
                     growWrapped: wrapping && wrappingWidth == ElementSizeMode.Grow,
                     fitWrapped: wrapping && wrappingWidth == ElementSizeMode.Fit,
-                    resetButtonVisual: keyboardState is null ? resetButton.Visual : keyboardState.VisualFor(resetPath!)), width, height);
+                    resetButtonVisual: keyboardState is null ? resetButton.Visual : keyboardState.VisualFor(resetPath!),
+                    removeButtonVisual: keyboardState is null
+                        ? removeButton.Visual
+                        : keyboardState.VisualFor(removePath!),
+                    itemCount: buddingItems.Count,
+                    showRemoveButton: true), width, height);
             if (pointerState is null)
             {
                 string addTargetPath = InteractivePath(arranged, "add");
+                string removeTargetPath = InteractivePath(arranged, "remove");
                 string resetTargetPath = InteractivePath(arranged, "reset");
                 addPath = addTargetPath;
+                removePath = removeTargetPath;
                 resetPath = resetTargetPath;
                 pointerState = new LayoutPointerState(new Dictionary<string, ButtonModel>(StringComparer.Ordinal)
                 {
                     [addTargetPath] = addButton,
+                    [removeTargetPath] = removeButton,
                     [resetTargetPath] = resetButton
                 });
-                keyboardState = new LayoutKeyboardState([addTargetPath, resetTargetPath],
+                keyboardState = new LayoutKeyboardState([addTargetPath, removeTargetPath, resetTargetPath],
                     new Dictionary<string, ButtonModel>(StringComparer.Ordinal)
                     {
                         [addTargetPath] = addButton,
+                        [removeTargetPath] = removeButton,
                         [resetTargetPath] = resetButton
                     });
             }
+
             restingFrame = arranged;
             SetPresentedFrame();
             foreach (DrawCommand command in arranged.Commands)
@@ -127,7 +147,8 @@ public static class LayoutExperiment
                 };
                 if (bounds.Right > width + .1f || bounds.Bottom > height + .1f)
                 {
-                    throw new InvalidOperationException("The measured demo content does not fit this work area. Try a larger monitor or a lower display scale for this trial.");
+                    throw new InvalidOperationException(
+                        "The measured demo content does not fit this work area. Try a larger monitor or a lower display scale for this trial.");
                 }
             }
         }
@@ -144,6 +165,26 @@ public static class LayoutExperiment
             panel?.Redraw(new PixelRect(0, 0, placement.Visual.Width, placement.Visual.Height));
         }
 
+        bool ApplyItemAction(string? path)
+        {
+            if (path is null)
+            {
+                return false;
+            }
+
+            bool changed = path == addPath
+                ? buddingItems.TryAdd(AnimationTime())
+                : path == removePath
+                    ? buddingItems.TryRemove(AnimationTime())
+                    : path == resetPath && buddingItems.Reset();
+            if (changed && wrapping)
+            {
+                buddingItems.Settle();
+            }
+
+            return changed;
+        }
+
         void Apply(LayoutPointerResult result)
         {
             if (recreating)
@@ -151,15 +192,8 @@ public static class LayoutExperiment
                 return;
             }
 
-            if (result.ActivatedPath == addPath)
-            {
-                activationCount++;
-            }
-            else if (result.ActivatedPath == resetPath)
-            {
-                activationCount = 0;
-            }
-            if (result.Changed || result.ActivatedPath is not null)
+            bool itemsChanged = ApplyItemAction(result.ActivatedPath);
+            if (result.Changed || result.ActivatedPath is not null || itemsChanged)
             {
                 Redraw();
             }
@@ -171,17 +205,10 @@ public static class LayoutExperiment
             {
                 return;
             }
-            if (result.ActivatedPath == addPath)
-            {
-                activationCount++;
-            }
-            else if (result.ActivatedPath == resetPath)
-            {
-                activationCount = 0;
-            }
 
+            bool itemsChanged = ApplyItemAction(result.ActivatedPath);
             LayoutPointerResult hover = UpdatePointerHover();
-            if (pointerChanged || hover.Changed || result.Changed || result.ActivatedPath is not null)
+            if (pointerChanged || hover.Changed || result.Changed || result.ActivatedPath is not null || itemsChanged)
             {
                 Redraw();
             }
@@ -193,6 +220,7 @@ public static class LayoutExperiment
             {
                 throw Native.LastError("Getting the pointer after layout failed.");
             }
+
             return pointerState!.PointerMoved(
                 frame!, point.X - placement.Visual.X, point.Y - placement.Visual.Y, dpi);
         }
@@ -207,7 +235,8 @@ public static class LayoutExperiment
         string? ButtonPathAt(int x, int y)
         {
             ArrangedElement? target = frame!.HitTestPixels(x, y, dpi);
-            return target is not null && (target.Path == addPath || target.Path == resetPath)
+            return target is not null &&
+                   (target.Path == addPath || target.Path == removePath || target.Path == resetPath)
                 ? target.Path
                 : null;
         }
@@ -299,7 +328,7 @@ public static class LayoutExperiment
 
         void OnAnimationFrame()
         {
-            if (!surfaceTransition.IsRunning && !addTranslation.IsRunning)
+            if (!surfaceTransition.IsRunning && !addTranslation.IsRunning && !buddingItems.IsAnimating)
             {
                 return;
             }
@@ -321,10 +350,11 @@ public static class LayoutExperiment
                     else
                     {
                         panel.Hide();
-                        if (addTranslation.Snap(addTranslation.Target))
+                        bool settledItems = buddingItems.Settle();
+                        bool snappedAdd = addTranslation.Snap(addTranslation.Target);
+                        if (settledItems || snappedAdd)
                         {
-                            SetPresentedFrame();
-                            panel.Redraw(new PixelRect(0, 0, placement.Visual.Width, placement.Visual.Height));
+                            Redraw();
                         }
                     }
                 }
@@ -335,6 +365,19 @@ public static class LayoutExperiment
                 addTranslation.Advance(now);
                 SetPresentedFrame();
                 if (!surfaceTransition.CanInteract || !RefreshPointer())
+                {
+                    RedrawPresentation();
+                }
+            }
+
+            int previousItemCount = buddingItems.Count;
+            if (buddingItems.Advance(now))
+            {
+                if (buddingItems.Count != previousItemCount)
+                {
+                    Redraw();
+                }
+                else
                 {
                     RedrawPresentation();
                 }
@@ -355,6 +398,7 @@ public static class LayoutExperiment
             {
                 recreating = false;
             }
+
             RefreshPointer();
         }
 
@@ -374,8 +418,10 @@ public static class LayoutExperiment
                 Math.Max(1, monitor.WorkArea.Height * logicalPerPixel - 2 * edgeMargin));
             if (width < 240 || height < 300)
             {
-                throw new InvalidOperationException("The layout trial needs at least 240 × 300 logical units plus its 42-unit shadow margin on each side. Try a larger monitor or a lower display scale.");
+                throw new InvalidOperationException(
+                    "The layout trial needs at least 240 × 300 logical units plus its 42-unit shadow margin on each side. Try a larger monitor or a lower display scale.");
             }
+
             PixelRect visual = Placement.Centered(monitor.WorkArea, dpi, width, height);
             int margin = Placement.ToPhysical(Shadow.Margin + ShadowOffsetY, dpi);
             placement = new BarLayout(visual, visual.Inflate(margin));
@@ -429,6 +475,7 @@ public static class LayoutExperiment
                 PInvoke.PostQuitMessage(0);
                 return;
             }
+
             if (key == (int)VIRTUAL_KEY.VK_L || key == (int)VIRTUAL_KEY.VK_O ||
                 key == (int)VIRTUAL_KEY.VK_P || key == (int)VIRTUAL_KEY.VK_B ||
                 key == (int)VIRTUAL_KEY.VK_T || key == (int)VIRTUAL_KEY.VK_A ||
@@ -480,6 +527,7 @@ public static class LayoutExperiment
             }
 
             // A geometry change cancels an in-flight press; a later release must not click it.
+            buddingItems.Settle();
             addTranslation.Snap(addTranslation.Target);
             pointerState!.Reset();
             Redraw();
@@ -518,16 +566,24 @@ public static class LayoutExperiment
         {
             RecreatePanel();
             using var tray = new TrayIcon("ScratchGround layout experiment", () => PInvoke.PostQuitMessage(0));
-            Console.WriteLine("Layout experiment: Ctrl+Alt+Space summons/dismisses the surface; W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button; A animate Add; T snap Add; R wrapping trial; G Grow/Fit/Fixed paragraph width.");
-            Console.WriteLine("Keyboard: Tab/Shift+Tab focus Add/Reset; Space activates on release; Enter activates on press.");
-            Console.WriteLine("R replaces tiles with a paragraph (Grow width by default); G cycles Grow/Fit/Fixed width. W changes available width, L the text. The following label tracks measured height.");
-            Console.WriteLine("Escape or tray > Close exits. Click the panel to restore keyboard focus after summoning.");
-            Console.WriteLine("The Add button fits its measured label; L also toggles Add/Add item. No explicit button width.");
-            Console.WriteLine("Hover/press changes fill/border; release increments the footer counter.");
-            Console.WriteLine("Drag off before release to cancel; drag back onto it to activate. A animates Add; T snaps it to the other endpoint.");
-            Console.WriteLine("Short work areas use compact spacing automatically; this trial requires at least 240 × 300 DIPs plus shadow margins.");
+            Console.WriteLine(
+                "Layout experiment: Ctrl+Alt+Space summons/dismisses the surface; W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button; A animate Add; T snap Add; R wrapping trial; G Grow/Fit/Fixed paragraph width.");
+            Console.WriteLine(
+                "Keyboard: Tab/Shift+Tab focus Add/Remove/Reset; Space activates on release; Enter activates on press.");
+            Console.WriteLine(
+                "R replaces tiles with a paragraph (Grow width by default); G cycles Grow/Fit/Fixed width. W changes available width, L the text. The following label tracks measured height.");
+            Console.WriteLine(
+                "Escape or tray > Close exits. Click the panel to restore keyboard focus after summoning.");
+            Console.WriteLine(
+                "The Add, Remove, and Reset buttons fit their measured labels; L also toggles Add/Add item. No explicit button width.");
+            Console.WriteLine(
+                "Start empty. Add buds the next tile, Remove reverses the last tile, and Reset clears the strip.");
+            Console.WriteLine(
+                "Drag off before release to cancel; drag back onto it to activate. A animates Add; T snaps it to the other endpoint.");
+            Console.WriteLine(
+                "Short work areas use compact spacing automatically; this trial requires at least 240 × 300 DIPs plus shadow margins.");
             return FloatingWindows.RunLoop(
-                () => surfaceTransition.IsRunning || addTranslation.IsRunning,
+                () => surfaceTransition.IsRunning || addTranslation.IsRunning || buddingItems.IsAnimating,
                 OnAnimationFrame);
         }
         finally
@@ -542,99 +598,129 @@ public static class LayoutExperiment
     /// <summary>Pure authoring pass: tile names/colors do not depend on labels; moving between rows changes parent-local identity.</summary>
     public static IReadOnlyList<ElementDescription> BuildDescription(
         bool longLabels = false, bool reverseOrder = false, bool spacious = true,
-        ButtonVisual buttonVisual = ButtonVisual.Normal, int activationCount = 0, bool outlineButton = false,
+        ButtonVisual buttonVisual = ButtonVisual.Normal, bool outlineButton = false,
         float? wrappedWidth = null, bool growWrapped = false, bool fitWrapped = false,
-        ButtonVisual resetButtonVisual = ButtonVisual.Normal)
+        ButtonVisual resetButtonVisual = ButtonVisual.Normal,
+        ButtonVisual removeButtonVisual = ButtonVisual.Normal, int itemCount = TileCapacity,
+        bool showRemoveButton = false)
     {
+        if (itemCount < 0 || itemCount > TileCapacity)
+        {
+            throw new ArgumentOutOfRangeException(nameof(itemCount), itemCount,
+                $"Item count must be between zero and {TileCapacity}.");
+        }
+
         // Clay's padding and gaps are integral DIPs; keep both variants whole-valued.
         float padding = spacious ? 24 : 12;
         float gap = spacious ? 16 : 8;
         var ui = new UiBuilder();
 
         using (ui.OpenElement("panel", new()
-        {
-            Layout = new(ElementDirection.Column, padding, gap)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Grow
-            },
-            Background = new(new(0.08f, 0.10f, 0.15f), CornerRadius)
-        }))
+               {
+                   Layout = new(ElementDirection.Column, padding, gap)
+                   {
+                       Width = ElementSize.Grow,
+                       Height = ElementSize.Grow
+                   },
+                   Background = new(new(0.08f, 0.10f, 0.15f), CornerRadius)
+               }))
         {
             using (ui.OpenElement("header", new()
-            {
-                Layout = new(ElementDirection.Row, Gap: gap) { Width = ElementSize.Grow }
-            }))
+                   {
+                       Layout = new(ElementDirection.Row, Gap: gap) { Width = ElementSize.Grow }
+                   }))
             {
                 Label(ui, "title", "Layout lab", HeadingStyle, Foreground);
                 using (ui.OpenElement("spacer", new()
+                       {
+                           Layout = new() { Width = ElementSize.Grow }
+                       }))
                 {
-                    Layout = new() { Width = ElementSize.Grow }
-                })) { }
+                }
+
                 AddButton(ui, buttonVisual, outlineButton, longLabels ? "Add item" : "Add");
+                if (showRemoveButton)
+                {
+                    RemoveButton(ui, removeButtonVisual, outlineButton);
+                }
+
                 ResetButton(ui, resetButtonVisual, outlineButton);
             }
 
-            Label(ui, "summary", "Nested rows + columns · measured text · grow sizing", DetailStyle, Muted, growWidth: true);
+            Label(ui, "summary", "Nested rows + columns · measured text · grow sizing", DetailStyle, Muted,
+                growWidth: true);
 
             using (ui.OpenElement("tiles", new()
-            {
-                Layout = new(ElementDirection.Column, Gap: gap)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Grow
-                }
-            }))
+                   {
+                       Layout = new(ElementDirection.Column, Gap: gap)
+                       {
+                           Width = ElementSize.Grow,
+                           Height = ElementSize.Grow
+                       }
+                   }))
             {
                 if (fitWrapped || growWrapped || wrappedWidth is not null)
                 {
                     using (ui.OpenElement("paragraph", new()
+                           {
+                               Layout = new(Padding: 8)
+                               {
+                                   Width = fitWrapped ? ElementSize.Fit :
+                                       growWrapped ? ElementSize.Grow : ElementSize.Fixed(wrappedWidth!.Value)
+                               },
+                               Background = new(new(0.14f, 0.18f, 0.25f), 8),
+                               Border = new(Muted, Radius: 8),
+                               Text = new(longLabels
+                                   ? "Whole paragraphs stay in DirectWrite. Clay places the next element below the measured text. The paragraph can take its available width from its parent.\n日本語 · café · 🙂"
+                                   : "A wrapped paragraph.\n日本語 · café · 🙂", DetailStyle, Foreground, Wrap: true)
+                           }))
                     {
-                        Layout = new(Padding: 8)
-                        {
-                            Width = fitWrapped ? ElementSize.Fit : growWrapped ? ElementSize.Grow : ElementSize.Fixed(wrappedWidth!.Value)
-                        },
-                        Background = new(new(0.14f, 0.18f, 0.25f), 8),
-                        Border = new(Muted, Radius: 8),
-                        Text = new(longLabels
-                            ? "Whole paragraphs stay in DirectWrite. Clay places the next element below the measured text. The paragraph can take its available width from its parent.\n日本語 · café · 🙂"
-                            : "A wrapped paragraph.\n日本語 · café · 🙂", DetailStyle, Foreground, Wrap: true)
-                    })) { }
-                    Label(ui, "after-paragraph", "This label follows the paragraph's height.", DetailStyle, Muted, growWidth: true);
+                    }
+
+                    Label(ui, "after-paragraph", "This label follows the paragraph's height.", DetailStyle, Muted,
+                        growWidth: true);
                 }
                 else
                 {
                     for (int row = 0; row < 2; row++)
                     {
                         using (ui.OpenElement($"row-{row}", new()
-                        {
-                            Layout = new(ElementDirection.Row, Gap: gap)
-                            {
-                                Width = ElementSize.Grow,
-                                Height = ElementSize.Grow
-                            }
-                        }))
+                               {
+                                   Layout = new(ElementDirection.Row, Gap: gap)
+                                   {
+                                       Width = ElementSize.Grow,
+                                       Height = ElementSize.Grow
+                                   }
+                               }))
                         {
                             for (int column = 0; column < 3; column++)
                             {
                                 int index = row * 3 + column;
                                 var tile = Tiles[reverseOrder ? Tiles.Length - 1 - index : index];
+                                bool active = index < itemCount;
                                 using (ui.OpenElement(tile.Id, new()
+                                       {
+                                           Layout = new(ElementDirection.Column, spacious ? 16 : 8, gap)
+                                           {
+                                               Width = ElementSize.Grow,
+                                               Height = ElementSize.Grow
+                                           },
+                                           Background = active ? new(tile.Color, 12) : null
+                                       }))
                                 {
-                                    Layout = new(ElementDirection.Column, spacious ? 16 : 8, gap)
+                                    if (active)
                                     {
-                                        Width = ElementSize.Grow,
-                                        Height = ElementSize.Grow
-                                    },
-                                    Background = new(tile.Color, 12)
-                                }))
-                                {
-                                    Label(ui, "label", longLabels ? tile.LongLabel : tile.Label, LabelStyle, TileInk, growWidth: true);
-                                    using (ui.OpenElement("spacer", new()
-                                    {
-                                        Layout = new() { Height = ElementSize.Grow }
-                                    })) { }
-                                    Label(ui, "detail", tile.Detail, DetailStyle, TileInk, growWidth: true);
+                                        Label(ui, "label", longLabels ? tile.LongLabel : tile.Label, LabelStyle,
+                                            TileInk, growWidth: true);
+                                        using (ui.OpenElement("spacer", new()
+                                               {
+                                                   Layout = new() { Height = ElementSize.Grow }
+                                               }))
+                                        {
+                                        }
+
+                                        Label(ui, "detail", tile.Detail, DetailStyle, TileInk, growWidth: true);
+                                    }
                                 }
                             }
                         }
@@ -643,12 +729,15 @@ public static class LayoutExperiment
             }
 
             using (ui.OpenElement("footer", new()
+                   {
+                       Layout = new(ElementDirection.Column, Gap: 4) { Width = ElementSize.Grow }
+                   }))
             {
-                Layout = new(ElementDirection.Column, Gap: 4) { Width = ElementSize.Grow }
-            }))
-            {
-                Label(ui, "keys", "Ctrl+Alt+Space surface · W width · L labels · O order · P spacing · B border · A animate · T snap · R wrap · G sizing · Esc close", DetailStyle, Foreground, growWidth: true);
-                Label(ui, "state", $"Clicks: {activationCount} · Labels: {(longLabels ? "long" : "short")} · Order: {(reverseOrder ? "reversed" : "original")} · Spacing: {(spacious ? "roomy" : "compact")}",
+                Label(ui, "keys",
+                    "Ctrl+Alt+Space surface · W width · L labels · O order · P spacing · B border · A animate · T snap · R wrap · G sizing · Esc close",
+                    DetailStyle, Foreground, growWidth: true);
+                Label(ui, "state",
+                    $"Items: {itemCount} · Labels: {(longLabels ? "long" : "short")} · Order: {(reverseOrder ? "reversed" : "original")} · Spacing: {(spacious ? "roomy" : "compact")}",
                     DetailStyle, Muted, growWidth: true);
             }
         }
@@ -666,13 +755,13 @@ public static class LayoutExperiment
             _ => new(.22f, .48f, .78f)
         };
         using (ui.OpenElement("add", new()
-        {
-            Layout = new(ElementDirection.Column, 8),
-            Background = outline ? null : new(color, 8),
-            Border = new(new(0.80f, 0.90f, 1, 0.85f),
-                Width: visual == ButtonVisual.Pressed ? 3 : visual == ButtonVisual.Hover ? 2 : 1, Radius: 8),
-            Interaction = new("increment", Radius: 8)
-        }))
+               {
+                   Layout = new(ElementDirection.Column, 8),
+                   Background = outline ? null : new(color, 8),
+                   Border = new(new(0.80f, 0.90f, 1, 0.85f),
+                       Width: visual == ButtonVisual.Pressed ? 3 : visual == ButtonVisual.Hover ? 2 : 1, Radius: 8),
+                   Interaction = new("increment", Radius: 8)
+               }))
         {
             Label(ui, "label", label, DetailStyle, Foreground);
         }
@@ -687,27 +776,57 @@ public static class LayoutExperiment
             _ => new(.72f, .34f, .24f)
         };
         using (ui.OpenElement("reset", new()
-        {
-            Layout = new(ElementDirection.Column, 8),
-            Background = outline ? null : new(color, 8),
-            Border = new(new(1, .82f, .74f, 0.85f),
-                Width: visual == ButtonVisual.Pressed ? 3 : visual == ButtonVisual.Hover ? 2 : 1, Radius: 8),
-            Interaction = new("reset", Radius: 8)
-        }))
+               {
+                   Layout = new(ElementDirection.Column, 8),
+                   Background = outline ? null : new(color, 8),
+                   Border = new(new(1, .82f, .74f, 0.85f),
+                       Width: visual == ButtonVisual.Pressed ? 3 : visual == ButtonVisual.Hover ? 2 : 1, Radius: 8),
+                   Interaction = new("reset", Radius: 8)
+               }))
         {
             Label(ui, "label", "Reset", DetailStyle, Foreground);
         }
     }
 
+    private static void RemoveButton(UiBuilder ui, ButtonVisual visual, bool outline)
+    {
+        DrawColor color = visual switch
+        {
+            ButtonVisual.Hover => new(.45f, .57f, .70f),
+            ButtonVisual.Pressed => new(.23f, .31f, .42f),
+            _ => new(.34f, .44f, .56f)
+        };
+        using (ui.OpenElement("remove", new()
+               {
+                   Layout = new(ElementDirection.Column, 8),
+                   Background = outline ? null : new(color, 8),
+                   Border = new(new(.78f, .86f, .96f, 0.85f),
+                       Width: visual == ButtonVisual.Pressed ? 3 : visual == ButtonVisual.Hover ? 2 : 1, Radius: 8),
+                   Interaction = new("remove", Radius: 8)
+               }))
+        {
+            Label(ui, "label", "Remove", DetailStyle, Foreground);
+        }
+    }
+
+    private static string[] OrderedTilePaths(ElementFrame frame, bool reverseOrder) =>
+        Enumerable.Range(0, Tiles.Length)
+            .Select(index => Tiles[reverseOrder ? Tiles.Length - 1 - index : index].Id)
+            .Select(id => frame.Elements.Single(element => element.Id == id).Path)
+            .ToArray();
+
     private static string InteractivePath(ElementFrame frame, string id) =>
         frame.Elements.Single(element => element.Id == id && element.Options.Interaction is not null).Path;
 
-    private static void Label(UiBuilder ui, string id, string content, TextStyle style, DrawColor color, bool growWidth = false)
+    private static void Label(UiBuilder ui, string id, string content, TextStyle style, DrawColor color,
+        bool growWidth = false)
     {
         using (ui.OpenElement(id, new()
+               {
+                   Layout = new() { Width = growWidth ? ElementSize.Grow : ElementSize.Fit },
+                   Text = new(content, style, color)
+               }))
         {
-            Layout = new() { Width = growWidth ? ElementSize.Grow : ElementSize.Fit },
-            Text = new(content, style, color)
-        })) { }
+        }
     }
 }

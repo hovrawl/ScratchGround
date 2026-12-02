@@ -90,7 +90,8 @@ public class LayoutInteractionTests
             commands = original.Commands.ToArray();
             elements = original.Elements.ToArray();
             ElementFrame rebuilt = adapter.Arrange(
-                LayoutExperiment.BuildDescription(true, true, false, ButtonVisual.Pressed, 12), 680, 420);
+                LayoutExperiment.BuildDescription(longLabels: true, reverseOrder: true, spacious: false,
+                    buttonVisual: ButtonVisual.Pressed, itemCount: 6), 680, 420);
 
             Assert.NotEqual(Target(original).Bounds, Target(rebuilt).Bounds);
             Assert.Equal(Target(original).Path, Target(rebuilt).Path);
@@ -126,7 +127,8 @@ public class LayoutInteractionTests
             Assert.Equal(normalPaint.Radius, paint.Radius);
             colors.Add(paint.Color);
             Assert.Equal(normal.Commands.Select(CommandBounds), frame.Commands.Select(CommandBounds));
-            Assert.Equal(normal.Commands.Where(command => command != normalPaint && command is not RoundedBorderCommand),
+            Assert.Equal(
+                normal.Commands.Where(command => command != normalPaint && command is not RoundedBorderCommand),
                 frame.Commands.Where(command => command != paint && command is not RoundedBorderCommand));
             var border = Assert.Single(frame.Commands.OfType<RoundedBorderCommand>(),
                 command => command.Bounds == Target(frame).Bounds);
@@ -176,10 +178,10 @@ public class LayoutInteractionTests
     }
 
     [Fact]
-    public void SuccessfulDownUpIncrementsFooterWithoutChangingTargetGeometry()
+    public void SuccessfulDownUpPreservesItemCountAndTargetGeometry()
     {
         using var adapter = new ClayLayoutAdapter(new Measuring());
-        ElementFrame before = adapter.Arrange(LayoutExperiment.BuildDescription(activationCount: 9), 1000, 420);
+        ElementFrame before = adapter.Arrange(LayoutExperiment.BuildDescription(itemCount: 0), 1000, 420);
         var model = new ButtonModel();
         ButtonResult down = model.ButtonDown(Inside(before));
         Assert.True(down.CaptureWanted);
@@ -191,12 +193,12 @@ public class LayoutInteractionTests
         Assert.False(up.CaptureWanted);
         Assert.False(model.IsPressed);
         Assert.Equal(ButtonVisual.Hover, model.Visual);
-        int count = 9 + (up.Activated ? 1 : 0);
+        int count = up.Activated ? 1 : 0;
         ElementFrame after = adapter.Arrange(
-            LayoutExperiment.BuildDescription(buttonVisual: model.Visual, activationCount: count), 1000, 420);
+            LayoutExperiment.BuildDescription(buttonVisual: model.Visual, itemCount: count), 1000, 420);
 
-        Assert.StartsWith("Clicks: 9", Footer(before).Text);
-        Assert.StartsWith("Clicks: 10", Footer(after).Text);
+        Assert.StartsWith("Items: 0", Footer(before).Text);
+        Assert.StartsWith("Items: 1", Footer(after).Text);
         Assert.Equal(Target(before).Path, Target(after).Path);
         Assert.Equal(Target(before).Bounds, Target(after).Bounds);
         Assert.Equal(AddLabel(before).Bounds, AddLabel(after).Bounds);
@@ -311,6 +313,7 @@ public class LayoutInteractionTests
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Arrange([invalid], 1000, 420));
         }
+
         Assert.Equal(0, measuring.Calls);
 
         ElementFrame recovered = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
@@ -330,7 +333,8 @@ public class LayoutInteractionTests
     {
         ArrangedElement parent = Assert.Single(frame.Elements, element => element.Id == "add");
         return Assert.Single(frame.Elements, element => element.Options.Text is not null &&
-            element.Path.StartsWith(parent.Path + "/", StringComparison.Ordinal));
+                                                        element.Path.StartsWith(parent.Path + "/",
+                                                            StringComparison.Ordinal));
     }
 
     private static ArrangedElement? HitCenter(ElementFrame frame, ArrangedElement element) =>
@@ -343,7 +347,8 @@ public class LayoutInteractionTests
         Assert.Single(frame.Commands.OfType<RoundedRectangleCommand>(), paint => paint.Bounds == Target(frame).Bounds);
 
     private static RoundedRectangleCommand ResetPaint(ElementFrame frame) =>
-        Assert.Single(frame.Commands.OfType<RoundedRectangleCommand>(), paint => paint.Bounds == ResetTarget(frame).Bounds);
+        Assert.Single(frame.Commands.OfType<RoundedRectangleCommand>(),
+            paint => paint.Bounds == ResetTarget(frame).Bounds);
 
     private static RoundedBorderCommand ButtonBorder(ElementFrame frame, ArrangedElement target) =>
         Assert.Single(frame.Commands.OfType<RoundedBorderCommand>(), border => border.Bounds == target.Bounds);
@@ -352,7 +357,8 @@ public class LayoutInteractionTests
         Assert.Single(frame.Commands.OfType<RoundedBorderCommand>(), border => border.Bounds == target.Bounds);
 
     private static TextBoxCommand Footer(ElementFrame frame) =>
-        Assert.Single(frame.Commands.OfType<TextBoxCommand>(), text => text.Text.StartsWith("Clicks: ", StringComparison.Ordinal));
+        Assert.Single(frame.Commands.OfType<TextBoxCommand>(),
+            text => text.Text.StartsWith("Items: ", StringComparison.Ordinal));
 
     private static DrawRect CommandBounds(DrawCommand command) => command switch
     {
