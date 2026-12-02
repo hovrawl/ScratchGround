@@ -50,6 +50,7 @@ public static class LayoutExperiment
         var addTranslation = new ElementTranslation();
         var surfaceTransition = new SurfaceTransition();
         var buddingItems = new BuddingItems();
+        var itemReflow = new ItemReflow();
         long animationClockStart = Stopwatch.GetTimestamp();
         var addButton = new ButtonModel();
         var removeButton = new ButtonModel();
@@ -74,8 +75,12 @@ public static class LayoutExperiment
         {
             ElementFrame arranged =
                 restingFrame ?? throw new InvalidOperationException("The layout has not been arranged.");
-            ElementFrame itemsPresented =
-                wrapping ? arranged : buddingItems.Present(arranged, OrderedTilePaths(arranged, reverseOrder));
+            string[] activeTileIds = ActiveTileIds(buddingItems.Count);
+            itemReflow.RetainItems(activeTileIds);
+            ElementFrame reflowed = wrapping ? arranged : itemReflow.Present(arranged, activeTileIds);
+            ElementFrame itemsPresented = wrapping
+                ? reflowed
+                : buddingItems.Present(reflowed, ActiveTilePaths(reflowed, activeTileIds));
             ElementFrame presented = addTranslation.Value == 0
                 ? itemsPresented
                 : ElementPresentation.TranslateSubtree(itemsPresented, addPath!, 0, addTranslation.Value);
@@ -180,6 +185,18 @@ public static class LayoutExperiment
             if (changed && wrapping)
             {
                 buddingItems.Settle();
+            }
+
+            if (changed)
+            {
+                if (path == resetPath)
+                {
+                    itemReflow.Clear();
+                }
+                else
+                {
+                    itemReflow.RetainItems(ActiveTileIds(buddingItems.Count));
+                }
             }
 
             return changed;
@@ -328,12 +345,14 @@ public static class LayoutExperiment
 
         void OnAnimationFrame()
         {
-            if (!surfaceTransition.IsRunning && !addTranslation.IsRunning && !buddingItems.IsAnimating)
+            if (!surfaceTransition.IsRunning && !addTranslation.IsRunning && !buddingItems.IsAnimating &&
+                !itemReflow.IsAnimating)
             {
                 return;
             }
 
             double now = AnimationTime();
+            bool reflowChanged = itemReflow.Advance(now);
             if (surfaceTransition.IsRunning)
             {
                 surfaceTransition.Advance(now);
@@ -352,7 +371,8 @@ public static class LayoutExperiment
                         panel.Hide();
                         bool settledItems = buddingItems.Settle();
                         bool snappedAdd = addTranslation.Snap(addTranslation.Target);
-                        if (settledItems || snappedAdd)
+                        bool clearedReflow = itemReflow.Clear();
+                        if (settledItems || snappedAdd || clearedReflow)
                         {
                             Redraw();
                         }
@@ -382,11 +402,17 @@ public static class LayoutExperiment
                     RedrawPresentation();
                 }
             }
+
+            if (reflowChanged && !buddingItems.IsAnimating && !addTranslation.IsRunning)
+            {
+                RedrawPresentation();
+            }
         }
 
         void RecreatePanel()
         {
             addTranslation.Snap(addTranslation.Target);
+            itemReflow.Clear();
             recreating = true;
             keyboardState?.ClearFocus();
             pointerState?.Reset();
@@ -476,7 +502,9 @@ public static class LayoutExperiment
                 return;
             }
 
-            if (key == (int)VIRTUAL_KEY.VK_L || key == (int)VIRTUAL_KEY.VK_O ||
+            bool reordering = key == (int)VIRTUAL_KEY.VK_O;
+            ElementFrame? priorLayout = reordering ? restingFrame : null;
+            if (key == (int)VIRTUAL_KEY.VK_L || reordering ||
                 key == (int)VIRTUAL_KEY.VK_P || key == (int)VIRTUAL_KEY.VK_B ||
                 key == (int)VIRTUAL_KEY.VK_T || key == (int)VIRTUAL_KEY.VK_A ||
                 key == (int)VIRTUAL_KEY.VK_R || key == (int)VIRTUAL_KEY.VK_G)
@@ -526,7 +554,27 @@ public static class LayoutExperiment
                     return;
             }
 
+            if (reordering)
+            {
+                pointerState!.Reset();
+                RebuildCommands();
+                if (wrapping)
+                {
+                    itemReflow.Clear();
+                }
+                else
+                {
+                    itemReflow.Retarget(priorLayout!, restingFrame!, ActiveTileIds(buddingItems.Count),
+                        AnimationTime());
+                }
+
+                RedrawPresentation();
+                RefreshPointer();
+                return;
+            }
+
             // A geometry change cancels an in-flight press; a later release must not click it.
+            itemReflow.Clear();
             buddingItems.Settle();
             addTranslation.Snap(addTranslation.Target);
             pointerState!.Reset();
@@ -583,7 +631,8 @@ public static class LayoutExperiment
             Console.WriteLine(
                 "Short work areas use compact spacing automatically; this trial requires at least 240 × 300 DIPs plus shadow margins.");
             return FloatingWindows.RunLoop(
-                () => surfaceTransition.IsRunning || addTranslation.IsRunning || buddingItems.IsAnimating,
+                () => surfaceTransition.IsRunning || addTranslation.IsRunning || buddingItems.IsAnimating ||
+                      itemReflow.IsAnimating,
                 OnAnimationFrame);
         }
         finally
@@ -696,8 +745,9 @@ public static class LayoutExperiment
                             for (int column = 0; column < 3; column++)
                             {
                                 int index = row * 3 + column;
-                                var tile = Tiles[reverseOrder ? Tiles.Length - 1 - index : index];
-                                bool active = index < itemCount;
+                                int tileIndex = reverseOrder ? Tiles.Length - 1 - index : index;
+                                var tile = Tiles[tileIndex];
+                                bool active = tileIndex < itemCount;
                                 using (ui.OpenElement(tile.Id, new()
                                        {
                                            Layout = new(ElementDirection.Column, spacious ? 16 : 8, gap)
@@ -809,11 +859,10 @@ public static class LayoutExperiment
         }
     }
 
-    private static string[] OrderedTilePaths(ElementFrame frame, bool reverseOrder) =>
-        Enumerable.Range(0, Tiles.Length)
-            .Select(index => Tiles[reverseOrder ? Tiles.Length - 1 - index : index].Id)
-            .Select(id => frame.Elements.Single(element => element.Id == id).Path)
-            .ToArray();
+    private static string[] ActiveTileIds(int itemCount) => Tiles.Take(itemCount).Select(tile => tile.Id).ToArray();
+
+    private static string[] ActiveTilePaths(ElementFrame frame, IReadOnlyList<string> activeTileIds) =>
+        activeTileIds.Select(id => frame.Elements.Single(element => element.Id == id).Path).ToArray();
 
     private static string InteractivePath(ElementFrame frame, string id) =>
         frame.Elements.Single(element => element.Id == id && element.Options.Interaction is not null).Path;
