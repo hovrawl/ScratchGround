@@ -17,7 +17,7 @@ No Silk.NET or conventional UI framework is used. Bindings and drawing libraries
 
 ## Current state
 
-The first checkpoint is complete:
+The original bootstrap checkpoint is complete:
 
 - A borderless native window created from C#.
 - A blocking Windows message loop.
@@ -26,9 +26,9 @@ The first checkpoint is complete:
 - Per-monitor-v2 DPI awareness enabled at startup.
 - A system-provided background brush; no custom drawing backend yet.
 
-Stage 2 is in progress; it paused for the stage 3 composition spike, which is now complete (the spike window is a separate exploration, started with `dotnet run -- composition`). The test window is centered on the work area of the monitor under the cursor, at 800x500 logical units scaled to that monitor's DPI (see `Placement.cs`, `Monitors.cs`). Placement math has unit tests.
+Window roles and the composition spike are proven. The status bar supports hover-summon; the dock supports hotkey-summon, a button with budding dots, DirectWrite text, and two text fields. The latest editing slice adds typing, deletion, grapheme-aware Left/Right, Ctrl word movement, Up/Down through wrapped rows, Home/End, Shift selection, and copy/cut/paste; its manual acceptance is pending. See `PLAN.md` for the checkpoint history.
 
-The plain test window is still a bootstrap. It has no resize edges, custom controls, layout engine, or animation, and it uses no drawing backend; the spike window demonstrates the drawing, animation, shadow, and input techniques separately. Returning `HTCAPTION` for the entire surface means it cannot yet distinguish interactive content from drag regions. Placement happens once at startup; monitor-change handling is still to come. The status bar and dock windows are not built yet.
+The plain test window is still a bootstrap. It has no resize edges, custom controls, layout engine, or animation, and it uses no drawing backend; the spike window demonstrates the drawing, animation, shadow, and input techniques separately. Returning `HTCAPTION` for the entire surface means it cannot yet distinguish interactive content from drag regions. Placement happens once at startup; monitor-change handling is still to come. The status bar and dock are separate runnable experiments with custom drawing and input.
 
 ## Requirements
 
@@ -50,13 +50,13 @@ dotnet run
 
 To try the status bar, run `dotnet run -- statusbar`. It is hidden until you move the cursor to the top edge of a monitor, appears there with an animation, and goes away half a second after the cursor leaves it. It cannot take keyboard focus, so close it from its tray icon (right-click, **Close**). Ctrl+C only works while the terminal itself has focus. Close any running copy first, since a running app locks `ScratchGround.exe` and `dotnet run` cannot rebuild it. The console prints each monitor's hot zone at startup.
 
-To try the dock, run `dotnet run -- dock` and press **Win+Space** to show or hide it on the monitor under the cursor (two thirds of the work-area width, two fifths of its height, lifted off the bottom edge). Windows may already own Win+Space (it switches the input language), as may another program; if `RegisterHotKey` fails the dock says so and falls back to a low-level keyboard hook, which takes the combination over while the dock runs. Close it from its tray icon. The dock's header has a button: hover and press change its look, the pointer is captured while it is held, releasing over it adds a dot to the header (each new dot buds out of the previous one like a dividing cell), and pressing then dragging off before releasing cancels it. The console reports the cost of the per-frame redraw when the dots settle. While summoned the dock has the keyboard: Escape (or clicking another window) dismisses it and N adds an item. Clicking one of the two read-only text fields (a single line in the header and a scrolling multi-line area) focuses it; the mouse wheel scrolls the multi-line area. Clicking a field: click to place the caret, drag to select, double-click to select a word, triple-click to select the line, Ctrl+A to select all, and Escape leaves the field before it dismisses the dock. The button's label is measured with DirectWrite and the button is sized from it, and the tiles show text in several scripts (Latin, Japanese, Arabic, Greek, Cyrillic, emoji) with trimming and clipping.
+To try the dock, run `dotnet run -- dock` and press **Win+Space** to show or hide it on the monitor under the cursor (two thirds of the work-area width, two fifths of its height, lifted off the bottom edge). Windows may already own Win+Space (it switches the input language), as may another program; if `RegisterHotKey` fails the dock says so and falls back to a low-level keyboard hook, which takes the combination over while the dock runs. Close it from its tray icon. The dock's header has a button: hover and press change its look, the pointer is captured while it is held, releasing over it adds a dot to the header (each new dot buds out of the previous one like a dividing cell), and pressing then dragging off before releasing cancels it. The console reports the cost of the per-frame redraw when the dots settle. While summoned the dock has the keyboard: Escape (or clicking another window) dismisses it and N adds an item. Clicking one of the two editable text fields (a single line in the header and a scrolling multi-line area) focuses it; the mouse wheel scrolls the multi-line area. Clicking a field: click to place the caret, drag to select, double-click to select a word, triple-click to select the line, Ctrl+A to select all, and Escape leaves the field before it dismisses the dock. The button's label is measured with DirectWrite and the button is sized from it, and the tiles show text in several scripts (Latin, Japanese, Arabic, Greek, Cyrillic, emoji) with trimming and clipping.
 
 To try the DirectComposition spike (a transparent window with an anti-aliased rounded panel, drawn with Direct2D), run `dotnet run -- composition`; close it with **Escape** or **Alt+F4**. Extra keys are listed in the console when it starts.
 
 The window opens on the monitor where the cursor is. Drag inside the window to move it. Use **Alt+F4** to close it. A console window is expected while `OutputType` is `Exe`; it keeps startup errors visible during exploration.
 
-Run the unit tests (pure placement, animation, and hit-testing math only) with:
+Run the unit tests (pure placement, animation, interaction, text editing, and scrolling logic) with:
 
 ```sh
 dotnet test ScratchGround.Tests
@@ -80,7 +80,11 @@ There are no automated window tests. Build and unit-test results plus manual win
 | `Text.cs` | Pure text types, a text measurer interface, an LRU cache, and button sizing from a label |
 | `TextEditing.cs` | Pure text selection, caret blink, click counting, and dock focus rules |
 | `ScrollModel.cs` | Pure vertical scroll position, ensure-visible, and scroll thumb |
-| `TextField.cs` | A read-only text field (single or multi-line): selection, scrolling, pointer handling, and drawing |
+| `TextField.cs` | An editable text field (single or multi-line): input, selection, scrolling, and drawing |
+| `TextBuffer.cs` | Pure text buffer: grapheme-safe edits, character/word navigation, selection replacement, input normalization |
+| `TextNavigation.cs` | Pure geometry for Up/Down movement between displayed rows |
+| `Utf16Input.cs` | Assembles supplementary characters from UTF-16 character messages |
+| `ClipboardText.cs` | Win32 Unicode clipboard access and memory ownership |
 | `WordSelection.cs` | Pure word boundaries for double-click selection (Latin, other scripts, Japanese, emoji) |
 | `TextService.cs` | DirectWrite measuring and drawing with cached layouts (ellipsis, wrapping, clipping) |
 | `BarLayout.cs` | Pure placement of a bar's visible rectangle and window rectangle |
@@ -108,11 +112,15 @@ CsWin32 generates bindings during the build. Add API names to `NativeMethods.txt
 
 ## Next checkpoint
 
-**Latest text checkpoint: user-verified.** Both read-only fields work, including wrapping, selection, focus, and multi-line scrolling. Next is basic editing: character input, deletion, grapheme-aware navigation, Shift-selection, and the clipboard; IME and undo/redo are separate evaluations.
+**Latest text checkpoint:** the read-only field extraction and multi-line scrolling were user-verified and committed as `e93e04d`. The user has verified the editing keybindings, visible caret, and I-beam hover cursor. The hidden native caret has also been user-verified for system emoji-picker placement. Both fields accept typing, Backspace/Delete, Left/Right by grapheme, Ctrl+Left/Right by word block, Home/End by paragraph, Ctrl+Home/End by document, Shift selection, and Ctrl+A/C/X/V. Up/Down moves between displayed rows in the multi-line field, retaining the desired horizontal position across short rows; Shift+Up/Down selects across rows. Ctrl+Shift+Left/Right extends the selection by word blocks. The focused caret is shown immediately after input and blinks at the system rate (or stays solid if system blinking is disabled). A corrected composition sibling order puts it above the panel rather than behind it. Selectable text fields use the I-beam mouse cursor, including during captured selection drags; other dock content uses the arrow. Enter adds a newline only in the multi-line field; pasted newlines and tabs become spaces in the single-line field. Long header text scrolls to keep the caret visible. Edits survive dismiss/summon but are lost when the application exits. IME, undo/redo, Ctrl+Up/Down, Page navigation, and visual bidi arrow navigation are not implemented (Left/Right follow logical text order).
+
+**Native caret experiment:** the custom caret remains the only visible one. A hidden Win32 caret mirrors its client-coordinate position and line height while a field has keyboard focus, so Windows can discover the insertion geometry. It has no separate timer and is destroyed on field blur, focus loss, or dock teardown. This is not TSF/IME integration or a UI Automation provider. The user reported that emoji-panel placement now works with this integration; exhaustive multi-monitor/DPI coverage remains unverified.
+
+Try selecting and replacing text, deleting an emoji or combining-accent sequence, inserting lines at the end, and clipboard round-trips with another app. Check blinking at rest, Left/Right, Shift+arrows, Ctrl+Left/Right, Ctrl+Shift+Left/Right, and Up/Down across short/long wrapped rows and blank lines. Also check horizontal scrolling through trailing spaces and that typing over an identical selected character clears the highlight.
 
 **Stage 3 composition spike: complete.** `dotnet run -- composition` runs it (the keys are listed in the console). Transparent anti-aliased rounded windows, several independent visuals, partial surface updates, input-driven animation, shadows as separate visuals, and input over the transparent margin all work. The decisions, pitfalls, and untested limits are recorded in [PLAN.md](PLAN.md).
 
-**Next: resume stage 2 on the composition foundation.** The status bar window works (`dotnet run -- statusbar`), and its Close-only tray icon works. Hover-summon is implemented and awaiting a manual check. The dock (Win+Space with a keyboard-hook fallback, and its own tray icon) works. Next are the taskbar/Alt+Tab setting and display change handling, plus a proper drawing path with resize, device-loss recovery, and disposal. Windows resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
+**Next proposed slice: undo/redo**, with text and selection restored together and Ctrl+Z/Ctrl+Y routed to the focused field. Agree history grouping and bounds before implementation. IME/TSF integration and renderer-neutral drawing commands remain separate evaluations. Window-role experiments are accepted as a baseline; taskbar/Alt+Tab settings, display/DPI changes, and robust device-loss/resize lifecycle remain deferred. Windows resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
 
 See [PLAN.md](PLAN.md) for the full progression and a prompt for resuming in a new thread. Future milestones are hypotheses to test, not a promise to build a full toolkit.
 

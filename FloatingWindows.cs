@@ -19,6 +19,9 @@ internal sealed class InputRegion
     /// <summary>The pointer moved over the window; client pixel coordinates (signed).</summary>
     public Action<int, int>? PointerMoved { get; init; }
 
+    /// <summary>Tests signed client pixel coordinates: true selects the I-beam; false or no callback selects the arrow.</summary>
+    public Func<int, int, bool>? TextCursor { get; init; }
+
     /// <summary>The left button went down; return true to capture the pointer so the release is seen anywhere.</summary>
     public Func<int, int, bool>? ButtonDown { get; init; }
 
@@ -37,8 +40,14 @@ internal sealed class InputRegion
     /// <summary>The window was activated (true) or lost activation (false). Only an activating window receives it.</summary>
     public Action<bool>? ActivationChanged { get; init; }
 
+    /// <summary>Keyboard focus arrived or left; native text-input state follows actual focus, not just activation.</summary>
+    public Action<bool>? KeyboardFocusChanged { get; init; }
+
     /// <summary>A key went down (the virtual-key code). Only a window that has the keyboard receives it.</summary>
     public Action<int>? KeyDown { get; init; }
+
+    /// <summary>A translated UTF-16 code unit from WM_CHAR; supplementary characters arrive as a pair.</summary>
+    public Action<char>? Character { get; init; }
 
     /// <summary>The window's timer (see <c>FloatingPanel.StartInputTimer</c>) fired.</summary>
     public Action? Timer { get; init; }
@@ -368,6 +377,20 @@ internal static unsafe class FloatingWindows
 
     private static int Y(LPARAM lParam) => unchecked((short)((lParam.Value >> 16) & 0xFFFF));
 
+    private static void UpdateCursor(InputRegion region, int x, int y)
+    {
+        bool textCursor = region.TextCursor?.Invoke(x, y) ?? false;
+        HCURSOR cursor = PInvoke.LoadCursor(default, textCursor ? PInvoke.IDC_IBEAM : PInvoke.IDC_ARROW);
+
+        if (cursor.IsNull)
+        {
+            throw Native.LastError("Loading the shared mouse cursor failed.");
+        }
+
+        // LoadCursor returns a system-owned cursor; SetCursor returns the previous cursor, possibly null.
+        PInvoke.SetCursor(cursor);
+    }
+
     private static LRESULT VisualWndProc(HWND window, uint message, WPARAM wParam, LPARAM lParam)
     {
         return PInvoke.DefWindowProc(window, message, wParam, lParam);
@@ -388,6 +411,25 @@ internal static unsafe class FloatingWindows
                     case PInvoke.WM_NCHITTEST:
                         return new LRESULT((nint)PInvoke.HTCLIENT);
 
+                    case PInvoke.WM_SETCURSOR:
+                        if (X(lParam) == PInvoke.HTCLIENT)
+                        {
+                            if (!PInvoke.GetCursorPos(out var point))
+                            {
+                                throw Native.LastError("Getting the mouse cursor position failed.");
+                            }
+
+                            if (!PInvoke.ScreenToClient(window, ref point))
+                            {
+                                throw Native.LastError("Converting the mouse cursor position to client pixels failed.");
+                            }
+
+                            UpdateCursor(region, point.X, point.Y);
+                            return new LRESULT(1);
+                        }
+
+                        break;
+
                     case PInvoke.WM_MOUSEMOVE:
                         if (!region.Tracking)
                         {
@@ -404,6 +446,13 @@ internal static unsafe class FloatingWindows
                         }
 
                         region.PointerMoved?.Invoke(X(lParam), Y(lParam));
+
+                        // Windows need not send WM_SETCURSOR while this window holds pointer capture.
+                        if (PInvoke.GetCapture().Value == window.Value)
+                        {
+                            UpdateCursor(region, X(lParam), Y(lParam));
+                        }
+
                         return default;
 
                     case PInvoke.WM_MOUSELEAVE:
@@ -453,8 +502,20 @@ internal static unsafe class FloatingWindows
                         region.ActivationChanged?.Invoke((wParam.Value & 0xFFFF) != 0);
                         break;
 
+                    case PInvoke.WM_SETFOCUS:
+                        region.KeyboardFocusChanged?.Invoke(true);
+                        break;
+
+                    case PInvoke.WM_KILLFOCUS:
+                        region.KeyboardFocusChanged?.Invoke(false);
+                        break;
+
                     case PInvoke.WM_KEYDOWN:
                         region.KeyDown?.Invoke((int)wParam.Value);
+                        return default;
+
+                    case PInvoke.WM_CHAR:
+                        region.Character?.Invoke((char)wParam.Value);
                         return default;
 
                     case PInvoke.WM_TIMER:

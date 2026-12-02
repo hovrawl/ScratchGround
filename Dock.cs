@@ -18,14 +18,16 @@ namespace ScratchGround;
 /// example by clicking elsewhere). A text field supersedes that: while the field has focus, Escape leaves
 /// it first, and dock-level keys (N adds an item) do nothing until then (<see cref="DockFocusModel"/>).
 ///
-/// There are two read-only text fields (<see cref="TextField"/>): a single line in the header and a multi-line
+/// There are two editable text fields (<see cref="TextField"/>): a single line in the header and a multi-line
 /// area that wraps to its width and scrolls (mouse wheel, and while a drag runs past its edge). Each shows
 /// text with a caret and mouse selection (click to place the caret, drag to select, double-click a word,
 /// triple-click a paragraph, Ctrl+A to select all), using DirectWrite hit-testing on the same layout that is
 /// drawn. The caret is its own small visual above the dock (<see cref="PanelOverlay"/>) and blinks by
 /// changing that visual's opacity on a timer that runs only while a field has focus, so a blink redraws
 /// nothing. (When it was drawn into the dock's surface with the text, the text measurably sat 1 pixel lower
-/// whenever the caret showed.) Typing, arrow keys, the clipboard, and IME are not implemented.
+/// whenever the caret showed.) Fields support typing, deletion, grapheme-aware Left/Right, word-wise
+/// Ctrl+Left/Right, displayed-row Up/Down, paragraph Home/End, Shift selection, and the clipboard.
+/// IME and undo/redo are not implemented.
 ///
 /// The header also has a button (<see cref="ButtonModel"/>: hover, press, capture, activation). Its label
 /// is measured with DirectWrite and the button is sized from it. Each activation adds a dot that buds out of
@@ -153,6 +155,9 @@ internal static class Dock
         Console.WriteLine("The dock takes the keyboard: Escape or clicking another window dismisses it; N adds an item.");
         Console.WriteLine("Click a text field to focus it (drag to select, double-click a word, triple-click a paragraph, Ctrl+A selects all);");
         Console.WriteLine("the mouse wheel scrolls the multi-line area. Escape leaves a focused field first.");
+        Console.WriteLine("Fields: type, Backspace/Delete, arrows, Ctrl+Left/Right (word), Shift+arrows (select), Ctrl+Shift+Left/Right (select words).");
+                Console.WriteLine("Home/End (paragraph), Ctrl+Home/End (document), Ctrl+A/C/X/V. The focused caret blinks at the system rate.");
+        Console.WriteLine("Enter adds a line in the text area. Edits last until exit; no undo/redo or IME yet.");
         Console.WriteLine("Click the button in the header to add an item; press on it and drag off before releasing to cancel.");
         Console.WriteLine("Clicks on the dock are captured; clicks on its shadow pass through. Right-click the tray icon and choose Close.");
 
@@ -224,7 +229,7 @@ internal static class Dock
     }
 
     /// <summary>
-    /// The dock's content and the state it is drawn from: two read-only text fields (<see cref="TextField"/>: a
+    /// The dock's content and the state it is drawn from: two editable text fields (<see cref="TextField"/>: a
     /// single line in the header and a scrolling multi-line area), one button, the dots it adds, and placeholder
     /// tiles. Drawing reads this state, so a partial redraw of any rectangle shows the current appearance. State
     /// changes call <paramref name="invalidate"/> with the rectangle (in the dock's pixels) to redraw. Keyboard
@@ -235,7 +240,8 @@ internal static class Dock
         TextService text,
         Action<PixelRect> invalidate,
         Action dismiss,
-        Action<bool> setCaretBlink)
+        Action<bool> setCaretBlink,
+        Action<PixelRect?> setNativeCaret)
     {
         private readonly ButtonModel button = new();
         private readonly DotStrip dots = new(DotSize, DotGap, (float)DockContentLayout.DotsStart, MaxDots);
@@ -384,8 +390,25 @@ internal static class Dock
                 lastCaretY = position.Y;
             }
 
-            bool show = focus.State == DockFocusState.Field && caret.Visible && placement is { InView: true };
+            bool fieldActive = focus.State == DockFocusState.Field && placement is { InView: true };
+            // Windows must retain a stable insertion rectangle through the custom caret's blink-off phase.
+            setNativeCaret(fieldActive && placement is { } native
+                ? new PixelRect(native.X, native.Y, caretWidthPixels, Math.Max(1, native.Height))
+                : null);
+            bool show = fieldActive && caret.Visible;
             caretOverlay.Set(lastCaretX, lastCaretY, show);
+        }
+
+        public void KeyboardFocusChanged(bool focused)
+        {
+            if (focused)
+            {
+                UpdateCaret();
+            }
+            else
+            {
+                setNativeCaret(null);
+            }
         }
 
         // ---- Pointer ----
@@ -394,6 +417,9 @@ internal static class Dock
         {
             return Fields.FirstOrDefault(field => field.Contains(x, y));
         }
+
+        // Keep the I-beam during a captured text-selection drag, even outside the field.
+        public bool WantsTextCursor(int x, int y) => dragField is not null || FieldAt(x, y) is not null;
 
         public void PointerMoved(int x, int y)
         {
@@ -511,12 +537,14 @@ internal static class Dock
 
             if (focus.State == DockFocusState.Field)
             {
-                bool control = (PInvoke.GetAsyncKeyState((int)VIRTUAL_KEY.VK_CONTROL) & 0x8000) != 0;
+                // Read the modifier state for this queued message, not the current asynchronous state.
+                bool control = (PInvoke.GetKeyState((int)VIRTUAL_KEY.VK_CONTROL) & 0x8000) != 0;
+                bool shift = (PInvoke.GetKeyState((int)VIRTUAL_KEY.VK_SHIFT) & 0x8000) != 0;
+                bool alt = (PInvoke.GetKeyState((int)VIRTUAL_KEY.VK_MENU) & 0x8000) != 0;
 
-                if (control && virtualKey == (int)VIRTUAL_KEY.VK_A)
+                if (!alt && focusedField?.KeyDown(virtualKey, control, shift) == true)
                 {
-                    focusedField?.SelectAll();
-                    RunFocus(focus.FieldPressed()); // keeps focus and makes the caret solid again
+                    RunFocus(focus.FieldPressed());
                 }
 
                 return;
@@ -525,6 +553,16 @@ internal static class Dock
             if (virtualKey == (int)VIRTUAL_KEY.VK_N)
             {
                 AddItem();
+            }
+        }
+
+        public void Character(char value)
+        {
+            if (focus.State == DockFocusState.Field && focusedField?.Character(value) == true)
+            {
+                // Restart the native timer too, so a keystroke just before a scheduled blink still
+                // gets a full visible interval (including Enter in the multi-line field).
+                RunFocus(focus.FieldPressed());
             }
         }
 
@@ -731,7 +769,8 @@ internal static class Dock
                 text,
                 rect => dock?.Redraw(rect),
                 () => Execute(model.DismissRequested()),
-                SetCaretBlink);
+                SetCaretBlink,
+                rectangle => dock?.SetNativeCaret(rectangle));
         }
 
         public bool IsAnimating => animator.Running || (dock is not null && (dotsFinalFrame || content.DotsAnimating));
@@ -848,12 +887,15 @@ internal static class Dock
             return new InputRegion
             {
                 PointerMoved = content.PointerMoved,
+                TextCursor = content.WantsTextCursor,
                 Left = content.PointerLeft,
                 ButtonDown = content.ButtonDown,
                 ButtonUp = content.ButtonUp,
                 Wheel = content.Wheel,
                 CaptureLost = content.CaptureLost,
                 KeyDown = content.KeyDown,
+                Character = content.Character,
+                KeyboardFocusChanged = content.KeyboardFocusChanged,
                 Timer = content.BlinkTick,
                 ActivationChanged = active =>
                 {

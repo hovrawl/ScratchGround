@@ -1,5 +1,6 @@
 using Windows.Win32;
 using Windows.Win32.Graphics.Direct2D.Common;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace ScratchGround;
@@ -11,7 +12,7 @@ namespace ScratchGround;
 internal readonly record struct FieldCaret(int X, int Y, int Height, bool InView);
 
 /// <summary>
-/// A read-only text field drawn into the dock's surface: a box with text that can be a single line or wrap over
+/// An editable text field drawn into the dock's surface: a box with text that can be a single line or wrap over
 /// several, a selection (click to place the caret, drag to select, double-click a word, triple-click a line,
 /// <see cref="SelectAll"/>), and for multi-line text a scroll position (mouse wheel, and scrolling while a drag
 /// runs past an edge). It owns its own state and tells its owner when something changed through two callbacks:
@@ -21,8 +22,9 @@ internal readonly record struct FieldCaret(int X, int Y, int Height, bool InView
 /// <remarks>
 /// Hit-testing, the selection band, the caret, and the text all come from the one cached DirectWrite layout in
 /// <see cref="TextService"/>, so what is clicked is what is shown. The caret itself is not drawn here: the owner
-/// shows it as a separate visual at <see cref="GetCaret"/>. Not implemented: typing, arrow-key movement, the
-/// clipboard, horizontal scrolling of a long single line, and IME.
+/// shows it as a separate visual at <see cref="GetCaret"/>. TextBuffer owns edits and grapheme boundaries;
+/// this class refreshes the layout and keeps the caret visible after an edit. Not implemented:
+/// Page Up/Down, visual bidi navigation, undo/redo, and IME.
 /// </remarks>
 internal sealed class TextField
 {
@@ -37,14 +39,17 @@ internal sealed class TextField
     private readonly GraphicsDevices devices;
     private readonly TextService text;
     private readonly string name;
-    private readonly string content;
+    private readonly TextBuffer buffer;
+    private readonly Utf16Input input = new();
+    private string content => buffer.Text;
+    private TextSelectionModel selection => buffer.Selection;
     private readonly TextStyle style;
     private readonly bool multiLine;
     private readonly Action<PixelRect> invalidate;
     private readonly Action caretMoved;
     private readonly ClickCounter clicks = NewClickCounter();
-    private readonly TextSelectionModel selection = new();
     private readonly ScrollModel scroll = new();
+    private readonly ScrollModel horizontalScroll = new();
 
     private uint dpi = Placement.BaseDpi;
     private PixelRect bounds;
@@ -53,6 +58,8 @@ internal sealed class TextField
     private float originY;
     private bool pressed;
     private bool dragging;
+    private float? preferredCaretX;
+    private bool trailingCaret;
 
     public TextField(
         GraphicsDevices devices,
@@ -67,7 +74,7 @@ internal sealed class TextField
         this.devices = devices;
         this.text = text;
         this.name = name;
-        this.content = content;
+        buffer = new TextBuffer(content, multiLine);
         this.style = style;
         this.multiLine = multiLine;
         this.invalidate = invalidate;
@@ -96,6 +103,8 @@ internal sealed class TextField
 
     /// <summary>The scroll offset in logical units, on a whole device pixel so scrolled text stays crisp.</summary>
     private float ScrollOffset => PixelSnap.Align(scroll.Offset, PixelsPerLogical);
+
+    private float HorizontalOffset => PixelSnap.Align(horizontalScroll.Offset, PixelsPerLogical);
 
     /// <summary>
     /// Sets the field's rectangle (in the dock's pixels) and DPI, lays the text out for it, and resets the
@@ -130,11 +139,15 @@ internal sealed class TextField
             scroll.Configure(0, 0);
         }
 
+        RefreshMetrics();
+        horizontalScroll.ScrollTo(0);
         selection.Place(0, content.Length);
         clicks.Reset();
         pressed = false;
         dragging = false;
         Focused = false;
+        preferredCaretX = null;
+        trailingCaret = false;
     }
 
     public bool Contains(int x, int y)
@@ -152,6 +165,7 @@ internal sealed class TextField
             return;
         }
 
+        input.Reset();
         Focused = focused;
         invalidate(bounds.Inflate(RedrawMargin));
     }
@@ -162,12 +176,174 @@ internal sealed class TextField
         pressed = false;
         dragging = false;
         clicks.Reset();
+        input.Reset();
     }
 
     public void SelectAll()
     {
+        preferredCaretX = null;
+        trailingCaret = false;
         selection.SelectAll(content.Length);
         Changed(ensureCaretVisible: false);
+    }
+
+    // ---- Editing ----
+
+    /// <summary>Command keys are separate from WM_CHAR, which supplies translated text, not virtual keys.</summary>
+    public bool KeyDown(int virtualKey, bool control, bool shift)
+    {
+        bool edited = false;
+
+        if (control)
+        {
+            switch ((VIRTUAL_KEY)virtualKey)
+            {
+                case VIRTUAL_KEY.VK_A:
+                    input.Reset();
+                    clicks.Reset();
+                    SelectAll();
+                    return true;
+                case VIRTUAL_KEY.VK_C:
+                    input.Reset();
+                    clicks.Reset();
+                    if (selection.HasSelection)
+                    {
+                        ClipboardText.TryWrite(buffer.SelectedText);
+                    }
+                    return true;
+                case VIRTUAL_KEY.VK_X:
+                    // A busy clipboard must not make Cut lose the selected text.
+                    if (selection.HasSelection && ClipboardText.TryWrite(buffer.SelectedText))
+                    {
+                        edited = buffer.Delete();
+                    }
+                    break;
+                case VIRTUAL_KEY.VK_V:
+                    string? pasted = ClipboardText.Read();
+                    if (pasted is not null)
+                    {
+                        edited = buffer.Insert(pasted);
+                    }
+                    break;
+                case VIRTUAL_KEY.VK_LEFT:
+                case VIRTUAL_KEY.VK_RIGHT:
+                    buffer.MoveWord(virtualKey == (int)VIRTUAL_KEY.VK_RIGHT, shift);
+                    break;
+                case VIRTUAL_KEY.VK_HOME:
+                case VIRTUAL_KEY.VK_END:
+                    buffer.MoveLineBoundary(virtualKey == (int)VIRTUAL_KEY.VK_END, shift, document: true);
+                    break;
+                default:
+                    return false;
+            }
+        }
+        else
+        {
+            switch ((VIRTUAL_KEY)virtualKey)
+            {
+                case VIRTUAL_KEY.VK_LEFT:
+                case VIRTUAL_KEY.VK_RIGHT:
+                    buffer.MoveHorizontal(virtualKey == (int)VIRTUAL_KEY.VK_RIGHT, shift);
+                    break;
+                case VIRTUAL_KEY.VK_UP:
+                case VIRTUAL_KEY.VK_DOWN:
+                    if (multiLine)
+                    {
+                        CaretPosition current = text.CaretAt(content, style, shape, selection.Caret, trailingCaret);
+                        preferredCaretX ??= current.X;
+                        var next = text.VerticalCaretIndex(content, style, shape, selection.Caret, trailingCaret,
+                            virtualKey == (int)VIRTUAL_KEY.VK_DOWN, preferredCaretX.Value);
+                        buffer.MoveTo(next.Index, shift);
+                        trailingCaret = next.Trailing && selection.Caret == next.Index;
+                    }
+                    break;
+                case VIRTUAL_KEY.VK_HOME:
+                case VIRTUAL_KEY.VK_END:
+                    buffer.MoveLineBoundary(virtualKey == (int)VIRTUAL_KEY.VK_END, shift);
+                    break;
+                case VIRTUAL_KEY.VK_BACK:
+                    edited = buffer.Backspace();
+                    break;
+                case VIRTUAL_KEY.VK_DELETE:
+                    edited = buffer.Delete();
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        input.Reset();
+        clicks.Reset();
+        if (virtualKey != (int)VIRTUAL_KEY.VK_UP && virtualKey != (int)VIRTUAL_KEY.VK_DOWN)
+        {
+            preferredCaretX = null;
+            trailingCaret = false;
+        }
+        if (edited)
+        {
+            RefreshMetrics();
+        }
+
+        Changed(ensureCaretVisible: true);
+        return true;
+    }
+
+    public bool Character(char value)
+    {
+        string? typed = input.Push(value);
+        if (typed is null)
+        {
+            return false;
+        }
+
+        // Backspace is already a command; Escape, Tab, and Ctrl shortcuts must not insert controls.
+        // Enter inserts only in the multi-line field. WM_CHAR represents Enter as CR.
+        if (value is '\r' or '\n')
+        {
+            if (!multiLine)
+            {
+                return false;
+            }
+            typed = "\n";
+        }
+        else if (char.IsControl(value))
+        {
+            return false;
+        }
+
+        (int anchor, int caret) = (selection.Anchor, selection.Caret);
+        bool edited = buffer.Insert(typed);
+        // Replacing a selection with identical text still collapses it, and must erase the highlight.
+        if (edited || anchor != selection.Anchor || caret != selection.Caret)
+        {
+            preferredCaretX = null;
+            trailingCaret = false;
+            clicks.Reset();
+            if (edited)
+            {
+                RefreshMetrics();
+            }
+            Changed(ensureCaretVisible: true);
+            return true;
+        }
+
+        return false;
+    }
+
+    private void RefreshMetrics()
+    {
+        LineHeight = text.MaxLineHeight(content, style, shape);
+        if (multiLine)
+        {
+            scroll.Configure(bounds.Height * LogicalPerPixel - 2 * VerticalInset, text.Measure(content, style, shape).Height);
+        }
+        else
+        {
+            originY = bounds.Y * LogicalPerPixel + (bounds.Height * LogicalPerPixel - LineHeight) / 2;
+            // Leave a pixel for the caret at the end of the text.
+            horizontalScroll.Configure(bounds.Width * LogicalPerPixel - 2 * Inset,
+                text.Measure(content, style, shape).Width + 2 * LogicalPerPixel);
+        }
     }
 
     // ---- Pointer ----
@@ -178,6 +354,9 @@ internal sealed class TextField
     /// </summary>
     public void Press(int x, int y, double now)
     {
+        input.Reset();
+        preferredCaretX = null;
+        trailingCaret = false;
         int count = clicks.Register(now, x, y);
         (float tx, float ty) = TextPoint(x, y);
 
@@ -187,9 +366,13 @@ internal sealed class TextField
         switch (count)
         {
             case 1:
-                selection.Place(text.HitTest(content, style, shape, tx, ty), content.Length);
+            {
+                var hit = text.HitTest(content, style, shape, tx, ty);
+                selection.Place(hit.Index, content.Length);
+                trailingCaret = hit.Trailing;
                 dragging = true;
                 break;
+            }
 
             case 2:
             {
@@ -243,9 +426,12 @@ internal sealed class TextField
 
         (float tx, float ty) = TextPoint(x, y);
         int before = selection.Caret;
-        selection.ExtendTo(text.HitTest(content, style, shape, tx, ty), content.Length);
+        bool wasTrailing = trailingCaret;
+        var hit = text.HitTest(content, style, shape, tx, ty);
+        selection.ExtendTo(hit.Index, content.Length);
+        trailingCaret = hit.Trailing;
 
-        if (selection.Caret != before || scrolled)
+        if (selection.Caret != before || wasTrailing != trailingCaret || scrolled)
         {
             Changed(ensureCaretVisible: !scrolled);
         }
@@ -283,11 +469,11 @@ internal sealed class TextField
     /// </summary>
     public FieldCaret GetCaret(int caretWidthPixels)
     {
-        CaretPosition position = text.CaretAt(content, style, shape, selection.Caret);
+        CaretPosition position = text.CaretAt(content, style, shape, selection.Caret, trailingCaret);
 
         float ppl = PixelsPerLogical;
         float s = LogicalPerPixel;
-        float x = originX + position.X;
+        float x = originX - HorizontalOffset + position.X;
         float y = originY - ScrollOffset + position.Y;
 
         float clipLeft = bounds.X * s + 2;
@@ -346,9 +532,9 @@ internal sealed class TextField
             foreach (TextRect rect in text.RangeRects(content, style, shape, selection.Start, selection.Length))
             {
                 devices.FillRoundedRectangle(
-                    originX + rect.Left,
+                    originX - HorizontalOffset + rect.Left,
                     textTop + rect.Top,
-                    originX + rect.Left + rect.Width,
+                    originX - HorizontalOffset + rect.Left + rect.Width,
                     textTop + rect.Top + rect.Height,
                     2,
                     highlight);
@@ -359,7 +545,7 @@ internal sealed class TextField
             content,
             style,
             shape,
-            originX,
+            originX - HorizontalOffset,
             textTop,
             new D2D1_COLOR_F { r = 0.92f, g = 0.94f, b = 0.97f, a = 1 });
 
@@ -395,7 +581,7 @@ internal sealed class TextField
     private (float X, float Y) TextPoint(int x, int y)
     {
         float s = LogicalPerPixel;
-        return (x * s - originX, y * s - (originY - ScrollOffset));
+        return (x * s - originX + HorizontalOffset, y * s - (originY - ScrollOffset));
     }
 
     private void SelectRange(int start, int length)
@@ -407,10 +593,17 @@ internal sealed class TextField
     /// <summary>Scrolls to keep the caret in view if asked, then redraws the field and repositions the caret.</summary>
     private void Changed(bool ensureCaretVisible)
     {
-        if (multiLine && ensureCaretVisible)
+        if (ensureCaretVisible)
         {
-            CaretPosition position = text.CaretAt(content, style, shape, selection.Caret);
-            scroll.EnsureVisible(position.Y, position.Y + position.Height);
+            CaretPosition position = text.CaretAt(content, style, shape, selection.Caret, trailingCaret);
+            if (multiLine)
+            {
+                scroll.EnsureVisible(position.Y, position.Y + position.Height);
+            }
+            else
+            {
+                horizontalScroll.EnsureVisible(position.X, position.X + 2 * LogicalPerPixel);
+            }
         }
 
         invalidate(bounds.Inflate(RedrawMargin));

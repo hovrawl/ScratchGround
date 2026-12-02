@@ -91,6 +91,8 @@ internal sealed unsafe class FloatingPanel : IDisposable
 
     private HWND visualWindow;
     private HWND inputWindow;
+    private PixelRect? nativeCaret;
+    private bool nativeCaretUnavailable;
 
     private IDCompositionVisual? group;
     private IDCompositionScaleTransform? scale;
@@ -153,6 +155,62 @@ internal sealed unsafe class FloatingPanel : IDisposable
         return !inputWindow.IsNull && FloatingWindows.TryActivate(inputWindow);
     }
 
+    /// <summary>
+    /// Publishes an insertion rectangle in input-window client pixels for Windows text-input UI.
+    /// CreateCaret starts hidden; never call ShowCaret, because our composition visual draws it.
+    /// This must run on the owning UI thread, like all other window operations.
+    /// </summary>
+    public void SetNativeCaret(PixelRect? rectangle)
+    {
+        if (rectangle is not { } requested || inputWindow.IsNull || PInvoke.GetFocus() != inputWindow)
+        {
+            ClearNativeCaret();
+            nativeCaretUnavailable = false;
+            return;
+        }
+
+        if (nativeCaretUnavailable || nativeCaret == requested)
+        {
+            return;
+        }
+
+        if (nativeCaret is not { } previous || previous.Width != requested.Width || previous.Height != requested.Height)
+        {
+            ClearNativeCaret();
+            if (!PInvoke.CreateCaret(inputWindow, default, Math.Max(1, requested.Width), Math.Max(1, requested.Height)))
+            {
+                Console.Error.WriteLine(Native.LastError("Creating the hidden Windows caret failed."));
+                nativeCaretUnavailable = true;
+                return;
+            }
+            nativeCaret = requested;
+        }
+
+        if (!PInvoke.SetCaretPos(requested.X, requested.Y))
+        {
+            Console.Error.WriteLine(Native.LastError("Positioning the hidden Windows caret failed."));
+            ClearNativeCaret();
+            nativeCaretUnavailable = true;
+            return;
+        }
+
+        nativeCaret = requested;
+    }
+
+    private void ClearNativeCaret()
+    {
+        if (nativeCaret is null)
+        {
+            return;
+        }
+
+        if (!PInvoke.DestroyCaret())
+        {
+            Console.Error.WriteLine(Native.LastError("Destroying the hidden Windows caret failed."));
+        }
+        nativeCaret = null;
+    }
+
     private const uint InputTimerId = 1;
 
     /// <summary>Starts a repeating timer that calls the input region's Timer callback. It dies with the window.</summary>
@@ -192,8 +250,9 @@ internal sealed unsafe class FloatingPanel : IDisposable
         overlayEffect.SetOpacity(0);
         overlayVisual.SetEffect(overlayEffect);
 
-        // With no reference visual, insertAbove: true means topmost: above the panel and its shadow.
-        group!.AddVisual(overlayVisual, true, null);
+        // With no reference visual, FALSE means above every sibling (below no sibling).
+        // TRUE would put the caret behind the panel and shadow, making it invisible.
+        group!.AddVisual(overlayVisual, false, null);
         composition.Commit();
 
         PixelRect origin = layout.VisualInWindow;
@@ -229,6 +288,8 @@ internal sealed unsafe class FloatingPanel : IDisposable
 
     public void DestroyInput()
     {
+        ClearNativeCaret();
+        nativeCaretUnavailable = false;
         FloatingWindows.DestroyInputWindow(ref inputWindow);
     }
 

@@ -132,11 +132,11 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
     /// The caret index (a UTF-16 index on a cluster boundary) nearest a point, given relative to the text's
     /// origin. Uses the layout that is drawn, so a click lands where the text appears.
     /// </summary>
-    public int HitTest(string text, TextStyle style, TextShape shape, float x, float y)
+    public (int Index, bool Trailing) HitTest(string text, TextStyle style, TextShape shape, float x, float y)
     {
         if (text.Length == 0)
         {
-            return 0;
+            return (0, false);
         }
 
         IDWriteTextLayout layout = GetCached(text, style, shape).Layout;
@@ -147,7 +147,7 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
         layout.HitTestPoint(x, y, &trailing, &inside, &metrics);
 
         // The trailing half of a cluster puts the caret after it.
-        return (int)metrics.textPosition + (trailing ? (int)metrics.length : 0);
+        return ((int)metrics.textPosition + (trailing ? (int)metrics.length : 0), trailing);
     }
 
     /// <summary>
@@ -176,7 +176,7 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
     /// the whole line it is on (not of the character beside it, whose own box follows its font and would make the
     /// caret step up and down across runs of different fonts).
     /// </summary>
-    public CaretPosition CaretAt(string text, TextStyle style, TextShape shape, int index)
+    public CaretPosition CaretAt(string text, TextStyle style, TextShape shape, int index, bool trailing = false)
     {
         if (text.Length == 0)
         {
@@ -186,13 +186,29 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
         CachedLayout cached = GetCached(text, style, shape);
         index = Math.Clamp(index, 0, text.Length);
 
-        // The end of the text has no cluster of its own: use the trailing edge of the last one.
-        bool atEnd = index == text.Length;
+        // DirectWrite accepts the position at the text's end. Asking for it directly also puts the
+        // caret on the empty final line after Enter, rather than on the trailing edge of the newline.
         DWRITE_HIT_TEST_METRICS metrics;
 
-        cached.Layout.HitTestTextPosition((uint)(atEnd ? index - 1 : index), atEnd, out float x, out float y, &metrics);
+        // A wrap boundary has two visual positions. Retain the trailing side when a pointer or
+        // vertical movement chose the end of the preceding row.
+        bool useTrailing = trailing && index > 0;
+        cached.Layout.HitTestTextPosition((uint)(useTrailing ? index - 1 : index), useTrailing,
+            out float x, out float y, &metrics);
         (float lineTop, float lineHeight) = LineAt(cached, y + metrics.height / 2, metrics.top, metrics.height);
         return new CaretPosition(x, lineTop, lineHeight);
+    }
+
+    /// <summary>Moves to the adjacent displayed row at the desired x, including wrapped and empty rows.</summary>
+    public (int Index, bool Trailing) VerticalCaretIndex(
+        string text, TextStyle style, TextShape shape, int index, bool trailing, bool down, float preferredX)
+    {
+        CachedLayout cached = GetCached(text, style, shape);
+        CaretPosition current = CaretAt(text, style, shape, index, trailing);
+        float? targetY = TextNavigation.AdjacentRowY(current.Y, down, cached.LineTops, cached.LineHeights);
+        return targetY is float y
+            ? HitTest(text, style, shape, preferredX, y)
+            : (down ? text.Length : 0, false);
     }
 
     /// <summary>
@@ -316,7 +332,9 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
     {
         DWRITE_TEXT_METRICS metrics;
         layout.GetMetrics(&metrics);
-        return new TextSize(metrics.width, metrics.height);
+        // Editing needs the full advance, including spaces after the last visible character, so the
+                // horizontal scroll range can keep an end-of-line caret visible.
+                return new TextSize(metrics.widthIncludingTrailingWhitespace, metrics.height);
     }
 
     private CachedLayout GetCached(string text, TextStyle style, TextShape shape)
@@ -333,12 +351,14 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
 
     /// <summary>
     /// Reads the layout's line metrics: the first line's baseline, and every line's top and height (lines are
-    /// stacked, so a line's top is the sum of the heights above it). If there are too many lines to read, or the
-    /// metrics are unavailable, the baseline is 0 and the line arrays are empty (callers then fall back).
+    /// stacked, so a line's top is the sum of the heights above it). If the metrics are unavailable,
+    /// the baseline is 0 and the line arrays are empty (callers then fall back).
     /// </summary>
     private static (float Baseline, float[] Tops, float[] Heights) ReadLines(IDWriteTextLayout layout)
     {
-        const int capacity = 512;
+        DWRITE_TEXT_METRICS metrics;
+        layout.GetMetrics(&metrics);
+        uint capacity = Math.Max(1u, metrics.lineCount);
         DWRITE_LINE_METRICS[] lines = new DWRITE_LINE_METRICS[capacity];
         uint count;
 
