@@ -412,7 +412,7 @@ public static class LayoutExperiment
                 bool modifiersAllowed = focusKey == LayoutKey.Tab ? !control && !alt : !shift && !control && !alt;
                 if (modifiersAllowed)
                 {
-                    bool pointerChanged = pointerState!.Reset().Changed;
+                    bool pointerChanged = pointerState!.CaptureLost().Changed;
                     LayoutKeyboardResult result = keyboardState!.KeyDown(focusKey, isRepeat, shift, control, alt);
                     ApplyKeyboard(result, pointerChanged);
                     return;

@@ -37,6 +37,13 @@ public class LayoutKeyboardStateTests
             Pointer = new LayoutPointerState(buttons);
         }
 
+        public LayoutKeyboardResult DispatchKeyDown(LayoutKey key, bool isRepeat = false,
+            bool shift = false, bool control = false, bool alt = false)
+        {
+            Pointer.CaptureLost();
+            return Keyboard.KeyDown(key, isRepeat, shift, control, alt);
+        }
+
         public void Dispose() => adapter.Dispose();
     }
 
@@ -111,6 +118,57 @@ public class LayoutKeyboardStateTests
         Assert.Equal(AddPath, up.ActivatedPath);
         Assert.False(fixture.AddButton.IsPressed);
         Assert.Null(fixture.Keyboard.KeyUp(LayoutKey.Space).ActivatedPath);
+    }
+
+    [Fact]
+    public void SpacePressSurvivesItsKeyRepeatAndActivatesOnlyOnce()
+    {
+        using var fixture = new Fixture();
+        fixture.DispatchKeyDown(LayoutKey.Tab);
+        fixture.DispatchKeyDown(LayoutKey.Space);
+
+        LayoutKeyboardResult repeat = fixture.DispatchKeyDown(LayoutKey.Space, isRepeat: true);
+
+        Assert.True(fixture.AddButton.IsPressed);
+        Assert.Null(repeat.ActivatedPath);
+        Assert.Equal(AddPath, fixture.Keyboard.KeyUp(LayoutKey.Space).ActivatedPath);
+        Assert.False(fixture.AddButton.IsPressed);
+        Assert.Null(fixture.Keyboard.KeyUp(LayoutKey.Space).ActivatedPath);
+    }
+
+    [Theory]
+    [InlineData(LayoutKey.Enter)]
+    [InlineData(LayoutKey.Tab)]
+    public void RepeatedEnterOrTabDoesNotCancelHeldSpace(LayoutKey repeatedKey)
+    {
+        using var fixture = new Fixture();
+        fixture.DispatchKeyDown(LayoutKey.Tab);
+        fixture.DispatchKeyDown(LayoutKey.Space);
+
+        LayoutKeyboardResult repeat = fixture.DispatchKeyDown(repeatedKey, isRepeat: true);
+
+        Assert.True(fixture.AddButton.IsPressed);
+        Assert.Null(repeat.ActivatedPath);
+        Assert.Equal(AddPath, fixture.Keyboard.KeyUp(LayoutKey.Space).ActivatedPath);
+    }
+
+    [Fact]
+    public void PointerOwnedPressIsCancelledBeforeKeyboardSpaceActivation()
+    {
+        using var fixture = new Fixture();
+        ArrangedElement add = Target(fixture.Frame, "add");
+        int x = (int)(add.Bounds.X + add.Bounds.Width / 2);
+        int y = (int)(add.Bounds.Y + add.Bounds.Height / 2);
+        fixture.Keyboard.SelectFromPointer(AddPath);
+        Assert.True(fixture.Pointer.ButtonDown(fixture.Frame, x, y, Dpi).CaptureWanted);
+
+        fixture.DispatchKeyDown(LayoutKey.Space);
+        LayoutPointerResult pointerUp = fixture.Pointer.ButtonUp(fixture.Frame, x, y, Dpi);
+
+        Assert.Null(pointerUp.ActivatedPath);
+        Assert.True(fixture.AddButton.IsPressed);
+        Assert.Equal(AddPath, fixture.Keyboard.KeyUp(LayoutKey.Space).ActivatedPath);
+        Assert.False(fixture.AddButton.IsPressed);
     }
 
     [Fact]
@@ -210,8 +268,7 @@ public class LayoutKeyboardStateTests
         fixture.Keyboard.SelectFromPointer(AddPath);
         Assert.True(fixture.Pointer.ButtonDown(fixture.Frame, x, y, Dpi).CaptureWanted);
 
-        fixture.Pointer.Reset();
-        fixture.Keyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
+        fixture.DispatchKeyDown(LayoutKey.Tab);
         LayoutPointerResult release = fixture.Pointer.ButtonUp(fixture.Frame, x, y, Dpi);
 
         Assert.Null(release.ActivatedPath);
