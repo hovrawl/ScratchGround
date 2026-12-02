@@ -74,7 +74,8 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         // Validate and run application measurement before entering any native layout scope.
         Dictionary<uint, string> identities = new() { [1] = "viewport" };
         List<Prepared> prepared = [];
-        Prepare(roots, "", prepared, identities, depth: 0);
+        var budget = new PreparationBudget();
+        Prepare(roots, "", prepared, identities, budget, depth: 0);
         lock (NativeGate)
         {
             Clay_Context* previous = Clay.GetCurrentContext();
@@ -82,7 +83,14 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
             {
                 Clay.SetCurrentContext(context);
                 nativeError = null;
-                Clay.SetLayoutDimensions(new(width, height));
+                // Geometry-only use retains no native input/scroll state. Reinitialize the same arena
+                // so removed measurement clips cannot accumulate in Clay 0.4.0's 100-entry array.
+                context = Clay.Initialize(arena, new(width, height), errorHandler);
+                ThrowNativeError();
+                if (context == null)
+                {
+                    throw new InvalidOperationException("Clay returned no layout context.");
+                }
                 Clay.BeginLayout();
                 using (Clay.Element(new Clay_ElementId { id = 1, baseId = 1 }, new()
                 {
@@ -136,7 +144,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
     }
 
     private void Prepare(IReadOnlyList<ElementDescription> nodes, string parentPath, List<Prepared> target,
-        Dictionary<uint, string> identities, int depth)
+        Dictionary<uint, string> identities, PreparationBudget budget, int depth)
     {
         if (depth > 64)
         {
@@ -152,12 +160,8 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
             }
             string segment = node.Id is { } id ? $"n{id.Length}:{id}" : $"a{index}";
             string path = parentPath + "/" + segment;
-            uint numericId = Hash(path);
-            if (numericId == 0 || !identities.TryAdd(numericId, path))
-            {
-                throw new ArgumentException($"Clay ID collision for '{path}'. Choose a different element ID.");
-            }
-            if (identities.Count > 512)
+            Clay_ElementId nativeId = ReserveId(path, identities);
+            if (++budget.AuthoredElements > 511)
             {
                 throw new ArgumentException("The layout trial supports at most 511 authored elements.");
             }
@@ -194,11 +198,23 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 NonNegative(measured.Value.Width, "measured width");
                 NonNegative(measured.Value.Height, "measured height");
             }
+            Measurement? measurement = null;
+            if (measured is { } size && layout.Width.Mode == ElementSizeMode.Fit)
+            {
+                if (++budget.MeasurementClips > 100)
+                {
+                    throw new ArgumentException("Clay 0.4.0 supports at most 100 Fit-text measurement clips per layout pass. Explicit Grow/Fixed text does not use a measurement clip.");
+                }
+                measurement = new(ReserveId(path + "/measure-width", identities), size.Width);
+            }
             Clay_ElementDeclaration declaration = new()
             {
+                // The fixed child contributes preferred width; clipping deliberately excludes its
+                // minimum width. Clay can therefore fit ancestors naturally AND shrink for ellipsis.
+                clip = new() { horizontal = measurement is not null },
                 layout = new()
                 {
-                    sizing = new(Axis(layout.Width, measured?.Width + 2 * padding, shrinkIntrinsic: true),
+                    sizing = new(Axis(layout.Width, null),
                         Axis(layout.Height, measured?.Height + 2 * padding)),
                     padding = Clay_Padding.All(padding),
                     childGap = gap,
@@ -207,8 +223,8 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 }
             };
             List<Prepared> children = [];
-            Prepare(node.Children, path, children, identities, depth + 1);
-            target.Add(new(new Clay_ElementId { id = numericId, baseId = numericId }, path, node.Id, options, declaration, children));
+            Prepare(node.Children, path, children, identities, budget, depth + 1);
+            target.Add(new(nativeId, path, node.Id, options, declaration, measurement, children));
         }
     }
 
@@ -216,6 +232,17 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
     {
         using (Clay.Element(node.Id, node.Declaration))
         {
+            if (node.Measurement is { } measurement)
+            {
+                // Internal box only: no native strings, text shaping, paint, or managed hit target.
+                using (Clay.Element(measurement.Id, new()
+                {
+                    layout = new()
+                    {
+                        sizing = new(Clay_SizingAxis.Fixed(measurement.Width), Clay_SizingAxis.Fixed(0))
+                    }
+                })) { }
+            }
             foreach (Prepared child in node.Children)
             {
                 Emit(child);
@@ -256,7 +283,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         }
     }
 
-    private static Clay_SizingAxis Axis(ElementSize size, float? intrinsic, bool shrinkIntrinsic = false)
+    private static Clay_SizingAxis Axis(ElementSize size, float? intrinsic)
     {
         if (size.Mode == ElementSizeMode.Fixed)
         {
@@ -266,11 +293,8 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         return size.Mode switch
         {
             ElementSizeMode.Grow => Clay_SizingAxis.Grow(),
-            // Empty native boxes have no intrinsic text size. A capped grow axis fits up to
-            // the measured width but can shrink for ellipsis; text height remains measured.
-            ElementSizeMode.Fit => intrinsic is { } value
-                ? (shrinkIntrinsic && value > 0 ? Clay_SizingAxis.Grow(0, value) : Clay_SizingAxis.Fixed(value))
-                : Clay_SizingAxis.Fit(0, 0),
+            // Text height is measured; intrinsic width comes from the measurement child instead.
+            ElementSizeMode.Fit => intrinsic is { } value ? Clay_SizingAxis.Fixed(value) : Clay_SizingAxis.Fit(0, 0),
             _ => throw new ArgumentException("Unknown element sizing mode.")
         };
     }
@@ -329,6 +353,24 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         return result;
     }
 
+    private static Clay_ElementId ReserveId(string path, Dictionary<uint, string> identities)
+    {
+        uint id = Hash(path);
+        if (id == 0 || !identities.TryAdd(id, path))
+        {
+            throw new ArgumentException($"Clay ID collision for '{path}'. Choose a different element ID.");
+        }
+        return new() { id = id, baseId = id };
+    }
+
+    private sealed class PreparationBudget
+    {
+        public int AuthoredElements;
+        public int MeasurementClips;
+    }
+
+    private sealed record Measurement(Clay_ElementId Id, float Width);
+
     private sealed record Prepared(Clay_ElementId Id, string Path, string? LocalId, ElementOptions Options,
-        Clay_ElementDeclaration Declaration, List<Prepared> Children);
+        Clay_ElementDeclaration Declaration, Measurement? Measurement, List<Prepared> Children);
 }

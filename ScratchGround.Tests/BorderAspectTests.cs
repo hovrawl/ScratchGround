@@ -71,7 +71,7 @@ public class BorderAspectTests
         }, []);
         ElementDescription parent = new("parent", new()
         {
-            Layout = new(Padding: 4) { Width = ElementSize.Fixed(58) },
+            Layout = new(Padding: 4),
             Background = new(Blue),
             Border = new(Ink, 4, 8)
         }, [child]);

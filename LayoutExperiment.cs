@@ -227,7 +227,8 @@ public static class LayoutExperiment
             using var tray = new TrayIcon("ScratchGround layout experiment", () => PInvoke.PostQuitMessage(0));
             Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button.");
             Console.WriteLine("Escape or tray > Close exits. Click the panel to restore keyboard focus.");
-            Console.WriteLine("The composed Add button changes fill/border on hover/press and increments the footer counter on release.");
+            Console.WriteLine("The Add button fits its measured label; L also toggles Add/Add item. No explicit button width.");
+            Console.WriteLine("Hover/press changes fill/border; release increments the footer counter.");
             Console.WriteLine("Drag off before release to cancel; drag back onto it to activate. No editing, animation, or continuous redraw.");
             Console.WriteLine("Short work areas use compact spacing automatically; this trial requires at least 240 × 300 DIPs plus shadow margins.");
             return FloatingWindows.RunLoop(static () => false, static () => { });
@@ -270,7 +271,7 @@ public static class LayoutExperiment
                 {
                     Layout = new() { Width = ElementSize.Grow }
                 })) { }
-                AddButton(ui, buttonVisual, outlineButton);
+                AddButton(ui, buttonVisual, outlineButton, longLabels ? "Add item" : "Add");
             }
 
             Label(ui, "summary", "Nested rows + columns · measured text · grow sizing", DetailStyle, Muted, growWidth: true);
@@ -336,7 +337,7 @@ public static class LayoutExperiment
     }
 
     // A bespoke application composition, not a widget class or a Clay-specific element.
-    private static void AddButton(UiBuilder ui, ButtonVisual visual, bool outline)
+    private static void AddButton(UiBuilder ui, ButtonVisual visual, bool outline, string label)
     {
         DrawColor color = visual switch
         {
@@ -346,14 +347,14 @@ public static class LayoutExperiment
         };
         using (ui.OpenElement("add", new()
         {
-            Layout = new(ElementDirection.Column, 8) { Width = ElementSize.Fixed(80) },
+            Layout = new(ElementDirection.Column, 8),
             Background = outline ? null : new(color, 8),
             Border = new(new(0.80f, 0.90f, 1, 0.85f),
                 Width: visual == ButtonVisual.Pressed ? 3 : visual == ButtonVisual.Hover ? 2 : 1, Radius: 8),
             Interaction = new("increment", Radius: 8)
         }))
         {
-            Label(ui, "label", "Add", DetailStyle, Foreground, growWidth: true);
+            Label(ui, "label", label, DetailStyle, Foreground);
         }
     }
 

@@ -28,10 +28,10 @@ public class LayoutInteractionTests
         Assert.Equal(new DrawRect(0, 0, 1000, 420), frame.Viewport);
         Assert.Equal("add", target.Id);
         Assert.Equal(new ElementInteraction("increment", 8), target.Options.Interaction);
-        Assert.Equal(new DrawRect(896, 24, 80, 36), target.Bounds);
+        Assert.Equal(new DrawRect(930, 24, 46, 36), target.Bounds);
         Assert.Equal(header.Bounds.Right, target.Bounds.Right);
         Assert.Equal(header.Bounds.Y, target.Bounds.Y);
-        Assert.Equal(new DrawRect(904, 32, 64, 20), label.Bounds);
+        Assert.Equal(new DrawRect(938, 32, 30, 20), label.Bounds);
         Assert.Null(label.Options.Interaction);
         Assert.True(frame.Elements.ToList().IndexOf(label) > frame.Elements.ToList().IndexOf(target));
         Assert.Same(target, HitCenter(frame, label));
@@ -66,7 +66,7 @@ public class LayoutInteractionTests
             Assert.Equal(targetPath, target.Path);
             Assert.Equal(labelPath, AddLabel(frame).Path);
             Assert.Equal(headerPath, Assert.Single(frame.Elements, element => element.Id == "header").Path);
-            Assert.Equal(80f, target.Bounds.Width);
+            Assert.Equal(longLabels ? 96f : 46f, target.Bounds.Width);
             Assert.Equal(width - (spacious ? 24 : 12), target.Bounds.Right);
             Assert.Same(target, HitCenter(frame, AddLabel(frame)));
         }
@@ -288,7 +288,7 @@ public class LayoutInteractionTests
 
         ElementFrame recovered = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
         Assert.True(measuring.Calls > 0);
-        Assert.Equal(new DrawRect(896, 24, 80, 36), Target(recovered).Bounds);
+        Assert.Equal(new DrawRect(930, 24, 46, 36), Target(recovered).Bounds);
         Assert.Same(Target(recovered), HitCenter(recovered, AddLabel(recovered)));
         Assert.NotEmpty(recovered.Commands);
     }
@@ -296,8 +296,12 @@ public class LayoutInteractionTests
     private static ArrangedElement Target(ElementFrame frame) =>
         Assert.Single(frame.Elements, element => element.Options.Interaction is not null);
 
-    private static ArrangedElement AddLabel(ElementFrame frame) =>
-        Assert.Single(frame.Elements, element => element.Options.Text?.Content == "Add");
+    private static ArrangedElement AddLabel(ElementFrame frame)
+    {
+        ArrangedElement parent = Assert.Single(frame.Elements, element => element.Id == "add");
+        return Assert.Single(frame.Elements, element => element.Options.Text is not null &&
+            element.Path.StartsWith(parent.Path + "/", StringComparison.Ordinal));
+    }
 
     private static ArrangedElement? HitCenter(ElementFrame frame, ArrangedElement element) =>
         frame.HitTest(element.Bounds.X + element.Bounds.Width / 2, element.Bounds.Y + element.Bounds.Height / 2);
