@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="ScratchGround.Tests/ScratchGround.Tests.csproj" />
+  <Project Path="ScratchGround/ScratchGround.csproj" />
+</Solution>

@@ -221,13 +221,17 @@ public class BorderAspectTests
             LayoutExperiment.BuildDescription(spacious: spacious, buttonVisual: visual, outlineButton: true), width, 420);
         ArrangedElement filledButton = Button(filled);
         ArrangedElement outlineButton = Button(outline);
+        ArrangedElement filledResetButton = ResetButton(filled);
         RoundedRectangleCommand fill = Assert.Single(filled.Commands.OfType<RoundedRectangleCommand>(),
             command => command.Bounds == filledButton.Bounds);
+        RoundedRectangleCommand resetFill = Assert.Single(filled.Commands.OfType<RoundedRectangleCommand>(),
+            command => command.Bounds == filledResetButton.Bounds);
 
         Assert.NotNull(filledButton.Options.Background);
         Assert.Equal(filledButton.Options with { Background = null }, outlineButton.Options);
-        Assert.Equal(filled.Commands.Where(command => command != fill).ToArray(), outline.Commands.ToArray());
-        Assert.DoesNotContain(outline.Commands.OfType<RoundedRectangleCommand>(), command => command.Bounds == outlineButton.Bounds);
+        Assert.Equal(filled.Commands.Where(command => command != fill && command != resetFill).ToArray(), outline.Commands.ToArray());
+        Assert.DoesNotContain(outline.Commands.OfType<RoundedRectangleCommand>(), command =>
+            command.Bounds == outlineButton.Bounds || command.Bounds == ResetButton(outline).Bounds);
         AssertSameLayoutAndHits(filled, outline);
         AssertButtonLabelHit(outline);
     }
@@ -247,7 +251,8 @@ public class BorderAspectTests
         {
             ElementFrame frame = adapter.Arrange(
                 LayoutExperiment.BuildDescription(buttonVisual: visual, outlineButton: outline), 1000, 420);
-            RoundedBorderCommand border = Assert.Single(frame.Commands.OfType<RoundedBorderCommand>());
+            RoundedBorderCommand border = Assert.Single(frame.Commands.OfType<RoundedBorderCommand>(),
+                command => command.Bounds == Button(frame).Bounds);
 
             Assert.Equal(width, border.Width);
             Assert.Equal(8f, border.Radius);
@@ -362,6 +367,9 @@ public class BorderAspectTests
 
     private static ArrangedElement Button(ElementFrame frame) =>
         Assert.Single(frame.Elements, element => element.Options.Interaction?.Action == "increment");
+
+    private static ArrangedElement ResetButton(ElementFrame frame) =>
+        Assert.Single(frame.Elements, element => element.Options.Interaction?.Action == "reset");
 
     private static void AssertButtonLabelHit(ElementFrame frame)
     {

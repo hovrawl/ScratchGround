@@ -18,7 +18,7 @@ Read `README.md`, `PLAN.md`, and `scratch.md` before proposing significant chang
 ## Current technology constraints
 
 - Windows-only; currently `net11.0-windows`.
-- CsWin32 is the chosen Win32 binding generator. Add requests to root-level `NativeMethods.txt`; avoid handwritten extern declarations when generation supports the API.
+- CsWin32 is the chosen Win32 binding generator. Add requests to `ScratchGround/NativeMethods.txt`, beside the application project; avoid handwritten extern declarations when generation supports the API.
 - No Silk.NET. Do not introduce WPF, WinForms, WinUI, Avalonia, or another conventional UI framework without discussing a change of direction.
 - Direct2D/DirectWrite through Vortice is the intended first drawing experiment, not an installed dependency yet. Check compatible package versions and actual signatures before use.
 - Clay, Skia, and application-level Windows composition are not integrated. Treat them as future evaluations, not available components.

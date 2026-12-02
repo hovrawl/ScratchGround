@@ -40,7 +40,11 @@ public static class LayoutExperiment
         uint dpi = Placement.BaseDpi;
         IReadOnlyList<DrawCommand> commands = [];
         ElementFrame? frame = null;
-        var button = new ButtonModel();
+        var addButton = new ButtonModel();
+        var resetButton = new ButtonModel();
+        LayoutPointerState? pointerState = null;
+        string? addPath = null;
+        string? resetPath = null;
         int activationCount = 0;
         bool recreating = false;
         bool wide = true;
@@ -59,12 +63,32 @@ public static class LayoutExperiment
             float height = placement.Visual.Height * logicalPerPixel;
             // Two rows need a smaller spacing preset on short/high-DPI work areas.
             bool useSpacious = spacious && height >= 420;
-            frame = adapter.Arrange(
-                BuildDescription(longLabels, reverseOrder, useSpacious, button.Visual, activationCount, outlineButton,
+            ElementFrame arranged = adapter.Arrange(
+                BuildDescription(
+                    longLabels: longLabels,
+                    reverseOrder: reverseOrder,
+                    spacious: useSpacious,
+                    buttonVisual: addButton.Visual,
+                    activationCount: activationCount,
+                    outlineButton: outlineButton,
                     wrappedWidth: wrapping && wrappingWidth == ElementSizeMode.Fixed ? Math.Min(wide ? 320 : 180, width - 2 * (useSpacious ? 24 : 12)) : null,
                     growWrapped: wrapping && wrappingWidth == ElementSizeMode.Grow,
-                    fitWrapped: wrapping && wrappingWidth == ElementSizeMode.Fit), width, height);
-            commands = frame.Commands;
+                    fitWrapped: wrapping && wrappingWidth == ElementSizeMode.Fit,
+                    resetButtonVisual: resetButton.Visual), width, height);
+            frame = arranged;
+            commands = arranged.Commands;
+            if (pointerState is null)
+            {
+                string addTargetPath = InteractivePath(arranged, "add");
+                string resetTargetPath = InteractivePath(arranged, "reset");
+                addPath = addTargetPath;
+                resetPath = resetTargetPath;
+                pointerState = new LayoutPointerState(new Dictionary<string, ButtonModel>(StringComparer.Ordinal)
+                {
+                    [addTargetPath] = addButton,
+                    [resetTargetPath] = resetButton
+                });
+            }
             foreach (DrawCommand command in commands)
             {
                 DrawRect bounds = command switch
@@ -87,20 +111,21 @@ public static class LayoutExperiment
             panel?.Redraw(new PixelRect(0, 0, placement.Visual.Width, placement.Visual.Height));
         }
 
-        bool InsideButton(int x, int y) =>
-            frame?.HitTestPixels(x, y, dpi)?.Options.Interaction?.Action == "increment";
-
-        void Apply(ButtonResult result)
+        void Apply(LayoutPointerResult result)
         {
             if (recreating)
             {
                 return;
             }
-            if (result.Activated)
+            if (result.ActivatedPath == addPath)
             {
                 activationCount++;
             }
-            if (result.Changed || result.Activated)
+            else if (result.ActivatedPath == resetPath)
+            {
+                activationCount = 0;
+            }
+            if (result.Changed || result.ActivatedPath is not null)
             {
                 Redraw();
             }
@@ -113,13 +138,14 @@ public static class LayoutExperiment
             {
                 throw Native.LastError("Getting the pointer after layout failed.");
             }
-            Apply(button.PointerMoved(InsideButton(point.X - placement.Visual.X, point.Y - placement.Visual.Y)));
+            Apply(pointerState!.PointerMoved(
+                frame!, point.X - placement.Visual.X, point.Y - placement.Visual.Y, dpi));
         }
 
         void RecreatePanel()
         {
             recreating = true;
-            button.Reset();
+            pointerState?.Reset();
             try
             {
                 CreatePanel();
@@ -163,23 +189,21 @@ public static class LayoutExperiment
             panel.CreateInput("ScratchGround layout input", new InputRegion
             {
                 KeyDown = OnKeyDown,
-                PointerMoved = (x, y) => Apply(button.PointerMoved(InsideButton(x, y))),
-                Left = () => Apply(button.PointerLeft()),
+                PointerMoved = (x, y) => Apply(pointerState!.PointerMoved(frame!, x, y, dpi)),
+                Left = () => Apply(pointerState!.PointerLeft()),
                 ButtonDown = (x, y) =>
                 {
-                    ButtonResult result = button.ButtonDown(InsideButton(x, y));
+                    LayoutPointerResult result = pointerState!.ButtonDown(frame!, x, y, dpi);
                     Apply(result);
                     return result.CaptureWanted;
                 },
-                ButtonUp = (x, y) => Apply(button.ButtonUp(InsideButton(x, y))),
-                CaptureLost = () => Apply(button.CaptureLost()),
+                ButtonUp = (x, y) => Apply(pointerState!.ButtonUp(frame!, x, y, dpi)),
+                CaptureLost = () => Apply(pointerState!.CaptureLost()),
                 ActivationChanged = active =>
                 {
                     if (!active && !recreating)
                     {
-                        bool changed = button.Visual != ButtonVisual.Normal;
-                        button.Reset();
-                        if (changed)
+                        if (pointerState!.Reset().Changed)
                         {
                             Redraw();
                         }
@@ -232,7 +256,7 @@ public static class LayoutExperiment
             }
 
             // A geometry change cancels an in-flight press; a later release must not click it.
-            button.Reset();
+            pointerState!.Reset();
             Redraw();
             RefreshPointer();
         }
@@ -253,7 +277,7 @@ public static class LayoutExperiment
         finally
         {
             recreating = true;
-            button.Reset();
+            pointerState?.Reset();
             panel?.Dispose();
         }
     }
@@ -262,7 +286,8 @@ public static class LayoutExperiment
     public static IReadOnlyList<ElementDescription> BuildDescription(
         bool longLabels = false, bool reverseOrder = false, bool spacious = true,
         ButtonVisual buttonVisual = ButtonVisual.Normal, int activationCount = 0, bool outlineButton = false,
-        float? wrappedWidth = null, bool growWrapped = false, bool fitWrapped = false)
+        float? wrappedWidth = null, bool growWrapped = false, bool fitWrapped = false,
+        ButtonVisual resetButtonVisual = ButtonVisual.Normal)
     {
         // Clay's padding and gaps are integral DIPs; keep both variants whole-valued.
         float padding = spacious ? 24 : 12;
@@ -290,6 +315,7 @@ public static class LayoutExperiment
                     Layout = new() { Width = ElementSize.Grow }
                 })) { }
                 AddButton(ui, buttonVisual, outlineButton, longLabels ? "Add item" : "Add");
+                ResetButton(ui, resetButtonVisual, outlineButton);
             }
 
             Label(ui, "summary", "Nested rows + columns · measured text · grow sizing", DetailStyle, Muted, growWidth: true);
@@ -394,6 +420,30 @@ public static class LayoutExperiment
             Label(ui, "label", label, DetailStyle, Foreground);
         }
     }
+
+    private static void ResetButton(UiBuilder ui, ButtonVisual visual, bool outline)
+    {
+        DrawColor color = visual switch
+        {
+            ButtonVisual.Hover => new(.90f, .52f, .38f),
+            ButtonVisual.Pressed => new(.54f, .24f, .16f),
+            _ => new(.72f, .34f, .24f)
+        };
+        using (ui.OpenElement("reset", new()
+        {
+            Layout = new(ElementDirection.Column, 8),
+            Background = outline ? null : new(color, 8),
+            Border = new(new(1, .82f, .74f, 0.85f),
+                Width: visual == ButtonVisual.Pressed ? 3 : visual == ButtonVisual.Hover ? 2 : 1, Radius: 8),
+            Interaction = new("reset", Radius: 8)
+        }))
+        {
+            Label(ui, "label", "Reset", DetailStyle, Foreground);
+        }
+    }
+
+    private static string InteractivePath(ElementFrame frame, string id) =>
+        frame.Elements.Single(element => element.Id == id && element.Options.Interaction is not null).Path;
 
     private static void Label(UiBuilder ui, string id, string content, TextStyle style, DrawColor color, bool growWidth = false)
     {

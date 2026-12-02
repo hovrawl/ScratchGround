@@ -192,7 +192,7 @@ public class ClayLayoutTests
         foreach (int width in new[] { 680, 1000 })
         {
             var commands = adapter.Layout(LayoutExperiment.BuildDescription(longer, reverse, spacious), width, 420);
-            Assert.Equal(26, commands.Count);
+            Assert.Equal(29, commands.Count);
             foreach (DrawCommand command in commands)
             {
                 DrawRect bounds = command switch

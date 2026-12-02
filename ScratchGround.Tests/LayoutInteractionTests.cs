@@ -22,16 +22,19 @@ public class LayoutInteractionTests
         using var adapter = new ClayLayoutAdapter(new Measuring());
         ElementFrame frame = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
         ArrangedElement target = Target(frame);
+        ArrangedElement reset = ResetTarget(frame);
         ArrangedElement header = Assert.Single(frame.Elements, element => element.Id == "header");
         ArrangedElement label = AddLabel(frame);
 
         Assert.Equal(new DrawRect(0, 0, 1000, 420), frame.Viewport);
         Assert.Equal("add", target.Id);
         Assert.Equal(new ElementInteraction("increment", 8), target.Options.Interaction);
-        Assert.Equal(new DrawRect(930, 24, 46, 36), target.Bounds);
-        Assert.Equal(header.Bounds.Right, target.Bounds.Right);
+        Assert.Equal(new ElementInteraction("reset", 8), reset.Options.Interaction);
+        Assert.Equal(header.Bounds.Right, reset.Bounds.Right);
+        Assert.Equal(reset.Bounds.X - 16, target.Bounds.Right);
         Assert.Equal(header.Bounds.Y, target.Bounds.Y);
-        Assert.Equal(new DrawRect(938, 32, 30, 20), label.Bounds);
+        Assert.Equal(header.Bounds.Y, reset.Bounds.Y);
+        Assert.Equal(new DrawRect(856, 32, 30, 20), label.Bounds);
         Assert.Null(label.Options.Interaction);
         Assert.True(frame.Elements.ToList().IndexOf(label) > frame.Elements.ToList().IndexOf(target));
         Assert.Same(target, HitCenter(frame, label));
@@ -63,11 +66,13 @@ public class LayoutInteractionTests
             ElementFrame frame = adapter.Arrange(
                 LayoutExperiment.BuildDescription(longLabels, reverseOrder, spacious), width, 420);
             ArrangedElement target = Target(frame);
+            ArrangedElement reset = ResetTarget(frame);
             Assert.Equal(targetPath, target.Path);
             Assert.Equal(labelPath, AddLabel(frame).Path);
             Assert.Equal(headerPath, Assert.Single(frame.Elements, element => element.Id == "header").Path);
             Assert.Equal(longLabels ? 96f : 46f, target.Bounds.Width);
-            Assert.Equal(width - (spacious ? 24 : 12), target.Bounds.Right);
+            Assert.Equal(width - (spacious ? 24 : 12) - (spacious ? 16 : 8) - reset.Bounds.Width,
+                target.Bounds.Right);
             Assert.Same(target, HitCenter(frame, AddLabel(frame)));
         }
     }
@@ -123,12 +128,34 @@ public class LayoutInteractionTests
             Assert.Equal(normal.Commands.Select(CommandBounds), frame.Commands.Select(CommandBounds));
             Assert.Equal(normal.Commands.Where(command => command != normalPaint && command is not RoundedBorderCommand),
                 frame.Commands.Where(command => command != paint && command is not RoundedBorderCommand));
-            var border = Assert.Single(frame.Commands.OfType<RoundedBorderCommand>());
+            var border = Assert.Single(frame.Commands.OfType<RoundedBorderCommand>(),
+                command => command.Bounds == Target(frame).Bounds);
             Assert.Equal(visual == ButtonVisual.Pressed ? 3 : 2, border.Width);
             Assert.Same(Target(frame), HitCenter(frame, AddLabel(frame)));
         }
 
         Assert.Equal(3, colors.Distinct().Count());
+    }
+
+    [Fact]
+    public void AddAndResetVisualsChangeIndependently()
+    {
+        using var adapter = new ClayLayoutAdapter(new Measuring());
+        ElementFrame normal = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
+        ElementFrame addPressed = adapter.Arrange(
+            LayoutExperiment.BuildDescription(buttonVisual: ButtonVisual.Pressed), 1000, 420);
+        ElementFrame resetHovered = adapter.Arrange(
+            LayoutExperiment.BuildDescription(resetButtonVisual: ButtonVisual.Hover), 1000, 420);
+
+        Assert.Equal(ButtonPaint(normal), ButtonPaint(resetHovered));
+        Assert.Equal(ButtonBorder(normal, Target(normal)), ButtonBorder(resetHovered, Target(resetHovered)));
+        Assert.Equal(ResetPaint(normal), ResetPaint(addPressed));
+        Assert.Equal(ResetBorder(normal, ResetTarget(normal)), ResetBorder(addPressed, ResetTarget(addPressed)));
+        Assert.NotEqual(ResetPaint(normal).Color, ResetPaint(resetHovered).Color);
+        Assert.Equal(1, ResetBorder(normal, ResetTarget(normal)).Width);
+        Assert.Equal(2, ResetBorder(resetHovered, ResetTarget(resetHovered)).Width);
+        Assert.Equal(Target(normal).Bounds, Target(resetHovered).Bounds);
+        Assert.Equal(ResetTarget(normal).Bounds, ResetTarget(resetHovered).Bounds);
     }
 
     [Fact]
@@ -288,13 +315,16 @@ public class LayoutInteractionTests
 
         ElementFrame recovered = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
         Assert.True(measuring.Calls > 0);
-        Assert.Equal(new DrawRect(930, 24, 46, 36), Target(recovered).Bounds);
+        Assert.Equal(46, Target(recovered).Bounds.Width);
         Assert.Same(Target(recovered), HitCenter(recovered, AddLabel(recovered)));
         Assert.NotEmpty(recovered.Commands);
     }
 
     private static ArrangedElement Target(ElementFrame frame) =>
-        Assert.Single(frame.Elements, element => element.Options.Interaction is not null);
+        Assert.Single(frame.Elements, element => element.Id == "add");
+
+    private static ArrangedElement ResetTarget(ElementFrame frame) =>
+        Assert.Single(frame.Elements, element => element.Id == "reset");
 
     private static ArrangedElement AddLabel(ElementFrame frame)
     {
@@ -311,6 +341,15 @@ public class LayoutInteractionTests
 
     private static RoundedRectangleCommand ButtonPaint(ElementFrame frame) =>
         Assert.Single(frame.Commands.OfType<RoundedRectangleCommand>(), paint => paint.Bounds == Target(frame).Bounds);
+
+    private static RoundedRectangleCommand ResetPaint(ElementFrame frame) =>
+        Assert.Single(frame.Commands.OfType<RoundedRectangleCommand>(), paint => paint.Bounds == ResetTarget(frame).Bounds);
+
+    private static RoundedBorderCommand ButtonBorder(ElementFrame frame, ArrangedElement target) =>
+        Assert.Single(frame.Commands.OfType<RoundedBorderCommand>(), border => border.Bounds == target.Bounds);
+
+    private static RoundedBorderCommand ResetBorder(ElementFrame frame, ArrangedElement target) =>
+        Assert.Single(frame.Commands.OfType<RoundedBorderCommand>(), border => border.Bounds == target.Bounds);
 
     private static TextBoxCommand Footer(ElementFrame frame) =>
         Assert.Single(frame.Commands.OfType<TextBoxCommand>(), text => text.Text.StartsWith("Clicks: ", StringComparison.Ordinal));
