@@ -16,8 +16,8 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 2. Window roles and placement | Proven | Status bar (hover-summoned) and dock (Win+Space) work with tray icons. Taskbar/Alt+Tab setting, display/DPI change handling, drag/resize, and device loss are left for a production application (user decision). |
 | 3. Composition presentation and first drawing | Spike complete | DirectComposition spike done (slices 3a-3g, findings below). A proper Direct2D drawing path with a robust lifecycle (device loss, resize, disposal) is still to build. |
 | 4. First interactive element | Complete | A clickable button in the dock: hover, press, capture, activation, partial redraw, and budding-dot animation (user-verified) |
-| 5. Text and a minimal drawing vocabulary | In progress | Text editing, navigation, visible/native carets, and cursor behavior accepted by the user. Renderer-neutral commands remain to evaluate; next slice to agree. |
-| 6. Layout experiment | Planned | Clay or compatible layout producing resting geometry |
+| 5. Text and a minimal drawing vocabulary | In progress | Text editing and carets accepted; renderer-neutral rounded-rectangle/text-box tile pilot implemented, awaiting visual comparison. |
+| 6. Layout experiment | Starting | Own scoped authoring API first; choose the layout backend explicitly before the new-window trial. |
 | 7. Animation and frame scheduling | Planned | Layout-independent presentation animation |
 | 8. Compositor-driven animation and alternatives | Planned | Compositor-run animation vs CPU-driven, Windows.UI.Composition and backdrop blur evaluations |
 | 9. Integration and findings | Planned | End-to-end demo and documented conclusions |
@@ -194,6 +194,20 @@ Acceptance: the demo produces commands consumed by the renderer; text measuremen
 
 Question: Does Clay or a compatible implementation fit this element model?
 
+Agreed direction:
+
+- Own a scoped C# authoring API: `using (ui.OpenElement("id", new() { ... })) { ... }`. Configuration is supplied before children; scope disposal restores the previous parent, including exception unwinding.
+- Compose generic elements from independent aspects/capabilities, not a reusable widget class catalogue. Application functions can compose bespoke buttons, labels, and editors.
+- Keep our builder, managed descriptions, state, aspects, and drawing commands independent of a layout binding. The pipeline is our description -> layout-only adapter -> resting geometry -> resolved aspects/presentation -> our drawing commands.
+- Clay, if selected, gets hierarchy, sizing, padding, gap, alignment, and text measurement. Arbitrary paint/input aspects stay in managed data; do not force them through Clay userData. Layout-affecting aspects must expose measurement consequences.
+- `clay-cs` (https://github.com/Orcolom/clay-cs/) is a candidate, not an installed or final choice. Its explicit open/configure/close functions and `GetElementData` allow our own API and geometry-only use. Verify actual package/native version, win-x64 deployment, context ownership, callback/string lifetimes (including dynamic UTF-8 string caching), and DirectWrite measurement/wrapping before adoption. Owning a native binding and porting Clay into managed code are different scopes.
+- First slice: a pure, tested scoped description builder. Then make the backend decision and introduce a separate dock-shaped experimental window, reusing existing windowing, graphics, text, and animation. Keep the dock and status bar as references.
+- First visual target: nested containers, padding/gaps, background and text, then border; vary available width, label lengths, and child order rather than reproducing fixed coordinates. Width changes are application-controlled, not native resize edges. Add stable input/state, editors, animation, and the status-bar role in later small slices.
+- Before editor reflow, split geometry updates from `TextField.Layout`'s current selection/focus/scroll reset. Never call that reset on every description rebuild.
+- Stable identities are independent of display labels/indices; anonymous layout-only nodes need not retain identity. Do not build a retained widget framework or generic multi-backend infrastructure in advance.
+
+Scheduling stays event-driven. `FloatingWindows.RunLoop` blocks in `GetMessage` when settled; while animating it drains messages, ticks elapsed-time animation, then waits in `DwmFlush` (Sleep(8) fallback). Retained panel transforms/opacity and caret visuals can update without repainting text; dots repaint their region. Some input handlers redraw synchronously under a dirty clip, not through a coalesced render queue or full element-level culling. Immediate-mode authoring can rebuild on invalidation rather than every refresh. Future refinements may separate layout/paint/presentation dirtiness and coalesce updates; precise multi-monitor pacing/message-aware frame waiting is not implemented.
+
 - Evaluate a concrete .NET binding/implementation for maintenance, licensing, native deployment, and text-measurement integration. Record the choice before adding it.
 - Lay out a small panel with nested elements, padding, spacing, and text.
 - Translate layout output into the existing drawing vocabulary.
@@ -272,9 +286,25 @@ Suggested starting prompt:
 
 At each handoff, append/update a short checkpoint entry below. Only mark a stage complete after recording its acceptance results; distinguish build success from manual verification.
 
+### Handoff record: authoring experiment planning
+
+- User approved the event-driven loop explanation and requested committing notes/plans, then starting the experiment.
+- The design and sequence are recorded in stage 6 above. No layout backend/package has been selected; stop for that decision before integration.
+- Commit scope is documentation only. Preserve the existing uncommitted tile pilot and its pending visual checklist; do not claim acceptance or commit its code implicitly.
+- Next implementation slice is the scoped managed description builder and pure tests. This is not yet a new window, a layout engine, or a completed stage 6.
+
+### Handoff record: stage 5 slice 6, tile drawing-command pilot (implemented; awaiting visual verification; not committed)
+
+- User requested committing undo/redo and moving next. Accepted undo/redo was committed as `af3d331` — `Add per-field text undo and redo`; build, 443 tests, and whitespace checks passed again before commit. This next slice returns to stage 5's renderer-neutral vocabulary, not further text-editor features or a layout-package choice.
+- `Drawing.cs` contains plain `DrawColor`, `DrawRect` (logical units), and two command records: `RoundedRectangleCommand` and `TextBoxCommand`. `TileDrawing.Build` generates the existing row-major grid with unchanged 150x100 tiles, 16 spacing, radius 12, text inset 10, palette/label cycling, and wrapping policy. Only tiles fully inside the available rectangle are included. No native types in the producer or commands.
+- `D2DDrawingRenderer.cs` borrows existing `GraphicsDevices`/`TextService` and replays commands in order; color and edge-coordinate conversion is confined there. Text still uses the existing DirectWrite layout/cache, wrapping, ellipsis, clipping, color-font rendering, and pixel alignment. The enclosing surface callback still owns target/DPI/transform/dirty clipping. No new renderer resources, packages, backend interface, scheduling, or composition abstraction.
+- `Dock.cs` supplies both pixel width and height to content Layout, converts its available tile region to logical units once, builds/reuses the command list, and calls the tile renderer during the existing draw callback. Removed only the former direct tile loop. Button/dots/text fields retain their current native drawing and input paths. This is a small concrete pilot, not a general toolkit or a completed stage 5; fills/strokes/general clip/transform commands are not added speculatively.
+- Validation: `dotnet build` passed, all 468 tests passed (25 new drawing cases), and `git diff --check` passed. `ScratchGround.Tests/DrawingTests.cs` covers logical geometry, signed/fractional coordinates, exact fit/edge exclusion/gaps, row-major order, fill-before-text ordering, independent palette cycling, Unicode/style/wrap preservation, insets, and empty palettes. The agent has not launched the GUI.
+- Manual checklist: run the dock and compare tile count/positions/colors to the previous checkpoint; check long text ellipsis, Japanese, Arabic, emoji, and multi-line label wrapping/clipping on a monitor large enough to show them; repeat at another DPI if available; edit/select/undo in the fields and click Add item to exercise partial redraws without changing the tile appearance or text stability. No visible change is intended. Next: acceptance before broadening the vocabulary or evaluating a concrete Clay-compatible layout option; package selection remains a discussion point.
+
 ### Handoff record: stage 5 slice 5, per-field undo/redo (user-verified)
 
-- Checkpoint commit: the commit containing this record, `Add per-field text undo and redo`. The user requested committing this slice and returning to the next drawing/layout checkpoint.
+- Checkpoint commit: `af3d331` — `Add per-field text undo and redo`. The user requested committing this slice and returning to the next drawing/layout checkpoint.
 
 - Acceptance: the user reported undo/redo works well, explicitly including multi-line text. The checklist below records the original acceptance targets, not a claim of separately reported results for every case.
 

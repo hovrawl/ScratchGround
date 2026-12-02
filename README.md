@@ -8,7 +8,7 @@ The purpose is to learn what sits underneath a conventional UI framework: native
 
 - Own the native Win32 window and its appearance, without stock window chrome.
 - Generate Windows API bindings with Microsoft.Windows.CsWin32 rather than handwritten P/Invoke declarations.
-- Start with Direct2D drawing and DirectWrite text, evaluating Vortice bindings.
+- Draw with Direct2D and DirectWrite through CsWin32-generated bindings; Vortice remains a possible later wrapper.
 - Explore Clay or a compatible layout implementation after drawing and interaction work.
 - Evaluate Windows composition for independently animated visuals.
 - Keep layout, drawing, composition, animation, and interaction separate where practical.
@@ -26,7 +26,7 @@ The original bootstrap checkpoint is complete:
 - Per-monitor-v2 DPI awareness enabled at startup.
 - A system-provided background brush; no custom drawing backend yet.
 
-Window roles and the composition spike are proven. The status bar supports hover-summon; the dock supports hotkey-summon, a button with budding dots, DirectWrite text, and two text fields. The latest editing slice adds typing, deletion, grapheme-aware Left/Right, Ctrl word movement, Up/Down through wrapped rows, Home/End, Shift selection, and copy/cut/paste; its manual acceptance is pending. See `PLAN.md` for the checkpoint history.
+Window roles and the composition spike are proven. The status bar supports hover-summon; the dock supports hotkey-summon, a button with budding dots, DirectWrite text, and two editable text fields. Editing, selection/navigation, visible/custom and hidden/native carets, I-beam cursor, multi-line scrolling, and per-field undo/redo are user-verified. A renderer-neutral tile drawing pilot is implemented but still awaiting visual comparison. See `PLAN.md` for the checkpoint history.
 
 The plain test window is still a bootstrap. It has no resize edges, custom controls, layout engine, or animation, and it uses no drawing backend; the spike window demonstrates the drawing, animation, shadow, and input techniques separately. Returning `HTCAPTION` for the entire surface means it cannot yet distinguish interactive content from drag regions. Placement happens once at startup; monitor-change handling is still to come. The status bar and dock are separate runnable experiments with custom drawing and input.
 
@@ -90,6 +90,8 @@ There are no automated window tests. Build and unit-test results plus manual win
 | `BarLayout.cs` | Pure placement of a bar's visible rectangle and window rectangle |
 | `Shadow.cs` | Pure shadow sizes and nine-slice geometry |
 | `GraphicsDevices.cs` | Shared Direct3D/Direct2D/DirectComposition devices and drawing helpers |
+| `Drawing.cs` | Renderer-neutral colors, logical rectangles, rounded-rectangle/text-box commands, and the pure tile command generator |
+| `D2DDrawingRenderer.cs` | Replays the tile command list through the existing Direct2D/DirectWrite backend |
 | `ComOwner.cs` | Releases COM objects in reverse order |
 | `StatusBar.cs` | The status bar test window: top-edge hot zones, a click-through visual window, and an invisible input window |
 | `BarVisibility.cs` | Pure state machine for when the bar is summoned and dismissed |
@@ -120,9 +122,15 @@ Try selecting and replacing text, deleting an emoji or combining-accent sequence
 
 **Stage 3 composition spike: complete.** `dotnet run -- composition` runs it (the keys are listed in the console). Transparent anti-aliased rounded windows, several independent visuals, partial surface updates, input-driven animation, shadows as separate visuals, and input over the transparent margin all work. The decisions, pitfalls, and untested limits are recorded in [PLAN.md](PLAN.md).
 
-**Undo/redo slice: user-verified.** The user confirmed it works well, including multi-line text. Ctrl+Z undoes; Ctrl+Y or Ctrl+Shift+Z redoes in the focused field. Each field keeps up to 100 text-changing edits and restores the recorded text, caret, and selection direction together. Paste/cut/replacement are single steps; consecutive typing is not grouped yet. Selection/caret movement and no-op edits create no history and preserve redo; a new text change after undo discards the redo branch. History survives field switching and dock dismiss/summon but is not saved on exit. The bound is an edit count, not a byte limit: snapshots retain recent text strings. Scroll position and wrapped-row affinity are not snapshots; the restored caret is scrolled into view.
+**Undo/redo slice: user-verified and committed as `af3d331`.** The user confirmed it works well, including multi-line text. Ctrl+Z undoes; Ctrl+Y or Ctrl+Shift+Z redoes in the focused field. Each field keeps up to 100 text-changing edits and restores the recorded text, caret, and selection direction together. Paste/cut/replacement are single steps; consecutive typing is not grouped yet. Selection/caret movement and no-op edits create no history and preserve redo; a new text change after undo discards the redo branch. History survives field switching and dock dismiss/summon but is not saved on exit. The bound is an edit count, not a byte limit: snapshots retain recent text strings. Scroll position and wrapped-row affinity are not snapshots; the restored caret is scrolled into view.
 
-**Next: return to the drawing/layout exploration**, starting with a small renderer-neutral drawing-command pilot. IME/TSF integration and renderer-neutral drawing commands remain separate evaluations. Window-role experiments are accepted as a baseline; taskbar/Alt+Tab settings, display/DPI changes, and robust device-loss/resize lifecycle remain deferred. Windows resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
+**Drawing-command pilot: implemented, awaiting a visual check.** The dock tiles now produce plain rounded-rectangle and text-box commands (`Drawing.cs`), consumed by `D2DDrawingRenderer.cs`. Colors and geometry use renderer-neutral data in logical units; native conversion, shaping, clipping, ellipsis, and pixel alignment stay in the backend. Commands are built once at dock layout and reused on redraws. The tiles should look unchanged, including palette order, spacing, multilingual labels, wrapping, ellipsis, and clipping. Editable fields, button, dots, and composition remain on their existing paths; this is not yet a complete drawing vocabulary or a layout engine.
+
+**Next: begin the scoped authoring experiment.** Our API will use `using (ui.OpenElement("id", new() { ... })) { ... }` to configure elements before their children and restore the parent automatically. We own descriptions, aspects, application state, and drawing commands; a future Clay adapter would supply layout geometry, not dictate the authoring API or store arbitrary aspects. Start with a pure tested builder, then explicitly choose a layout backend for a separate dock-shaped window. Keep the existing examples unchanged as references and still visually verify the tile pilot. No layout package has been selected or added. See stage 6 in `PLAN.md` for the design, binding risks, and incremental acceptance goals. IME/TSF integration remains a separate evaluation.
+
+The shared loop in `FloatingWindows.RunLoop` blocks on Windows messages while settled and ticks only while animation is active. Input and caret timers wake it as needed; retained surfaces stay visible without continuous redraw. Immediate-mode authoring can therefore rebuild on invalidation, not on every monitor refresh. Precise frame scheduling and coalesced layout/paint/presentation invalidation are future work, not existing features.
+
+ Window-role experiments are accepted as a baseline; taskbar/Alt+Tab settings, display/DPI changes, and robust device-loss/resize lifecycle remain deferred. Windows resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
 
 See [PLAN.md](PLAN.md) for the full progression and a prompt for resuming in a new thread. Future milestones are hypotheses to test, not a promise to build a full toolkit.
 
