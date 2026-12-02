@@ -38,7 +38,7 @@ public static class LayoutExperiment
     {
         using var devices = new GraphicsDevices();
         using var text = new TextService(devices);
-        using var adapter = new ClayLayoutAdapter(text);
+        using var adapter = new ClayLayoutAdapter(text, new LayoutExperimentAspectRenderer());
         var renderer = new D2DDrawingRenderer(devices, text);
 
         FloatingPanel? panel = null;
@@ -1001,6 +1001,23 @@ public static class LayoutExperiment
 
     private static string InteractivePath(ElementFrame frame, string id) =>
         frame.Elements.Single(element => element.Id == id && element.Options.Interaction is not null).Path;
+
+    private sealed class LayoutExperimentAspectRenderer : ElementAspectRenderer
+    {
+        public override IReadOnlyList<DrawCommand> CreateBorderCommands(ArrangedElement element)
+        {
+            if (element.Id == "add" && element.Options.Border is { } border)
+            {
+                return
+                [
+                    new RoundedBorderCommand(element.Bounds, border.Radius, border.Width,
+                        new DrawColor(0.35f, 0.95f, 0.85f, border.Color.A))
+                ];
+            }
+
+            return base.CreateBorderCommands(element);
+        }
+    }
 
     private static void Label(UiBuilder ui, string id, string content, TextStyle style, DrawColor color,
         bool growWidth = false)

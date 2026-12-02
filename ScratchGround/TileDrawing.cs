@@ -1,28 +1,5 @@
 namespace ScratchGround;
 
-/// <summary>Straight-alpha RGBA channels in the range 0..1; conversion is the renderer's responsibility.</summary>
-public readonly record struct DrawColor(float R, float G, float B, float A = 1);
-
-/// <summary>A rectangle in logical units (DIPs), with no rounding to physical pixels.</summary>
-public readonly record struct DrawRect(float X, float Y, float Width, float Height)
-{
-    public float Right => X + Width;
-    public float Bottom => Y + Height;
-}
-
-public abstract record DrawCommand;
-
-/// <summary>Stable arranged-element identity associated with a layout-produced draw command.</summary>
-public readonly record struct DrawCommandSource(string ElementPath);
-
-public sealed record RoundedRectangleCommand(DrawRect Bounds, float Radius, DrawColor Color) : DrawCommand;
-
-/// <summary>A uniform border entirely inside Bounds; Radius is the outer corner radius, all in DIPs.</summary>
-public sealed record RoundedBorderCommand(DrawRect Bounds, float Radius, float Width, DrawColor Color) : DrawCommand;
-
-/// <summary>Text clipped to Bounds: wrap over lines, or use one line with end ellipsis.</summary>
-public sealed record TextBoxCommand(string Text, TextStyle Style, DrawRect Bounds, bool Wrap, DrawColor Color) : DrawCommand;
-
 /// <summary>Resting drawing commands for the dock's tiles, independent of the drawing backend.</summary>
 public static class TileDrawing
 {

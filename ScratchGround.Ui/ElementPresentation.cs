@@ -1,4 +1,4 @@
-﻿namespace ScratchGround;
+namespace ScratchGround;
 
 /// <summary>Pure presentation transforms over an arranged frame; does not change layout results.</summary>
 public static class ElementPresentation

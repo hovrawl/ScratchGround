@@ -1,4 +1,4 @@
-﻿namespace ScratchGround;
+namespace ScratchGround;
 
 /// <summary>A time-based scalar transition that can be retargeted without a positional jump.</summary>
 public sealed class ScalarTransition

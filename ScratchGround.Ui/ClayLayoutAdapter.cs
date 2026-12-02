@@ -12,22 +12,25 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
     private static readonly object NativeGate = new();
     private readonly int owningThread = Environment.CurrentManagedThreadId;
     private readonly ITextMeasurer text;
+    private readonly ElementAspectRenderer aspectRenderer;
     private readonly ClayErrorDelegate errorHandler;
     private ClayArenaHandle arena;
     private Clay_Context* context;
     private Clay_ErrorType? nativeError;
     private bool disposed;
 
-    public ClayLayoutAdapter(ITextMeasurer text)
+    public ClayLayoutAdapter(ITextMeasurer text, ElementAspectRenderer? aspectRenderer = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!OperatingSystem.IsWindows() || !Environment.Is64BitProcess ||
-            System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64)
+            System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture !=
+            System.Runtime.InteropServices.Architecture.X64)
         {
             throw new PlatformNotSupportedException("This Clay trial requires a Windows x64 process.");
         }
 
         this.text = text;
+        this.aspectRenderer = aspectRenderer ?? new ElementAspectRenderer();
         // Do not throw, allocate strings, or call application code across this native callback.
         errorHandler = data => nativeError ??= data.errorType;
         lock (NativeGate)
@@ -56,13 +59,13 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
     }
 
     /// <summary>
-    /// Layout in DIPs and resolve managed paint in tree order. Text-bearing elements are leaves
+    /// Layout in DIPs and resolve managed aspects in tree order. Text-bearing elements are leaves
     /// measured whole by DirectWrite, with single-line ellipsis or fixed/constrained-column wrapping.
     /// </summary>
     public IReadOnlyList<DrawCommand> Layout(IReadOnlyList<ElementDescription> roots, float width, float height) =>
         Arrange(roots, width, height).Commands;
 
-    /// <summary>Copy both resting geometry/identity and paint commands into a managed frame.</summary>
+    /// <summary>Copy resting geometry/identity, then resolve aspect commands outside Clay's native scope.</summary>
     public ElementFrame Arrange(IReadOnlyList<ElementDescription> roots, float width, float height)
     {
         CheckThread();
@@ -79,34 +82,40 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         ElementFrame initial = ArrangePrepared(prepared, width, height);
         if (budget.DeferredWrapped.Count == 0)
         {
-            return initial;
+            return ResolveAspects(prepared, initial);
         }
 
         // No native scope or current context is retained while calling the application's measurer.
-        Dictionary<string, DrawRect> initialBounds = initial.Elements.ToDictionary(element => element.Path, element => element.Bounds);
+        Dictionary<string, DrawRect> initialBounds =
+            initial.Elements.ToDictionary(element => element.Path, element => element.Bounds);
         Dictionary<uint, float> wrappedHeights = [];
         foreach (Prepared node in budget.DeferredWrapped)
         {
             ElementText label = node.Options.Text!;
             float contentWidth = initialBounds[node.Path].Width - 2 * node.Options.Layout.Padding;
             Positive(contentWidth, "wrapped content width");
-            TextSize measured = ((ITextLayoutMeasurer)text).Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth));
+            TextSize measured =
+                ((ITextLayoutMeasurer)text).Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth));
             NonNegative(measured.Width, "measured width");
             NonNegative(measured.Height, "measured height");
             float outerHeight = measured.Height + 2 * node.Options.Layout.Padding;
             NonNegative(outerHeight, "measured outer height");
             wrappedHeights.Add(node.Id.id, outerHeight);
         }
+
         ElementFrame final = ArrangePrepared(prepared, width, height, wrappedHeights);
         foreach (ArrangedElement element in final.Elements)
         {
-            if (element.Options.Text is { Wrap: true } && (element.Options.Layout.Width.Mode is ElementSizeMode.Fit or ElementSizeMode.Grow) &&
+            if (element.Options.Text is { Wrap: true } &&
+                (element.Options.Layout.Width.Mode is ElementSizeMode.Fit or ElementSizeMode.Grow) &&
                 element.Bounds.Width != initialBounds[element.Path].Width)
             {
-                throw new InvalidOperationException("Wrapped text changed width after height measurement; this layout requires unsupported width/height negotiation.");
+                throw new InvalidOperationException(
+                    "Wrapped text changed width after height measurement; this layout requires unsupported width/height negotiation.");
             }
         }
-        return final;
+
+        return ResolveAspects(prepared, final);
     }
 
     private ElementFrame ArrangePrepared(List<Prepared> prepared, float width, float height,
@@ -128,35 +137,33 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 {
                     throw new InvalidOperationException("Clay returned no layout context.");
                 }
+
                 Clay.BeginLayout();
                 using (Clay.Element(new Clay_ElementId { id = 1, baseId = 1 }, new()
-                {
-                    layout = new()
-                    {
-                        sizing = new(Clay_SizingAxis.Fixed(width), Clay_SizingAxis.Fixed(height)),
-                        layoutDirection = Clay_LayoutDirection.CLAY_TOP_TO_BOTTOM
-                    }
-                }))
+                       {
+                           layout = new()
+                           {
+                               sizing = new(Clay_SizingAxis.Fixed(width), Clay_SizingAxis.Fixed(height)),
+                               layoutDirection = Clay_LayoutDirection.CLAY_TOP_TO_BOTTOM
+                           }
+                       }))
                 {
                     foreach (Prepared root in prepared)
                     {
                         Emit(root, wrappedHeights);
                     }
                 }
+
                 // Clay paint output is deliberately ignored. Its storage never escapes this call.
                 Clay.EndLayout();
                 ThrowNativeError();
-                List<DrawCommand> commands = [];
-                List<DrawCommandSource> commandSources = [];
                 List<ArrangedElement> elements = [];
                 foreach (Prepared root in prepared)
                 {
-                    Resolve(root, commands, commandSources, elements);
+                    CollectGeometry(root, elements);
                 }
-                return new ElementFrame(new(0, 0, width, height), commands.AsReadOnly(), elements.AsReadOnly())
-                {
-                    CommandSources = commandSources.AsReadOnly()
-                };
+
+                return new(new(0, 0, width, height), Array.Empty<DrawCommand>(), elements.AsReadOnly());
             }
             finally
             {
@@ -172,12 +179,14 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         {
             return;
         }
+
         lock (NativeGate)
         {
             if (Clay.GetCurrentContext() == context)
             {
                 Clay.SetCurrentContext(null);
             }
+
             arena.Dispose();
             context = null;
             disposed = true;
@@ -191,6 +200,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         {
             throw new ArgumentException("The layout trial supports at most 64 levels of nesting.");
         }
+
         HashSet<string> siblings = new(StringComparer.Ordinal);
         for (int index = 0; index < nodes.Count; index++)
         {
@@ -199,6 +209,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
             {
                 throw new ArgumentException("Element IDs must be non-empty and unique among siblings.");
             }
+
             string segment = node.Id is { } id ? $"n{id.Length}:{id}" : $"a{index}";
             string path = parentPath + "/" + segment;
             Clay_ElementId nativeId = ReserveId(path, identities);
@@ -214,41 +225,53 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 NonNegative(border.Width, "border width");
                 NonNegative(border.Radius, "border radius");
             }
+
             if (options.Interaction is { } interaction)
             {
                 if (node.Id is null || string.IsNullOrWhiteSpace(interaction.Action))
                 {
-                    throw new ArgumentException("Interactive elements require a named local ID and a non-empty application action.");
+                    throw new ArgumentException(
+                        "Interactive elements require a named local ID and a non-empty application action.");
                 }
+
                 NonNegative(interaction.Radius, "interaction radius");
             }
+
             ushort padding = IntegralSpacing(layout.Padding, "padding");
             ushort gap = IntegralSpacing(layout.Gap, "gap");
             if (!Enum.IsDefined(layout.Direction))
             {
                 throw new ArgumentException("Unknown element layout direction.");
             }
+
             TextSize? measured = null;
             if (options.Text is { } label)
             {
                 if (node.Children.Count != 0)
                 {
-                    throw new NotSupportedException("Text-bearing elements must be leaves; use a child label inside a container.");
+                    throw new NotSupportedException(
+                        "Text-bearing elements must be leaves; use a child label inside a container.");
                 }
+
                 if (label.Wrap)
                 {
                     if (!Enum.IsDefined(layout.Width.Mode))
                     {
                         throw new ArgumentException("Unknown element sizing mode.");
                     }
+
                     if (layout.Width.Mode != ElementSizeMode.Fixed && !columnWidthChain)
                     {
-                        throw new NotSupportedException("Wrapped Fit/Grow text currently requires every ancestor to be a column with Fixed or Grow width.");
+                        throw new NotSupportedException(
+                            "Wrapped Fit/Grow text currently requires every ancestor to be a column with Fixed or Grow width.");
                     }
+
                     if (text is not ITextLayoutMeasurer shaped)
                     {
-                        throw new NotSupportedException("Wrapped text requires an ITextLayoutMeasurer using the drawing backend's wrapping rules.");
+                        throw new NotSupportedException(
+                            "Wrapped text requires an ITextLayoutMeasurer using the drawing backend's wrapping rules.");
                     }
+
                     if (layout.Width.Mode == ElementSizeMode.Fixed)
                     {
                         float contentWidth = layout.Width.Value - 2 * padding;
@@ -270,18 +293,23 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 {
                     measured = text.Measure(label.Content, label.Style);
                 }
+
                 NonNegative(measured.Value.Width, "measured width");
                 NonNegative(measured.Value.Height, "measured height");
             }
+
             Measurement? measurement = null;
             if (measured is { } size && layout.Width.Mode == ElementSizeMode.Fit)
             {
                 if (++budget.MeasurementClips > 100)
                 {
-                    throw new ArgumentException("Clay 0.4.0 supports at most 100 Fit-text measurement clips per layout pass. Explicit Grow/Fixed text does not use a measurement clip.");
+                    throw new ArgumentException(
+                        "Clay 0.4.0 supports at most 100 Fit-text measurement clips per layout pass. Explicit Grow/Fixed text does not use a measurement clip.");
                 }
+
                 measurement = new(ReserveId(path + "/measure-width", identities), size.Width);
             }
+
             Clay_ElementDeclaration declaration = new()
             {
                 // The fixed child contributes preferred width; clipping deliberately excludes its
@@ -294,7 +322,8 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                     padding = Clay_Padding.All(padding),
                     childGap = gap,
                     layoutDirection = layout.Direction == ElementDirection.Row
-                        ? Clay_LayoutDirection.CLAY_LEFT_TO_RIGHT : Clay_LayoutDirection.CLAY_TOP_TO_BOTTOM
+                        ? Clay_LayoutDirection.CLAY_LEFT_TO_RIGHT
+                        : Clay_LayoutDirection.CLAY_TOP_TO_BOTTOM
                 }
             };
             List<Prepared> children = [];
@@ -318,19 +347,23 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         {
             declaration.layout.sizing.height = Clay_SizingAxis.Fixed(height);
         }
+
         using (Clay.Element(node.Id, declaration))
         {
             if (node.Measurement is { } measurement)
             {
                 // Internal box only: no native strings, text shaping, paint, or managed hit target.
                 using (Clay.Element(measurement.Id, new()
+                       {
+                           layout = new()
+                           {
+                               sizing = new(Clay_SizingAxis.Fixed(measurement.Width), Clay_SizingAxis.Fixed(0))
+                           }
+                       }))
                 {
-                    layout = new()
-                    {
-                        sizing = new(Clay_SizingAxis.Fixed(measurement.Width), Clay_SizingAxis.Fixed(0))
-                    }
-                })) { }
+                }
             }
+
             foreach (Prepared child in node.Children)
             {
                 Emit(child, wrappedHeights);
@@ -338,43 +371,64 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         }
     }
 
-    private static void Resolve(Prepared node, List<DrawCommand> commands,
-        List<DrawCommandSource> commandSources, List<ArrangedElement> elements)
+    private ElementFrame ResolveAspects(IReadOnlyList<Prepared> prepared, ElementFrame frame)
+    {
+        Dictionary<string, ArrangedElement> elements = frame.Elements.ToDictionary(
+            element => element.Path, StringComparer.Ordinal);
+        List<DrawCommand> commands = [];
+        List<DrawCommandSource> commandSources = [];
+        foreach (Prepared root in prepared)
+        {
+            ResolveAspects(root, elements, commands, commandSources);
+        }
+
+        return frame with
+        {
+            Commands = commands.AsReadOnly(),
+            CommandSources = commandSources.AsReadOnly()
+        };
+    }
+
+    private void ResolveAspects(Prepared node, IReadOnlyDictionary<string, ArrangedElement> elements,
+        List<DrawCommand> commands, List<DrawCommandSource> commandSources)
+    {
+        ArrangedElement element = elements[node.Path];
+        AppendCommands(aspectRenderer.CreateBackgroundCommands(element), node.Path, commands, commandSources);
+        AppendCommands(aspectRenderer.CreateTextCommands(element), node.Path, commands, commandSources);
+        foreach (Prepared child in node.Children)
+        {
+            ResolveAspects(child, elements, commands, commandSources);
+        }
+
+        AppendCommands(aspectRenderer.CreateBorderCommands(element), node.Path, commands, commandSources);
+    }
+
+    private static void AppendCommands(IReadOnlyList<DrawCommand> aspectCommands, string elementPath,
+        List<DrawCommand> commands, List<DrawCommandSource> commandSources)
+    {
+        ArgumentNullException.ThrowIfNull(aspectCommands);
+        foreach (DrawCommand command in aspectCommands)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            commands.Add(command);
+            commandSources.Add(new(elementPath));
+        }
+    }
+
+    private static void CollectGeometry(Prepared node, List<ArrangedElement> elements)
     {
         Clay_ElementData data = Clay.GetElementData(node.Id);
         if (!data.found)
         {
             throw new InvalidOperationException($"Clay returned no geometry for element {node.Id.id}.");
         }
+
         Clay_BoundingBox box = data.boundingBox;
         DrawRect bounds = new(box.x, box.y, box.width, box.height);
         elements.Add(new(node.Path, node.LocalId, bounds, node.Options));
-        if (node.Options.Background is { } background)
-        {
-            AddCommand(new RoundedRectangleCommand(bounds, background.Radius, background.Color));
-        }
-        if (node.Options.Text is { } label)
-        {
-            float padding = node.Options.Layout.Padding;
-            AddCommand(new TextBoxCommand(label.Content, label.Style,
-                new(bounds.X + padding, bounds.Y + padding,
-                    Math.Max(0, bounds.Width - 2 * padding), Math.Max(0, bounds.Height - 2 * padding)),
-                label.Wrap, label.Color));
-        }
         foreach (Prepared child in node.Children)
         {
-            Resolve(child, commands, commandSources, elements);
-        }
-        // An inset decoration overlays this element's content/children without changing layout.
-        if (node.Options.Border is { Width: > 0 } border)
-        {
-            AddCommand(new RoundedBorderCommand(bounds, border.Radius, border.Width, border.Color));
-        }
-
-        void AddCommand(DrawCommand command)
-        {
-            commands.Add(command);
-            commandSources.Add(new(node.Path));
+            CollectGeometry(child, elements);
         }
     }
 
@@ -385,6 +439,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
             NonNegative(size.Value, "fixed size");
             return Clay_SizingAxis.Fixed(size.Value);
         }
+
         return size.Mode switch
         {
             ElementSizeMode.Grow => Clay_SizingAxis.Grow(),
@@ -399,8 +454,10 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         NonNegative(value, name);
         if (value > ushort.MaxValue || value != MathF.Truncate(value))
         {
-            throw new ArgumentOutOfRangeException(name, "Clay padding and gaps require whole DIPs in 0..65535; fractional spacing is not rounded silently.");
+            throw new ArgumentOutOfRangeException(name,
+                "Clay padding and gaps require whole DIPs in 0..65535; fractional spacing is not rounded silently.");
         }
+
         return (ushort)value;
     }
 
@@ -445,6 +502,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         {
             result = unchecked((result ^ ch) * 16777619);
         }
+
         return result;
     }
 
@@ -455,6 +513,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         {
             throw new ArgumentException($"Clay ID collision for '{path}'. Choose a different element ID.");
         }
+
         return new() { id = id, baseId = id };
     }
 
@@ -467,6 +526,12 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
 
     private sealed record Measurement(Clay_ElementId Id, float Width);
 
-    private sealed record Prepared(Clay_ElementId Id, string Path, string? LocalId, ElementOptions Options,
-        Clay_ElementDeclaration Declaration, Measurement? Measurement, List<Prepared> Children);
+    private sealed record Prepared(
+        Clay_ElementId Id,
+        string Path,
+        string? LocalId,
+        ElementOptions Options,
+        Clay_ElementDeclaration Declaration,
+        Measurement? Measurement,
+        List<Prepared> Children);
 }

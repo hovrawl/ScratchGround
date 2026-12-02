@@ -26,9 +26,11 @@ The original bootstrap checkpoint is complete:
 - Per-monitor-v2 DPI awareness enabled at startup.
 - A system-provided background brush; no custom drawing backend yet.
 
-Window roles and the composition spike are proven. The status bar supports hover-summon; the dock supports hotkey-summon, a button with budding dots, DirectWrite text, and two editable text fields. Editing, selection/navigation, visible/custom and hidden/native carets, I-beam cursor, multi-line scrolling, and per-field undo/redo are user-verified. A renderer-neutral tile drawing pilot is implemented but still awaiting visual comparison. The `layout` mode starts with an empty six-slot tile strip: Add buds the next sample tile, Remove reverses the last item's motion, and Reset clears the strip. The `O` toggle animates sample items between their original and reversed slots, while `P` animates tile bounds when spacing changes; the user reports both feel natural. Active tiles are selectable by pointer down with a centered squeeze/rebound push pulse and a user-accepted 2-DIP paint-only outline just outside the presented tile fill; it does not add layout space or enlarge the tile's hit region. The new keyboard tile group provides arrow navigation, a distinct focus cue, and Space/Enter selection; its native input and visual behavior await desktop checks in `PLAN.md`. All active animations use the active-only UI-thread loop; Add, Remove, and Reset retain their own button keyboard focus and Space/Enter activation.
+Window roles and the composition spike are proven. The status bar supports hover-summon; the dock supports hotkey-summon, a button with budding dots, DirectWrite text, and two editable text fields. Editing, selection/navigation, visible/custom and hidden/native carets, I-beam cursor, multi-line scrolling, and per-field undo/redo are user-verified. A renderer-neutral tile drawing pilot is implemented but still awaiting visual comparison. The `layout` mode starts with an empty six-slot tile strip: Add buds the next sample tile, Remove reverses the last item's motion, and Reset clears the strip. The `O` toggle animates sample items between their original and reversed slots, while `P` animates tile bounds when spacing changes; the user reports both feel natural. Active tiles are selectable by pointer down with a centered squeeze/rebound push pulse and a user-accepted 2-DIP paint-only outline just outside the presented tile fill; it does not add layout space or enlarge the tile's hit region. The keyboard tile group provides arrow navigation, a distinct focus cue, and Space/Enter selection; the user reports dock-level arrow entry and list navigation work well, with detailed edge checks recorded in `PLAN.md`. All active animations use the active-only UI-thread loop; Add, Remove, and Reset retain their own button keyboard focus and Space/Enter activation.
 
-The root `ScratchGround.slnx` contains sibling projects: the application in `ScratchGround/` and tests in `ScratchGround.Tests/`. Build and test from the root with `dotnet build ScratchGround.slnx` and `dotnet test ScratchGround.slnx`; run a mode with `dotnet run --project ScratchGround -- <mode>`.
+The managed authoring/layout/presentation core is now extracted into `ScratchGround.Ui/`. It owns the scoped DSL, Clay adapter, built-in aspect-to-command renderer, managed frames and hit-testing, presentation transforms, text contracts, and reusable scalar/easing primitives. The app supplies its own Add-border override and still owns Direct2D/DirectWrite, native hosting, input policy, application state, and bespoke sample composition. `ScratchGround.Consumer/` is a small console-only consumer that references only the library and validates layout, override, presentation, hit-testing, and easing without claiming to be a GUI host. The user confirmed the layout looks the same after extraction, and the consumer passes. Animation and pointer/keyboard behavior after extraction have not been separately confirmed.
+
+The root `ScratchGround.slnx` contains the `ScratchGround.Ui/` library, the `ScratchGround/` application, `ScratchGround.Tests/`, and `ScratchGround.Consumer/`. Build and test from the root with `dotnet build ScratchGround.slnx` and `dotnet test ScratchGround.slnx`; run an app mode with `dotnet run --project ScratchGround -- <mode>`.
 
 The plain test window is still a bootstrap. It has no resize edges, custom controls, layout engine, or animation, and it uses no drawing backend; the spike window demonstrates the drawing, animation, shadow, and input techniques separately. Returning `HTCAPTION` for the entire surface means it cannot yet distinguish interactive content from drag regions. Placement happens once at startup; monitor-change handling is still to come. The status bar and dock are separate runnable experiments with custom drawing and input.
 
@@ -51,7 +53,7 @@ dotnet build ScratchGround.slnx
 dotnet test ScratchGround.slnx
 ```
 
-Run the application with an explicit project path. For example, `dotnet run --project ScratchGround -- layout` starts the layout experiment; omit `layout` to start the default window.
+Run the application with an explicit project path. For example, `dotnet run --project ScratchGround -- layout` starts the layout experiment; omit `layout` to start the default window. Run `dotnet run --project ScratchGround.Consumer` for a terminating, non-GUI example of consuming only the reusable library.
 
 To try the status bar, run `dotnet run --project ScratchGround -- statusbar`. It is hidden until you move the cursor to the top edge of a monitor, appears there with an animation, and goes away half a second after the cursor leaves it. It cannot take keyboard focus, so close it from its tray icon (right-click, **Close**). Ctrl+C only works while the terminal itself has focus. Close any running copy first, since a running app locks `ScratchGround.exe` and `dotnet run` cannot rebuild it. The console prints each monitor's hot zone at startup.
 
@@ -82,17 +84,19 @@ There are no automated window tests. Build and unit-test results plus manual win
 | `Monitors.cs` | Finds the cursor's monitor: bounds, work area, DPI |
 | `Native.cs` | Shared Win32 error helper |
 | `CompositionSpike.cs` | Stage 3 spike: DirectComposition + Direct2D transparent window |
-| `Animation.cs` | Pure easing and summon/dismiss presentation math |
-| `ScalarTransition.cs` | Reusable pure elapsed-time scalar motion with easing, retargeting, and snap |
+| `Animation.cs` | App-specific summon/dismiss presentation math |
+| `ScratchGround.Ui/Easing.cs` | Reusable easing curves |
+| `ScratchGround.Ui/ScalarTransition.cs` | Reusable pure elapsed-time scalar motion with easing, retargeting, and snap |
 | `ElementTranslation.cs` | Pure retargetable scalar translation used by the layout presentation spike |
 | `BuddingItems.cs` | Bounded sample item strip with reversible per-item budding progress and presentation geometry |
-| `ElementPresentation.cs` | Pure transforms for presented element subtrees, including bounds mapping |
+| `ScratchGround.Ui/ElementPresentation.cs` | Pure transforms for presented element subtrees, including bounds mapping |
 | `ItemReflow.cs` | ID-keyed item bounds transitions applied to arranged tile subtrees |
 | `TileSelection.cs` | Stable-ID tile selection, presented-frame hit-testing, and independent push-pulse animation |
 | `HitTesting.cs` | Pure rectangle hit-testing and scale-about-center geometry |
 | `ButtonModel.cs` | Pure button state machine (hover, press, capture, activation) and the dock content layout |
 | `DotStrip.cs` | Pure shapes of the header dots, including the cell-division animation |
-| `Text.cs` | Pure text types, a text measurer interface, an LRU cache, and button sizing from a label |
+| `Text.cs` | App-owned LRU cache, pixel snapping, and button sizing |
+| `ScratchGround.Ui/TextContracts.cs` | Renderer-neutral text style, shaping, and measurement contracts |
 | `TextEditing.cs` | Pure text selection, caret blink, click counting, and dock focus rules |
 | `ScrollModel.cs` | Pure vertical scroll position, ensure-visible, and scroll thumb |
 | `TextField.cs` | An editable text field (single or multi-line): input, selection, scrolling, and drawing |
@@ -105,14 +109,16 @@ There are no automated window tests. Build and unit-test results plus manual win
 | `BarLayout.cs` | Pure placement of a bar's visible rectangle and window rectangle |
 | `Shadow.cs` | Pure shadow sizes and nine-slice geometry |
 | `GraphicsDevices.cs` | Shared Direct3D/Direct2D/DirectComposition devices and drawing helpers |
-| `Elements.cs` | Our scoped authoring API, aspect data, fit/grow/fixed sizing requests, and transient descriptions |
-| `ClayLayoutAdapter.cs` | Owns a native Clay context/arena; `Arrange` returns managed geometry/identity and drawing commands |
-| `ElementFrame.cs` | Managed layout snapshots and rounded, viewport-clipped pointer hit-testing in logical/client-pixel coordinates |
+| `ScratchGround.Ui/Elements.cs` | Scoped authoring API, aspect data, fit/grow/fixed sizing requests, and transient descriptions |
+| `ScratchGround.Ui/ClayLayoutAdapter.cs` | Owns a native Clay context/arena; copies final managed geometry before resolving aspects into commands outside native scopes |
+| `ScratchGround.Ui/ElementAspectRenderer.cs` | Default and overridable background, text, and border aspect-to-command generation |
+| `ScratchGround.Ui/ElementFrame.cs` | Managed layout snapshots and rounded, viewport-clipped pointer hit-testing in logical/client-pixel coordinates |
 | `LayoutPointerState.cs` | Stable-path pointer capture/routing among application-owned button models |
 | `LayoutKeyboardState.cs` | Ordered Tab focus, Space/Enter activation, effective keyboard-press visuals, cancellation, and presented-bounds focus indicator |
 | `TileKeyboardState.cs` | Stable-ID tile-group focus, arrow navigation, Space/Enter selection, and a paint-only focus cue |
-| `LayoutExperiment.cs` | `layout` window, sample-strip actions, and `BuildDescription` DSL example; layout, pointer, and presentation experiments |
-| `Drawing.cs` | Renderer-neutral colors, logical rectangles, rounded-fill/border/text commands, and the pure tile command generator |
+| `LayoutExperiment.cs` | `layout` window, sample-strip actions, `BuildDescription` DSL example, and an application-owned border-renderer override |
+| `ScratchGround.Ui/Drawing.cs` | Renderer-neutral colors, logical rectangles, and rounded-fill/border/text commands |
+| `TileDrawing.cs` | App-specific tile command generator |
 | `BorderGeometry.cs` | Pure inside-border ring geometry; outer/inner contours, radius clamping, and thick-border collapse |
 | `D2DDrawingRenderer.cs` | Replays tile and layout-experiment commands through the existing Direct2D/DirectWrite backend |
 | `ComOwner.cs` | Releases COM objects in reverse order |
@@ -126,8 +132,10 @@ There are no automated window tests. Build and unit-test results plus manual win
 | `GlobalHotKey.cs` | A system-wide hotkey through `RegisterHotKey` |
 | `KeyboardHookHotKey.cs` | The fallback: a hotkey taken with a low-level keyboard hook |
 | `HotKeyChord.cs` | Pure logic for which key events make up a hotkey chord |
-| `ScratchGround.slnx` | Root solution containing the application and test projects |
-| `ScratchGround.Tests/` | xUnit pure-logic tests and native win-x64 layout integration tests; no automated GUI tests |
+| `ScratchGround.slnx` | Root solution containing the library, application, consumer, and test projects |
+| `ScratchGround.Ui/ScratchGround.Ui.csproj` | Reusable managed UI core and Clay dependency; no Win32 bindings or app reference |
+| `ScratchGround.Consumer/` | Independent console consumer and runnable library checkpoint |
+| `ScratchGround.Tests/` | xUnit pure-logic tests, native win-x64 layout integration, and library-boundary tests; no automated GUI tests |
 | `ScratchGround/NativeMethods.txt` | Requested CsWin32 APIs and constants |
 | `ScratchGround/ScratchGround.csproj` | .NET target, package references, and compiler settings |
 | `PLAN.md` | Milestones, acceptance checks, decisions, and thread handoff |
@@ -138,9 +146,9 @@ Application source files are under `ScratchGround/`; the file names above are re
 
 ## Next checkpoint
 
-**Current dock-level arrow-entry follow-up — main behavior user-verified; edge checks pending:** The keyboard tile-focus base was committed as `c326fe6` (`Add keyboard tile navigation`); the user confirmed its main Tab traversal, activation, separate focus/selection cues, and now reports that dock-level arrow entry and list navigation work well. Add/Remove/Reset and the tile collection are dock Tab stops; individual tiles are items within that collection control. `TileKeyboardState` owns arrow movement inside the list, while `LayoutExperiment` explicitly forwards unmodified Left/Right/Up/Down from any dock button or no target into the list when active. The first arrow only enters at the remembered tile (or first active tile), without moving to a neighbor or changing selection; later arrows navigate the list without wrapping. Tab/Shift+Tab still leave the list for non-list targets, and a focus handoff cancels a held button Space press. Focused keyboard tests passed 42/42; `dotnet build ScratchGround.slnx` succeeded with 0 warnings/errors; the full suite passed 970/970. A few edge cases and the broader animation, DPI, and lifecycle checks remain in `PLAN.md`.
+**Current library-extraction checkpoint — implemented; appearance user-confirmed:** `ScratchGround.Ui` owns the scoped authoring API, Clay arrangement, overridable built-in aspect rendering, managed frames/hit-testing, presentation transforms, text contracts, and reusable easing/scalar transitions. The app references the library but retains `CsWin32`, Direct2D/DirectWrite, hosting, input/state policy, and bespoke compositions. The user reports the extracted layout looks unchanged; the library-only consumer passed its Clay layout, custom border, provenance, presentation/hit-test, and easing checks; all 981 tests passed; and `dotnet build ScratchGround.slnx` passed with 0 warnings/errors. The GUI was not launched by the agent. The user's visual confirmation is recorded, but animation and pointer/keyboard behavior after extraction have not been separately confirmed; see `PLAN.md` for those pending checks.
 
-**Next input candidate to discuss:** Home/End could move to the first/last active tile while the tile group has focus. This would add a conventional list-navigation shortcut without changing Tab traversal; scrolling, text/IME integration, and accessibility/UI Automation are separate future decisions.
+**Next checkpoint:** make named element targets unambiguous across repeated local IDs by adding hierarchical addresses and frame lookup, without changing the existing path API or introducing focus/widget policy. This is a reusable managed UI/layout experiment, not yet a standalone native renderer/host or a NuGet package; custom command types, backend replacement, and a widget catalog remain deferred.
 
 **Previous pointer-selection checkpoint — main appearance user-verified; detailed desktop checks pending:** `TileSelection` stores selection by stable ID and runs independent 0.3-second push pulses: centered squeeze to 0.95, rebound to 1.02, and settle at 1. Repeated clicks restart from the current sampled scale; tile clicks select on pointer down, background clicks clear selection, and button clicks preserve it. The selected tile gets a 2-DIP paint-only rounded border outside the presented fill: its inner edge and corner radius match the fill, while the original element bounds, hit region, and Clay layout measurements remain unchanged. Active nonzero tile roots receive rounded hit regions in the presented frame; the outline follows reflow and budding. Removal/Reset clear obsolete selection, wrapping clears selection, and completed surface dismissal settles pulses while retaining selection. The user reports the push animation and following outline look good, confirms the outside-edge outline does not cause layout reflow, and confirms the 2-DIP thickness looks fine. Detailed repeated-click, clipping, DPI, and desktop input checks remain pending.
 
@@ -170,7 +178,7 @@ Try selecting and replacing text, deleting an emoji or combining-accent sequence
 
 **Drawing-command pilot: implemented, awaiting a visual check.** The dock tiles now produce plain rounded-rectangle and text-box commands (`Drawing.cs`), consumed by `D2DDrawingRenderer.cs`. Colors and geometry use renderer-neutral data in logical units; native conversion, shaping, clipping, ellipsis, and pixel alignment stay in the backend. Commands are built once at dock layout and reused on redraws. The tiles should look unchanged, including palette order, spacing, multilingual labels, wrapping, ellipsis, and clipping. Editable fields, button, dots, and composition remain on their existing paths; this is not yet a complete drawing vocabulary or a layout engine.
 
-**Scoped authoring/Clay trial: user-accepted.** The user approved trying `Orcolom.Clay_cs` 0.4.0 behind our own API. `LayoutExperiment.BuildDescription` is the authoring example: `using (ui.OpenElement("id", new() { ... })) { ... }` configures an element before its children and restores its parent automatically. `ClayLayoutAdapter` sends layout-only boxes to Clay, queries geometry, then resolves managed backgrounds and text into our drawing commands. Whole labels are measured and drawn by DirectWrite; no text/aspects or IDs go through the binding's global pinned-string cache. Fit text width propagates whole-label intrinsic measurement through native layout-only children and can shrink for ellipsis; grow consumes available space; fixed remains explicit. Padding/gaps must be integral DIPs for Clay (fractional requests fail rather than silently rounding). Native contexts are owned, thread-affine, serialized, and restored around each pass. The geometry-only context is reinitialized in its existing arena per pass to discard native clip bookkeeping; returned commands contain no borrowed native pointers.
+**Scoped authoring/Clay trial: user-accepted.** The user approved trying `Orcolom.Clay_cs` 0.4.0 behind our own API. `LayoutExperiment.BuildDescription` is the authoring example: `using (ui.OpenElement("id", new() { ... })) { ... }` configures an element before its children and restores its parent automatically. `ClayLayoutAdapter` sends layout-only boxes to Clay and copies final geometry; `ElementAspectRenderer` then resolves managed background, text, and border aspects into drawing commands outside native scopes. Whole labels are measured and drawn by DirectWrite; no text/aspects or IDs go through the binding's global pinned-string cache. Fit text width propagates whole-label intrinsic measurement through native layout-only children and can shrink for ellipsis; grow consumes available space; fixed remains explicit. Padding/gaps must be integral DIPs for Clay (fractional requests fail rather than silently rounding). Native contexts are owned, thread-affine, serialized, and restored around each pass. The geometry-only context is reinitialized in its existing arena per pass to discard native clip bookkeeping; returned commands contain no borrowed native pointers.
 
 The user accepted the static layout and Windows x64 as the intended target. That checkpoint (including the scoped builder and drawing-command pilot) was committed as **`d6a80a4` — `Add scoped authoring and Clay layout trial`**, after another passing build and all 501 tests. This is general visual acceptance of the layout, not separately verified results for every monitor/DPI edge case or the old dock tile-pilot checklist.
 

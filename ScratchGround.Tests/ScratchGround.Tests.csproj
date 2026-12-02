@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ScratchGround\ScratchGround.csproj" />
+    <ProjectReference Include="..\ScratchGround.Ui\ScratchGround.Ui.csproj" />
   </ItemGroup>
 
   <ItemGroup>

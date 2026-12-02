@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="ScratchGround.Ui/ScratchGround.Ui.csproj" />
   <Project Path="ScratchGround.Tests/ScratchGround.Tests.csproj" />
   <Project Path="ScratchGround/ScratchGround.csproj" />
+  <Project Path="ScratchGround.Consumer/ScratchGround.Consumer.csproj" />
 </Solution>
