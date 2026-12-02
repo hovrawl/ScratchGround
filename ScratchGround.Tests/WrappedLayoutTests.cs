@@ -120,8 +120,7 @@ public class WrappedLayoutTests
 
     [Theory]
     [InlineData(ElementSizeMode.Fit)]
-    [InlineData(ElementSizeMode.Grow)]
-    public void WrappedWidthMustBeExplicitlyFixedAndFailureAllowsRecovery(ElementSizeMode mode)
+    public void WrappedFitWidthStillRejectsAndFailureAllowsRecovery(ElementSizeMode mode)
     {
         Measuring measuring = new();
         using var adapter = new ClayLayoutAdapter(measuring);
