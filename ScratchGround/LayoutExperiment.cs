@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Windows.Win32;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
@@ -43,6 +44,7 @@ public static class LayoutExperiment
         ElementFrame? frame = null;
         ElementFrame? restingFrame = null;
         var addTranslation = new ElementTranslation();
+        var surfaceTransition = new SurfaceTransition();
         long animationClockStart = Stopwatch.GetTimestamp();
         var addButton = new ButtonModel();
         var resetButton = new ButtonModel();
@@ -164,18 +166,109 @@ public static class LayoutExperiment
             return result.Changed;
         }
 
+        void CreateInput()
+        {
+            panel!.CreateInput("ScratchGround layout input", new InputRegion
+            {
+                KeyDown = OnKeyDown,
+                PointerMoved = (x, y) => Apply(pointerState!.PointerMoved(frame!, x, y, dpi)),
+                Left = () => Apply(pointerState!.PointerLeft()),
+                ButtonDown = (x, y) =>
+                {
+                    LayoutPointerResult result = pointerState!.ButtonDown(frame!, x, y, dpi);
+                    Apply(result);
+                    return result.CaptureWanted;
+                },
+                ButtonUp = (x, y) => Apply(pointerState!.ButtonUp(frame!, x, y, dpi)),
+                CaptureLost = () => Apply(pointerState!.CaptureLost()),
+                ActivationChanged = active =>
+                {
+                    if (!active && !recreating)
+                    {
+                        bool presentationChanged = addTranslation.Snap(addTranslation.Target);
+                        if (pointerState!.Reset().Changed || presentationChanged)
+                        {
+                            Redraw();
+                        }
+                    }
+                }
+            }, activating: true);
+        }
+
+        void RemoveInput()
+        {
+            bool wasRecreating = recreating;
+            recreating = true;
+            try
+            {
+                panel?.DestroyInput();
+            }
+            finally
+            {
+                recreating = wasRecreating;
+            }
+
+            if (pointerState?.Reset().Changed == true)
+            {
+                Redraw();
+            }
+        }
+
+        void ToggleSurface()
+        {
+            surfaceTransition.Toggle(AnimationTime());
+            RemoveInput();
+
+            if (surfaceTransition.TargetVisible)
+            {
+                panel!.Show();
+            }
+
+            panel!.SetPresentation(surfaceTransition.CurrentPresentation);
+            devices.Composition.Commit();
+        }
+
         void OnAnimationFrame()
         {
-            if (!addTranslation.IsRunning)
+            if (!surfaceTransition.IsRunning && !addTranslation.IsRunning)
             {
                 return;
             }
 
-            addTranslation.Advance(AnimationTime());
-            SetPresentedFrame();
-            if (!RefreshPointer())
+            double now = AnimationTime();
+            if (surfaceTransition.IsRunning)
             {
-                RedrawPresentation();
+                surfaceTransition.Advance(now);
+                panel!.SetPresentation(surfaceTransition.CurrentPresentation);
+                devices.Composition.Commit();
+
+                if (!surfaceTransition.IsRunning)
+                {
+                    if (surfaceTransition.TargetVisible)
+                    {
+                        CreateInput();
+                        RefreshPointer();
+                    }
+                    else
+                    {
+                        panel.Hide();
+                        if (addTranslation.Snap(addTranslation.Target))
+                        {
+                            SetPresentedFrame();
+                            panel.Redraw(new PixelRect(0, 0, placement.Visual.Width, placement.Visual.Height));
+                        }
+                    }
+                }
+            }
+
+            if (addTranslation.IsRunning)
+            {
+                addTranslation.Advance(now);
+                SetPresentedFrame();
+                if (!surfaceTransition.CanInteract || !RefreshPointer())
+                {
+                    RedrawPresentation();
+                }
             }
         }
 
@@ -221,34 +314,10 @@ public static class LayoutExperiment
             // Assign immediately so the outer finally also cleans up failures in input creation/showing.
             panel = new FloatingPanel(devices, placement, dpi, Style,
                 (_, _) => renderer.Draw(commands), "ScratchGround layout experiment");
-            panel.SetPresentation(Presentation.Rest);
+            panel.SetPresentation(surfaceTransition.CurrentPresentation);
             devices.Composition.Commit();
             panel.Show();
-            panel.CreateInput("ScratchGround layout input", new InputRegion
-            {
-                KeyDown = OnKeyDown,
-                PointerMoved = (x, y) => Apply(pointerState!.PointerMoved(frame!, x, y, dpi)),
-                Left = () => Apply(pointerState!.PointerLeft()),
-                ButtonDown = (x, y) =>
-                {
-                    LayoutPointerResult result = pointerState!.ButtonDown(frame!, x, y, dpi);
-                    Apply(result);
-                    return result.CaptureWanted;
-                },
-                ButtonUp = (x, y) => Apply(pointerState!.ButtonUp(frame!, x, y, dpi)),
-                CaptureLost = () => Apply(pointerState!.CaptureLost()),
-                ActivationChanged = active =>
-                {
-                    if (!active && !recreating)
-                    {
-                        bool presentationChanged = addTranslation.Snap(addTranslation.Target);
-                        if (pointerState!.Reset().Changed || presentationChanged)
-                        {
-                            Redraw();
-                        }
-                    }
-                }
-            }, activating: true);
+            CreateInput();
             if (!panel.Activate())
             {
                 Console.WriteLine("Layout experiment: Windows refused activation; click the panel to use its keys.");
@@ -310,18 +379,36 @@ public static class LayoutExperiment
             RefreshPointer();
         }
 
+        GlobalHotKey surfaceHotKey;
+        try
+        {
+            surfaceHotKey = new GlobalHotKey(
+                HOT_KEY_MODIFIERS.MOD_CONTROL | HOT_KEY_MODIFIERS.MOD_ALT,
+                VIRTUAL_KEY.VK_SPACE,
+                ToggleSurface);
+        }
+        catch (Win32Exception exception)
+        {
+            Console.Error.WriteLine($"Layout experiment: could not register Ctrl+Alt+Space: {exception.Message}");
+            return 2;
+        }
+
+        using var registeredSurfaceHotKey = surfaceHotKey;
+
         try
         {
             RecreatePanel();
             using var tray = new TrayIcon("ScratchGround layout experiment", () => PInvoke.PostQuitMessage(0));
-            Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button; A animate Add; T snap Add; R wrapping trial; G Grow/Fit/Fixed paragraph width.");
+            Console.WriteLine("Layout experiment: Ctrl+Alt+Space summons/dismisses the surface; W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button; A animate Add; T snap Add; R wrapping trial; G Grow/Fit/Fixed paragraph width.");
             Console.WriteLine("R replaces tiles with a paragraph (Grow width by default); G cycles Grow/Fit/Fixed width. W changes available width, L the text. The following label tracks measured height.");
-            Console.WriteLine("Escape or tray > Close exits. Click the panel to restore keyboard focus.");
+            Console.WriteLine("Escape or tray > Close exits. Click the panel to restore keyboard focus after summoning.");
             Console.WriteLine("The Add button fits its measured label; L also toggles Add/Add item. No explicit button width.");
             Console.WriteLine("Hover/press changes fill/border; release increments the footer counter.");
             Console.WriteLine("Drag off before release to cancel; drag back onto it to activate. A animates Add; T snaps it to the other endpoint.");
             Console.WriteLine("Short work areas use compact spacing automatically; this trial requires at least 240 × 300 DIPs plus shadow margins.");
-            return FloatingWindows.RunLoop(() => addTranslation.IsRunning, OnAnimationFrame);
+            return FloatingWindows.RunLoop(
+                () => surfaceTransition.IsRunning || addTranslation.IsRunning,
+                OnAnimationFrame);
         }
         finally
         {
@@ -439,7 +526,7 @@ public static class LayoutExperiment
                 Layout = new(ElementDirection.Column, Gap: 4) { Width = ElementSize.Grow }
             }))
             {
-                Label(ui, "keys", "W width · L labels · O order · P spacing · B border · A animate · T snap · R wrap · G sizing · Esc close", DetailStyle, Foreground, growWidth: true);
+                Label(ui, "keys", "Ctrl+Alt+Space surface · W width · L labels · O order · P spacing · B border · A animate · T snap · R wrap · G sizing · Esc close", DetailStyle, Foreground, growWidth: true);
                 Label(ui, "state", $"Clicks: {activationCount} · Labels: {(longLabels ? "long" : "short")} · Order: {(reverseOrder ? "reversed" : "original")} · Spacing: {(spacious ? "roomy" : "compact")}",
                     DetailStyle, Muted, growWidth: true);
             }

@@ -133,6 +133,12 @@ internal sealed unsafe class FloatingPanel : IDisposable
         FloatingWindows.MakeClickThrough(visualWindow);
     }
 
+    /// <summary>Hides the retained visual window without disposing its composition tree or panel surface.</summary>
+    public void Hide()
+    {
+        PInvoke.ShowWindow(visualWindow, SHOW_WINDOW_CMD.SW_HIDE);
+    }
+
     /// <summary>Creates the input window over the panel's rounded shape: clicks on the panel are captured.</summary>
     public void CreateInput(string title, Action? entered = null, Action? left = null, Action? clicked = null)
     {
