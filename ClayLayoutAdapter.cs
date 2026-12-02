@@ -59,7 +59,11 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
     /// Layout in DIPs and resolve managed paint in tree order. Text-bearing elements are leaves
     /// in this first slice: measured whole by DirectWrite, with single-line clipping/ellipsis.
     /// </summary>
-    public IReadOnlyList<DrawCommand> Layout(IReadOnlyList<ElementDescription> roots, float width, float height)
+    public IReadOnlyList<DrawCommand> Layout(IReadOnlyList<ElementDescription> roots, float width, float height) =>
+        Arrange(roots, width, height).Commands;
+
+    /// <summary>Copy both resting geometry/identity and paint commands into a managed frame.</summary>
+    public ElementFrame Arrange(IReadOnlyList<ElementDescription> roots, float width, float height)
     {
         CheckThread();
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -98,11 +102,12 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 Clay.EndLayout();
                 ThrowNativeError();
                 List<DrawCommand> commands = [];
+                List<ArrangedElement> elements = [];
                 foreach (Prepared root in prepared)
                 {
-                    Resolve(root, commands);
+                    Resolve(root, commands, elements);
                 }
-                return commands.AsReadOnly();
+                return new(new(0, 0, width, height), commands.AsReadOnly(), elements.AsReadOnly());
             }
             finally
             {
@@ -159,6 +164,14 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
 
             ElementOptions options = node.Options;
             ElementLayout layout = options.Layout;
+            if (options.Interaction is { } interaction)
+            {
+                if (node.Id is null || string.IsNullOrWhiteSpace(interaction.Action))
+                {
+                    throw new ArgumentException("Interactive elements require a named local ID and a non-empty application action.");
+                }
+                NonNegative(interaction.Radius, "interaction radius");
+            }
             ushort padding = IntegralSpacing(layout.Padding, "padding");
             ushort gap = IntegralSpacing(layout.Gap, "gap");
             if (!Enum.IsDefined(layout.Direction))
@@ -190,7 +203,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
             };
             List<Prepared> children = [];
             Prepare(node.Children, path, children, identities, depth + 1);
-            target.Add(new(new Clay_ElementId { id = numericId, baseId = numericId }, options, declaration, children));
+            target.Add(new(new Clay_ElementId { id = numericId, baseId = numericId }, path, node.Id, options, declaration, children));
         }
     }
 
@@ -205,7 +218,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         }
     }
 
-    private static void Resolve(Prepared node, List<DrawCommand> commands)
+    private static void Resolve(Prepared node, List<DrawCommand> commands, List<ArrangedElement> elements)
     {
         Clay_ElementData data = Clay.GetElementData(node.Id);
         if (!data.found)
@@ -214,6 +227,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         }
         Clay_BoundingBox box = data.boundingBox;
         DrawRect bounds = new(box.x, box.y, box.width, box.height);
+        elements.Add(new(node.Path, node.LocalId, bounds, node.Options));
         if (node.Options.Background is { } background)
         {
             commands.Add(new RoundedRectangleCommand(bounds, background.Radius, background.Color));
@@ -228,7 +242,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         }
         foreach (Prepared child in node.Children)
         {
-            Resolve(child, commands);
+            Resolve(child, commands, elements);
         }
     }
 
@@ -243,10 +257,10 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         {
             ElementSizeMode.Grow => Clay_SizingAxis.Grow(),
             // Empty native boxes have no intrinsic text size. A capped grow axis fits up to
-                        // the measured width but can shrink for ellipsis; text height remains measured.
-                        ElementSizeMode.Fit => intrinsic is { } value
-                            ? (shrinkIntrinsic && value > 0 ? Clay_SizingAxis.Grow(0, value) : Clay_SizingAxis.Fixed(value))
-                            : Clay_SizingAxis.Fit(0, 0),
+            // the measured width but can shrink for ellipsis; text height remains measured.
+            ElementSizeMode.Fit => intrinsic is { } value
+                ? (shrinkIntrinsic && value > 0 ? Clay_SizingAxis.Grow(0, value) : Clay_SizingAxis.Fixed(value))
+                : Clay_SizingAxis.Fit(0, 0),
             _ => throw new ArgumentException("Unknown element sizing mode.")
         };
     }
@@ -305,6 +319,6 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         return result;
     }
 
-    private sealed record Prepared(Clay_ElementId Id, ElementOptions Options,
+    private sealed record Prepared(Clay_ElementId Id, string Path, string? LocalId, ElementOptions Options,
         Clay_ElementDeclaration Declaration, List<Prepared> Children);
 }

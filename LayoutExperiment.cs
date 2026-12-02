@@ -3,7 +3,7 @@ using Windows.Win32.UI.Input.KeyboardAndMouse;
 
 namespace ScratchGround;
 
-/// <summary>A static, event-driven description → Clay layout → drawing-command experiment.</summary>
+/// <summary>Event-driven descriptions, Clay geometry, managed pointer interaction, and drawing commands.</summary>
 public static class LayoutExperiment
 {
     private const float CornerRadius = 20;
@@ -39,6 +39,10 @@ public static class LayoutExperiment
         BarLayout placement = default;
         uint dpi = Placement.BaseDpi;
         IReadOnlyList<DrawCommand> commands = [];
+        ElementFrame? frame = null;
+        var button = new ButtonModel();
+        int activationCount = 0;
+        bool recreating = false;
         bool wide = true;
         bool longLabels = false;
         bool reverseOrder = false;
@@ -52,8 +56,9 @@ public static class LayoutExperiment
             float height = placement.Visual.Height * logicalPerPixel;
             // Two rows need a smaller spacing preset on short/high-DPI work areas.
             bool useSpacious = spacious && height >= 420;
-            commands = adapter.Layout(
-                BuildDescription(longLabels, reverseOrder, useSpacious), width, height);
+            frame = adapter.Arrange(
+                BuildDescription(longLabels, reverseOrder, useSpacious, button.Visual, activationCount), width, height);
+            commands = frame.Commands;
             foreach (DrawCommand command in commands)
             {
                 DrawRect bounds = command switch
@@ -69,7 +74,57 @@ public static class LayoutExperiment
             }
         }
 
+        void Redraw()
+        {
+            RebuildCommands();
+            panel?.Redraw(new PixelRect(0, 0, placement.Visual.Width, placement.Visual.Height));
+        }
+
+        bool InsideButton(int x, int y) =>
+            frame?.HitTestPixels(x, y, dpi)?.Options.Interaction?.Action == "increment";
+
+        void Apply(ButtonResult result)
+        {
+            if (recreating)
+            {
+                return;
+            }
+            if (result.Activated)
+            {
+                activationCount++;
+            }
+            if (result.Changed || result.Activated)
+            {
+                Redraw();
+            }
+        }
+
+        void RefreshPointer()
+        {
+            // Query once after event-driven reflow; no timer or mouse polling loop.
+            if (!PInvoke.GetCursorPos(out var point))
+            {
+                throw Native.LastError("Getting the pointer after layout failed.");
+            }
+            Apply(button.PointerMoved(InsideButton(point.X - placement.Visual.X, point.Y - placement.Visual.Y)));
+        }
+
         void RecreatePanel()
+        {
+            recreating = true;
+            button.Reset();
+            try
+            {
+                CreatePanel();
+            }
+            finally
+            {
+                recreating = false;
+            }
+            RefreshPointer();
+        }
+
+        void CreatePanel()
         {
             panel?.Dispose();
             panel = null;
@@ -98,7 +153,32 @@ public static class LayoutExperiment
             panel.SetPresentation(Presentation.Rest);
             devices.Composition.Commit();
             panel.Show();
-            panel.CreateInput("ScratchGround layout input", new InputRegion { KeyDown = OnKeyDown }, activating: true);
+            panel.CreateInput("ScratchGround layout input", new InputRegion
+            {
+                KeyDown = OnKeyDown,
+                PointerMoved = (x, y) => Apply(button.PointerMoved(InsideButton(x, y))),
+                Left = () => Apply(button.PointerLeft()),
+                ButtonDown = (x, y) =>
+                {
+                    ButtonResult result = button.ButtonDown(InsideButton(x, y));
+                    Apply(result);
+                    return result.CaptureWanted;
+                },
+                ButtonUp = (x, y) => Apply(button.ButtonUp(InsideButton(x, y))),
+                CaptureLost = () => Apply(button.CaptureLost()),
+                ActivationChanged = active =>
+                {
+                    if (!active && !recreating)
+                    {
+                        bool changed = button.Visual != ButtonVisual.Normal;
+                        button.Reset();
+                        if (changed)
+                        {
+                            Redraw();
+                        }
+                    }
+                }
+            }, activating: true);
             if (!panel.Activate())
             {
                 Console.WriteLine("Layout experiment: Windows refused activation; click the panel to use its keys.");
@@ -130,8 +210,10 @@ public static class LayoutExperiment
                     return;
             }
 
-            RebuildCommands();
-            panel?.Redraw(new PixelRect(0, 0, placement.Visual.Width, placement.Visual.Height));
+            // A geometry change cancels an in-flight press; a later release must not click it.
+            button.Reset();
+            Redraw();
+            RefreshPointer();
         }
 
         try
@@ -140,19 +222,23 @@ public static class LayoutExperiment
             using var tray = new TrayIcon("ScratchGround layout experiment", () => PInvoke.PostQuitMessage(0));
             Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps.");
             Console.WriteLine("Escape or tray > Close exits. Click the panel to restore keyboard focus.");
-            Console.WriteLine("Static content only: no editing, button interaction, animation, or continuous redraw.");
+            Console.WriteLine("The composed Add button changes on hover/press and increments the footer counter on release.");
+            Console.WriteLine("Drag off before release to cancel; drag back onto it to activate. No editing, animation, or continuous redraw.");
             Console.WriteLine("Short work areas use compact spacing automatically; this trial requires at least 240 × 300 DIPs plus shadow margins.");
             return FloatingWindows.RunLoop(static () => false, static () => { });
         }
         finally
         {
+            recreating = true;
+            button.Reset();
             panel?.Dispose();
         }
     }
 
     /// <summary>Pure authoring pass: tile names/colors do not depend on labels; moving between rows changes parent-local identity.</summary>
     public static IReadOnlyList<ElementDescription> BuildDescription(
-        bool longLabels = false, bool reverseOrder = false, bool spacious = true)
+        bool longLabels = false, bool reverseOrder = false, bool spacious = true,
+        ButtonVisual buttonVisual = ButtonVisual.Normal, int activationCount = 0)
     {
         // Clay's padding and gaps are integral DIPs; keep both variants whole-valued.
         float padding = spacious ? 24 : 12;
@@ -179,14 +265,7 @@ public static class LayoutExperiment
                 {
                     Layout = new() { Width = ElementSize.Grow }
                 })) { }
-                using (ui.OpenElement("mode", new()
-                {
-                    Layout = new(ElementDirection.Column, 8) { Width = ElementSize.Fixed(80) },
-                    Background = new(new(0.16f, 0.21f, 0.30f), 8)
-                }))
-                {
-                    Label(ui, "label", "STATIC", DetailStyle, Foreground, growWidth: true);
-                }
+                AddButton(ui, buttonVisual);
             }
 
             Label(ui, "summary", "Nested rows + columns · measured text · grow sizing", DetailStyle, Muted, growWidth: true);
@@ -243,12 +322,32 @@ public static class LayoutExperiment
             }))
             {
                 Label(ui, "keys", "W width · L labels · O order · P spacing · Esc close", DetailStyle, Foreground, growWidth: true);
-                Label(ui, "state", $"Labels: {(longLabels ? "long" : "short")} · Order: {(reverseOrder ? "reversed" : "original")} · Spacing: {(spacious ? "roomy" : "compact")}",
+                Label(ui, "state", $"Clicks: {activationCount} · Labels: {(longLabels ? "long" : "short")} · Order: {(reverseOrder ? "reversed" : "original")} · Spacing: {(spacious ? "roomy" : "compact")}",
                     DetailStyle, Muted, growWidth: true);
             }
         }
 
         return ui.Complete();
+    }
+
+    // A bespoke application composition, not a widget class or a Clay-specific element.
+    private static void AddButton(UiBuilder ui, ButtonVisual visual)
+    {
+        DrawColor color = visual switch
+        {
+            ButtonVisual.Hover => new(.36f, .70f, 1),
+            ButtonVisual.Pressed => new(.18f, .36f, .60f),
+            _ => new(.22f, .48f, .78f)
+        };
+        using (ui.OpenElement("add", new()
+        {
+            Layout = new(ElementDirection.Column, 8) { Width = ElementSize.Fixed(80) },
+            Background = new(color, 8),
+            Interaction = new("increment", Radius: 8)
+        }))
+        {
+            Label(ui, "label", "Add", DetailStyle, Foreground, growWidth: true);
+        }
     }
 
     private static void Label(UiBuilder ui, string id, string content, TextStyle style, DrawColor color, bool growWidth = false)
