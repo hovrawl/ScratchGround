@@ -18,9 +18,19 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 4. First interactive element | Complete | A clickable button in the dock: hover, press, capture, activation, partial redraw, and budding-dot animation (user-verified) |
 | 5. Text and a minimal drawing vocabulary | In progress | Text editing and carets accepted; renderer-neutral rounded-rectangle/text-box tile pilot implemented, awaiting visual comparison. |
 | 6. Layout experiment | Layout/interaction/border/Fit sizing, wrapping, and two-target interaction accepted; static and timed Add presentation implemented, detailed desktop checks pending | Own scoped API -> Clay geometry -> managed resting frames and a derived Add presentation; drawing and hit-testing share the translated frame. |
-| 7. Animation and frame scheduling | In progress (functional one-element CPU animation; user reports laggy motion; frame-pacing investigation proposed) | Layout-independent presentation animation; reusable scheduling and compositor alternatives remain future work |
+| 7. Animation and frame scheduling | In progress (reusable scalar motion and active-only UI-thread scheduling implemented; desktop pacing/feel unverified) | `ScalarTransition` owns elapsed-time interpolation; Add uses `FloatingWindows.RunLoop` and the existing `DwmFlush`-paced path. Surface-level summon/dismiss remains a separate slice. |
 | 8. Compositor-driven animation and alternatives | Planned | Compositor-run animation vs CPU-driven, Windows.UI.Composition and backdrop blur evaluations |
 | 9. Integration and findings | Planned | End-to-end demo and documented conclusions |
+
+## Current animation checkpoint — implementation complete; desktop validation pending
+
+- `ScalarTransition.cs` owns configurable elapsed-time scalar interpolation, easing, current-value retargeting, same-target no-restart behavior, exact endpoint completion, snap, finite-input checks, and backwards-time rejection while active. Independent instances can overlap without queuing.
+- `ElementTranslation.cs` delegates to that primitive while preserving the existing translation API and 0.3-second `Easing.OutCubic` default. `LayoutExperiment.cs` uses `FloatingWindows.RunLoop` to request frames only while Add is moving; the existing `DwmFlush`-paced UI-thread path blocks for messages at rest. The former 16 ms input timer and its lifecycle calls are removed.
+- Drawing, hit-testing, and stationary-pointer refresh continue to use the same presented frame. Full-panel redraw is retained; velocity continuity, renderer optimization, precise per-monitor scheduling, compositor-run animation, and whole-surface summon/dismiss are not part of this slice.
+- `ScratchGround.Tests/ScalarTransitionTests.cs` covers configurable duration/easing, independent overlapping instances, rapid retargets, exact endpoints, repeated/delayed samples, same-target requests, snapping, invalid inputs, and backwards active time. Existing `ElementTranslationTests.cs` continues to cover presentation and pointer regressions.
+- Validation: `dotnet build ScratchGround.slnx` succeeded with 0 warnings and 0 errors; focused scalar/translation tests passed 17/17; `dotnet test ScratchGround.slnx` passed 886/886 tests. No GUI was launched, so desktop pacing and interaction feel are not verified.
+- Manual checklist awaiting the user: run `dotnet run --project ScratchGround -- layout`; rapidly reverse `A` and check for positional jumps; use `T` mid-flight and confirm immediate snap; keep the pointer stationary to check hover; click Add while moving and verify release over Add activates only Add while release over Reset activates neither; verify relayout, recreation, and deactivation cancel correctly; confirm the loop is idle at rest; try another DPI if available.
+- Next small step: review that desktop feedback, then decide separately how to combine local element motion with whole-surface summon/dismiss. Do not infer that this slice solves the earlier reported lag or adds velocity continuity.
 
 ## Repository solution layout checkpoint — complete
 
@@ -29,11 +39,11 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 - Validation: `dotnet sln ScratchGround.slnx list` shows both projects; `dotnet build ScratchGround.slnx` succeeded with 0 warnings and 0 errors; `dotnet test ScratchGround.slnx` passed all 857 tests (0 failed, 0 skipped).
 - The user tested the Add/Reset desktop interaction and reports it works well. Individual checklist results and other DPI configurations were not itemized; the agent did not launch the GUI.
 - Checkpoint commit: `170709f` — `Add solution and two-target layout interaction`. The application structure and interaction implementation are in this commit; no package versions changed.
-- Current checkpoint: static and timed Add translation are implemented. The user reports the animation works functionally but looks laggy; detailed `A`/`T`, pointer-routing, cancellation, and DPI checks are not itemized and remain pending. Next, measure frame intervals and redraw cost before trying display-paced CPU updates; do not change interpolation based on appearance alone. Keep the CPU timer local to this spike; reusable scheduling and compositor alternatives are not implemented.
+- The static and timed Add implementation at this repository-layout checkpoint is superseded by the current animation checkpoint above; earlier commits remain recorded in the stage 6 handoffs below.
 
 ## Deferred future feature: agent interaction with custom elements
 
-The user wants to develop a custom MCP integration later so an agent can inspect this application's custom-rendered UI, capture its appearance, and interact with its elements. This is a future feature, not the current checkpoint: finish the frame-pacing investigation above first. No MCP server, app bridge, or desktop-automation dependency is currently implemented or selected.
+The user wants to develop a custom MCP integration later so an agent can inspect this application's custom-rendered UI, capture its appearance, and interact with its elements. This is a future feature, not the current checkpoint: finish the user-run desktop checks recorded in the current animation checkpoint above first. No MCP server, app bridge, or desktop-automation dependency is currently implemented or selected.
 
 Proposed separation:
 
@@ -55,7 +65,7 @@ Required design constraints before implementation:
 - Make the bridge opt-in, local, current-user-only, and explicitly select the app instance. Expose bounded inspection and actions only; never provide arbitrary code execution.
 - Preserve native window/message-pump/rendering thread affinity and existing resource ownership. Rider remains the debugger; the MCP bridge is not a replacement for debugging.
 
-Checkpoint for this note: only `PLAN.md` and `README.md` document the deferred direction; application source, dependencies, and `scratch.md` are unchanged. Documentation-only validation is `git diff --check`; build, automated tests, and GUI/manual interaction checks are not applicable to this note and have not been run. Next active step remains measuring animation frame intervals and redraw cost; when agent tooling is eventually scheduled, begin with the layout-only inspect-and-capture checkpoint above.
+At the time this deferred direction was recorded, only `PLAN.md` and `README.md` documented it; application source, dependencies, and `scratch.md` were unchanged. The active animation checkpoint and validation are now summarized above. When agent tooling is eventually scheduled, begin with the layout-only inspect-and-capture checkpoint above.
 
 Treat each stage as several small changes if needed. Stages 6–8 can be reordered after discussing what the earlier experiments reveal. Each stage should end with a runnable example, a short review, and an optional user-authorized commit.
 
@@ -320,6 +330,15 @@ Suggested starting prompt:
 > Read AGENTS.md, README.md, PLAN.md, and scratch.md, then inspect the current source and Git status. We are learning to build a Windows .NET GUI from scratch together. Start with the next incomplete checkpoint, propose the smallest useful slice and its acceptance checks, and explain it before implementation. Do not implement later stages or commit without asking.
 
 At each handoff, append/update a short checkpoint entry below. Only mark a stage complete after recording its acceptance results; distinguish build success from manual verification.
+
+### Handoff record: stage 7 slice 1, reusable scalar motion and active-only Add frames (desktop validation pending)
+
+- `ScalarTransition.cs` provides configurable elapsed-time interpolation/easing, retargeting from the current sample, exact completion, same-target no-restart behavior, snap, finite-input validation, and backwards-time rejection while active. `ElementTranslation.cs` delegates to it while preserving its existing API and 0.3-second `Easing.OutCubic` behavior.
+- `LayoutExperiment.cs` now uses `FloatingWindows.RunLoop` with `addTranslation.IsRunning` as its active-frame predicate. It no longer creates a 16 ms input timer; drawing, hit-testing, and stationary-pointer refresh remain aligned to the same presented frame. Full-panel redraw is retained.
+- `ScalarTransitionTests.cs` covers configuration/easing, independent overlap, rapid retargets, exact endpoints, repeated/delayed samples, same-target requests, snap, invalid inputs, and backwards active time. The existing `ElementTranslationTests.cs` continues to cover presented geometry and pointer behavior.
+- Validation: focused scalar/translation tests passed 17/17; `dotnet build ScratchGround.slnx` passed with 0 warnings and 0 errors; `dotnet test ScratchGround.slnx` passed all 886 tests; `git diff --check` passed. No GUI was launched.
+- Still awaiting user-run checks: `dotnet run --project ScratchGround -- layout`; rapidly reverse `A`, snap with `T` mid-flight, check stationary-pointer hover, Add/Reset release ownership while moving, lifecycle cancellation, idle behavior, and another DPI if available.
+- Limits/next: this uses the existing `DwmFlush`-paced path, not a precise per-monitor scheduler; full-panel redraw remains, and retargeting preserves position but not velocity. After desktop feedback, decide whether to build a separate whole-surface summon/dismiss slice; do not infer that the lag is resolved.
 
 ### Handoff record: stage 6 slice 11, retargetable Add translation animation (implemented; basic behavior user-reported working, motion looks laggy, detailed checks pending)
 

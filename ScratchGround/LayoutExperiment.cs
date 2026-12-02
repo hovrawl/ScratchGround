@@ -57,7 +57,6 @@ public static class LayoutExperiment
         bool spacious = true;
         bool outlineButton = false;
         bool wrapping = false;
-        bool animationTimerRunning = false;
         ElementSizeMode wrappingWidth = ElementSizeMode.Grow;
 
         double AnimationTime() => Stopwatch.GetElapsedTime(animationClockStart).TotalSeconds;
@@ -69,24 +68,6 @@ public static class LayoutExperiment
                 ? arranged
                 : ElementPresentation.TranslateSubtree(arranged, addPath!, 0, addTranslation.Value);
             commands = frame.Commands;
-        }
-
-        void StartAnimationTimer()
-        {
-            if (!animationTimerRunning && panel is not null)
-            {
-                panel.StartInputTimer(16);
-                animationTimerRunning = true;
-            }
-        }
-
-        void StopAnimationTimer()
-        {
-            if (animationTimerRunning)
-            {
-                panel?.StopInputTimer();
-                animationTimerRunning = false;
-            }
         }
 
         // Layout is performed before creating/redrawing a surface, never inside its draw callback.
@@ -183,13 +164,14 @@ public static class LayoutExperiment
             return result.Changed;
         }
 
-        void OnAnimationTimer()
+        void OnAnimationFrame()
         {
-            if (!addTranslation.Advance(AnimationTime()))
+            if (!addTranslation.IsRunning)
             {
-                StopAnimationTimer();
+                return;
             }
 
+            addTranslation.Advance(AnimationTime());
             SetPresentedFrame();
             if (!RefreshPointer())
             {
@@ -199,7 +181,6 @@ public static class LayoutExperiment
 
         void RecreatePanel()
         {
-            StopAnimationTimer();
             addTranslation.Snap(addTranslation.Target);
             recreating = true;
             pointerState?.Reset();
@@ -256,12 +237,10 @@ public static class LayoutExperiment
                 },
                 ButtonUp = (x, y) => Apply(pointerState!.ButtonUp(frame!, x, y, dpi)),
                 CaptureLost = () => Apply(pointerState!.CaptureLost()),
-                Timer = OnAnimationTimer,
                 ActivationChanged = active =>
                 {
                     if (!active && !recreating)
                     {
-                        StopAnimationTimer();
                         bool presentationChanged = addTranslation.Snap(addTranslation.Target);
                         if (pointerState!.Reset().Changed || presentationChanged)
                         {
@@ -301,20 +280,11 @@ public static class LayoutExperiment
                     outlineButton = !outlineButton;
                     break;
                 case VIRTUAL_KEY.VK_T:
-                    StopAnimationTimer();
                     addTranslation.Snap(addTranslation.Target == 0 ? 48 : 0);
                     break;
                 case VIRTUAL_KEY.VK_A:
                     pointerState!.Reset();
                     addTranslation.Retarget(addTranslation.Target == 0 ? 48 : 0, AnimationTime());
-                    if (addTranslation.IsRunning)
-                    {
-                        StartAnimationTimer();
-                    }
-                    else
-                    {
-                        StopAnimationTimer();
-                    }
                     Redraw();
                     RefreshPointer();
                     return;
@@ -334,7 +304,6 @@ public static class LayoutExperiment
             }
 
             // A geometry change cancels an in-flight press; a later release must not click it.
-            StopAnimationTimer();
             addTranslation.Snap(addTranslation.Target);
             pointerState!.Reset();
             Redraw();
@@ -352,12 +321,11 @@ public static class LayoutExperiment
             Console.WriteLine("Hover/press changes fill/border; release increments the footer counter.");
             Console.WriteLine("Drag off before release to cancel; drag back onto it to activate. A animates Add; T snaps it to the other endpoint.");
             Console.WriteLine("Short work areas use compact spacing automatically; this trial requires at least 240 × 300 DIPs plus shadow margins.");
-            return FloatingWindows.RunLoop(static () => false, static () => { });
+            return FloatingWindows.RunLoop(() => addTranslation.IsRunning, OnAnimationFrame);
         }
         finally
         {
             recreating = true;
-            StopAnimationTimer();
             pointerState?.Reset();
             panel?.Dispose();
         }

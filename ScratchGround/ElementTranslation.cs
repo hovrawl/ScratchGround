@@ -5,96 +5,34 @@ public sealed class ElementTranslation
 {
     public const double DurationSeconds = 0.3;
 
-    private float from;
-    private double startedAtSeconds;
+    private readonly ScalarTransition transition;
 
     public ElementTranslation(float initialValue = 0)
     {
-        ValidateValue(initialValue, nameof(initialValue));
-        Value = initialValue;
-        Target = initialValue;
-        from = initialValue;
+        transition = new ScalarTransition(initialValue, DurationSeconds, Easing.OutCubic);
     }
 
-    public float Value { get; private set; }
+    public float Value => transition.Value;
 
-    public float Target { get; private set; }
+    public float Target => transition.Target;
 
-    public bool IsRunning { get; private set; }
+    public bool IsRunning => transition.IsRunning;
 
     /// <summary>Retargets from the value reached at <paramref name="nowSeconds"/>.</summary>
     public void Retarget(float target, double nowSeconds)
     {
-        ValidateValue(target, nameof(target));
-        ValidateTime(nowSeconds);
-        Advance(nowSeconds);
-
-        if (target == Target)
-        {
-            return;
-        }
-
-        Target = target;
-        from = Value;
-        startedAtSeconds = nowSeconds;
-        IsRunning = Value != target;
+        transition.Retarget(target, nowSeconds);
     }
 
     /// <summary>Samples the transition at an elapsed time; returns true while another frame is needed.</summary>
     public bool Advance(double nowSeconds)
     {
-        ValidateTime(nowSeconds);
-        if (!IsRunning)
-        {
-            return false;
-        }
-
-        double elapsed = nowSeconds - startedAtSeconds;
-        if (elapsed < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(nowSeconds), nowSeconds,
-                "Animation time must not move backwards.");
-        }
-
-        if (elapsed >= DurationSeconds)
-        {
-            Value = Target;
-            IsRunning = false;
-            return false;
-        }
-
-        float progress = (float)(elapsed / DurationSeconds);
-        Value = Easing.Lerp(from, Target, Easing.OutCubic(progress));
-        return true;
+        return transition.Advance(nowSeconds);
     }
 
     /// <summary>Immediately sets both the current value and endpoint, returning whether state changed.</summary>
     public bool Snap(float value)
     {
-        ValidateValue(value, nameof(value));
-        bool changed = IsRunning || Value != value || Target != value;
-        Value = value;
-        Target = value;
-        from = value;
-        startedAtSeconds = 0;
-        IsRunning = false;
-        return changed;
-    }
-
-    private static void ValidateValue(float value, string parameterName)
-    {
-        if (!float.IsFinite(value))
-        {
-            throw new ArgumentOutOfRangeException(parameterName, value, "Translation must be finite.");
-        }
-    }
-
-    private static void ValidateTime(double nowSeconds)
-    {
-        if (!double.IsFinite(nowSeconds) || nowSeconds < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(nowSeconds), nowSeconds,
-                "Elapsed animation time must be finite and non-negative.");
-        }
+        return transition.Snap(value);
     }
 }
