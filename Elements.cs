@@ -1,0 +1,127 @@
+namespace ScratchGround;
+
+public enum ElementDirection { Column, Row }
+
+public enum ElementSizeMode { Fit, Grow, Fixed }
+
+/// <summary>Our sizing vocabulary; no layout-binding types leak into authoring code.</summary>
+public readonly record struct ElementSize(ElementSizeMode Mode, float Value = 0)
+{
+    public static ElementSize Fit => new(ElementSizeMode.Fit);
+    public static ElementSize Grow => new(ElementSizeMode.Grow);
+    public static ElementSize Fixed(float value) => new(ElementSizeMode.Fixed, value);
+}
+
+/// <summary>Layout requests in logical units, not calculated geometry.</summary>
+public sealed record ElementLayout(ElementDirection Direction = ElementDirection.Column, float Padding = 0, float Gap = 0)
+{
+    public ElementSize Width { get; init; } = ElementSize.Fit;
+    public ElementSize Height { get; init; } = ElementSize.Fit;
+}
+
+public sealed record ElementBackground(DrawColor Color, float Radius = 0);
+
+public sealed record ElementText(string Content, TextStyle Style, DrawColor Color, bool Wrap = false);
+
+/// <summary>Independent opt-in data; no native resources, behavior, or widget type.</summary>
+public sealed record ElementOptions
+{
+    public ElementLayout Layout { get; init; } = new();
+    public ElementBackground? Background { get; init; }
+    public ElementText? Text { get; init; }
+}
+
+/// <summary>A transient description, not persistent interaction state or a render command.</summary>
+public sealed record ElementDescription(
+    string? Id, ElementOptions Options, IReadOnlyList<ElementDescription> Children);
+
+/// <summary>
+/// One description pass on the owning UI thread. Named IDs are local to their parent;
+/// null IDs are anonymous layout nodes and must not be used for persistent state.
+/// </summary>
+public sealed class UiBuilder
+{
+    private readonly List<Node> roots = [];
+    private readonly Stack<Node> parents = new();
+    private bool completed;
+
+    public IDisposable OpenElement(string? id = null, ElementOptions? options = null)
+    {
+        if (completed)
+        {
+            throw new InvalidOperationException("Start a new UiBuilder for each description pass.");
+        }
+
+        if (id is not null && string.IsNullOrWhiteSpace(id))
+        {
+            throw new ArgumentException("Use a non-empty local ID, or null for an anonymous element.", nameof(id));
+        }
+
+        List<Node> siblings = parents.TryPeek(out Node? parent) ? parent.Children : roots;
+        if (id is not null && siblings.Any(node => string.Equals(node.Id, id, StringComparison.Ordinal)))
+        {
+            throw new ArgumentException($"Duplicate sibling element ID '{id}'.", nameof(id));
+        }
+
+        Node node = new(id, options ?? new());
+        siblings.Add(node);
+        parents.Push(node);
+        return new ElementScope(this, node);
+    }
+
+    /// <summary>Finish after all scopes close. Returned children cannot be mutated through the builder.</summary>
+    public IReadOnlyList<ElementDescription> Complete()
+    {
+        if (completed)
+        {
+            throw new InvalidOperationException("This description pass has already completed.");
+        }
+
+        if (parents.Count != 0)
+        {
+            throw new InvalidOperationException("Close all element scopes before completing the description.");
+        }
+
+        IReadOnlyList<ElementDescription> result = Snapshot(roots);
+        completed = true;
+        return result;
+    }
+
+    private void Close(Node node)
+    {
+        if (!parents.TryPeek(out Node? current) || !ReferenceEquals(current, node))
+        {
+            throw new InvalidOperationException("Element scopes must close in reverse opening order.");
+        }
+
+        parents.Pop();
+    }
+
+    private static IReadOnlyList<ElementDescription> Snapshot(List<Node> nodes) =>
+        Array.AsReadOnly(nodes.Select(node =>
+            new ElementDescription(node.Id, node.Options, Snapshot(node.Children))).ToArray());
+
+    private sealed class Node(string? id, ElementOptions options)
+    {
+        public string? Id { get; } = id;
+        public ElementOptions Options { get; } = options;
+        public List<Node> Children { get; } = [];
+    }
+
+    // A reference type avoids the accidental double-pop possible with copied mutable struct scopes.
+    private sealed class ElementScope(UiBuilder builder, Node node) : IDisposable
+    {
+        private bool disposed;
+
+        public void Dispose()
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            builder.Close(node);
+            disposed = true;
+        }
+    }
+}

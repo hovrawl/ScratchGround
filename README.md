@@ -26,7 +26,7 @@ The original bootstrap checkpoint is complete:
 - Per-monitor-v2 DPI awareness enabled at startup.
 - A system-provided background brush; no custom drawing backend yet.
 
-Window roles and the composition spike are proven. The status bar supports hover-summon; the dock supports hotkey-summon, a button with budding dots, DirectWrite text, and two editable text fields. Editing, selection/navigation, visible/custom and hidden/native carets, I-beam cursor, multi-line scrolling, and per-field undo/redo are user-verified. A renderer-neutral tile drawing pilot is implemented but still awaiting visual comparison. See `PLAN.md` for the checkpoint history.
+Window roles and the composition spike are proven. The status bar supports hover-summon; the dock supports hotkey-summon, a button with budding dots, DirectWrite text, and two editable text fields. Editing, selection/navigation, visible/custom and hidden/native carets, I-beam cursor, multi-line scrolling, and per-field undo/redo are user-verified. A renderer-neutral tile drawing pilot is implemented but still awaiting visual comparison. A separate `layout` mode now exercises our scoped authoring API through a narrow Clay geometry adapter; the user reports it works without issues. See `PLAN.md` for the checkpoint history.
 
 The plain test window is still a bootstrap. It has no resize edges, custom controls, layout engine, or animation, and it uses no drawing backend; the spike window demonstrates the drawing, animation, shadow, and input techniques separately. Returning `HTCAPTION` for the entire surface means it cannot yet distinguish interactive content from drag regions. Placement happens once at startup; monitor-change handling is still to come. The status bar and dock are separate runnable experiments with custom drawing and input.
 
@@ -35,6 +35,7 @@ The plain test window is still a bootstrap. It has no resize edges, custom contr
 - Windows 10 version 1703 or newer for the current DPI-awareness API; a current Windows 10/11 installation is recommended.
 - A .NET SDK capable of targeting `net11.0-windows` (a preview SDK may be required).
 - NuGet access for the initial package restore.
+- **Windows x64 is the intended application target**, confirmed by the user; other architectures are out of scope. The `layout` mode and native layout tests require an x64 process. `Orcolom.Clay_cs` 0.4.0 supplies `Clay.dll` as a NuGet runtime asset; preserve it when deploying. The project remains AnyCPU in its build configuration; this records the supported target, not a change to publishing settings.
 
 The target framework does not currently declare that Windows minimum explicitly. Platform-compatibility warnings (`CA1416`) are intentionally suppressed project-wide; this does not make newer Windows APIs work on older systems.
 
@@ -52,11 +53,13 @@ To try the status bar, run `dotnet run -- statusbar`. It is hidden until you mov
 
 To try the dock, run `dotnet run -- dock` and press **Win+Space** to show or hide it on the monitor under the cursor (two thirds of the work-area width, two fifths of its height, lifted off the bottom edge). Windows may already own Win+Space (it switches the input language), as may another program; if `RegisterHotKey` fails the dock says so and falls back to a low-level keyboard hook, which takes the combination over while the dock runs. Close it from its tray icon. The dock's header has a button: hover and press change its look, the pointer is captured while it is held, releasing over it adds a dot to the header (each new dot buds out of the previous one like a dividing cell), and pressing then dragging off before releasing cancels it. The console reports the cost of the per-frame redraw when the dots settle. While summoned the dock has the keyboard: Escape (or clicking another window) dismisses it and N adds an item. Clicking one of the two editable text fields (a single line in the header and a scrolling multi-line area) focuses it; the mouse wheel scrolls the multi-line area. Clicking a field: click to place the caret, drag to select, double-click to select a word, triple-click to select the line, Ctrl+A to select all, and Escape leaves the field before it dismisses the dock. The button's label is measured with DirectWrite and the button is sized from it, and the tiles show text in several scripts (Latin, Japanese, Arabic, Greek, Cyrillic, emoji) with trimming and clipping.
 
+To try the new authoring/layout window, run `dotnet run -- layout`. It opens a separate dock-shaped panel on the cursor's monitor. **W** toggles narrow/wide, **L** toggles short/long labels, **O** reverses the tiles, **P** changes padding/gaps, and **Escape** or the tray icon's **Close** exits. Click the panel if it needs keyboard focus. Width changes recreate the native panel; there are no native resize edges. Layout and drawing commands rebuild on these events, not continuously. Short work areas use compact spacing automatically; the trial needs at least 240 × 300 DIPs plus 42-DIP shadow margins on each side and reports an error rather than hiding overflowing content. Labels are single-line with ellipsis; no editing, button interaction, wrapping, or animation is added in this slice.
+
 To try the DirectComposition spike (a transparent window with an anti-aliased rounded panel, drawn with Direct2D), run `dotnet run -- composition`; close it with **Escape** or **Alt+F4**. Extra keys are listed in the console when it starts.
 
 The window opens on the monitor where the cursor is. Drag inside the window to move it. Use **Alt+F4** to close it. A console window is expected while `OutputType` is `Exe`; it keeps startup errors visible during exploration.
 
-Run the unit tests (pure placement, animation, interaction, text editing, and scrolling logic) with:
+Run the tests (pure placement, animation, interaction, text editing, scrolling, and authoring logic, plus native win-x64 Clay layout integration) with:
 
 ```sh
 dotnet test ScratchGround.Tests
@@ -90,8 +93,11 @@ There are no automated window tests. Build and unit-test results plus manual win
 | `BarLayout.cs` | Pure placement of a bar's visible rectangle and window rectangle |
 | `Shadow.cs` | Pure shadow sizes and nine-slice geometry |
 | `GraphicsDevices.cs` | Shared Direct3D/Direct2D/DirectComposition devices and drawing helpers |
+| `Elements.cs` | Our scoped authoring API, aspect data, fit/grow/fixed sizing requests, and transient descriptions |
+| `ClayLayoutAdapter.cs` | Owns a native Clay context/arena; translates descriptions to box geometry and our drawing commands |
+| `LayoutExperiment.cs` | New `layout` window and readable `BuildDescription` DSL example; width/label/order/spacing experiments |
 | `Drawing.cs` | Renderer-neutral colors, logical rectangles, rounded-rectangle/text-box commands, and the pure tile command generator |
-| `D2DDrawingRenderer.cs` | Replays the tile command list through the existing Direct2D/DirectWrite backend |
+| `D2DDrawingRenderer.cs` | Replays tile and layout-experiment commands through the existing Direct2D/DirectWrite backend |
 | `ComOwner.cs` | Releases COM objects in reverse order |
 | `StatusBar.cs` | The status bar test window: top-edge hot zones, a click-through visual window, and an invisible input window |
 | `BarVisibility.cs` | Pure state machine for when the bar is summoned and dismissed |
@@ -103,7 +109,7 @@ There are no automated window tests. Build and unit-test results plus manual win
 | `GlobalHotKey.cs` | A system-wide hotkey through `RegisterHotKey` |
 | `KeyboardHookHotKey.cs` | The fallback: a hotkey taken with a low-level keyboard hook |
 | `HotKeyChord.cs` | Pure logic for which key events make up a hotkey chord |
-| `ScratchGround.Tests/` | xUnit tests for the pure placement math |
+| `ScratchGround.Tests/` | xUnit pure-logic tests and native win-x64 layout integration tests; no automated GUI tests |
 | `NativeMethods.txt` | Requested CsWin32 APIs and constants |
 | `ScratchGround.csproj` | .NET target, package references, and compiler settings |
 | `PLAN.md` | Milestones, acceptance checks, decisions, and thread handoff |
@@ -126,11 +132,15 @@ Try selecting and replacing text, deleting an emoji or combining-accent sequence
 
 **Drawing-command pilot: implemented, awaiting a visual check.** The dock tiles now produce plain rounded-rectangle and text-box commands (`Drawing.cs`), consumed by `D2DDrawingRenderer.cs`. Colors and geometry use renderer-neutral data in logical units; native conversion, shaping, clipping, ellipsis, and pixel alignment stay in the backend. Commands are built once at dock layout and reused on redraws. The tiles should look unchanged, including palette order, spacing, multilingual labels, wrapping, ellipsis, and clipping. Editable fields, button, dots, and composition remain on their existing paths; this is not yet a complete drawing vocabulary or a layout engine.
 
-**Next: begin the scoped authoring experiment.** Our API will use `using (ui.OpenElement("id", new() { ... })) { ... }` to configure elements before their children and restore the parent automatically. We own descriptions, aspects, application state, and drawing commands; a future Clay adapter would supply layout geometry, not dictate the authoring API or store arbitrary aspects. Start with a pure tested builder, then explicitly choose a layout backend for a separate dock-shaped window. Keep the existing examples unchanged as references and still visually verify the tile pilot. No layout package has been selected or added. See stage 6 in `PLAN.md` for the design, binding risks, and incremental acceptance goals. IME/TSF integration remains a separate evaluation.
+**Scoped authoring/Clay trial: user-accepted.** The user approved trying `Orcolom.Clay_cs` 0.4.0 behind our own API. `LayoutExperiment.BuildDescription` is the authoring example: `using (ui.OpenElement("id", new() { ... })) { ... }` configures an element before its children and restores its parent automatically. `ClayLayoutAdapter` sends layout-only boxes to Clay, queries geometry, then resolves managed backgrounds and text into our drawing commands. Whole labels are measured and drawn by DirectWrite; no text/aspects or IDs go through the binding's global pinned-string cache. Fit text width uses a measured cap that can shrink for ellipsis; grow consumes available space; fixed remains explicit. Padding/gaps must be integral DIPs for Clay (fractional requests fail rather than silently rounding). Native contexts are owned, thread-affine, serialized, and restored around each pass; returned commands contain no borrowed native pointers.
+
+The last build and all **501 tests** passed, including 14 builder tests and 19 native layout cases. The user reports the layout has no issues and accepts Windows x64 as the intended target. This is general visual acceptance, not a claim of separately verified results for every monitor/DPI or edge case. Keep the old dock/status bar as references; their separate tile-pilot checklist remains unconfirmed. Planning was committed as `24491d2`; implementation remains uncommitted. Next proposed slice: resolve pointer interaction against layout geometry and use hover/press aspects on one bespoke button, subject to user approval.
+
+This is not a completed layout milestone: wrapping/DirectWrite agreement with Clay's text path, borders, clipping/scrolling hierarchy, element interaction/state, animation, and editor reflow remain separate small steps. The adapter supports single-line text leaves only; use a child label inside a container. Moving a tile between parent rows changes its parent-local identity; this static demo has no persistent per-element state. See stage 6 in `PLAN.md` for details. IME/TSF integration remains separate.
 
 The shared loop in `FloatingWindows.RunLoop` blocks on Windows messages while settled and ticks only while animation is active. Input and caret timers wake it as needed; retained surfaces stay visible without continuous redraw. Immediate-mode authoring can therefore rebuild on invalidation, not on every monitor refresh. Precise frame scheduling and coalesced layout/paint/presentation invalidation are future work, not existing features.
 
- Window-role experiments are accepted as a baseline; taskbar/Alt+Tab settings, display/DPI changes, and robust device-loss/resize lifecycle remain deferred. Windows resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
+Window-role experiments are accepted as a baseline; taskbar/Alt+Tab settings, display/DPI changes, and robust device-loss/resize lifecycle remain deferred. Windows resize, maximize, and snap behavior is deliberately avoided; drag and resize are added only where needed.
 
 See [PLAN.md](PLAN.md) for the full progression and a prompt for resuming in a new thread. Future milestones are hypotheses to test, not a promise to build a full toolkit.
 

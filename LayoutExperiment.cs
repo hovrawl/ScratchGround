@@ -1,0 +1,262 @@
+using Windows.Win32;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
+
+namespace ScratchGround;
+
+/// <summary>A static, event-driven description → Clay layout → drawing-command experiment.</summary>
+public static class LayoutExperiment
+{
+    private const float CornerRadius = 20;
+    private const float ShadowOffsetY = 6;
+    private static readonly ShadowStyle Shadow = new(12, 36, 0.5f, CornerRadius);
+    private static readonly PanelStyle Style = new(CornerRadius, ShadowOffsetY, Shadow);
+    private static readonly TextStyle HeadingStyle = new("Segoe UI", 22, 600);
+    private static readonly TextStyle LabelStyle = new("Segoe UI", 16, 600);
+    private static readonly TextStyle DetailStyle = new("Segoe UI", 12);
+    private static readonly DrawColor Foreground = new(0.93f, 0.95f, 0.99f);
+    private static readonly DrawColor Muted = new(0.66f, 0.72f, 0.82f);
+    private static readonly DrawColor TileInk = new(0.07f, 0.09f, 0.12f);
+
+    private static readonly (string Id, string Label, string LongLabel, string Detail, DrawColor Color)[] Tiles =
+    [
+        ("inbox", "Inbox", "Inbox — everything waiting for your attention", "Latin · café", new(0.30f, 0.62f, 1.00f)),
+        ("japanese", "日本語", "日本語のテキストとカタカナの長いラベル", "ひらがな · 漢字", new(0.40f, 0.80f, 0.55f)),
+        ("arabic", "مرحبا بالعالم", "مرحبا بالعالم — a longer multilingual label", "Arabic · العربية", new(1.00f, 0.65f, 0.40f)),
+        ("greek", "Ελληνικά", "Ελληνικά — μια μεγαλύτερη ετικέτα", "Greek · Καλημέρα", new(0.80f, 0.60f, 0.95f)),
+        ("cyrillic", "Кириллица", "Кириллица — длинная подпись для проверки", "Cyrillic · Привет", new(0.95f, 0.80f, 0.40f)),
+        ("emoji", "🙂 🎉", "🙂 🎉 Emoji and a deliberately much longer title", "Emoji · Unicode", new(0.45f, 0.80f, 0.85f))
+    ];
+
+    /// <summary>Call on the application's DPI-aware UI thread, like the other floating-window modes.</summary>
+    public static int Run()
+    {
+        using var devices = new GraphicsDevices();
+        using var text = new TextService(devices);
+        using var adapter = new ClayLayoutAdapter(text);
+        var renderer = new D2DDrawingRenderer(devices, text);
+
+        FloatingPanel? panel = null;
+        BarLayout placement = default;
+        uint dpi = Placement.BaseDpi;
+        IReadOnlyList<DrawCommand> commands = [];
+        bool wide = true;
+        bool longLabels = false;
+        bool reverseOrder = false;
+        bool spacious = true;
+
+        // Layout is performed before creating/redrawing a surface, never inside its draw callback.
+        void RebuildCommands()
+        {
+            float logicalPerPixel = Placement.BaseDpi / (float)dpi;
+            float width = placement.Visual.Width * logicalPerPixel;
+            float height = placement.Visual.Height * logicalPerPixel;
+            // Two rows need a smaller spacing preset on short/high-DPI work areas.
+            bool useSpacious = spacious && height >= 420;
+            commands = adapter.Layout(
+                BuildDescription(longLabels, reverseOrder, useSpacious), width, height);
+            foreach (DrawCommand command in commands)
+            {
+                DrawRect bounds = command switch
+                {
+                    RoundedRectangleCommand rectangle => rectangle.Bounds,
+                    TextBoxCommand label => label.Bounds,
+                    _ => throw new NotSupportedException("Unknown layout experiment drawing command.")
+                };
+                if (bounds.Right > width + .1f || bounds.Bottom > height + .1f)
+                {
+                    throw new InvalidOperationException("The measured demo content does not fit this work area. Try a larger monitor or a lower display scale for this trial.");
+                }
+            }
+        }
+
+        void RecreatePanel()
+        {
+            panel?.Dispose();
+            panel = null;
+
+            MonitorInfo monitor = Monitors.FromCursor();
+            dpi = monitor.Dpi;
+            float logicalPerPixel = Placement.BaseDpi / (float)dpi;
+            // Leave enough space for the shadow as well as a little breathing room at the work-area edges.
+            const float edgeMargin = 42;
+            float width = Math.Min(wide ? 1000 : 680,
+                Math.Max(1, monitor.WorkArea.Width * logicalPerPixel - 2 * edgeMargin));
+            float height = Math.Min(420,
+                Math.Max(1, monitor.WorkArea.Height * logicalPerPixel - 2 * edgeMargin));
+            if (width < 240 || height < 300)
+            {
+                throw new InvalidOperationException("The layout trial needs at least 240 × 300 logical units plus its 42-unit shadow margin on each side. Try a larger monitor or a lower display scale.");
+            }
+            PixelRect visual = Placement.Centered(monitor.WorkArea, dpi, width, height);
+            int margin = Placement.ToPhysical(Shadow.Margin + ShadowOffsetY, dpi);
+            placement = new BarLayout(visual, visual.Inflate(margin));
+            RebuildCommands();
+
+            // Assign immediately so the outer finally also cleans up failures in input creation/showing.
+            panel = new FloatingPanel(devices, placement, dpi, Style,
+                (_, _) => renderer.Draw(commands), "ScratchGround layout experiment");
+            panel.SetPresentation(Presentation.Rest);
+            devices.Composition.Commit();
+            panel.Show();
+            panel.CreateInput("ScratchGround layout input", new InputRegion { KeyDown = OnKeyDown }, activating: true);
+            if (!panel.Activate())
+            {
+                Console.WriteLine("Layout experiment: Windows refused activation; click the panel to use its keys.");
+            }
+        }
+
+        void OnKeyDown(int key)
+        {
+            // InputRegion's native callback boundary reports exceptions through FloatingWindows.RunLoop.
+            switch ((VIRTUAL_KEY)key)
+            {
+                case VIRTUAL_KEY.VK_ESCAPE:
+                    PInvoke.PostQuitMessage(0);
+                    return;
+                case VIRTUAL_KEY.VK_W:
+                    wide = !wide;
+                    RecreatePanel();
+                    return;
+                case VIRTUAL_KEY.VK_L:
+                    longLabels = !longLabels;
+                    break;
+                case VIRTUAL_KEY.VK_O:
+                    reverseOrder = !reverseOrder;
+                    break;
+                case VIRTUAL_KEY.VK_P:
+                    spacious = !spacious;
+                    break;
+                default:
+                    return;
+            }
+
+            RebuildCommands();
+            panel?.Redraw(new PixelRect(0, 0, placement.Visual.Width, placement.Visual.Height));
+        }
+
+        try
+        {
+            RecreatePanel();
+            using var tray = new TrayIcon("ScratchGround layout experiment", () => PInvoke.PostQuitMessage(0));
+            Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps.");
+            Console.WriteLine("Escape or tray > Close exits. Click the panel to restore keyboard focus.");
+            Console.WriteLine("Static content only: no editing, button interaction, animation, or continuous redraw.");
+            Console.WriteLine("Short work areas use compact spacing automatically; this trial requires at least 240 × 300 DIPs plus shadow margins.");
+            return FloatingWindows.RunLoop(static () => false, static () => { });
+        }
+        finally
+        {
+            panel?.Dispose();
+        }
+    }
+
+    /// <summary>Pure authoring pass: tile names/colors do not depend on labels; moving between rows changes parent-local identity.</summary>
+    public static IReadOnlyList<ElementDescription> BuildDescription(
+        bool longLabels = false, bool reverseOrder = false, bool spacious = true)
+    {
+        // Clay's padding and gaps are integral DIPs; keep both variants whole-valued.
+        float padding = spacious ? 24 : 12;
+        float gap = spacious ? 16 : 8;
+        var ui = new UiBuilder();
+
+        using (ui.OpenElement("panel", new()
+        {
+            Layout = new(ElementDirection.Column, padding, gap)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Grow
+            },
+            Background = new(new(0.08f, 0.10f, 0.15f), CornerRadius)
+        }))
+        {
+            using (ui.OpenElement("header", new()
+            {
+                Layout = new(ElementDirection.Row, Gap: gap) { Width = ElementSize.Grow }
+            }))
+            {
+                Label(ui, "title", "Layout lab", HeadingStyle, Foreground);
+                using (ui.OpenElement("spacer", new()
+                {
+                    Layout = new() { Width = ElementSize.Grow }
+                })) { }
+                using (ui.OpenElement("mode", new()
+                {
+                    Layout = new(ElementDirection.Column, 8) { Width = ElementSize.Fixed(80) },
+                    Background = new(new(0.16f, 0.21f, 0.30f), 8)
+                }))
+                {
+                    Label(ui, "label", "STATIC", DetailStyle, Foreground, growWidth: true);
+                }
+            }
+
+            Label(ui, "summary", "Nested rows + columns · measured text · grow sizing", DetailStyle, Muted, growWidth: true);
+
+            using (ui.OpenElement("tiles", new()
+            {
+                Layout = new(ElementDirection.Column, Gap: gap)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Grow
+                }
+            }))
+            {
+                for (int row = 0; row < 2; row++)
+                {
+                    using (ui.OpenElement($"row-{row}", new()
+                    {
+                        Layout = new(ElementDirection.Row, Gap: gap)
+                        {
+                            Width = ElementSize.Grow,
+                            Height = ElementSize.Grow
+                        }
+                    }))
+                    {
+                        for (int column = 0; column < 3; column++)
+                        {
+                            int index = row * 3 + column;
+                            var tile = Tiles[reverseOrder ? Tiles.Length - 1 - index : index];
+                            using (ui.OpenElement(tile.Id, new()
+                            {
+                                Layout = new(ElementDirection.Column, spacious ? 16 : 8, gap)
+                                {
+                                    Width = ElementSize.Grow,
+                                    Height = ElementSize.Grow
+                                },
+                                Background = new(tile.Color, 12)
+                            }))
+                            {
+                                Label(ui, "label", longLabels ? tile.LongLabel : tile.Label, LabelStyle, TileInk, growWidth: true);
+                                using (ui.OpenElement("spacer", new()
+                                {
+                                    Layout = new() { Height = ElementSize.Grow }
+                                })) { }
+                                Label(ui, "detail", tile.Detail, DetailStyle, TileInk, growWidth: true);
+                            }
+                        }
+                    }
+                }
+            }
+
+            using (ui.OpenElement("footer", new()
+            {
+                Layout = new(ElementDirection.Column, Gap: 4) { Width = ElementSize.Grow }
+            }))
+            {
+                Label(ui, "keys", "W width · L labels · O order · P spacing · Esc close", DetailStyle, Foreground, growWidth: true);
+                Label(ui, "state", $"Labels: {(longLabels ? "long" : "short")} · Order: {(reverseOrder ? "reversed" : "original")} · Spacing: {(spacious ? "roomy" : "compact")}",
+                    DetailStyle, Muted, growWidth: true);
+            }
+        }
+
+        return ui.Complete();
+    }
+
+    private static void Label(UiBuilder ui, string id, string content, TextStyle style, DrawColor color, bool growWidth = false)
+    {
+        using (ui.OpenElement(id, new()
+        {
+            Layout = new() { Width = growWidth ? ElementSize.Grow : ElementSize.Fit },
+            Text = new(content, style, color)
+        })) { }
+    }
+}

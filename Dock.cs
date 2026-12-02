@@ -113,13 +113,13 @@ internal static class Dock
         WindowMargin: Shadow.Margin + ShadowOffsetY);
 
     // Placeholder tile colors, repeated as needed.
-    private static readonly D2D1_COLOR_F[] TileColors =
+    private static readonly DrawColor[] TileColors =
     [
-        new() { r = 0.30f, g = 0.62f, b = 1.00f, a = 1 },
-        new() { r = 1.00f, g = 0.55f, b = 0.30f, a = 1 },
-        new() { r = 0.40f, g = 0.80f, b = 0.55f, a = 1 },
-        new() { r = 0.80f, g = 0.50f, b = 0.90f, a = 1 },
-        new() { r = 0.95f, g = 0.80f, b = 0.30f, a = 1 }
+        new(0.30f, 0.62f, 1.00f),
+        new(1.00f, 0.55f, 0.30f),
+        new(0.40f, 0.80f, 0.55f),
+        new(0.80f, 0.50f, 0.90f),
+        new(0.95f, 0.80f, 0.30f)
     ];
 
     private static double Now() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
@@ -258,7 +258,8 @@ internal static class Dock
         private PixelRect buttonBounds;
         private PixelRect headerBounds;
         private TextSize labelSize;
-        private float tilesRight;
+        private readonly D2DDrawingRenderer tileRenderer = new(devices, text);
+        private IReadOnlyList<DrawCommand> tileCommands = [];
 
         // The caret is its own small visual above the dock, so blinking it never redraws the dock's surface (and
         // so cannot disturb the text). Its pixel size is set by Layout; null until the controller attaches it.
@@ -274,7 +275,7 @@ internal static class Dock
         /// Sets the geometry for a dock of this width and forgets any press, focus, or selection in progress. The
         /// button is sized from its measured label, so the box fits exactly the text that is drawn in it.
         /// </summary>
-        public void Layout(int dockWidthPixels, uint dpi)
+        public void Layout(int dockWidthPixels, int dockHeightPixels, uint dpi)
         {
             this.dpi = dpi;
 
@@ -291,7 +292,13 @@ internal static class Dock
             areaField.Layout(areaBounds, dpi);
 
             float scale = (float)Placement.BaseDpi / dpi;
-            tilesRight = areaBounds.X * scale - (float)DockContentLayout.ContentGap;
+            float tilesRight = areaBounds.X * scale - (float)DockContentLayout.ContentGap;
+            const float tilePadding = 24;
+            float tileTop = (float)DockContentLayout.HeaderHeight;
+            tileCommands = TileDrawing.Build(
+                new DrawRect(tilePadding, tileTop, tilesRight - tilePadding,
+                    dockHeightPixels * scale - tilePadding - tileTop),
+                TileTextStyle, TileColors, TileLabels);
 
             caretWidthPixels = Math.Max(1, Placement.ToPhysical(CaretWidth, dpi));
             caretHeightPixels = Math.Max(1, Placement.ToPhysical(Math.Max(headerField.LineHeight, areaField.LineHeight), dpi));
@@ -647,7 +654,7 @@ internal static class Dock
             areaField!.Draw();
             DrawActivationDots();
             DrawButton(scale);
-            DrawTiles(height);
+            tileRenderer.Draw(tileCommands);
         }
 
         /// <summary>One dot per item, in the header after the field, in its shape at this instant.</summary>
@@ -699,43 +706,7 @@ internal static class Dock
                 new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.98f });
         }
 
-        /// <summary>Placeholder tiles filling the area below the header, left of the multi-line text, each with a label.</summary>
-        private void DrawTiles(float height)
-        {
-            const float padding = 24;
-            const float gap = 16;
-            const float tileWidth = 150;
-            const float tileHeight = 100;
 
-            int index = 0;
-
-            for (float y = (float)DockContentLayout.HeaderHeight; y + tileHeight <= height - padding; y += tileHeight + gap)
-            {
-                for (float x = padding; x + tileWidth <= tilesRight; x += tileWidth + gap)
-                {
-                    devices.FillRoundedRectangle(
-                        x,
-                        y,
-                        x + tileWidth,
-                        y + tileHeight,
-                        12,
-                        TileColors[index % TileColors.Length]);
-
-                    // Inset by 10 on every side; the text is clipped to this box.
-                    (string label, bool wrap) = TileLabels[index % TileLabels.Length];
-                    text.DrawInBox(
-                        label,
-                        TileTextStyle,
-                        x + 10,
-                        y + 10,
-                        tileWidth - 20,
-                        tileHeight - 20,
-                        wrap,
-                        new D2D1_COLOR_F { r = 0.07f, g = 0.09f, b = 0.12f, a = 1 });
-                    index++;
-                }
-            }
-        }
     }
 
     /// <summary>Owns the (at most one) dock and applies the commands from <see cref="DockVisibilityModel"/>.</summary>
@@ -843,7 +814,7 @@ internal static class Dock
         private void StartSummon()
         {
             BarLayout layout = DockPlacement.Bottom(summonMonitor.WorkArea, summonMonitor.Dpi, Preset);
-            content.Layout(layout.VisualInWindow.Width, summonMonitor.Dpi);
+            content.Layout(layout.VisualInWindow.Width, layout.VisualInWindow.Height, summonMonitor.Dpi);
 
             dock = new FloatingPanel(
                 devices,

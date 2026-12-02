@@ -26,6 +26,12 @@ internal static unsafe class Program
             throw Native.LastError("Setting DPI awareness failed.");
         }
 
+        // Separate authoring/layout trial; the original examples remain available unchanged.
+        if (args.Contains("layout"))
+        {
+            return LayoutExperiment.Run();
+        }
+
         // `dotnet run -- composition` runs the stage 3 DirectComposition spike instead.
         if (args.Contains("composition"))
         {
