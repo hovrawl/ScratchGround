@@ -57,7 +57,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
 
     /// <summary>
     /// Layout in DIPs and resolve managed paint in tree order. Text-bearing elements are leaves
-    /// in this first slice: measured whole by DirectWrite, with single-line clipping/ellipsis.
+    /// measured whole by DirectWrite, with single-line ellipsis or fixed-width wrapping.
     /// </summary>
     public IReadOnlyList<DrawCommand> Layout(IReadOnlyList<ElementDescription> roots, float width, float height) =>
         Arrange(roots, width, height).Commands;
@@ -190,11 +190,28 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
             TextSize? measured = null;
             if (options.Text is { } label)
             {
-                if (label.Wrap || node.Children.Count != 0)
+                if (node.Children.Count != 0)
                 {
-                    throw new NotSupportedException("The first Clay trial supports single-line text leaves only; use a child label inside a container.");
+                    throw new NotSupportedException("Text-bearing elements must be leaves; use a child label inside a container.");
                 }
-                measured = text.Measure(label.Content, label.Style);
+                if (label.Wrap)
+                {
+                    if (layout.Width.Mode != ElementSizeMode.Fixed)
+                    {
+                        throw new NotSupportedException("Wrapped text currently requires an explicit Fixed width; Fit/Grow width needs a separate width-resolution pass.");
+                    }
+                    float contentWidth = layout.Width.Value - 2 * padding;
+                    Positive(contentWidth, "wrapped content width");
+                    if (text is not ITextLayoutMeasurer shaped)
+                    {
+                        throw new NotSupportedException("Wrapped text requires an ITextLayoutMeasurer using the drawing backend's wrapping rules.");
+                    }
+                    measured = shaped.Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth));
+                }
+                else
+                {
+                    measured = text.Measure(label.Content, label.Style);
+                }
                 NonNegative(measured.Value.Width, "measured width");
                 NonNegative(measured.Value.Height, "measured height");
             }
@@ -270,7 +287,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
             commands.Add(new TextBoxCommand(label.Content, label.Style,
                 new(bounds.X + padding, bounds.Y + padding,
                     Math.Max(0, bounds.Width - 2 * padding), Math.Max(0, bounds.Height - 2 * padding)),
-                false, label.Color));
+                label.Wrap, label.Color));
         }
         foreach (Prepared child in node.Children)
         {

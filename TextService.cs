@@ -18,7 +18,7 @@ namespace ScratchGround;
 /// needs an opaque background. Not handled yet: editing, hit-testing, per-range formatting, inline objects,
 /// font fallback customization, and a brush cache (a brush is created per draw call).
 /// </remarks>
-internal sealed unsafe class TextService : ITextMeasurer, IDisposable
+internal sealed unsafe class TextService : ITextLayoutMeasurer, IDisposable
 {
     // Larger than any box we draw, so a layout with no real constraint never wraps or trims.
     private const float Unconstrained = TextShape.Unconstrained;

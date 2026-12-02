@@ -48,6 +48,7 @@ public static class LayoutExperiment
         bool reverseOrder = false;
         bool spacious = true;
         bool outlineButton = false;
+        bool wrapping = false;
 
         // Layout is performed before creating/redrawing a surface, never inside its draw callback.
         void RebuildCommands()
@@ -58,7 +59,8 @@ public static class LayoutExperiment
             // Two rows need a smaller spacing preset on short/high-DPI work areas.
             bool useSpacious = spacious && height >= 420;
             frame = adapter.Arrange(
-                BuildDescription(longLabels, reverseOrder, useSpacious, button.Visual, activationCount, outlineButton), width, height);
+                BuildDescription(longLabels, reverseOrder, useSpacious, button.Visual, activationCount, outlineButton,
+                    wrappedWidth: wrapping ? Math.Min(wide ? 320 : 180, width - 2 * (useSpacious ? 24 : 12)) : null), width, height);
             commands = frame.Commands;
             foreach (DrawCommand command in commands)
             {
@@ -211,6 +213,9 @@ public static class LayoutExperiment
                 case VIRTUAL_KEY.VK_B:
                     outlineButton = !outlineButton;
                     break;
+                case VIRTUAL_KEY.VK_R:
+                    wrapping = !wrapping;
+                    break;
                 default:
                     return;
             }
@@ -225,7 +230,8 @@ public static class LayoutExperiment
         {
             RecreatePanel();
             using var tray = new TrayIcon("ScratchGround layout experiment", () => PInvoke.PostQuitMessage(0));
-            Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button.");
+            Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button; R wrapping trial.");
+            Console.WriteLine("R replaces tiles with a fixed-width paragraph; W changes its requested width (320/180 DIPs), L its text. The following label tracks its measured height.");
             Console.WriteLine("Escape or tray > Close exits. Click the panel to restore keyboard focus.");
             Console.WriteLine("The Add button fits its measured label; L also toggles Add/Add item. No explicit button width.");
             Console.WriteLine("Hover/press changes fill/border; release increments the footer counter.");
@@ -244,7 +250,8 @@ public static class LayoutExperiment
     /// <summary>Pure authoring pass: tile names/colors do not depend on labels; moving between rows changes parent-local identity.</summary>
     public static IReadOnlyList<ElementDescription> BuildDescription(
         bool longLabels = false, bool reverseOrder = false, bool spacious = true,
-        ButtonVisual buttonVisual = ButtonVisual.Normal, int activationCount = 0, bool outlineButton = false)
+        ButtonVisual buttonVisual = ButtonVisual.Normal, int activationCount = 0, bool outlineButton = false,
+        float? wrappedWidth = null)
     {
         // Clay's padding and gaps are integral DIPs; keep both variants whole-valued.
         float padding = spacious ? 24 : 12;
@@ -285,37 +292,53 @@ public static class LayoutExperiment
                 }
             }))
             {
-                for (int row = 0; row < 2; row++)
+                if (wrappedWidth is { } paragraphWidth)
                 {
-                    using (ui.OpenElement($"row-{row}", new()
+                    using (ui.OpenElement("paragraph", new()
                     {
-                        Layout = new(ElementDirection.Row, Gap: gap)
-                        {
-                            Width = ElementSize.Grow,
-                            Height = ElementSize.Grow
-                        }
-                    }))
+                        Layout = new(Padding: 8) { Width = ElementSize.Fixed(paragraphWidth) },
+                        Background = new(new(0.14f, 0.18f, 0.25f), 8),
+                        Border = new(Muted, Radius: 8),
+                        Text = new(longLabels
+                            ? "Whole paragraphs stay in DirectWrite. Clay places the next element below the measured text.\n日本語 · café · 🙂"
+                            : "A wrapped paragraph.\n日本語 · café · 🙂", DetailStyle, Foreground, Wrap: true)
+                    })) { }
+                    Label(ui, "after-paragraph", "This label follows the paragraph's height.", DetailStyle, Muted, growWidth: true);
+                }
+                else
+                {
+                    for (int row = 0; row < 2; row++)
                     {
-                        for (int column = 0; column < 3; column++)
+                        using (ui.OpenElement($"row-{row}", new()
                         {
-                            int index = row * 3 + column;
-                            var tile = Tiles[reverseOrder ? Tiles.Length - 1 - index : index];
-                            using (ui.OpenElement(tile.Id, new()
+                            Layout = new(ElementDirection.Row, Gap: gap)
                             {
-                                Layout = new(ElementDirection.Column, spacious ? 16 : 8, gap)
-                                {
-                                    Width = ElementSize.Grow,
-                                    Height = ElementSize.Grow
-                                },
-                                Background = new(tile.Color, 12)
-                            }))
+                                Width = ElementSize.Grow,
+                                Height = ElementSize.Grow
+                            }
+                        }))
+                        {
+                            for (int column = 0; column < 3; column++)
                             {
-                                Label(ui, "label", longLabels ? tile.LongLabel : tile.Label, LabelStyle, TileInk, growWidth: true);
-                                using (ui.OpenElement("spacer", new()
+                                int index = row * 3 + column;
+                                var tile = Tiles[reverseOrder ? Tiles.Length - 1 - index : index];
+                                using (ui.OpenElement(tile.Id, new()
                                 {
-                                    Layout = new() { Height = ElementSize.Grow }
-                                })) { }
-                                Label(ui, "detail", tile.Detail, DetailStyle, TileInk, growWidth: true);
+                                    Layout = new(ElementDirection.Column, spacious ? 16 : 8, gap)
+                                    {
+                                        Width = ElementSize.Grow,
+                                        Height = ElementSize.Grow
+                                    },
+                                    Background = new(tile.Color, 12)
+                                }))
+                                {
+                                    Label(ui, "label", longLabels ? tile.LongLabel : tile.Label, LabelStyle, TileInk, growWidth: true);
+                                    using (ui.OpenElement("spacer", new()
+                                    {
+                                        Layout = new() { Height = ElementSize.Grow }
+                                    })) { }
+                                    Label(ui, "detail", tile.Detail, DetailStyle, TileInk, growWidth: true);
+                                }
                             }
                         }
                     }
@@ -327,7 +350,7 @@ public static class LayoutExperiment
                 Layout = new(ElementDirection.Column, Gap: 4) { Width = ElementSize.Grow }
             }))
             {
-                Label(ui, "keys", "W width · L labels · O order · P spacing · B border · Esc close", DetailStyle, Foreground, growWidth: true);
+                Label(ui, "keys", "W width · L labels · O order · P spacing · B border · R wrap · Esc close", DetailStyle, Foreground, growWidth: true);
                 Label(ui, "state", $"Clicks: {activationCount} · Labels: {(longLabels ? "long" : "short")} · Order: {(reverseOrder ? "reversed" : "original")} · Spacing: {(spacious ? "roomy" : "compact")}",
                     DetailStyle, Muted, growWidth: true);
             }

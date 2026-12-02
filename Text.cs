@@ -36,6 +36,12 @@ public interface ITextMeasurer
     TextSize Measure(string text, TextStyle style);
 }
 
+/// <summary>Measures whole shaped text at a specified width using the same wrapping rules as drawing.</summary>
+public interface ITextLayoutMeasurer : ITextMeasurer
+{
+    TextSize Measure(string text, TextStyle style, TextShape shape);
+}
+
 /// <summary>
 /// A fixed-size cache that discards the least recently used entry when full, calling
 /// <paramref name="onEvict"/> for it (for example to release a native resource). Counts hits, misses,
