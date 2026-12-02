@@ -57,7 +57,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
 
     /// <summary>
     /// Layout in DIPs and resolve managed paint in tree order. Text-bearing elements are leaves
-    /// measured whole by DirectWrite, with single-line ellipsis or fixed/constrained-column Grow wrapping.
+    /// measured whole by DirectWrite, with single-line ellipsis or fixed/constrained-column wrapping.
     /// </summary>
     public IReadOnlyList<DrawCommand> Layout(IReadOnlyList<ElementDescription> roots, float width, float height) =>
         Arrange(roots, width, height).Commands;
@@ -77,7 +77,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         var budget = new PreparationBudget();
         Prepare(roots, "", prepared, identities, budget, depth: 0, columnWidthChain: true);
         ElementFrame initial = ArrangePrepared(prepared, width, height);
-        if (budget.GrowWrapped.Count == 0)
+        if (budget.DeferredWrapped.Count == 0)
         {
             return initial;
         }
@@ -85,7 +85,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         // No native scope or current context is retained while calling the application's measurer.
         Dictionary<string, DrawRect> initialBounds = initial.Elements.ToDictionary(element => element.Path, element => element.Bounds);
         Dictionary<uint, float> wrappedHeights = [];
-        foreach (Prepared node in budget.GrowWrapped)
+        foreach (Prepared node in budget.DeferredWrapped)
         {
             ElementText label = node.Options.Text!;
             float contentWidth = initialBounds[node.Path].Width - 2 * node.Options.Layout.Padding;
@@ -100,10 +100,10 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         ElementFrame final = ArrangePrepared(prepared, width, height, wrappedHeights);
         foreach (ArrangedElement element in final.Elements)
         {
-            if (element.Options.Text is { Wrap: true } && element.Options.Layout.Width.Mode == ElementSizeMode.Grow &&
+            if (element.Options.Text is { Wrap: true } && (element.Options.Layout.Width.Mode is ElementSizeMode.Fit or ElementSizeMode.Grow) &&
                 element.Bounds.Width != initialBounds[element.Path].Width)
             {
-                throw new InvalidOperationException("Wrapped Grow text changed width after height measurement; this layout requires unsupported width/height negotiation.");
+                throw new InvalidOperationException("Wrapped text changed width after height measurement; this layout requires unsupported width/height negotiation.");
             }
         }
         return final;
@@ -233,13 +233,13 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 }
                 if (label.Wrap)
                 {
-                    if (layout.Width.Mode is not (ElementSizeMode.Fixed or ElementSizeMode.Grow))
+                    if (!Enum.IsDefined(layout.Width.Mode))
                     {
-                        throw new NotSupportedException("Wrapped text supports Fixed or constrained-column Grow width; wrapped Fit width is not supported yet.");
+                        throw new ArgumentException("Unknown element sizing mode.");
                     }
-                    if (layout.Width.Mode == ElementSizeMode.Grow && !columnWidthChain)
+                    if (layout.Width.Mode != ElementSizeMode.Fixed && !columnWidthChain)
                     {
-                        throw new NotSupportedException("Wrapped Grow text currently requires every ancestor to be a column with Fixed or Grow width.");
+                        throw new NotSupportedException("Wrapped Fit/Grow text currently requires every ancestor to be a column with Fixed or Grow width.");
                     }
                     if (text is not ITextLayoutMeasurer shaped)
                     {
@@ -250,6 +250,11 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                         float contentWidth = layout.Width.Value - 2 * padding;
                         Positive(contentWidth, "wrapped content width");
                         measured = shaped.Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth));
+                    }
+                    else if (layout.Width.Mode == ElementSizeMode.Fit)
+                    {
+                        // Preferred width comes from the whole unwrapped text, not Clay word fragments.
+                        measured = text.Measure(label.Content, label.Style);
                     }
                     else
                     {
@@ -276,7 +281,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
             Clay_ElementDeclaration declaration = new()
             {
                 // The fixed child contributes preferred width; clipping deliberately excludes its
-                // minimum width. Clay can therefore fit ancestors naturally AND shrink for ellipsis.
+                // minimum width. Clay can therefore fit ancestors naturally AND shrink for ellipsis/wrapping.
                 clip = new() { horizontal = measurement is not null },
                 layout = new()
                 {
@@ -294,9 +299,9 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 layout.Width.Mode is ElementSizeMode.Fixed or ElementSizeMode.Grow);
             Prepared prepared = new(nativeId, path, node.Id, options, declaration, measurement, children);
             target.Add(prepared);
-            if (options.Text is { Wrap: true } && layout.Width.Mode == ElementSizeMode.Grow)
+            if (options.Text is { Wrap: true } && layout.Width.Mode != ElementSizeMode.Fixed)
             {
-                budget.GrowWrapped.Add(prepared);
+                budget.DeferredWrapped.Add(prepared);
             }
         }
     }
@@ -446,7 +451,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
     {
         public int AuthoredElements;
         public int MeasurementClips;
-        public List<Prepared> GrowWrapped { get; } = [];
+        public List<Prepared> DeferredWrapped { get; } = [];
     }
 
     private sealed record Measurement(Clay_ElementId Id, float Width);

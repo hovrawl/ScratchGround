@@ -49,7 +49,7 @@ public static class LayoutExperiment
         bool spacious = true;
         bool outlineButton = false;
         bool wrapping = false;
-        bool growWrapping = true;
+        ElementSizeMode wrappingWidth = ElementSizeMode.Grow;
 
         // Layout is performed before creating/redrawing a surface, never inside its draw callback.
         void RebuildCommands()
@@ -61,8 +61,9 @@ public static class LayoutExperiment
             bool useSpacious = spacious && height >= 420;
             frame = adapter.Arrange(
                 BuildDescription(longLabels, reverseOrder, useSpacious, button.Visual, activationCount, outlineButton,
-                    wrappedWidth: wrapping && !growWrapping ? Math.Min(wide ? 320 : 180, width - 2 * (useSpacious ? 24 : 12)) : null,
-                    growWrapped: wrapping && growWrapping), width, height);
+                    wrappedWidth: wrapping && wrappingWidth == ElementSizeMode.Fixed ? Math.Min(wide ? 320 : 180, width - 2 * (useSpacious ? 24 : 12)) : null,
+                    growWrapped: wrapping && wrappingWidth == ElementSizeMode.Grow,
+                    fitWrapped: wrapping && wrappingWidth == ElementSizeMode.Fit), width, height);
             commands = frame.Commands;
             foreach (DrawCommand command in commands)
             {
@@ -219,7 +220,12 @@ public static class LayoutExperiment
                     wrapping = !wrapping;
                     break;
                 case VIRTUAL_KEY.VK_G:
-                    growWrapping = !growWrapping;
+                    wrappingWidth = wrappingWidth switch
+                    {
+                        ElementSizeMode.Grow => ElementSizeMode.Fit,
+                        ElementSizeMode.Fit => ElementSizeMode.Fixed,
+                        _ => ElementSizeMode.Grow
+                    };
                     break;
                 default:
                     return;
@@ -235,8 +241,8 @@ public static class LayoutExperiment
         {
             RecreatePanel();
             using var tray = new TrayIcon("ScratchGround layout experiment", () => PInvoke.PostQuitMessage(0));
-            Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button; R wrapping trial; G Grow/Fixed paragraph width.");
-            Console.WriteLine("R replaces tiles with a paragraph (Grow width by default); G compares Grow/Fixed width. W changes available width, L the text. The following label tracks measured height.");
+            Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button; R wrapping trial; G Grow/Fit/Fixed paragraph width.");
+            Console.WriteLine("R replaces tiles with a paragraph (Grow width by default); G cycles Grow/Fit/Fixed width. W changes available width, L the text. The following label tracks measured height.");
             Console.WriteLine("Escape or tray > Close exits. Click the panel to restore keyboard focus.");
             Console.WriteLine("The Add button fits its measured label; L also toggles Add/Add item. No explicit button width.");
             Console.WriteLine("Hover/press changes fill/border; release increments the footer counter.");
@@ -256,7 +262,7 @@ public static class LayoutExperiment
     public static IReadOnlyList<ElementDescription> BuildDescription(
         bool longLabels = false, bool reverseOrder = false, bool spacious = true,
         ButtonVisual buttonVisual = ButtonVisual.Normal, int activationCount = 0, bool outlineButton = false,
-        float? wrappedWidth = null, bool growWrapped = false)
+        float? wrappedWidth = null, bool growWrapped = false, bool fitWrapped = false)
     {
         // Clay's padding and gaps are integral DIPs; keep both variants whole-valued.
         float padding = spacious ? 24 : 12;
@@ -297,11 +303,14 @@ public static class LayoutExperiment
                 }
             }))
             {
-                if (growWrapped || wrappedWidth is not null)
+                if (fitWrapped || growWrapped || wrappedWidth is not null)
                 {
                     using (ui.OpenElement("paragraph", new()
                     {
-                        Layout = new(Padding: 8) { Width = growWrapped ? ElementSize.Grow : ElementSize.Fixed(wrappedWidth!.Value) },
+                        Layout = new(Padding: 8)
+                        {
+                            Width = fitWrapped ? ElementSize.Fit : growWrapped ? ElementSize.Grow : ElementSize.Fixed(wrappedWidth!.Value)
+                        },
                         Background = new(new(0.14f, 0.18f, 0.25f), 8),
                         Border = new(Muted, Radius: 8),
                         Text = new(longLabels

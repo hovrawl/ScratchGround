@@ -174,7 +174,7 @@ public class GrowWrappedLayoutTests
     }
 
     [Fact]
-    public void LeafDirectionIsNotAnAncestorRestrictionButWrappedFitWidthStillRejects()
+    public void LeafDirectionIsNotAnAncestorRestrictionForGrowOrFitWrapping()
     {
         Measuring measuring = new();
         using var adapter = new ClayLayoutAdapter(measuring);
@@ -182,12 +182,14 @@ public class GrowWrappedLayoutTests
         rowLeaf = rowLeaf with { Options = rowLeaf.Options with { Layout = rowLeaf.Options.Layout with { Direction = ElementDirection.Row } } };
         Assert.Equal(80, Text(adapter.Arrange([rowLeaf], 84, 200)).Bounds.Width);
         measuring.ShapedCalls.Clear();
-        ElementDescription fit = Paragraph(width: ElementSize.Fit);
-
-        Assert.Throws<NotSupportedException>(() => adapter.Arrange([fit], 300, 300));
-        Assert.Empty(measuring.ShapedCalls);
-        Assert.Empty(measuring.SingleLineCalls);
-        AssertRecovered(adapter, measuring);
+        ElementDescription fit = rowLeaf with
+        {
+            Options = rowLeaf.Options with { Layout = rowLeaf.Options.Layout with { Width = ElementSize.Fit } }
+        };
+        ElementFrame frame = adapter.Arrange([fit], 300, 300);
+        Assert.Equal(13, Text(frame).Bounds.Width);
+        Assert.Equal(TextShape.WrappedTo(13), Assert.Single(measuring.ShapedCalls).Shape);
+        Assert.Single(measuring.SingleLineCalls);
     }
 
     [Fact]

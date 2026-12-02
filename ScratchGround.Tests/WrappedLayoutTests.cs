@@ -120,7 +120,7 @@ public class WrappedLayoutTests
 
     [Theory]
     [InlineData(ElementSizeMode.Fit)]
-    public void WrappedFitWidthStillRejectsAndFailureAllowsRecovery(ElementSizeMode mode)
+    public void WrappedFitUnderFitWidthParentStillRejectsAndAllowsRecovery(ElementSizeMode mode)
     {
         Measuring measuring = new();
         using var adapter = new ClayLayoutAdapter(measuring);
@@ -130,7 +130,8 @@ public class WrappedLayoutTests
             Options = label.Options with { Layout = label.Options.Layout with { Width = new(mode) } }
         };
 
-        Assert.Throws<NotSupportedException>(() => adapter.Arrange([label], 300, 300));
+        ElementDescription parent = new("parent", new(), [label]);
+        Assert.Throws<NotSupportedException>(() => adapter.Arrange([parent], 300, 300));
         Assert.Empty(measuring.ShapedCalls);
         AssertRecovered(adapter);
     }
