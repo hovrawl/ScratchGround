@@ -31,6 +31,32 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 - Checkpoint commit: `170709f` — `Add solution and two-target layout interaction`. The application structure and interaction implementation are in this commit; no package versions changed.
 - Current checkpoint: static and timed Add translation are implemented. The user reports the animation works functionally but looks laggy; detailed `A`/`T`, pointer-routing, cancellation, and DPI checks are not itemized and remain pending. Next, measure frame intervals and redraw cost before trying display-paced CPU updates; do not change interpolation based on appearance alone. Keep the CPU timer local to this spike; reusable scheduling and compositor alternatives are not implemented.
 
+## Deferred future feature: agent interaction with custom elements
+
+The user wants to develop a custom MCP integration later so an agent can inspect this application's custom-rendered UI, capture its appearance, and interact with its elements. This is a future feature, not the current checkpoint: finish the frame-pacing investigation above first. No MCP server, app bridge, or desktop-automation dependency is currently implemented or selected.
+
+Proposed separation:
+
+```text
+Agent → external MCP server → opt-in app bridge over a local named pipe
+                           → Windows capture and real-input integration
+```
+
+- Keep MCP protocol dependencies outside the application. The app-side bridge can be evaluated using built-in `System.IO.Pipes` and `System.Text.Json`; this is a candidate, not an implementation commitment.
+- The app bridge owns semantic inspection and commands. It should expose element identity and hierarchy, labels and supported actions, resting and presented bounds, plus relevant state such as hover, capture, focus, counters, and frame revision. `ElementFrame` is a possible source for identity and geometry, but is not itself a complete semantic tree or input contract.
+- Capture should provide an actual window image with bounds and coordinate metadata; drawing-command replay alone does not verify what appeared on screen. Keep capture separate from application semantics and document occlusion/coverage limits of the chosen Windows capture method.
+- Distinguish semantic action invocation (checking application behavior), pointer/keyboard events routed through the app (checking its hit-testing and capture), and real Windows input (also checking OS routing and focus). Do not report semantic invocation as an end-to-end input test.
+- A later first checkpoint should be limited to `layout` mode: connect, inspect Add and Reset, and capture the window. Only after transport, identity, coordinate mapping, and capture are proven should a follow-up add a normal routed click on Add, verify the counter, and capture the result.
+
+Required design constraints before implementation:
+
+- Report coordinate spaces explicitly (logical units, client pixels, and signed screen pixels) together with DPI and capture bounds. Use presented geometry for visible/hittable points and include a frame revision; reject stale targets clearly or resolve them again.
+- Marshal app reads and commands to the owning UI thread. The pipe worker must not call window, layout, or rendering code directly; use bounded requests and timeouts without blocking the message loop.
+- Make the bridge opt-in, local, current-user-only, and explicitly select the app instance. Expose bounded inspection and actions only; never provide arbitrary code execution.
+- Preserve native window/message-pump/rendering thread affinity and existing resource ownership. Rider remains the debugger; the MCP bridge is not a replacement for debugging.
+
+Checkpoint for this note: only `PLAN.md` and `README.md` document the deferred direction; application source, dependencies, and `scratch.md` are unchanged. Documentation-only validation is `git diff --check`; build, automated tests, and GUI/manual interaction checks are not applicable to this note and have not been run. Next active step remains measuring animation frame intervals and redraw cost; when agent tooling is eventually scheduled, begin with the layout-only inspect-and-capture checkpoint above.
+
 Treat each stage as several small changes if needed. Stages 6–8 can be reordered after discussing what the earlier experiments reveal. Each stage should end with a runnable example, a short review, and an optional user-authorized commit.
 
 ## 1. Native-window bootstrap — COMPLETE
