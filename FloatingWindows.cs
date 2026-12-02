@@ -25,6 +25,12 @@ internal sealed class InputRegion
     /// <summary>The left button was released (over the window or, with capture, anywhere).</summary>
     public Action<int, int>? ButtonUp { get; init; }
 
+    /// <summary>
+    /// The mouse wheel turned: the delta (120 per notch, positive away from the user) and the pointer position
+    /// in client pixels.
+    /// </summary>
+    public Action<int, int, int>? Wheel { get; init; }
+
     /// <summary>The pointer capture ended, including after our own release.</summary>
     public Action? CaptureLost { get; init; }
 
@@ -430,6 +436,16 @@ internal static unsafe class FloatingWindows
                     case PInvoke.WM_CAPTURECHANGED:
                         region.CaptureLost?.Invoke();
                         return default;
+
+                    case PInvoke.WM_MOUSEWHEEL:
+                    {
+                        // The delta is the signed high word of wParam; the position is in signed screen coordinates.
+                        int delta = unchecked((short)((wParam.Value >> 16) & 0xFFFF));
+                        var point = new System.Drawing.Point(X(lParam), Y(lParam));
+                        PInvoke.ScreenToClient(window, ref point);
+                        region.Wheel?.Invoke(delta, point.X, point.Y);
+                        return default;
+                    }
 
                     case PInvoke.WM_ACTIVATE:
                         // The low word is WA_INACTIVE (0) when the window loses activation. The default

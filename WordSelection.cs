@@ -4,6 +4,44 @@ using System.Text;
 namespace ScratchGround;
 
 /// <summary>
+/// Finds the line (the paragraph between line breaks) around a position, for triple-click selection. Pure.
+/// A line break is a line feed, a carriage return, or a carriage return followed by a line feed. A wrapped
+/// paragraph is one line here, however many rows it takes on screen.
+/// </summary>
+public static class LineSelection
+{
+    /// <summary>
+    /// The start and length of the line containing <paramref name="position"/>, without its line break. A
+    /// position at the end of the text belongs to the last line; an empty line gives a length of 0.
+    /// </summary>
+    public static (int Start, int Length) LineAt(string text, int position)
+    {
+        position = Math.Clamp(position, 0, text.Length);
+
+        int start = position;
+
+        while (start > 0 && !IsBreak(text[start - 1]))
+        {
+            start--;
+        }
+
+        int end = position;
+
+        while (end < text.Length && !IsBreak(text[end]))
+        {
+            end++;
+        }
+
+        return (start, end - start);
+    }
+
+    private static bool IsBreak(char c)
+    {
+        return c is '\n' or '\r';
+    }
+}
+
+/// <summary>
 /// Finds the word around a position in a line of text, for double-click selection. Pure, with no native
 /// calls. It is a practical approximation, not full Unicode word segmentation: a word is a run of the same
 /// kind of character. Letters and digits (and underscores) of most scripts form words; Han characters,

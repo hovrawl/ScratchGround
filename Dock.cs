@@ -3,7 +3,6 @@ using System.Diagnostics;
 using Windows.Win32;
 using Windows.Win32.Graphics.Direct2D.Common;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
-using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace ScratchGround;
 
@@ -19,10 +18,12 @@ namespace ScratchGround;
 /// example by clicking elsewhere). A text field supersedes that: while the field has focus, Escape leaves
 /// it first, and dock-level keys (N adds an item) do nothing until then (<see cref="DockFocusModel"/>).
 ///
-/// The field is read-only for now: it shows text with a caret and mouse selection (click to place the
-/// caret, drag to select, Ctrl+A to select all), using DirectWrite hit-testing on the same layout that is
+/// There are two read-only text fields (<see cref="TextField"/>): a single line in the header and a multi-line
+/// area that wraps to its width and scrolls (mouse wheel, and while a drag runs past its edge). Each shows
+/// text with a caret and mouse selection (click to place the caret, drag to select, double-click a word,
+/// triple-click a paragraph, Ctrl+A to select all), using DirectWrite hit-testing on the same layout that is
 /// drawn. The caret is its own small visual above the dock (<see cref="PanelOverlay"/>) and blinks by
-/// changing that visual's opacity on a timer that runs only while the field has focus, so a blink redraws
+/// changing that visual's opacity on a timer that runs only while a field has focus, so a blink redraws
 /// nothing. (When it was drawn into the dock's surface with the text, the text measurably sat 1 pixel lower
 /// whenever the caret showed.) Typing, arrow keys, the clipboard, and IME are not implemented.
 ///
@@ -68,9 +69,18 @@ internal static class Dock
     private const double ButtonPadding = 20;
     private const double ButtonMinimumWidth = 96;
 
-    private const string FieldText = "Drag to select 日本語 text";
-    private const float FieldInset = 10;
-    private const int FieldRedrawMargin = 2;
+    private const string HeaderFieldText = "Drag to select 日本語 text";
+
+    // Several paragraphs so the box has wrapping, an empty line, mixed scripts, right-to-left text, emoji, a
+    // combining accent, and more text than fits, so it scrolls.
+    private const string AreaText =
+        "Multi-line text wraps to the width of the box. Drag to select across lines, double-click a word, "
+        + "triple-click a paragraph, or press Ctrl+A. The mouse wheel scrolls.\n\n"
+        + "日本語のテキストも、箱の幅で折り返されます。ひらがな、カタカナ、漢字が混ざっていても単語ごとに選べます。\n\n"
+        + "مرحبا بالعالم — an Arabic phrase inside a left-to-right paragraph.\n\n"
+        + "Emoji 🙂🎉 and a combining accent: café.\n\n"
+        + "The last paragraph is here so the text is taller than its box and the scroll thumb has room to move: "
+        + "one, two, three, four, five, six, seven, eight, nine, ten.";
     private const uint DefaultCaretBlinkMilliseconds = 530;
     private const float CaretWidth = 1.5f;
 
@@ -141,7 +151,8 @@ internal static class Dock
 
         Console.WriteLine($"Press {HotKeyModifiers} + {HotKeyKey} to show or hide the dock on the monitor under the cursor.");
         Console.WriteLine("The dock takes the keyboard: Escape or clicking another window dismisses it; N adds an item.");
-        Console.WriteLine("Click the text field to focus it (drag to select, Ctrl+A selects all); Escape then leaves the field first.");
+        Console.WriteLine("Click a text field to focus it (drag to select, double-click a word, triple-click a paragraph, Ctrl+A selects all);");
+        Console.WriteLine("the mouse wheel scrolls the multi-line area. Escape leaves a focused field first.");
         Console.WriteLine("Click the button in the header to add an item; press on it and drag off before releasing to cancel.");
         Console.WriteLine("Clicks on the dock are captured; clicks on its shadow pass through. Right-click the tray icon and choose Close.");
 
@@ -213,10 +224,11 @@ internal static class Dock
     }
 
     /// <summary>
-    /// The dock's content and the state it is drawn from: a read-only text field with a caret and selection,
-    /// one button, the dots it adds, and placeholder tiles. Drawing reads this state, so a partial redraw of
-    /// any rectangle shows the current appearance. State changes call <paramref name="invalidate"/> with the
-    /// rectangle (in the dock's pixels) to redraw; keyboard focus rules come from <see cref="DockFocusModel"/>.
+    /// The dock's content and the state it is drawn from: two read-only text fields (<see cref="TextField"/>: a
+    /// single line in the header and a scrolling multi-line area), one button, the dots it adds, and placeholder
+    /// tiles. Drawing reads this state, so a partial redraw of any rectangle shows the current appearance. State
+    /// changes call <paramref name="invalidate"/> with the rectangle (in the dock's pixels) to redraw. Keyboard
+    /// focus rules come from <see cref="DockFocusModel"/>; this class decides which field has it.
     /// </summary>
     private sealed class DockContent(
         GraphicsDevices devices,
@@ -228,70 +240,87 @@ internal static class Dock
         private readonly ButtonModel button = new();
         private readonly DotStrip dots = new(DotSize, DotGap, (float)DockContentLayout.DotsStart, MaxDots);
         private readonly DockFocusModel focus = new();
-        private readonly TextSelectionModel selection = new();
         private readonly CaretBlinkModel caret = new();
-        private readonly ClickCounter clicks = NewClickCounter();
+
+        private TextField? headerField;
+        private TextField? areaField;
+        private TextField? focusedField;
+        private TextField? dragField;
 
         private int activations;
         private uint dpi = Placement.BaseDpi;
         private PixelRect buttonBounds;
         private PixelRect headerBounds;
-        private PixelRect fieldBounds;
         private TextSize labelSize;
-
-        // The field's text origin in logical units, relative to the dock, the height of its line, and the
-        // pointer state: a press that started on the field, and whether it is dragging out a selection.
-        private float fieldTextX;
-        private float fieldTextY;
-        private float fieldLineHeight;
-        private bool pressedOnField;
-        private bool selecting;
+        private float tilesRight;
 
         // The caret is its own small visual above the dock, so blinking it never redraws the dock's surface (and
         // so cannot disturb the text). Its pixel size is set by Layout; null until the controller attaches it.
         private PanelOverlay? caretOverlay;
         private int caretWidthPixels = 2;
         private int caretHeightPixels = 20;
+        private int lastCaretX;
+        private int lastCaretY;
 
-        /// <summary>A click counter using the system's double-click time and distance.</summary>
-        private static ClickCounter NewClickCounter()
-        {
-            // The system metric is the width of the area (centered on the first click) that counts as the same place.
-            int slopX = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXDOUBLECLK) / 2;
-            int slopY = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYDOUBLECLK) / 2;
-            return new ClickCounter(PInvoke.GetDoubleClickTime() / 1000.0, slopX, slopY);
-        }
+        private IEnumerable<TextField> Fields => [headerField!, areaField!];
 
         /// <summary>
-        /// Sets the geometry for a dock of this width and forgets any press, focus, or selection in progress.
-        /// The button is sized from its measured label, so the box fits exactly the text that is drawn in it.
+        /// Sets the geometry for a dock of this width and forgets any press, focus, or selection in progress. The
+        /// button is sized from its measured label, so the box fits exactly the text that is drawn in it.
         /// </summary>
         public void Layout(int dockWidthPixels, uint dpi)
         {
             this.dpi = dpi;
+
+            headerField ??= new TextField(devices, text, "field", HeaderFieldText, FieldTextStyle, false, invalidate, OnCaretMoved);
+            areaField ??= new TextField(devices, text, "text area", AreaText, FieldTextStyle, true, invalidate, OnCaretMoved);
+
             labelSize = text.Measure(ButtonLabel, ButtonTextStyle);
             double buttonWidth = ButtonMetrics.Width(labelSize.Width, ButtonPadding, ButtonMinimumWidth);
             buttonBounds = DockContentLayout.Button(dockWidthPixels, dpi, buttonWidth);
             headerBounds = DockContentLayout.Header(dockWidthPixels, dpi);
-            fieldBounds = DockContentLayout.Field(dpi);
+
+            PixelRect areaBounds = DockContentLayout.MultiLine(dockWidthPixels, dpi);
+            headerField.Layout(DockContentLayout.Field(dpi), dpi);
+            areaField.Layout(areaBounds, dpi);
 
             float scale = (float)Placement.BaseDpi / dpi;
-            fieldLineHeight = text.Measure(FieldText, FieldTextStyle).Height;
-            fieldTextX = fieldBounds.X * scale + FieldInset;
-            fieldTextY = fieldBounds.Y * scale + ((float)DockContentLayout.FieldHeight - fieldLineHeight) / 2;
+            tilesRight = areaBounds.X * scale - (float)DockContentLayout.ContentGap;
+
             caretWidthPixels = Math.Max(1, Placement.ToPhysical(CaretWidth, dpi));
-            caretHeightPixels = Math.Max(1, Placement.ToPhysical(fieldLineHeight, dpi));
+            caretHeightPixels = Math.Max(1, Placement.ToPhysical(Math.Max(headerField.LineHeight, areaField.LineHeight), dpi));
             caretOverlay = null;
 
             button.Reset();
             focus.Reset();
-            selection.Place(0, FieldText.Length);
+            focusedField = null;
+            dragField = null;
             caret.Reset();
-            clicks.Reset();
-            pressedOnField = false;
-            selecting = false;
             dots.SettleAll();
         }
+
+        /// <summary>True while a dot is still moving, so frames are needed.</summary>
+        public bool DotsAnimating => dots.IsAnimating(Now());
+
+        /// <summary>
+        /// The rectangle covering every dot slot (and the room they overshoot into), for a per-frame redraw.
+        /// Shapes never leave it, so clearing it each frame erases the previous frame completely.
+        /// </summary>
+        public PixelRect? DotsDirtyRect()
+        {
+            if (dots.Count == 0)
+            {
+                return null;
+            }
+
+            int margin = Placement.ToPhysical(DotRedrawMargin, dpi);
+            int left = Math.Max(0, Placement.ToPhysical(dots.Slot(0).Left, dpi) - margin);
+            int right = Placement.ToPhysical(dots.Slot(dots.Count - 1).Right, dpi) + margin;
+
+            return new PixelRect(left, 0, right - left, headerBounds.Height);
+        }
+
+        // ---- Caret overlay ----
 
         /// <summary>The caret overlay's pixel size, for the controller to create it.</summary>
         public (int Width, int Height) CaretOverlaySize => (caretWidthPixels, caretHeightPixels);
@@ -317,15 +346,28 @@ internal static class Dock
             button.Reset();
             focus.Reset();
             caret.Reset();
-            clicks.Reset();
-            pressedOnField = false;
-            selecting = false;
+            dragField = null;
+            focusedField = null;
+
+            foreach (TextField field in Fields)
+            {
+                field.ClearInteraction();
+            }
+
+            UpdateCaret();
+        }
+
+        /// <summary>A field's selection or scroll position changed: make the caret solid and move it there.</summary>
+        private void OnCaretMoved()
+        {
+            caret.Reset();
             UpdateCaret();
         }
 
         /// <summary>
-        /// Positions the caret overlay at the caret index and shows it if the field has focus and the blink is in
-        /// its visible half. Changes visual properties only; nothing is redrawn.
+        /// Positions the caret overlay at the focused field's caret and shows it if that field has focus, the blink
+        /// is in its visible half, and the caret is inside the field's visible area. Changes visual properties only;
+        /// nothing is redrawn.
         /// </summary>
         private void UpdateCaret()
         {
@@ -334,42 +376,30 @@ internal static class Dock
                 return;
             }
 
-            float pixelsPerLogical = (float)dpi / Placement.BaseDpi;
-            CaretPosition position = text.CaretAt(FieldText, FieldTextStyle, selection.Caret);
-            int x = (int)MathF.Round((fieldTextX + position.X) * pixelsPerLogical - caretWidthPixels / 2f);
-            int y = (int)MathF.Round(fieldTextY * pixelsPerLogical);
+            FieldCaret? placement = focusedField?.GetCaret(caretWidthPixels);
 
-            caretOverlay.Set(x, y, focus.State == DockFocusState.Field && caret.Visible);
-        }
-
-        /// <summary>True while a dot is still moving, so frames are needed.</summary>
-        public bool DotsAnimating => dots.IsAnimating(Now());
-
-        /// <summary>
-        /// The rectangle covering every dot slot (and the room they overshoot into), for a per-frame redraw.
-        /// Shapes never leave it, so clearing it each frame erases the previous frame completely.
-        /// </summary>
-        public PixelRect? DotsDirtyRect()
-        {
-            if (dots.Count == 0)
+            if (placement is { } position)
             {
-                return null;
+                lastCaretX = position.X;
+                lastCaretY = position.Y;
             }
 
-            int margin = Placement.ToPhysical(DotRedrawMargin, dpi);
-            int left = Math.Max(0, Placement.ToPhysical(dots.Slot(0).Left, dpi) - margin);
-            int right = Placement.ToPhysical(dots.Slot(dots.Count - 1).Right, dpi) + margin;
-
-            return new PixelRect(left, 0, right - left, headerBounds.Height);
+            bool show = focus.State == DockFocusState.Field && caret.Visible && placement is { InView: true };
+            caretOverlay.Set(lastCaretX, lastCaretY, show);
         }
 
         // ---- Pointer ----
 
+        private TextField? FieldAt(int x, int y)
+        {
+            return Fields.FirstOrDefault(field => field.Contains(x, y));
+        }
+
         public void PointerMoved(int x, int y)
         {
-            if (selecting)
+            if (dragField is not null)
             {
-                ExtendSelectionTo(x, y);
+                dragField.Drag(x, y);
                 return;
             }
 
@@ -381,20 +411,37 @@ internal static class Dock
             ApplyButton(button.PointerLeft());
         }
 
-        /// <summary>Returns whether the pointer should be captured (a press that started on the field or the button).</summary>
+        /// <summary>The mouse wheel turned: scroll the field under the pointer, if it scrolls.</summary>
+        public void Wheel(int delta, int x, int y)
+        {
+            FieldAt(x, y)?.Wheel(delta);
+        }
+
+        /// <summary>Returns whether the pointer should be captured (a press that started on a field or the button).</summary>
         public bool ButtonDown(int x, int y)
         {
-            if (HitTesting.Contains(fieldBounds, x, y))
+            TextField? hit = FieldAt(x, y);
+
+            if (hit is not null)
             {
+                SetFocusedField(hit);
                 RunFocus(focus.FieldPressed());
-                pressedOnField = true;
-                SelectForClick(clicks.Register(Now(), x, y), x, y);
-                invalidate(FieldRedrawRect());
-                UpdateCaret();
+
+                foreach (TextField other in Fields.Where(field => !ReferenceEquals(field, hit)))
+                {
+                    other.ClearInteraction();
+                }
+
+                dragField = hit;
+                hit.Press(x, y, Now());
                 return true;
             }
 
-            clicks.Reset();
+            foreach (TextField field in Fields)
+            {
+                field.ClearInteraction();
+            }
+
             RunFocus(focus.OutsideFieldPressed());
 
             ButtonResult result = button.ButtonDown(HitTesting.Contains(buttonBounds, x, y));
@@ -404,10 +451,10 @@ internal static class Dock
 
         public void ButtonUp(int x, int y)
         {
-            if (pressedOnField)
+            if (dragField is not null)
             {
-                pressedOnField = false;
-                selecting = false;
+                dragField.Release();
+                dragField = null;
                 return;
             }
 
@@ -423,8 +470,8 @@ internal static class Dock
 
         public void CaptureLost()
         {
-            pressedOnField = false;
-            selecting = false;
+            dragField?.Release();
+            dragField = null;
             ButtonResult result = button.CaptureLost();
 
             if (result.Changed)
@@ -451,7 +498,7 @@ internal static class Dock
         }
 
         /// <summary>
-        /// A key went down. Escape is handled by the focus rules. While the field has focus it takes the other
+        /// A key went down. Escape is handled by the focus rules. While a field has focus it takes the other
         /// keys first (so dock-level keys do nothing); otherwise dock-level keys apply.
         /// </summary>
         public void KeyDown(int virtualKey)
@@ -468,10 +515,8 @@ internal static class Dock
 
                 if (control && virtualKey == (int)VIRTUAL_KEY.VK_A)
                 {
-                    selection.SelectAll(FieldText.Length);
+                    focusedField?.SelectAll();
                     RunFocus(focus.FieldPressed()); // keeps focus and makes the caret solid again
-                    invalidate(FieldRedrawRect());
-                    UpdateCaret();
                 }
 
                 return;
@@ -483,6 +528,19 @@ internal static class Dock
             }
         }
 
+        private void SetFocusedField(TextField? next)
+        {
+            if (ReferenceEquals(focusedField, next))
+            {
+                return;
+            }
+
+            TextField? previous = focusedField;
+            focusedField = next;
+            previous?.SetFocused(false);
+            next?.SetFocused(true);
+        }
+
         private void RunFocus(IReadOnlyList<DockFocusCommand> commands)
         {
             foreach (DockFocusCommand command in commands)
@@ -492,14 +550,13 @@ internal static class Dock
                     case DockFocusCommand.StartCaretBlink:
                         caret.Reset();
                         setCaretBlink(true);
-                        invalidate(FieldRedrawRect());
                         UpdateCaret();
                         break;
 
                     case DockFocusCommand.StopCaretBlink:
                         caret.Reset();
                         setCaretBlink(false);
-                        invalidate(FieldRedrawRect());
+                        SetFocusedField(null);
                         UpdateCaret();
                         break;
 
@@ -533,62 +590,6 @@ internal static class Dock
             invalidate(headerBounds);
         }
 
-        private PixelRect FieldRedrawRect()
-        {
-            return fieldBounds.Inflate(FieldRedrawMargin);
-        }
-
-        /// <summary>The caret index under a pointer position (in the dock's pixels), from the drawn layout.</summary>
-        private int FieldIndexAt(int x, int y)
-        {
-            float scale = (float)Placement.BaseDpi / dpi;
-            return text.HitTest(FieldText, FieldTextStyle, x * scale - fieldTextX, y * scale - fieldTextY);
-        }
-
-        /// <summary>
-        /// A press on the field. One click places the caret and starts a drag selection; two select the word
-        /// under the pointer; three select the whole line (the field is a single line).
-        /// </summary>
-        private void SelectForClick(int clickCount, int x, int y)
-        {
-            selecting = false;
-
-            switch (clickCount)
-            {
-                case 1:
-                    selection.Place(FieldIndexAt(x, y), FieldText.Length);
-                    selecting = true;
-                    break;
-
-                case 2:
-                    float scale = (float)Placement.BaseDpi / dpi;
-                    int character = text.CharacterAt(FieldText, FieldTextStyle, x * scale - fieldTextX, y * scale - fieldTextY);
-                    (int start, int length) = WordSelection.WordAt(FieldText, character);
-                    selection.Place(start, FieldText.Length);
-                    selection.ExtendTo(start + length, FieldText.Length);
-                    Console.WriteLine($"Dock: word selected: \"{FieldText.Substring(start, length)}\".");
-                    break;
-
-                default:
-                    selection.SelectAll(FieldText.Length);
-                    Console.WriteLine("Dock: line selected.");
-                    break;
-            }
-        }
-
-        private void ExtendSelectionTo(int x, int y)
-        {
-            int before = selection.Caret;
-            selection.ExtendTo(FieldIndexAt(x, y), FieldText.Length);
-
-            if (selection.Caret != before)
-            {
-                caret.Reset();
-                invalidate(FieldRedrawRect());
-                UpdateCaret();
-            }
-        }
-
         // ---- Drawing ----
 
         /// <summary>Draws the whole dock (width and height in logical units).</summary>
@@ -604,67 +605,11 @@ internal static class Dock
                 DockCornerRadius,
                 new D2D1_COLOR_F { r = 0.10f, g = 0.12f, b = 0.16f, a = 0.90f });
 
-            DrawField(scale);
+            headerField!.Draw();
+            areaField!.Draw();
             DrawActivationDots();
             DrawButton(scale);
-            DrawTiles(width, height);
-        }
-
-        /// <summary>
-        /// The text field: a border that lights up with focus, the selection behind the text, the text, and the
-        /// caret, all clipped to the field. The text, its selection, and its caret come from the same layout.
-        /// </summary>
-        private void DrawField(float scale)
-        {
-            bool focused = focus.State == DockFocusState.Field;
-            float left = fieldBounds.X * scale;
-            float top = fieldBounds.Y * scale;
-            float right = fieldBounds.Right * scale;
-            float bottom = fieldBounds.Bottom * scale;
-
-            D2D1_COLOR_F border = focused
-                ? new D2D1_COLOR_F { r = 0.45f, g = 0.72f, b = 1.00f, a = 1 }
-                : new D2D1_COLOR_F { r = 0.28f, g = 0.31f, b = 0.38f, a = 1 };
-
-            devices.FillRoundedRectangle(left, top, right, bottom, 8, border);
-            devices.FillRoundedRectangle(
-                left + 1.5f,
-                top + 1.5f,
-                right - 1.5f,
-                bottom - 1.5f,
-                6.5f,
-                new D2D1_COLOR_F { r = 0.06f, g = 0.07f, b = 0.10f, a = 1 });
-
-            devices.PushClip(left + 2, top + 2, right - 2, bottom - 2);
-
-            if (selection.HasSelection)
-            {
-                var highlight = new D2D1_COLOR_F { r = 0.25f, g = 0.50f, b = 0.90f, a = focused ? 0.65f : 0.35f };
-
-                // Only the horizontal extent comes from the layout. Each range's own top and height follow the font
-                // of its run (a fallback font for the Japanese text is taller), so the band would step up and down;
-                // the whole line's height keeps it level.
-                foreach (TextRect rect in text.RangeRects(FieldText, FieldTextStyle, selection.Start, selection.Length))
-                {
-                    devices.FillRoundedRectangle(
-                        fieldTextX + rect.Left,
-                        fieldTextY,
-                        fieldTextX + rect.Left + rect.Width,
-                        fieldTextY + fieldLineHeight,
-                        2,
-                        highlight);
-                }
-            }
-
-            text.DrawLine(
-                FieldText,
-                FieldTextStyle,
-                fieldTextX,
-                fieldTextY,
-                new D2D1_COLOR_F { r = 0.92f, g = 0.94f, b = 0.97f, a = 1 });
-
-            // The caret is not drawn here: it is a separate overlay visual (see UpdateCaret).
-            devices.PopClip();
+            DrawTiles(height);
         }
 
         /// <summary>One dot per item, in the header after the field, in its shape at this instant.</summary>
@@ -716,8 +661,8 @@ internal static class Dock
                 new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 0.98f });
         }
 
-        /// <summary>Placeholder tiles filling the area below the header, each with a label.</summary>
-        private void DrawTiles(float width, float height)
+        /// <summary>Placeholder tiles filling the area below the header, left of the multi-line text, each with a label.</summary>
+        private void DrawTiles(float height)
         {
             const float padding = 24;
             const float gap = 16;
@@ -728,7 +673,7 @@ internal static class Dock
 
             for (float y = (float)DockContentLayout.HeaderHeight; y + tileHeight <= height - padding; y += tileHeight + gap)
             {
-                for (float x = padding; x + tileWidth <= width - padding; x += tileWidth + gap)
+                for (float x = padding; x + tileWidth <= tilesRight; x += tileWidth + gap)
                 {
                     devices.FillRoundedRectangle(
                         x,
@@ -906,6 +851,7 @@ internal static class Dock
                 Left = content.PointerLeft,
                 ButtonDown = content.ButtonDown,
                 ButtonUp = content.ButtonUp,
+                Wheel = content.Wheel,
                 CaptureLost = content.CaptureLost,
                 KeyDown = content.KeyDown,
                 Timer = content.BlinkTick,

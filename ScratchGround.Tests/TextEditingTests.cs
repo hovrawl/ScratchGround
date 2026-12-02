@@ -286,6 +286,35 @@ public class DockDismissRequestTests
     }
 }
 
+public class DockMultiLineLayoutTests
+{
+    [Fact]
+    public void TheMultiLineAreaIsRightAlignedBelowTheHeaderAtBaseDpi()
+    {
+        Assert.Equal(new PixelRect(1280 - 304, 64, 280, 216), DockContentLayout.MultiLine(1280, 96));
+    }
+
+    [Fact]
+    public void TheMultiLineAreaScalesWithDpi()
+    {
+        Assert.Equal(new PixelRect(1920 - 456, 96, 420, 324), DockContentLayout.MultiLine(1920, 144));
+    }
+
+    [Fact]
+    public void TheMultiLineAreaIsBelowTheHeaderAndAlignedWithTheButtonsRightEdge()
+    {
+        foreach (uint dpi in new uint[] { 96, 120, 144, 192 })
+        {
+            PixelRect header = DockContentLayout.Header(1280, dpi);
+            PixelRect area = DockContentLayout.MultiLine(1280, dpi);
+            PixelRect button = DockContentLayout.Button(1280, dpi);
+
+            Assert.True(area.Y >= header.Bottom);
+            Assert.Equal(button.Right, area.Right);
+        }
+    }
+}
+
 public class DockFieldLayoutTests
 {
     [Fact]

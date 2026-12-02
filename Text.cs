@@ -6,6 +6,20 @@ public readonly record struct TextStyle(string Family, float Size, int Weight = 
 /// <summary>The size of laid-out text, in logical units.</summary>
 public readonly record struct TextSize(float Width, float Height);
 
+/// <summary>
+/// How a piece of text is laid out: on a single line of any length, or wrapped to a width. Hit-testing, the
+/// caret, and selection rectangles all depend on it, so they must use the shape that is drawn.
+/// </summary>
+public readonly record struct TextShape(float MaxWidth, bool Wrap)
+{
+    /// <summary>Larger than any box we draw, so a layout with no real constraint never wraps or trims.</summary>
+    public const float Unconstrained = 100_000;
+
+    public static TextShape SingleLine => new(Unconstrained, false);
+
+    public static TextShape WrappedTo(float width) => new(width, true);
+}
+
 /// <summary>Where a caret is drawn in laid-out text: its x and top y relative to the text's origin, and its height.</summary>
 public readonly record struct CaretPosition(float X, float Y, float Height);
 

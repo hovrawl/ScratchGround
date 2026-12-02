@@ -111,6 +111,14 @@ public static class DockContentLayout
 
     public const double FieldHeight = 36;
 
+    /// <summary>The multi-line text area at the right of the content area, below the header.</summary>
+    public const double MultiLineWidth = 280;
+
+    public const double MultiLineHeight = 216;
+
+    /// <summary>The gap between the tiles and the multi-line text area.</summary>
+    public const double ContentGap = 16;
+
     /// <summary>Where the row of dots starts: after the field, with a gap.</summary>
     public const double DotsStart = Padding + FieldWidth + 16;
 
@@ -118,6 +126,16 @@ public static class DockContentLayout
     public static PixelRect Header(int dockWidthPixels, uint dpi)
     {
         return new PixelRect(0, 0, dockWidthPixels, Placement.ToPhysical(HeaderHeight, dpi));
+    }
+
+    /// <summary>The multi-line text area, right-aligned and just below the header, in the dock's pixels.</summary>
+    public static PixelRect MultiLine(int dockWidthPixels, uint dpi)
+    {
+        return new PixelRect(
+            dockWidthPixels - Placement.ToPhysical(Padding + MultiLineWidth, dpi),
+            Placement.ToPhysical(HeaderHeight, dpi),
+            Placement.ToPhysical(MultiLineWidth, dpi),
+            Placement.ToPhysical(MultiLineHeight, dpi));
     }
 
     /// <summary>The text field, at the header's left and vertically centered in it, in the dock's pixels.</summary>
