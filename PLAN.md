@@ -17,8 +17,8 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 3. Composition presentation and first drawing | Spike complete | DirectComposition spike done (slices 3a-3g, findings below). A proper Direct2D drawing path with a robust lifecycle (device loss, resize, disposal) is still to build. |
 | 4. First interactive element | Complete | A clickable button in the dock: hover, press, capture, activation, partial redraw, and budding-dot animation (user-verified) |
 | 5. Text and a minimal drawing vocabulary | In progress | Text editing and carets accepted; renderer-neutral rounded-rectangle/text-box tile pilot implemented, awaiting visual comparison. |
-| 6. Layout experiment | Layout/interaction/border/Fit sizing, wrapping, and two-target interaction accepted; static presentation implemented, desktop check pending | Own scoped API -> Clay geometry -> managed resting frames and a derived Add presentation; drawing and hit-testing share the translated frame. |
-| 7. Animation and frame scheduling | Planned | Layout-independent presentation animation |
+| 6. Layout experiment | Layout/interaction/border/Fit sizing, wrapping, and two-target interaction accepted; static and timed Add presentation implemented, detailed desktop checks pending | Own scoped API -> Clay geometry -> managed resting frames and a derived Add presentation; drawing and hit-testing share the translated frame. |
+| 7. Animation and frame scheduling | In progress (functional one-element CPU animation; user reports laggy motion; frame-pacing investigation proposed) | Layout-independent presentation animation; reusable scheduling and compositor alternatives remain future work |
 | 8. Compositor-driven animation and alternatives | Planned | Compositor-run animation vs CPU-driven, Windows.UI.Composition and backdrop blur evaluations |
 | 9. Integration and findings | Planned | End-to-end demo and documented conclusions |
 
@@ -29,7 +29,7 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 - Validation: `dotnet sln ScratchGround.slnx list` shows both projects; `dotnet build ScratchGround.slnx` succeeded with 0 warnings and 0 errors; `dotnet test ScratchGround.slnx` passed all 857 tests (0 failed, 0 skipped).
 - The user tested the Add/Reset desktop interaction and reports it works well. Individual checklist results and other DPI configurations were not itemized; the agent did not launch the GUI.
 - Checkpoint commit: `170709f` — `Add solution and two-target layout interaction`. The application structure and interaction implementation are in this commit; no package versions changed.
-- Current checkpoint: static Add translation is implemented; run the documented `T` desktop check before treating the presentation split as visually accepted. Defer animation and frame scheduling until that basic split is proven.
+- Current checkpoint: static and timed Add translation are implemented. The user reports the animation works functionally but looks laggy; detailed `A`/`T`, pointer-routing, cancellation, and DPI checks are not itemized and remain pending. Next, measure frame intervals and redraw cost before trying display-paced CPU updates; do not change interpolation based on appearance alone. Keep the CPU timer local to this spike; reusable scheduling and compositor alternatives are not implemented.
 
 Treat each stage as several small changes if needed. Stages 6–8 can be reordered after discussing what the earlier experiments reveal. Each stage should end with a runnable example, a short review, and an optional user-authorized commit.
 
@@ -295,6 +295,15 @@ Suggested starting prompt:
 
 At each handoff, append/update a short checkpoint entry below. Only mark a stage complete after recording its acceptance results; distinguish build success from manual verification.
 
+### Handoff record: stage 6 slice 11, retargetable Add translation animation (implemented; basic behavior user-reported working, motion looks laggy, detailed checks pending)
+
+- `ElementTranslation.cs` is a pure scalar state object with a 0.3-second `Easing.OutCubic` transition, elapsed-time sampling, smooth retargeting from the current value, exact endpoint completion, and immediate snap/cancellation. It validates finite values and non-negative finite times. State stays application-owned; this is not an animation widget or shared engine.
+- `LayoutExperiment.cs` adds `A` to animate Add between 0 and 48 DIPs and keeps `T` as an instant snap to the opposite endpoint. It derives every presented frame from the unmodified Clay resting frame, uses the same translated bounds for drawing and hit-testing, and refreshes the current pointer hit during motion. The existing input-window timer runs at 16 ms only while the transition is active; completion, `T`, relayout, recreation, deactivation, and shutdown stop it. Retargeting mid-flight starts from the sampled current position. Layout is rebuilt only when a pointer-state visual change requires it; otherwise ticks redraw the current presented frame directly.
+- `ElementTranslationTests.cs` covers midpoint/exact completion, delayed and repeated sampling without drift, reversal without a positional jump, same-endpoint behavior, snap/idempotence, invalid values/times, moving hit geometry with immutable resting geometry, stationary-pointer hover, stable press ownership across moving frames, cross-target release cancellation, and cancellation on snap.
+- Validation: `dotnet build ScratchGround.slnx` passed with 0 warnings and 0 errors; focused translation tests passed 10/10; the full solution suite passed 879/879 tests. The user reports the animation works functionally but looks laggy; detailed reversal, snap, moving hit-test/capture, lifecycle-cancellation, and DPI checks were not itemized. The agent did not launch the GUI.
+- Remaining manual checks: run `dotnet run --project ScratchGround -- layout`; reverse `A` mid-flight without a jump, use `T` to snap, and leave the pointer stationary to check hover alignment. Press Add while it moves and release over its moved bounds (only Add may activate); release over Reset must activate neither. Confirm relayout keys, `W` recreation, deactivation, and shutdown stop motion and cancel any unfinished press; repeat at another DPI if available. The static translation's `T` check from slice 10 also remains pending.
+- Limits/next: this intentionally uses a 16 ms Win32 input timer and full-panel CPU redraw, not vsync, a general frame scheduler, a compositor animation, or device-loss handling. Since the user reports laggy motion, first measure frame intervals and redraw cost; then consider display-paced CPU updates without changing the shared drawing/hit-testing frame. This does not complete stage 7 or stage 6.
+
 ### Handoff record: stage 6 slice 10, static Add presentation translation (implemented; desktop verification pending)
 
 - `Drawing.cs` defines stable `DrawCommandSource` provenance; `ClayLayoutAdapter.cs` records the owner path for each emitted fill, text, and border command. `ElementFrame` carries this aligned metadata without changing existing command constructors.
@@ -302,8 +311,9 @@ At each handoff, append/update a short checkpoint entry below. Only mark a stage
 - `LayoutExperiment.cs` toggles a 48-DIP downward translation of Add with `T`. Rendering and pointer routing use the same presented frame; fit/layout validation stays on the unmodified Clay commands. The shared geometry-change path cancels an unfinished press and refreshes pointer state. This is static presentation only: it reserves no layout space and adds no animation or frame scheduler.
 - `ElementPresentationTests.cs` covers fill/text/border movement, immutable resting geometry and siblings, parent/subtree selection, slash-boundary matching, fractional/signed offsets, finite-value rejection, viewport clipping and paint-order hit-testing, pixel conversion at 96/120/144/192 DPI, and pointer capture/cancellation across presentation frames.
 - Validation: `dotnet build ScratchGround.slnx` passed with 0 warnings and 0 errors; focused presentation tests passed 12/12; `dotnet test ScratchGround.slnx` passed all 869 tests. The GUI was not launched by the agent.
+- Commit: `68dff66` — `Add static element presentation translation`.
 - Manual check awaiting the user: run `dotnet run --project ScratchGround -- layout`; press `T` and verify Add's fill, label, border, and hit target move down together, the old location no longer activates Add, independent Add/Reset behavior remains intact, cross-button release does not activate either button, and pressing `T` during a press cancels it. Repeat at another DPI if available.
-- Next: obtain the desktop check before agreeing on animation or scheduling. Translation does not reserve layout space or alter paint order/z-order; only the existing viewport clip applies. This checkpoint does not complete stage 6.
+- Next: obtain the desktop check before further animation/scheduling work. Translation does not reserve layout space or alter paint order/z-order; only the existing viewport clip applies. This checkpoint does not complete stage 6.
 
 ### Handoff record: stage 6 slice 9, independent Add/Reset interaction (user-accepted; committed)
 

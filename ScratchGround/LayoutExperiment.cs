@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Windows.Win32;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
 
@@ -40,6 +41,9 @@ public static class LayoutExperiment
         uint dpi = Placement.BaseDpi;
         IReadOnlyList<DrawCommand> commands = [];
         ElementFrame? frame = null;
+        ElementFrame? restingFrame = null;
+        var addTranslation = new ElementTranslation();
+        long animationClockStart = Stopwatch.GetTimestamp();
         var addButton = new ButtonModel();
         var resetButton = new ButtonModel();
         LayoutPointerState? pointerState = null;
@@ -53,8 +57,37 @@ public static class LayoutExperiment
         bool spacious = true;
         bool outlineButton = false;
         bool wrapping = false;
-        bool translatedAdd = false;
+        bool animationTimerRunning = false;
         ElementSizeMode wrappingWidth = ElementSizeMode.Grow;
+
+        double AnimationTime() => Stopwatch.GetElapsedTime(animationClockStart).TotalSeconds;
+
+        void SetPresentedFrame()
+        {
+            ElementFrame arranged = restingFrame ?? throw new InvalidOperationException("The layout has not been arranged.");
+            frame = addTranslation.Value == 0
+                ? arranged
+                : ElementPresentation.TranslateSubtree(arranged, addPath!, 0, addTranslation.Value);
+            commands = frame.Commands;
+        }
+
+        void StartAnimationTimer()
+        {
+            if (!animationTimerRunning && panel is not null)
+            {
+                panel.StartInputTimer(16);
+                animationTimerRunning = true;
+            }
+        }
+
+        void StopAnimationTimer()
+        {
+            if (animationTimerRunning)
+            {
+                panel?.StopInputTimer();
+                animationTimerRunning = false;
+            }
+        }
 
         // Layout is performed before creating/redrawing a surface, never inside its draw callback.
         void RebuildCommands()
@@ -88,10 +121,8 @@ public static class LayoutExperiment
                     [resetTargetPath] = resetButton
                 });
             }
-            frame = translatedAdd
-                ? ElementPresentation.TranslateSubtree(arranged, addPath!, 0, 48)
-                : arranged;
-            commands = frame.Commands;
+            restingFrame = arranged;
+            SetPresentedFrame();
             foreach (DrawCommand command in arranged.Commands)
             {
                 DrawRect bounds = command switch
@@ -111,6 +142,12 @@ public static class LayoutExperiment
         void Redraw()
         {
             RebuildCommands();
+            panel?.Redraw(new PixelRect(0, 0, placement.Visual.Width, placement.Visual.Height));
+        }
+
+        void RedrawPresentation()
+        {
+            SetPresentedFrame();
             panel?.Redraw(new PixelRect(0, 0, placement.Visual.Width, placement.Visual.Height));
         }
 
@@ -134,19 +171,36 @@ public static class LayoutExperiment
             }
         }
 
-        void RefreshPointer()
+        bool RefreshPointer()
         {
-            // Query once after event-driven reflow; no timer or mouse polling loop.
             if (!PInvoke.GetCursorPos(out var point))
             {
                 throw Native.LastError("Getting the pointer after layout failed.");
             }
-            Apply(pointerState!.PointerMoved(
-                frame!, point.X - placement.Visual.X, point.Y - placement.Visual.Y, dpi));
+            LayoutPointerResult result = pointerState!.PointerMoved(
+                frame!, point.X - placement.Visual.X, point.Y - placement.Visual.Y, dpi);
+            Apply(result);
+            return result.Changed;
+        }
+
+        void OnAnimationTimer()
+        {
+            if (!addTranslation.Advance(AnimationTime()))
+            {
+                StopAnimationTimer();
+            }
+
+            SetPresentedFrame();
+            if (!RefreshPointer())
+            {
+                RedrawPresentation();
+            }
         }
 
         void RecreatePanel()
         {
+            StopAnimationTimer();
+            addTranslation.Snap(addTranslation.Target);
             recreating = true;
             pointerState?.Reset();
             try
@@ -202,11 +256,14 @@ public static class LayoutExperiment
                 },
                 ButtonUp = (x, y) => Apply(pointerState!.ButtonUp(frame!, x, y, dpi)),
                 CaptureLost = () => Apply(pointerState!.CaptureLost()),
+                Timer = OnAnimationTimer,
                 ActivationChanged = active =>
                 {
                     if (!active && !recreating)
                     {
-                        if (pointerState!.Reset().Changed)
+                        StopAnimationTimer();
+                        bool presentationChanged = addTranslation.Snap(addTranslation.Target);
+                        if (pointerState!.Reset().Changed || presentationChanged)
                         {
                             Redraw();
                         }
@@ -244,8 +301,23 @@ public static class LayoutExperiment
                     outlineButton = !outlineButton;
                     break;
                 case VIRTUAL_KEY.VK_T:
-                    translatedAdd = !translatedAdd;
+                    StopAnimationTimer();
+                    addTranslation.Snap(addTranslation.Target == 0 ? 48 : 0);
                     break;
+                case VIRTUAL_KEY.VK_A:
+                    pointerState!.Reset();
+                    addTranslation.Retarget(addTranslation.Target == 0 ? 48 : 0, AnimationTime());
+                    if (addTranslation.IsRunning)
+                    {
+                        StartAnimationTimer();
+                    }
+                    else
+                    {
+                        StopAnimationTimer();
+                    }
+                    Redraw();
+                    RefreshPointer();
+                    return;
                 case VIRTUAL_KEY.VK_R:
                     wrapping = !wrapping;
                     break;
@@ -262,6 +334,8 @@ public static class LayoutExperiment
             }
 
             // A geometry change cancels an in-flight press; a later release must not click it.
+            StopAnimationTimer();
+            addTranslation.Snap(addTranslation.Target);
             pointerState!.Reset();
             Redraw();
             RefreshPointer();
@@ -271,18 +345,19 @@ public static class LayoutExperiment
         {
             RecreatePanel();
             using var tray = new TrayIcon("ScratchGround layout experiment", () => PInvoke.PostQuitMessage(0));
-            Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button; T translate Add; R wrapping trial; G Grow/Fit/Fixed paragraph width.");
+            Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button; A animate Add; T snap Add; R wrapping trial; G Grow/Fit/Fixed paragraph width.");
             Console.WriteLine("R replaces tiles with a paragraph (Grow width by default); G cycles Grow/Fit/Fixed width. W changes available width, L the text. The following label tracks measured height.");
             Console.WriteLine("Escape or tray > Close exits. Click the panel to restore keyboard focus.");
             Console.WriteLine("The Add button fits its measured label; L also toggles Add/Add item. No explicit button width.");
             Console.WriteLine("Hover/press changes fill/border; release increments the footer counter.");
-            Console.WriteLine("Drag off before release to cancel; drag back onto it to activate. No editing, animation, or continuous redraw.");
+            Console.WriteLine("Drag off before release to cancel; drag back onto it to activate. A animates Add; T snaps it to the other endpoint.");
             Console.WriteLine("Short work areas use compact spacing automatically; this trial requires at least 240 × 300 DIPs plus shadow margins.");
             return FloatingWindows.RunLoop(static () => false, static () => { });
         }
         finally
         {
             recreating = true;
+            StopAnimationTimer();
             pointerState?.Reset();
             panel?.Dispose();
         }
@@ -396,7 +471,7 @@ public static class LayoutExperiment
                 Layout = new(ElementDirection.Column, Gap: 4) { Width = ElementSize.Grow }
             }))
             {
-                Label(ui, "keys", "W width · L labels · O order · P spacing · B border · T move Add · R wrap · G sizing · Esc close", DetailStyle, Foreground, growWidth: true);
+                Label(ui, "keys", "W width · L labels · O order · P spacing · B border · A animate · T snap · R wrap · G sizing · Esc close", DetailStyle, Foreground, growWidth: true);
                 Label(ui, "state", $"Clicks: {activationCount} · Labels: {(longLabels ? "long" : "short")} · Order: {(reverseOrder ? "reversed" : "original")} · Spacing: {(spacious ? "roomy" : "compact")}",
                     DetailStyle, Muted, growWidth: true);
             }
