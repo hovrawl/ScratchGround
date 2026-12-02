@@ -4,13 +4,20 @@ namespace ScratchGround;
 public sealed record ArrangedElement(string Path, string? Id, DrawRect Bounds, ElementOptions Options);
 
 /// <summary>
-/// Resting drawing commands and elements in paint order (preorder). Hit-testing uses only
-/// resting bounds and the viewport clip, not hierarchy-specific clipping or presentation
-/// transforms. This is not a full input tree; identity validation belongs to the adapter.
+/// Drawing commands and elements in paint order (preorder). An arranged frame is resting
+/// geometry; a presentation frame may contain derived bounds while keeping the same viewport
+/// and stable identities. Hit-testing uses the bounds in this frame, not hierarchy-specific
+/// clipping. This is not a full input tree; identity validation belongs to the adapter.
 /// </summary>
 public sealed record ElementFrame(
     DrawRect Viewport, IReadOnlyList<DrawCommand> Commands, IReadOnlyList<ArrangedElement> Elements)
 {
+    /// <summary>
+    /// Optional per-command provenance, aligned with <see cref="Commands"/>. Layout-produced
+    /// frames populate this so presentation transforms can move commands with their element.
+    /// </summary>
+    public IReadOnlyList<DrawCommandSource> CommandSources { get; init; } = Array.Empty<DrawCommandSource>();
+
     /// <summary>
     /// Returns the last interactive element containing a logical point. Rectangle left/top
     /// edges are inclusive and right/bottom edges exclusive; rounded corner arcs are inclusive.

@@ -12,6 +12,9 @@ public readonly record struct DrawRect(float X, float Y, float Width, float Heig
 
 public abstract record DrawCommand;
 
+/// <summary>Stable arranged-element identity associated with a layout-produced draw command.</summary>
+public readonly record struct DrawCommandSource(string ElementPath);
+
 public sealed record RoundedRectangleCommand(DrawRect Bounds, float Radius, DrawColor Color) : DrawCommand;
 
 /// <summary>A uniform border entirely inside Bounds; Radius is the outer corner radius, all in DIPs.</summary>

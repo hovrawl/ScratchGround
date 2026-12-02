@@ -53,6 +53,7 @@ public static class LayoutExperiment
         bool spacious = true;
         bool outlineButton = false;
         bool wrapping = false;
+        bool translatedAdd = false;
         ElementSizeMode wrappingWidth = ElementSizeMode.Grow;
 
         // Layout is performed before creating/redrawing a surface, never inside its draw callback.
@@ -75,8 +76,6 @@ public static class LayoutExperiment
                     growWrapped: wrapping && wrappingWidth == ElementSizeMode.Grow,
                     fitWrapped: wrapping && wrappingWidth == ElementSizeMode.Fit,
                     resetButtonVisual: resetButton.Visual), width, height);
-            frame = arranged;
-            commands = arranged.Commands;
             if (pointerState is null)
             {
                 string addTargetPath = InteractivePath(arranged, "add");
@@ -89,7 +88,11 @@ public static class LayoutExperiment
                     [resetTargetPath] = resetButton
                 });
             }
-            foreach (DrawCommand command in commands)
+            frame = translatedAdd
+                ? ElementPresentation.TranslateSubtree(arranged, addPath!, 0, 48)
+                : arranged;
+            commands = frame.Commands;
+            foreach (DrawCommand command in arranged.Commands)
             {
                 DrawRect bounds = command switch
                 {
@@ -240,6 +243,9 @@ public static class LayoutExperiment
                 case VIRTUAL_KEY.VK_B:
                     outlineButton = !outlineButton;
                     break;
+                case VIRTUAL_KEY.VK_T:
+                    translatedAdd = !translatedAdd;
+                    break;
                 case VIRTUAL_KEY.VK_R:
                     wrapping = !wrapping;
                     break;
@@ -265,7 +271,7 @@ public static class LayoutExperiment
         {
             RecreatePanel();
             using var tray = new TrayIcon("ScratchGround layout experiment", () => PInvoke.PostQuitMessage(0));
-            Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button; R wrapping trial; G Grow/Fit/Fixed paragraph width.");
+            Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button; T translate Add; R wrapping trial; G Grow/Fit/Fixed paragraph width.");
             Console.WriteLine("R replaces tiles with a paragraph (Grow width by default); G cycles Grow/Fit/Fixed width. W changes available width, L the text. The following label tracks measured height.");
             Console.WriteLine("Escape or tray > Close exits. Click the panel to restore keyboard focus.");
             Console.WriteLine("The Add button fits its measured label; L also toggles Add/Add item. No explicit button width.");
@@ -390,7 +396,7 @@ public static class LayoutExperiment
                 Layout = new(ElementDirection.Column, Gap: 4) { Width = ElementSize.Grow }
             }))
             {
-                Label(ui, "keys", "W width · L labels · O order · P spacing · B border · R wrap · G sizing · Esc close", DetailStyle, Foreground, growWidth: true);
+                Label(ui, "keys", "W width · L labels · O order · P spacing · B border · T move Add · R wrap · G sizing · Esc close", DetailStyle, Foreground, growWidth: true);
                 Label(ui, "state", $"Clicks: {activationCount} · Labels: {(longLabels ? "long" : "short")} · Order: {(reverseOrder ? "reversed" : "original")} · Spacing: {(spacious ? "roomy" : "compact")}",
                     DetailStyle, Muted, growWidth: true);
             }

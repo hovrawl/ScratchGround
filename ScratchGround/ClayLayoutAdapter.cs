@@ -147,12 +147,16 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 Clay.EndLayout();
                 ThrowNativeError();
                 List<DrawCommand> commands = [];
+                List<DrawCommandSource> commandSources = [];
                 List<ArrangedElement> elements = [];
                 foreach (Prepared root in prepared)
                 {
-                    Resolve(root, commands, elements);
+                    Resolve(root, commands, commandSources, elements);
                 }
-                return new(new(0, 0, width, height), commands.AsReadOnly(), elements.AsReadOnly());
+                return new ElementFrame(new(0, 0, width, height), commands.AsReadOnly(), elements.AsReadOnly())
+                {
+                    CommandSources = commandSources.AsReadOnly()
+                };
             }
             finally
             {
@@ -334,7 +338,8 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         }
     }
 
-    private static void Resolve(Prepared node, List<DrawCommand> commands, List<ArrangedElement> elements)
+    private static void Resolve(Prepared node, List<DrawCommand> commands,
+        List<DrawCommandSource> commandSources, List<ArrangedElement> elements)
     {
         Clay_ElementData data = Clay.GetElementData(node.Id);
         if (!data.found)
@@ -346,24 +351,30 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         elements.Add(new(node.Path, node.LocalId, bounds, node.Options));
         if (node.Options.Background is { } background)
         {
-            commands.Add(new RoundedRectangleCommand(bounds, background.Radius, background.Color));
+            AddCommand(new RoundedRectangleCommand(bounds, background.Radius, background.Color));
         }
         if (node.Options.Text is { } label)
         {
             float padding = node.Options.Layout.Padding;
-            commands.Add(new TextBoxCommand(label.Content, label.Style,
+            AddCommand(new TextBoxCommand(label.Content, label.Style,
                 new(bounds.X + padding, bounds.Y + padding,
                     Math.Max(0, bounds.Width - 2 * padding), Math.Max(0, bounds.Height - 2 * padding)),
                 label.Wrap, label.Color));
         }
         foreach (Prepared child in node.Children)
         {
-            Resolve(child, commands, elements);
+            Resolve(child, commands, commandSources, elements);
         }
         // An inset decoration overlays this element's content/children without changing layout.
         if (node.Options.Border is { Width: > 0 } border)
         {
-            commands.Add(new RoundedBorderCommand(bounds, border.Radius, border.Width, border.Color));
+            AddCommand(new RoundedBorderCommand(bounds, border.Radius, border.Width, border.Color));
+        }
+
+        void AddCommand(DrawCommand command)
+        {
+            commands.Add(command);
+            commandSources.Add(new(node.Path));
         }
     }
 

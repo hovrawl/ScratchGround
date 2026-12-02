@@ -17,7 +17,7 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 3. Composition presentation and first drawing | Spike complete | DirectComposition spike done (slices 3a-3g, findings below). A proper Direct2D drawing path with a robust lifecycle (device loss, resize, disposal) is still to build. |
 | 4. First interactive element | Complete | A clickable button in the dock: hover, press, capture, activation, partial redraw, and budding-dot animation (user-verified) |
 | 5. Text and a minimal drawing vocabulary | In progress | Text editing and carets accepted; renderer-neutral rounded-rectangle/text-box tile pilot implemented, awaiting visual comparison. |
-| 6. Layout experiment | Layout/interaction/border/Fit sizing, wrapping, and two-target interaction accepted | Own scoped API -> Clay geometry -> managed frames/commands; naturally sized button, measured wrapped paragraph, and bespoke Add/Reset compositions. |
+| 6. Layout experiment | Layout/interaction/border/Fit sizing, wrapping, and two-target interaction accepted; static presentation implemented, desktop check pending | Own scoped API -> Clay geometry -> managed resting frames and a derived Add presentation; drawing and hit-testing share the translated frame. |
 | 7. Animation and frame scheduling | Planned | Layout-independent presentation animation |
 | 8. Compositor-driven animation and alternatives | Planned | Compositor-run animation vs CPU-driven, Windows.UI.Composition and backdrop blur evaluations |
 | 9. Integration and findings | Planned | End-to-end demo and documented conclusions |
@@ -29,7 +29,7 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 - Validation: `dotnet sln ScratchGround.slnx list` shows both projects; `dotnet build ScratchGround.slnx` succeeded with 0 warnings and 0 errors; `dotnet test ScratchGround.slnx` passed all 857 tests (0 failed, 0 skipped).
 - The user tested the Add/Reset desktop interaction and reports it works well. Individual checklist results and other DPI configurations were not itemized; the agent did not launch the GUI.
 - Checkpoint commit: `170709f` — `Add solution and two-target layout interaction`. The application structure and interaction implementation are in this commit; no package versions changed.
-- Next small step proposal: test a static per-element translation while leaving Clay's resting geometry unchanged, and make drawing and hit-testing agree on that translated presentation. Defer animation and frame scheduling until this basic split is proven.
+- Current checkpoint: static Add translation is implemented; run the documented `T` desktop check before treating the presentation split as visually accepted. Defer animation and frame scheduling until that basic split is proven.
 
 Treat each stage as several small changes if needed. Stages 6–8 can be reordered after discussing what the earlier experiments reveal. Each stage should end with a runnable example, a short review, and an optional user-authorized commit.
 
@@ -294,6 +294,16 @@ Suggested starting prompt:
 > Read AGENTS.md, README.md, PLAN.md, and scratch.md, then inspect the current source and Git status. We are learning to build a Windows .NET GUI from scratch together. Start with the next incomplete checkpoint, propose the smallest useful slice and its acceptance checks, and explain it before implementation. Do not implement later stages or commit without asking.
 
 At each handoff, append/update a short checkpoint entry below. Only mark a stage complete after recording its acceptance results; distinguish build success from manual verification.
+
+### Handoff record: stage 6 slice 10, static Add presentation translation (implemented; desktop verification pending)
+
+- `Drawing.cs` defines stable `DrawCommandSource` provenance; `ClayLayoutAdapter.cs` records the owner path for each emitted fill, text, and border command. `ElementFrame` carries this aligned metadata without changing existing command constructors.
+- `ElementPresentation.TranslateSubtree` returns a new frame that translates a selected path and slash-delimited descendants while preserving the original resting frame, command paint order, stable identities, and viewport clip. It rejects missing paths, non-finite offsets/bounds, and frames without aligned command provenance. Existing `ElementFrame` hit-testing therefore uses the presented bounds when given the derived frame.
+- `LayoutExperiment.cs` toggles a 48-DIP downward translation of Add with `T`. Rendering and pointer routing use the same presented frame; fit/layout validation stays on the unmodified Clay commands. The shared geometry-change path cancels an unfinished press and refreshes pointer state. This is static presentation only: it reserves no layout space and adds no animation or frame scheduler.
+- `ElementPresentationTests.cs` covers fill/text/border movement, immutable resting geometry and siblings, parent/subtree selection, slash-boundary matching, fractional/signed offsets, finite-value rejection, viewport clipping and paint-order hit-testing, pixel conversion at 96/120/144/192 DPI, and pointer capture/cancellation across presentation frames.
+- Validation: `dotnet build ScratchGround.slnx` passed with 0 warnings and 0 errors; focused presentation tests passed 12/12; `dotnet test ScratchGround.slnx` passed all 869 tests. The GUI was not launched by the agent.
+- Manual check awaiting the user: run `dotnet run --project ScratchGround -- layout`; press `T` and verify Add's fill, label, border, and hit target move down together, the old location no longer activates Add, independent Add/Reset behavior remains intact, cross-button release does not activate either button, and pressing `T` during a press cancels it. Repeat at another DPI if available.
+- Next: obtain the desktop check before agreeing on animation or scheduling. Translation does not reserve layout space or alter paint order/z-order; only the existing viewport clip applies. This checkpoint does not complete stage 6.
 
 ### Handoff record: stage 6 slice 9, independent Add/Reset interaction (user-accepted; committed)
 
