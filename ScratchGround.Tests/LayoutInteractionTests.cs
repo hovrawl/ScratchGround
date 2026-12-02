@@ -121,8 +121,10 @@ public class LayoutInteractionTests
             Assert.Equal(normalPaint.Radius, paint.Radius);
             colors.Add(paint.Color);
             Assert.Equal(normal.Commands.Select(CommandBounds), frame.Commands.Select(CommandBounds));
-            Assert.Equal(normal.Commands.Where(command => command != normalPaint),
-                frame.Commands.Where(command => command != paint));
+            Assert.Equal(normal.Commands.Where(command => command != normalPaint && command is not RoundedBorderCommand),
+                frame.Commands.Where(command => command != paint && command is not RoundedBorderCommand));
+            var border = Assert.Single(frame.Commands.OfType<RoundedBorderCommand>());
+            Assert.Equal(visual == ButtonVisual.Pressed ? 3 : 2, border.Width);
             Assert.Same(Target(frame), HitCenter(frame, AddLabel(frame)));
         }
 
@@ -139,7 +141,7 @@ public class LayoutInteractionTests
 
         Assert.NotEmpty(interactive.Commands);
         Assert.All(interactive.Commands, command =>
-            Assert.True(command is RoundedRectangleCommand or TextBoxCommand));
+            Assert.True(command is RoundedRectangleCommand or RoundedBorderCommand or TextBoxCommand));
         Assert.Equal(interactive.Commands.ToArray(), paintOnly.Commands.ToArray());
         Assert.DoesNotContain(paintOnly.Elements, element => element.Options.Interaction is not null);
         Assert.Null(HitCenter(paintOnly, AddLabel(paintOnly)));
@@ -312,6 +314,7 @@ public class LayoutInteractionTests
     private static DrawRect CommandBounds(DrawCommand command) => command switch
     {
         RoundedRectangleCommand rectangle => rectangle.Bounds,
+        RoundedBorderCommand border => border.Bounds,
         TextBoxCommand text => text.Bounds,
         _ => throw new InvalidOperationException("Unexpected layout drawing command.")
     };

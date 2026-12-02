@@ -22,6 +22,13 @@ internal sealed class D2DDrawingRenderer(GraphicsDevices devices, TextService te
                         rounded.Radius, NativeColor(rounded.Color));
                     break;
 
+                case RoundedBorderCommand border:
+                    if (BorderGeometry.Create(border.Bounds, border.Radius, border.Width) is { } geometry)
+                    {
+                        devices.FillRoundedBorder(geometry, NativeColor(border.Color));
+                    }
+                    break;
+
                 case TextBoxCommand label:
                     // The existing text service owns measuring, layouts, ellipsis/wrapping, clipping,
                     // Unicode shaping, and pixel alignment; a command does not implement a second text path.

@@ -47,6 +47,7 @@ public static class LayoutExperiment
         bool longLabels = false;
         bool reverseOrder = false;
         bool spacious = true;
+        bool outlineButton = false;
 
         // Layout is performed before creating/redrawing a surface, never inside its draw callback.
         void RebuildCommands()
@@ -57,13 +58,14 @@ public static class LayoutExperiment
             // Two rows need a smaller spacing preset on short/high-DPI work areas.
             bool useSpacious = spacious && height >= 420;
             frame = adapter.Arrange(
-                BuildDescription(longLabels, reverseOrder, useSpacious, button.Visual, activationCount), width, height);
+                BuildDescription(longLabels, reverseOrder, useSpacious, button.Visual, activationCount, outlineButton), width, height);
             commands = frame.Commands;
             foreach (DrawCommand command in commands)
             {
                 DrawRect bounds = command switch
                 {
                     RoundedRectangleCommand rectangle => rectangle.Bounds,
+                    RoundedBorderCommand border => border.Bounds,
                     TextBoxCommand label => label.Bounds,
                     _ => throw new NotSupportedException("Unknown layout experiment drawing command.")
                 };
@@ -206,6 +208,9 @@ public static class LayoutExperiment
                 case VIRTUAL_KEY.VK_P:
                     spacious = !spacious;
                     break;
+                case VIRTUAL_KEY.VK_B:
+                    outlineButton = !outlineButton;
+                    break;
                 default:
                     return;
             }
@@ -220,9 +225,9 @@ public static class LayoutExperiment
         {
             RecreatePanel();
             using var tray = new TrayIcon("ScratchGround layout experiment", () => PInvoke.PostQuitMessage(0));
-            Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps.");
+            Console.WriteLine("Layout experiment: W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button.");
             Console.WriteLine("Escape or tray > Close exits. Click the panel to restore keyboard focus.");
-            Console.WriteLine("The composed Add button changes on hover/press and increments the footer counter on release.");
+            Console.WriteLine("The composed Add button changes fill/border on hover/press and increments the footer counter on release.");
             Console.WriteLine("Drag off before release to cancel; drag back onto it to activate. No editing, animation, or continuous redraw.");
             Console.WriteLine("Short work areas use compact spacing automatically; this trial requires at least 240 × 300 DIPs plus shadow margins.");
             return FloatingWindows.RunLoop(static () => false, static () => { });
@@ -238,7 +243,7 @@ public static class LayoutExperiment
     /// <summary>Pure authoring pass: tile names/colors do not depend on labels; moving between rows changes parent-local identity.</summary>
     public static IReadOnlyList<ElementDescription> BuildDescription(
         bool longLabels = false, bool reverseOrder = false, bool spacious = true,
-        ButtonVisual buttonVisual = ButtonVisual.Normal, int activationCount = 0)
+        ButtonVisual buttonVisual = ButtonVisual.Normal, int activationCount = 0, bool outlineButton = false)
     {
         // Clay's padding and gaps are integral DIPs; keep both variants whole-valued.
         float padding = spacious ? 24 : 12;
@@ -265,7 +270,7 @@ public static class LayoutExperiment
                 {
                     Layout = new() { Width = ElementSize.Grow }
                 })) { }
-                AddButton(ui, buttonVisual);
+                AddButton(ui, buttonVisual, outlineButton);
             }
 
             Label(ui, "summary", "Nested rows + columns · measured text · grow sizing", DetailStyle, Muted, growWidth: true);
@@ -321,7 +326,7 @@ public static class LayoutExperiment
                 Layout = new(ElementDirection.Column, Gap: 4) { Width = ElementSize.Grow }
             }))
             {
-                Label(ui, "keys", "W width · L labels · O order · P spacing · Esc close", DetailStyle, Foreground, growWidth: true);
+                Label(ui, "keys", "W width · L labels · O order · P spacing · B border · Esc close", DetailStyle, Foreground, growWidth: true);
                 Label(ui, "state", $"Clicks: {activationCount} · Labels: {(longLabels ? "long" : "short")} · Order: {(reverseOrder ? "reversed" : "original")} · Spacing: {(spacious ? "roomy" : "compact")}",
                     DetailStyle, Muted, growWidth: true);
             }
@@ -331,7 +336,7 @@ public static class LayoutExperiment
     }
 
     // A bespoke application composition, not a widget class or a Clay-specific element.
-    private static void AddButton(UiBuilder ui, ButtonVisual visual)
+    private static void AddButton(UiBuilder ui, ButtonVisual visual, bool outline)
     {
         DrawColor color = visual switch
         {
@@ -342,7 +347,9 @@ public static class LayoutExperiment
         using (ui.OpenElement("add", new()
         {
             Layout = new(ElementDirection.Column, 8) { Width = ElementSize.Fixed(80) },
-            Background = new(color, 8),
+            Background = outline ? null : new(color, 8),
+            Border = new(new(0.80f, 0.90f, 1, 0.85f),
+                Width: visual == ButtonVisual.Pressed ? 3 : visual == ButtonVisual.Hover ? 2 : 1, Radius: 8),
             Interaction = new("increment", Radius: 8)
         }))
         {

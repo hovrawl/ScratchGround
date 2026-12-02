@@ -14,6 +14,9 @@ public abstract record DrawCommand;
 
 public sealed record RoundedRectangleCommand(DrawRect Bounds, float Radius, DrawColor Color) : DrawCommand;
 
+/// <summary>A uniform border entirely inside Bounds; Radius is the outer corner radius, all in DIPs.</summary>
+public sealed record RoundedBorderCommand(DrawRect Bounds, float Radius, float Width, DrawColor Color) : DrawCommand;
+
 /// <summary>Text clipped to Bounds: wrap over lines, or use one line with end ellipsis.</summary>
 public sealed record TextBoxCommand(string Text, TextStyle Style, DrawRect Bounds, bool Wrap, DrawColor Color) : DrawCommand;
 

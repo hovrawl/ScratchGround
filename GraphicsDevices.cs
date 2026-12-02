@@ -257,6 +257,56 @@ internal sealed unsafe class GraphicsDevices : IDisposable
         }
     }
 
+    /// <summary>Fills an inside border without painting its center. Call only from a draw callback.</summary>
+    public void FillRoundedBorder(BorderGeometry geometry, D2D1_COLOR_F color)
+    {
+        ID2D1Factory? factory = null;
+        ID2D1RoundedRectangleGeometry? outer = null;
+        ID2D1RoundedRectangleGeometry? inner = null;
+        ID2D1GeometryGroup? ring = null;
+        ID2D1SolidColorBrush? brush = null;
+        try
+        {
+            Context.GetFactory(out factory);
+            D2D1_ROUNDED_RECT outerRectangle = RoundedRectangle(geometry.OuterBounds, geometry.OuterRadius);
+            factory.CreateRoundedRectangleGeometry(&outerRectangle, out outer);
+            Context.CreateSolidColorBrush(&color, null, out brush);
+
+            if (geometry.InnerBounds is { } innerBounds)
+            {
+                D2D1_ROUNDED_RECT innerRectangle = RoundedRectangle(innerBounds, geometry.InnerRadius);
+                factory.CreateRoundedRectangleGeometry(&innerRectangle, out inner);
+                // A single alternate-fill geometry leaves the center untouched, including for translucent colors.
+                factory.CreateGeometryGroup(D2D1_FILL_MODE.D2D1_FILL_MODE_ALTERNATE,
+                    [outer, inner], 2, out ring);
+                Context.FillGeometry(ring, brush, null);
+            }
+            else
+            {
+                Context.FillGeometry(outer, brush, null);
+            }
+        }
+        finally
+        {
+            ReleaseCom(brush);
+            ReleaseCom(ring);
+            ReleaseCom(inner);
+            ReleaseCom(outer);
+            // GetFactory adds a reference, but its RCW can be shared: release only this acquisition.
+            if (factory is not null)
+            {
+                Marshal.ReleaseComObject(factory);
+            }
+        }
+    }
+
+    private static D2D1_ROUNDED_RECT RoundedRectangle(DrawRect bounds, float radius) => new()
+    {
+        rect = new D2D_RECT_F { left = bounds.X, top = bounds.Y, right = bounds.Right, bottom = bounds.Bottom },
+        radiusX = radius,
+        radiusY = radius
+    };
+
     /// <summary>
     /// Draws a shadow into a surface by stretching a pre-blurred tile with nine regions. The surface is
     /// the shape plus the style's margin on every side, so it must be at least twice the border in each

@@ -70,6 +70,8 @@ DWRITE_TRIMMING
 DWRITE_TRIMMING_GRANULARITY
 DWRITE_WORD_WRAPPING
 ID2D1DeviceContext
+ID2D1GeometryGroup
+ID2D1RoundedRectangleGeometry
 IDWriteFactory
 IDWriteInlineObject
 IDWriteTextFormat

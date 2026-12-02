@@ -21,6 +21,9 @@ public sealed record ElementLayout(ElementDirection Direction = ElementDirection
 
 public sealed record ElementBackground(DrawColor Color, float Radius = 0);
 
+/// <summary>Paint-only uniform inside border; does not reserve layout space or alter hit-testing.</summary>
+public sealed record ElementBorder(DrawColor Color, float Width = 1, float Radius = 0);
+
 public sealed record ElementText(string Content, TextStyle Style, DrawColor Color, bool Wrap = false);
 
 /// <summary>Opt in to pointer targeting; application code owns the action and its state.</summary>
@@ -31,6 +34,7 @@ public sealed record ElementOptions
 {
     public ElementLayout Layout { get; init; } = new();
     public ElementBackground? Background { get; init; }
+    public ElementBorder? Border { get; init; }
     public ElementText? Text { get; init; }
     public ElementInteraction? Interaction { get; init; }
 }

@@ -93,7 +93,12 @@ public class ClayLayoutTests
         var commands = adapter.Layout(LayoutExperiment.BuildDescription(true, true, false), 240, 300);
         foreach (var command in commands)
         {
-            DrawRect bounds = command is TextBoxCommand label ? label.Bounds : Rect(command);
+            DrawRect bounds = command switch
+            {
+                TextBoxCommand label => label.Bounds,
+                RoundedBorderCommand border => border.Bounds,
+                _ => Rect(command)
+            };
             Assert.InRange(bounds.Right, 0, 240.01f);
             Assert.InRange(bounds.Bottom, 0, 300.01f);
         }
@@ -187,12 +192,13 @@ public class ClayLayoutTests
         foreach (int width in new[] { 680, 1000 })
         {
             var commands = adapter.Layout(LayoutExperiment.BuildDescription(longer, reverse, spacious), width, 420);
-            Assert.Equal(25, commands.Count);
+            Assert.Equal(26, commands.Count);
             foreach (DrawCommand command in commands)
             {
                 DrawRect bounds = command switch
                 {
                     RoundedRectangleCommand rect => rect.Bounds,
+                    RoundedBorderCommand border => border.Bounds,
                     TextBoxCommand text => text.Bounds,
                     _ => throw new InvalidOperationException()
                 };

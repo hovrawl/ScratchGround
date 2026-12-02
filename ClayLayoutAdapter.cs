@@ -164,6 +164,11 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
 
             ElementOptions options = node.Options;
             ElementLayout layout = options.Layout;
+            if (options.Border is { } border)
+            {
+                NonNegative(border.Width, "border width");
+                NonNegative(border.Radius, "border radius");
+            }
             if (options.Interaction is { } interaction)
             {
                 if (node.Id is null || string.IsNullOrWhiteSpace(interaction.Action))
@@ -243,6 +248,11 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         foreach (Prepared child in node.Children)
         {
             Resolve(child, commands, elements);
+        }
+        // An inset decoration overlays this element's content/children without changing layout.
+        if (node.Options.Border is { Width: > 0 } border)
+        {
+            commands.Add(new RoundedBorderCommand(bounds, border.Radius, border.Width, border.Color));
         }
     }
 
