@@ -89,13 +89,13 @@ public static class LayoutExperiment
                     longLabels: longLabels,
                     reverseOrder: reverseOrder,
                     spacious: useSpacious,
-                    buttonVisual: addButton.Visual,
+                    buttonVisual: keyboardState is null ? addButton.Visual : keyboardState.VisualFor(addPath!),
                     activationCount: activationCount,
                     outlineButton: outlineButton,
                     wrappedWidth: wrapping && wrappingWidth == ElementSizeMode.Fixed ? Math.Min(wide ? 320 : 180, width - 2 * (useSpacious ? 24 : 12)) : null,
                     growWrapped: wrapping && wrappingWidth == ElementSizeMode.Grow,
                     fitWrapped: wrapping && wrappingWidth == ElementSizeMode.Fit,
-                    resetButtonVisual: resetButton.Visual), width, height);
+                    resetButtonVisual: keyboardState is null ? resetButton.Visual : keyboardState.VisualFor(resetPath!)), width, height);
             if (pointerState is null)
             {
                 string addTargetPath = InteractivePath(arranged, "add");
@@ -179,20 +179,27 @@ public static class LayoutExperiment
             {
                 activationCount = 0;
             }
-            if (pointerChanged || result.Changed || result.ActivatedPath is not null)
+
+            LayoutPointerResult hover = UpdatePointerHover();
+            if (pointerChanged || hover.Changed || result.Changed || result.ActivatedPath is not null)
             {
                 Redraw();
             }
         }
 
-        bool RefreshPointer()
+        LayoutPointerResult UpdatePointerHover()
         {
             if (!PInvoke.GetCursorPos(out var point))
             {
                 throw Native.LastError("Getting the pointer after layout failed.");
             }
-            LayoutPointerResult result = pointerState!.PointerMoved(
+            return pointerState!.PointerMoved(
                 frame!, point.X - placement.Visual.X, point.Y - placement.Visual.Y, dpi);
+        }
+
+        bool RefreshPointer()
+        {
+            LayoutPointerResult result = UpdatePointerHover();
             Apply(result);
             return result.Changed;
         }

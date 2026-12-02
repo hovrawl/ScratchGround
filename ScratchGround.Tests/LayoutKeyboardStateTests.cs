@@ -172,6 +172,71 @@ public class LayoutKeyboardStateTests
     }
 
     [Fact]
+    public void HeldSpaceVisualSurvivesPointerHoverAndReturnsToActualHoverAfterRelease()
+    {
+        using var fixture = new Fixture();
+        ArrangedElement reset = Target(fixture.Frame, "reset");
+        int resetX = (int)(reset.Bounds.X + reset.Bounds.Width / 2);
+        int resetY = (int)(reset.Bounds.Y + reset.Bounds.Height / 2);
+        fixture.DispatchKeyDown(LayoutKey.Tab);
+        fixture.DispatchKeyDown(LayoutKey.Space);
+
+        fixture.Pointer.PointerMoved(fixture.Frame, resetX, resetY, Dpi);
+
+        Assert.Equal(ButtonVisual.Pressed, fixture.Keyboard.VisualFor(AddPath));
+        Assert.Equal(ButtonVisual.Hover, fixture.Keyboard.VisualFor(ResetPath));
+
+        fixture.Pointer.PointerLeft();
+
+        Assert.Equal(ButtonVisual.Pressed, fixture.Keyboard.VisualFor(AddPath));
+        Assert.Equal(ButtonVisual.Normal, fixture.Keyboard.VisualFor(ResetPath));
+
+        LayoutKeyboardResult release = fixture.Keyboard.KeyUp(LayoutKey.Space);
+        fixture.Pointer.PointerMoved(fixture.Frame, 0, 0, Dpi);
+
+        Assert.Equal(AddPath, release.ActivatedPath);
+        Assert.Equal(ButtonVisual.Normal, fixture.Keyboard.VisualFor(AddPath));
+        Assert.Null(fixture.Keyboard.KeyUp(LayoutKey.Space).ActivatedPath);
+    }
+
+    [Fact]
+    public void CancellingKeyboardPressRestoresRealPointerHover()
+    {
+        using var fixture = new Fixture();
+        ArrangedElement reset = Target(fixture.Frame, "reset");
+        int resetX = (int)(reset.Bounds.X + reset.Bounds.Width / 2);
+        int resetY = (int)(reset.Bounds.Y + reset.Bounds.Height / 2);
+        fixture.DispatchKeyDown(LayoutKey.Tab);
+        fixture.DispatchKeyDown(LayoutKey.Space);
+        fixture.Pointer.PointerMoved(fixture.Frame, resetX, resetY, Dpi);
+
+        Assert.Equal(ButtonVisual.Pressed, fixture.Keyboard.VisualFor(AddPath));
+        Assert.True(fixture.Keyboard.CancelPress());
+        fixture.Pointer.PointerMoved(fixture.Frame, resetX, resetY, Dpi);
+
+        Assert.Equal(ButtonVisual.Normal, fixture.Keyboard.VisualFor(AddPath));
+        Assert.Equal(ButtonVisual.Hover, fixture.Keyboard.VisualFor(ResetPath));
+        Assert.Null(fixture.Keyboard.KeyUp(LayoutKey.Space).ActivatedPath);
+    }
+
+    [Fact]
+    public void EffectiveKeyboardVisualDoesNotOverridePointerOwnedDragAway()
+    {
+        using var fixture = new Fixture();
+        ArrangedElement add = Target(fixture.Frame, "add");
+        int addX = (int)(add.Bounds.X + add.Bounds.Width / 2);
+        int addY = (int)(add.Bounds.Y + add.Bounds.Height / 2);
+
+        Assert.True(fixture.Pointer.ButtonDown(fixture.Frame, addX, addY, Dpi).CaptureWanted);
+        fixture.Pointer.PointerMoved(fixture.Frame, 0, 0, Dpi);
+
+        Assert.Equal(ButtonVisual.Normal, fixture.Keyboard.VisualFor(AddPath));
+        Assert.True(fixture.AddButton.IsPressed);
+        Assert.Null(fixture.Pointer.ButtonUp(fixture.Frame, 0, 0, Dpi).ActivatedPath);
+        Assert.False(fixture.AddButton.IsPressed);
+    }
+
+    [Fact]
     public void EnterActivatesOnFirstDownAndItsAutoRepeatDoesNotActivateAgain()
     {
         using var fixture = new Fixture();

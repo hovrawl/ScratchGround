@@ -57,6 +57,18 @@ public sealed class LayoutKeyboardState
 
     public string? PressedPath => pressedPath;
 
+    /// <summary>Returns the keyboard-owned pressed visual ahead of the button's pointer hover visual.</summary>
+    public ButtonVisual VisualFor(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (!buttons.TryGetValue(path, out ButtonModel? button))
+        {
+            throw new ArgumentException($"'{path}' is not a keyboard focus target.", nameof(path));
+        }
+
+        return pressedPath == path ? ButtonVisual.Pressed : button.Visual;
+    }
+
     /// <summary>Handles Tab traversal and unmodified Space/Enter activation.</summary>
     public LayoutKeyboardResult KeyDown(LayoutKey key, bool isRepeat, bool shift, bool control, bool alt)
     {
@@ -151,9 +163,11 @@ public sealed class LayoutKeyboardState
             return false;
         }
 
+        ButtonVisual before = VisualFor(path);
         pressedPath = null;
         pressedKey = null;
-        return buttons[path].CaptureLost().Changed;
+        bool modelChanged = buttons[path].CaptureLost().Changed;
+        return modelChanged || before != VisualFor(path);
     }
 
     /// <summary>Clears focus and any pending press when the input window is removed or loses focus.</summary>
