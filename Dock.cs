@@ -27,7 +27,7 @@ namespace ScratchGround;
 /// nothing. (When it was drawn into the dock's surface with the text, the text measurably sat 1 pixel lower
 /// whenever the caret showed.) Fields support typing, deletion, grapheme-aware Left/Right, word-wise
 /// Ctrl+Left/Right, displayed-row Up/Down, paragraph Home/End, Shift selection, and the clipboard.
-/// IME and undo/redo are not implemented.
+/// Each field has bounded undo/redo (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z). IME is not implemented.
 ///
 /// The header also has a button (<see cref="ButtonModel"/>: hover, press, capture, activation). Its label
 /// is measured with DirectWrite and the button is sized from it. Each activation adds a dot that buds out of
@@ -156,8 +156,8 @@ internal static class Dock
         Console.WriteLine("Click a text field to focus it (drag to select, double-click a word, triple-click a paragraph, Ctrl+A selects all);");
         Console.WriteLine("the mouse wheel scrolls the multi-line area. Escape leaves a focused field first.");
         Console.WriteLine("Fields: type, Backspace/Delete, arrows, Ctrl+Left/Right (word), Shift+arrows (select), Ctrl+Shift+Left/Right (select words).");
-                Console.WriteLine("Home/End (paragraph), Ctrl+Home/End (document), Ctrl+A/C/X/V. The focused caret blinks at the system rate.");
-        Console.WriteLine("Enter adds a line in the text area. Edits last until exit; no undo/redo or IME yet.");
+        Console.WriteLine("Home/End (paragraph), Ctrl+Home/End (document), Ctrl+A/C/X/V; Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo.");
+        Console.WriteLine("Enter adds a line in the text area. History keeps 100 edits per field (one edit per step); no IME yet.");
         Console.WriteLine("Click the button in the header to add an item; press on it and drag off before releasing to cancel.");
         Console.WriteLine("Clicks on the dock are captured; clicks on its shadow pass through. Right-click the tray icon and choose Close.");
 

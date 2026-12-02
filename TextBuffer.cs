@@ -6,8 +6,15 @@ namespace ScratchGround;
 /// <summary>Pure text editing with UTF-16 selection indices and grapheme-safe edits and navigation.</summary>
 public sealed class TextBuffer
 {
+    public const int HistoryCapacity = 100;
+
     private readonly bool multiLine;
     private int[] boundaries;
+    private readonly List<Edit> history = [];
+    private int historyPosition;
+
+    private readonly record struct Snapshot(string Text, int Anchor, int Caret);
+    private readonly record struct Edit(Snapshot Before, Snapshot After);
 
     public TextBuffer(string text, bool multiLine)
     {
@@ -19,6 +26,42 @@ public sealed class TextBuffer
     public string Text { get; private set; }
 
     public TextSelectionModel Selection { get; } = new();
+
+    public bool CanUndo => historyPosition > 0;
+
+    public bool CanRedo => historyPosition < history.Count;
+
+    public bool Undo()
+    {
+        if (!CanUndo)
+        {
+            return false;
+        }
+
+        Restore(history[--historyPosition].Before);
+        return true;
+    }
+
+    public bool Redo()
+    {
+        if (!CanRedo)
+        {
+            return false;
+        }
+
+        Restore(history[historyPosition++].After);
+        return true;
+    }
+
+    private Snapshot Capture() => new(Text, Selection.Anchor, Selection.Caret);
+
+    private void Restore(Snapshot snapshot)
+    {
+        Text = snapshot.Text;
+        boundaries = GetBoundaries(Text);
+        Selection.Place(snapshot.Anchor, Text.Length);
+        Selection.ExtendTo(snapshot.Caret, Text.Length);
+    }
 
     /// <summary>Includes whole graphemes even if a pointer supplied indices inside a cluster.</summary>
     public string SelectedText => Selection.HasSelection
@@ -163,12 +206,27 @@ public sealed class TextBuffer
 
     private bool Replace(int start, int length, string value)
     {
+        Snapshot before = Capture();
         string result = Text.Remove(start, length).Insert(start, value);
         bool changed = result != Text;
         Text = result;
         boundaries = GetBoundaries(Text);
         // Inserting a base before a mark, or a joiner between emoji, can merge with the following cluster.
         Selection.Place(Boundary(start + value.Length, true), Text.Length);
+
+        if (changed)
+        {
+            // History stores the original post-edit selection too: a later caret move must not
+            // change what Redo restores. Selection-only changes do not discard the redo branch.
+            history.RemoveRange(historyPosition, history.Count - historyPosition);
+            history.Add(new Edit(before, Capture()));
+            if (history.Count > HistoryCapacity)
+            {
+                history.RemoveAt(0);
+            }
+            historyPosition = history.Count;
+        }
+
         return changed;
     }
 

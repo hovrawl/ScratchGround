@@ -272,12 +272,25 @@ Suggested starting prompt:
 
 At each handoff, append/update a short checkpoint entry below. Only mark a stage complete after recording its acceptance results; distinguish build success from manual verification.
 
+### Handoff record: stage 5 slice 5, per-field undo/redo (user-verified)
+
+- Checkpoint commit: the commit containing this record, `Add per-field text undo and redo`. The user requested committing this slice and returning to the next drawing/layout checkpoint.
+
+- Acceptance: the user reported undo/redo works well, explicitly including multi-line text. The checklist below records the original acceptance targets, not a claim of separately reported results for every case.
+
+- User approved the proposed undo/redo slice. Previous accepted editing/native-caret checkpoint: `8113e58` — `Add editable text fields and system caret tracking`.
+- `TextBuffer.cs` owns up to 100 edit records, each holding before/after immutable text plus selection anchor/caret. Undo/Redo restore the recorded state, not a caret position changed later; reversed selection direction is preserved. Insertion, Backspace/Delete, cut, paste, and selection replacement are undoable. Each text-changing operation is one step, with no grouping of adjacent typing yet. A new edit after undo truncates redo. Navigation, selection-only changes, empty/filtered insertion, boundary deletions, and identical-text replacement do not create history or invalidate redo (identical replacement still collapses selection as before).
+- `TextField.cs` routes Ctrl+Z to Undo, Ctrl+Y and Ctrl+Shift+Z to Redo, then uses the existing layout-refresh, ensure-visible, redraw, caret-blink reset, and hidden-native-caret update path. Empty history is a no-op. Histories belong to separate buffers and survive field switching and dock dismiss/summon. `Dock.cs` describes the shortcuts at startup; README is aligned.
+- Pure coverage in `ScratchGround.Tests/UndoRedoTests.cs`: 53 focused cases passed, including exact before/after snapshots, forward/reversed/normalized selection, multi-line paste, grapheme merge/deletion, repeated traversal, redo preservation, branch replacement, 100-edit capacity and pruning, per-keystroke granularity, and independent buffers. Final validation: `dotnet build` passed, `dotnet test ScratchGround.Tests` passed all 443 tests, and `git diff --check` passed (line-ending notices only). No GUI launched by the agent.
+- Manual checklist: type several characters and undo/redo one character at a time using both redo shortcuts; select forwards/backwards and replace/cut/paste (undo restores the selection and direction; redo restores the edit); undo a multi-line paste as one step; undo/redo emoji and combining-accent deletion; move the caret before undo and verify the original edit positions return; undo then type something different and confirm redo is unavailable; switch fields and confirm independent histories; dismiss/summon and confirm history persists; verify scrolling, visible caret blink, hidden-native-caret emoji anchoring, and focus/Escape remain correct. User acceptance and commit authorization are recorded above.
+- Limits: count-bounded history, not byte-bounded; whole immutable strings are retained (neighboring records share references), suitable for the demo's small buffers, not a large-document editor. No typing coalescing, saved history, view/scroll snapshots, wrapped-row caret-affinity snapshots, IME, or rich text. Next: return to the stage 5 drawing vocabulary with a small renderer-neutral command pilot before evaluating a layout package. Leave typing coalescing for later.
+
 ### Checkpoint acceptance: editable text and native caret
 
 - The user accepted the keyboard behavior, visible caret, and I-beam cursor, then reported the hidden-native-caret emoji-picker experiment works fine and requested a commit. This supersedes the pending acceptance status in the historical slice records below; no claim of exhaustive testing across every monitor/DPI configuration.
 - Checkpoint scope: `TextBuffer.cs` owns edits and word/grapheme movement; `TextNavigation.cs` and `TextService.cs` own row geometry and native text queries; `TextField.cs` owns editable-field interaction, selection presentation, and scrolling; `Utf16Input.cs` assembles character messages; `ClipboardText.cs` owns clipboard interop; `Dock.cs`, `FloatingWindows.cs`, `FloatingPanel.cs`, and `NativeMethods.txt` connect keyboard/mouse/focus and visible/hidden carets. Focused tests cover the pure logic. README reflects this accepted baseline.
 - Checkpoint validation: `dotnet build`, all 390 tests, and `git diff --check` passed again before commit (line-ending notices only). Native visual behavior was checked by the user, not by the agent.
-- Commit reference: the commit containing this acceptance record, `Add editable text fields and system caret tracking`.
+- Commit reference: `8113e58` — `Add editable text fields and system caret tracking`.
 - Next proposed small slice: undo/redo in the pure text buffer, preserving before/after text and selection and routing Ctrl+Z/Ctrl+Y. Agree history grouping and bounds before implementing. IME/TSF and renderer-neutral drawing commands remain separate decisions; no new slice implemented in this acceptance step.
 
 ### Handoff record: hidden native caret experiment (user-verified; included in editing checkpoint)

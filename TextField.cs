@@ -24,7 +24,7 @@ internal readonly record struct FieldCaret(int X, int Y, int Height, bool InView
 /// <see cref="TextService"/>, so what is clicked is what is shown. The caret itself is not drawn here: the owner
 /// shows it as a separate visual at <see cref="GetCaret"/>. TextBuffer owns edits and grapheme boundaries;
 /// this class refreshes the layout and keeps the caret visible after an edit. Not implemented:
-/// Page Up/Down, visual bidi navigation, undo/redo, and IME.
+/// Page Up/Down, visual bidi navigation, and IME.
 /// </remarks>
 internal sealed class TextField
 {
@@ -224,6 +224,12 @@ internal sealed class TextField
                     {
                         edited = buffer.Insert(pasted);
                     }
+                    break;
+                case VIRTUAL_KEY.VK_Z:
+                    edited = shift ? buffer.Redo() : buffer.Undo();
+                    break;
+                case VIRTUAL_KEY.VK_Y:
+                    edited = buffer.Redo();
                     break;
                 case VIRTUAL_KEY.VK_LEFT:
                 case VIRTUAL_KEY.VK_RIGHT:
