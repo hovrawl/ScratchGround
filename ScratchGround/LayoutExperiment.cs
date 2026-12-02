@@ -52,6 +52,7 @@ public static class LayoutExperiment
         var buddingItems = new BuddingItems();
         var itemReflow = new ItemReflow();
         var tileSelection = new TileSelection();
+        var tileKeyboardState = new TileKeyboardState();
         long animationClockStart = Stopwatch.GetTimestamp();
         var addButton = new ButtonModel();
         var removeButton = new ButtonModel();
@@ -77,6 +78,18 @@ public static class LayoutExperiment
             ElementFrame arranged =
                 restingFrame ?? throw new InvalidOperationException("The layout has not been arranged.");
             string[] activeTileIds = ActiveTileIds(buddingItems.Count);
+            tileKeyboardState.SetItems(wrapping ? [] : activeTileIds);
+            bool hadTileGroupFocus = keyboardState?.TileGroupFocused == true;
+            keyboardState?.SetTileGroupAvailable(tileKeyboardState.HasItems);
+            if (hadTileGroupFocus && keyboardState?.TileGroupFocused != true)
+            {
+                tileKeyboardState.LeaveGroup();
+            }
+            else if (keyboardState?.TileGroupFocused == true && tileKeyboardState.FocusedId is null)
+            {
+                tileKeyboardState.EnterGroup();
+            }
+
             itemReflow.RetainItems(activeTileIds);
             ElementFrame reflowed = wrapping ? arranged : itemReflow.Present(arranged, activeTileIds);
             ElementFrame itemsPresented = wrapping
@@ -87,9 +100,18 @@ public static class LayoutExperiment
                 : ElementPresentation.TranslateSubtree(itemsPresented, addPath!, 0, addTranslation.Value);
             presented = tileSelection.Present(presented, wrapping ? [] : activeTileIds);
             frame = presented;
-            commands = keyboardState?.FocusIndicator(presented) is { } focusIndicator
-                ? presented.Commands.Append<DrawCommand>(focusIndicator).ToArray()
-                : presented.Commands;
+            var focusIndicators = new List<DrawCommand>();
+            if (keyboardState?.FocusIndicator(presented) is { } buttonFocus)
+            {
+                focusIndicators.Add(buttonFocus);
+            }
+
+            if (tileKeyboardState.FocusIndicator(presented) is { } tileFocus)
+            {
+                focusIndicators.Add(tileFocus);
+            }
+
+            commands = presented.Commands.Concat(focusIndicators).ToArray();
         }
 
         // Layout is performed before creating/redrawing a surface, never inside its draw callback.
@@ -238,6 +260,30 @@ public static class LayoutExperiment
             }
         }
 
+        void ApplyTileKeyboard(TileKeyboardResult result, bool pointerChanged)
+        {
+            if (recreating)
+            {
+                return;
+            }
+
+            bool selectionChanged = false;
+            if (result.ActivatedId is string activatedId)
+            {
+                selectionChanged = tileSelection.Select(activatedId, AnimationTime());
+            }
+
+            LayoutPointerResult hover = UpdatePointerHover();
+            if (pointerChanged || hover.Changed)
+            {
+                Redraw();
+            }
+            else if (result.Changed || selectionChanged)
+            {
+                RedrawPresentation();
+            }
+        }
+
         LayoutPointerResult UpdatePointerHover()
         {
             if (!PInvoke.GetCursorPos(out var point))
@@ -273,6 +319,7 @@ public static class LayoutExperiment
             }
 
             bool focusChanged = keyboardState!.ClearFocus();
+            focusChanged |= tileKeyboardState.ClearFocus();
             bool pointerChanged = pointerState!.Reset().Changed;
             bool presentationChanged = addTranslation.Snap(addTranslation.Target);
             if (focusChanged || pointerChanged || presentationChanged)
@@ -295,6 +342,7 @@ public static class LayoutExperiment
                     bool selectionChanged = tileSelection.PointerDown(frame!, x, y, dpi, AnimationTime(),
                         preserveSelection: buttonPath is not null);
                     bool focusChanged = keyboardState!.SelectFromPointer(buttonPath);
+                    focusChanged |= tileKeyboardState.ClearFocus();
                     LayoutPointerResult result = pointerState!.ButtonDown(frame!, x, y, dpi);
                     Apply(result with { Changed = result.Changed || focusChanged || selectionChanged });
                     return result.CaptureWanted;
@@ -332,6 +380,7 @@ public static class LayoutExperiment
             }
 
             bool focusChanged = keyboardState?.ClearFocus() == true;
+            focusChanged |= tileKeyboardState.ClearFocus();
             bool pointerChanged = pointerState?.Reset().Changed == true;
             if (focusChanged || pointerChanged)
             {
@@ -431,6 +480,7 @@ public static class LayoutExperiment
             itemReflow.Clear();
             recreating = true;
             keyboardState?.ClearFocus();
+            tileKeyboardState.ClearFocus();
             pointerState?.Reset();
             try
             {
@@ -489,6 +539,10 @@ public static class LayoutExperiment
             VIRTUAL_KEY.VK_TAB => LayoutKey.Tab,
             VIRTUAL_KEY.VK_SPACE => LayoutKey.Space,
             VIRTUAL_KEY.VK_RETURN => LayoutKey.Enter,
+            VIRTUAL_KEY.VK_LEFT => LayoutKey.Left,
+            VIRTUAL_KEY.VK_RIGHT => LayoutKey.Right,
+            VIRTUAL_KEY.VK_UP => LayoutKey.Up,
+            VIRTUAL_KEY.VK_DOWN => LayoutKey.Down,
             _ => null
         };
 
@@ -504,8 +558,36 @@ public static class LayoutExperiment
                 if (modifiersAllowed)
                 {
                     bool pointerChanged = pointerState!.CaptureLost().Changed;
-                    LayoutKeyboardResult result = keyboardState!.KeyDown(focusKey, isRepeat, shift, control, alt);
-                    ApplyKeyboard(result, pointerChanged);
+                    if (focusKey == LayoutKey.Tab)
+                    {
+                        bool hadTileGroupFocus = keyboardState!.TileGroupFocused;
+                        LayoutKeyboardResult result = keyboardState.KeyDown(focusKey, isRepeat, shift,
+                            control, alt);
+                        bool focusChanged = hadTileGroupFocus != keyboardState.TileGroupFocused;
+                        if (focusChanged)
+                        {
+                            focusChanged |= keyboardState.TileGroupFocused
+                                ? tileKeyboardState.EnterGroup()
+                                : tileKeyboardState.LeaveGroup();
+                        }
+
+                        ApplyKeyboard(result with { Changed = result.Changed || focusChanged }, pointerChanged);
+                    }
+                    else if (keyboardState!.TileGroupFocused &&
+                             focusKey is LayoutKey.Space or LayoutKey.Enter or LayoutKey.Left or
+                                 LayoutKey.Right or LayoutKey.Up or LayoutKey.Down)
+                    {
+                        TileKeyboardResult result = tileKeyboardState.KeyDown(focusKey, isRepeat, shift,
+                            control, alt, restingFrame!);
+                        ApplyTileKeyboard(result, pointerChanged);
+                    }
+                    else if (focusKey is LayoutKey.Space or LayoutKey.Enter)
+                    {
+                        LayoutKeyboardResult result = keyboardState!.KeyDown(focusKey, isRepeat, shift,
+                            control, alt);
+                        ApplyKeyboard(result, pointerChanged);
+                    }
+
                     return;
                 }
             }
@@ -514,6 +596,7 @@ public static class LayoutExperiment
             if (key == (int)VIRTUAL_KEY.VK_ESCAPE)
             {
                 keyboardState!.ClearFocus();
+                tileKeyboardState.ClearFocus();
                 PInvoke.PostQuitMessage(0);
                 return;
             }
@@ -528,6 +611,7 @@ public static class LayoutExperiment
                 key == (int)VIRTUAL_KEY.VK_R || key == (int)VIRTUAL_KEY.VK_G)
             {
                 keyboardState!.CancelPress();
+                tileKeyboardState.CancelPress();
             }
 
             switch ((VIRTUAL_KEY)key)
@@ -559,6 +643,8 @@ public static class LayoutExperiment
                     return;
                 case VIRTUAL_KEY.VK_R:
                     wrapping = !wrapping;
+                    keyboardState!.ClearFocus();
+                    tileKeyboardState.ClearFocus();
                     break;
                 case VIRTUAL_KEY.VK_G:
                     wrappingWidth = wrappingWidth switch
@@ -608,8 +694,16 @@ public static class LayoutExperiment
                 return;
             }
 
-            LayoutKeyboardResult result = keyboardState!.KeyUp(layoutKey.Value);
-            ApplyKeyboard(result, pointerChanged: false);
+            if (keyboardState!.TileGroupFocused)
+            {
+                TileKeyboardResult tileResult = tileKeyboardState.KeyUp(layoutKey.Value);
+                ApplyTileKeyboard(tileResult, pointerChanged: false);
+            }
+            else
+            {
+                LayoutKeyboardResult result = keyboardState.KeyUp(layoutKey.Value);
+                ApplyKeyboard(result, pointerChanged: false);
+            }
         }
 
         GlobalHotKey surfaceHotKey;
@@ -635,7 +729,7 @@ public static class LayoutExperiment
             Console.WriteLine(
                 "Layout experiment: Ctrl+Alt+Space summons/dismisses the surface; W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button; A animate Add; T snap Add; R wrapping trial; G Grow/Fit/Fixed paragraph width.");
             Console.WriteLine(
-                "Keyboard: Tab/Shift+Tab focus Add/Remove/Reset; Space activates on release; Enter activates on press.");
+                "Keyboard: Tab/Shift+Tab focus Add/Remove/Reset/tiles; arrows move tile focus; Space selects on release; Enter selects on press.");
             Console.WriteLine(
                 "R replaces tiles with a paragraph (Grow width by default); G cycles Grow/Fit/Fixed width. W changes available width, L the text. The following label tracks measured height.");
             Console.WriteLine(
@@ -646,6 +740,8 @@ public static class LayoutExperiment
                 "Start empty. Add buds the next tile, Remove reverses the last tile, and Reset clears the strip.");
             Console.WriteLine(
                 "Click a tile to select it with a push pulse; clicking the background clears selection.");
+            Console.WriteLine(
+                "Tab to the tile group to focus a tile; arrows navigate by layout position, Space/Enter select it.");
             Console.WriteLine(
                 "Drag off before release to cancel; drag back onto it to activate. A animates Add; T snaps it to the other endpoint.");
             Console.WriteLine(
@@ -659,6 +755,7 @@ public static class LayoutExperiment
         {
             recreating = true;
             keyboardState?.ClearFocus();
+            tileKeyboardState.ClearFocus();
             pointerState?.Reset();
             panel?.Dispose();
         }
@@ -804,7 +901,7 @@ public static class LayoutExperiment
                    }))
             {
                 Label(ui, "keys",
-                    "Ctrl+Alt+Space surface · W width · L labels · O order · P spacing · B border · A animate · T snap · R wrap · G sizing · Esc close",
+                    "Tab tiles · arrows move · Space/Enter select · Ctrl+Alt+Space surface · W width · L labels · O order · P spacing · B border · A animate · T snap · R wrap · G sizing · Esc close",
                     DetailStyle, Foreground, growWidth: true);
                 Label(ui, "state",
                     $"Items: {itemCount} · Labels: {(longLabels ? "long" : "short")} · Order: {(reverseOrder ? "reversed" : "original")} · Spacing: {(spacious ? "roomy" : "compact")}",

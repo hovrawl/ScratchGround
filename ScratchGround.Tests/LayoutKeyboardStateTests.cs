@@ -60,12 +60,15 @@ public class LayoutKeyboardStateTests
         using var fixture = new Fixture();
 
         Assert.Equal(AddPath, fixture.Keyboard.KeyDown(LayoutKey.Tab, false, false, false, false).Handled
-            ? fixture.Keyboard.FocusedPath : null);
+            ? fixture.Keyboard.FocusedPath
+            : null);
         Assert.True(fixture.Keyboard.ShowsFocusIndicator);
         Assert.Equal(ResetPath, fixture.Keyboard.KeyDown(LayoutKey.Tab, false, false, false, false).Handled
-            ? fixture.Keyboard.FocusedPath : null);
+            ? fixture.Keyboard.FocusedPath
+            : null);
         Assert.Equal(AddPath, fixture.Keyboard.KeyDown(LayoutKey.Tab, false, false, false, false).Handled
-            ? fixture.Keyboard.FocusedPath : null);
+            ? fixture.Keyboard.FocusedPath
+            : null);
 
         fixture.Keyboard.ClearFocus();
         fixture.Keyboard.KeyDown(LayoutKey.Tab, false, true, false, false);
@@ -86,6 +89,59 @@ public class LayoutKeyboardStateTests
         Assert.True(repeat.Handled);
         Assert.False(repeat.Changed);
         Assert.Equal(AddPath, fixture.Keyboard.FocusedPath);
+    }
+
+    [Fact]
+    public void TabTreatsTilesAsOneStopAfterAddRemoveAndReset()
+    {
+        const string add = "add";
+        const string remove = "remove";
+        const string reset = "reset";
+        var buttons = new Dictionary<string, ButtonModel>
+        {
+            [add] = new(),
+            [remove] = new(),
+            [reset] = new()
+        };
+        var keyboard = new LayoutKeyboardState([add, remove, reset], buttons);
+        keyboard.SetTileGroupAvailable(true);
+
+        keyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
+        Assert.Equal(add, keyboard.FocusedPath);
+        keyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
+        Assert.Equal(remove, keyboard.FocusedPath);
+        keyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
+        Assert.Equal(reset, keyboard.FocusedPath);
+        keyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
+        Assert.True(keyboard.TileGroupFocused);
+        Assert.Null(keyboard.FocusedPath);
+
+        keyboard.KeyDown(LayoutKey.Tab, false, true, false, false);
+        Assert.Equal(reset, keyboard.FocusedPath);
+        keyboard.KeyDown(LayoutKey.Tab, false, true, false, false);
+        Assert.Equal(remove, keyboard.FocusedPath);
+        keyboard.KeyDown(LayoutKey.Tab, false, true, false, false);
+        Assert.Equal(add, keyboard.FocusedPath);
+        keyboard.KeyDown(LayoutKey.Tab, false, true, false, false);
+        Assert.True(keyboard.TileGroupFocused);
+    }
+
+    [Fact]
+    public void RemovingTileGroupWhileFocusedClearsItsFocusAndRestoresButtonTraversal()
+    {
+        using var fixture = new Fixture();
+        fixture.Keyboard.SetTileGroupAvailable(true);
+        fixture.Keyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
+        fixture.Keyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
+        fixture.Keyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
+        Assert.True(fixture.Keyboard.TileGroupFocused);
+
+        fixture.Keyboard.SetTileGroupAvailable(false);
+        fixture.Keyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
+
+        Assert.False(fixture.Keyboard.TileGroupFocused);
+        Assert.Equal(AddPath, fixture.Keyboard.FocusedPath);
+        Assert.True(fixture.Keyboard.ShowsFocusIndicator);
     }
 
     [Fact]
@@ -342,7 +398,8 @@ public class LayoutKeyboardStateTests
         fixture.Keyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
         fixture.Keyboard.KeyDown(LayoutKey.Space, false, false, false, false);
 
-        LayoutKeyboardResult enterWhileSpaceHeld = fixture.Keyboard.KeyDown(LayoutKey.Enter, false, false, false, false);
+        LayoutKeyboardResult enterWhileSpaceHeld =
+            fixture.Keyboard.KeyDown(LayoutKey.Enter, false, false, false, false);
         Assert.Null(enterWhileSpaceHeld.ActivatedPath);
         Assert.True(fixture.AddButton.IsPressed);
 
@@ -403,7 +460,8 @@ public class LayoutKeyboardStateTests
         DrawCommand[] restingCommands = fixture.Frame.Commands.ToArray();
         ElementFrame presented = ElementPresentation.TranslateSubtree(fixture.Frame, AddPath, 0, 17);
 
-        RoundedBorderCommand indicator = Assert.IsType<RoundedBorderCommand>(fixture.Keyboard.FocusIndicator(presented));
+        RoundedBorderCommand indicator =
+            Assert.IsType<RoundedBorderCommand>(fixture.Keyboard.FocusIndicator(presented));
 
         Assert.Equal(new DrawRect(restingBounds.X + 3, restingBounds.Y + 20,
             restingBounds.Width - 6, restingBounds.Height - 6), indicator.Bounds);

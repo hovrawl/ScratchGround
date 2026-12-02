@@ -4,7 +4,11 @@ public enum LayoutKey
 {
     Tab,
     Space,
-    Enter
+    Enter,
+    Left,
+    Right,
+    Up,
+    Down
 }
 
 /// <summary>What one keyboard event changed and, on activation, which stable target activated.</summary>
@@ -24,6 +28,8 @@ public sealed class LayoutKeyboardState
     private string? pressedPath;
     private LayoutKey? pressedKey;
     private bool showFocusIndicator;
+    private bool tileGroupAvailable;
+    private bool tileGroupFocused;
 
     public LayoutKeyboardState(IReadOnlyList<string> order, IReadOnlyDictionary<string, ButtonModel> buttons)
     {
@@ -42,10 +48,13 @@ public sealed class LayoutKeyboardState
             {
                 throw new ArgumentException("Focus target paths must not be empty.", nameof(order));
             }
+
             if (!buttons.TryGetValue(path, out ButtonModel? model))
             {
-                throw new ArgumentException($"No button model was provided for focus target '{path}'.", nameof(buttons));
+                throw new ArgumentException($"No button model was provided for focus target '{path}'.",
+                    nameof(buttons));
             }
+
             ArgumentNullException.ThrowIfNull(model);
             this.buttons.Add(path, model);
         }
@@ -56,6 +65,29 @@ public sealed class LayoutKeyboardState
     public bool ShowsFocusIndicator => showFocusIndicator;
 
     public string? PressedPath => pressedPath;
+
+    public bool TileGroupFocused => tileGroupFocused;
+
+    /// <summary>Adds or removes the tiles as one Tab stop after the ordered button targets.</summary>
+    public bool SetTileGroupAvailable(bool available)
+    {
+        if (tileGroupAvailable == available)
+        {
+            return false;
+        }
+
+        tileGroupAvailable = available;
+        if (available || !tileGroupFocused)
+        {
+            return false;
+        }
+
+        CancelPress();
+        tileGroupFocused = false;
+        focusedPath = null;
+        showFocusIndicator = false;
+        return true;
+    }
 
     /// <summary>Returns the keyboard-owned pressed visual ahead of the button's pointer hover visual.</summary>
     public ButtonVisual VisualFor(string path)
@@ -78,27 +110,38 @@ public sealed class LayoutKeyboardState
             {
                 return default;
             }
+
             if (isRepeat)
             {
                 return new LayoutKeyboardResult(true, false, null);
             }
 
             bool changed = CancelPress();
-            int current = focusedPath is null ? (shift ? 0 : -1) : Array.IndexOf(order, focusedPath);
-            int next = focusedPath is null
-                ? (shift ? order.Length - 1 : 0)
-                : (current + (shift ? order.Length - 1 : 1)) % order.Length;
-            string nextPath = order[next];
-            changed |= focusedPath != nextPath || !showFocusIndicator;
+            int totalStops = order.Length + (tileGroupAvailable ? 1 : 0);
+            int current = tileGroupFocused ? order.Length
+                : focusedPath is null ? -1 : Array.IndexOf(order, focusedPath);
+            int next = current < 0
+                ? (shift ? totalStops - 1 : 0)
+                : (current + (shift ? totalStops - 1 : 1)) % totalStops;
+            bool nextIsTileGroup = tileGroupAvailable && next == order.Length;
+            string? nextPath = nextIsTileGroup ? null : order[next];
+            changed |= tileGroupFocused != nextIsTileGroup || focusedPath != nextPath || !showFocusIndicator;
+            tileGroupFocused = nextIsTileGroup;
             focusedPath = nextPath;
             showFocusIndicator = true;
             return new LayoutKeyboardResult(true, changed, null);
+        }
+
+        if (key is not (LayoutKey.Space or LayoutKey.Enter))
+        {
+            return default;
         }
 
         if (control || shift || alt)
         {
             return default;
         }
+
         if (isRepeat || focusedPath is null || pressedKey is not null)
         {
             return new LayoutKeyboardResult(true, false, null);
@@ -146,10 +189,13 @@ public sealed class LayoutKeyboardState
 
         bool changed = CancelPress();
         changed |= focusedPath != path || showFocusIndicator;
+        changed |= tileGroupFocused;
+        tileGroupFocused = false;
         if (path is not null)
         {
             focusedPath = path;
         }
+
         showFocusIndicator = false;
         return changed;
     }
@@ -174,8 +220,9 @@ public sealed class LayoutKeyboardState
     public bool ClearFocus()
     {
         bool changed = CancelPress();
-        changed |= focusedPath is not null || showFocusIndicator;
+        changed |= focusedPath is not null || showFocusIndicator || tileGroupFocused;
         focusedPath = null;
+        tileGroupFocused = false;
         showFocusIndicator = false;
         return changed;
     }
