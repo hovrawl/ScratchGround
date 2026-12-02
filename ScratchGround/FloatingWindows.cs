@@ -46,6 +46,12 @@ internal sealed class InputRegion
     /// <summary>A key went down (the virtual-key code). Only a window that has the keyboard receives it.</summary>
     public Action<int>? KeyDown { get; init; }
 
+    /// <summary>A key went down, including the native auto-repeat bit (the virtual-key code).</summary>
+    public Action<int, bool>? KeyDownWithRepeat { get; init; }
+
+    /// <summary>A key went up (the virtual-key code). Only a window that has the keyboard receives it.</summary>
+    public Action<int>? KeyUp { get; init; }
+
     /// <summary>A translated UTF-16 code unit from WM_CHAR; supplementary characters arrive as a pair.</summary>
     public Action<char>? Character { get; init; }
 
@@ -511,8 +517,27 @@ internal static unsafe class FloatingWindows
                         break;
 
                     case PInvoke.WM_KEYDOWN:
-                        region.KeyDown?.Invoke((int)wParam.Value);
+                    {
+                        int key = (int)wParam.Value;
+                        bool isRepeat = (lParam.Value & (1L << 30)) != 0;
+                        if (region.KeyDownWithRepeat is { } keyDownWithRepeat)
+                        {
+                            keyDownWithRepeat(key, isRepeat);
+                        }
+                        else
+                        {
+                            region.KeyDown?.Invoke(key);
+                        }
                         return default;
+                    }
+
+                    case PInvoke.WM_KEYUP:
+                        if (region.KeyUp is { } keyUp)
+                        {
+                            keyUp((int)wParam.Value);
+                            return default;
+                        }
+                        break;
 
                     case PInvoke.WM_CHAR:
                         region.Character?.Invoke((char)wParam.Value);

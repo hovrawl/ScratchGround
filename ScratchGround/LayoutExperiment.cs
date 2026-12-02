@@ -49,6 +49,7 @@ public static class LayoutExperiment
         var addButton = new ButtonModel();
         var resetButton = new ButtonModel();
         LayoutPointerState? pointerState = null;
+        LayoutKeyboardState? keyboardState = null;
         string? addPath = null;
         string? resetPath = null;
         int activationCount = 0;
@@ -66,10 +67,13 @@ public static class LayoutExperiment
         void SetPresentedFrame()
         {
             ElementFrame arranged = restingFrame ?? throw new InvalidOperationException("The layout has not been arranged.");
-            frame = addTranslation.Value == 0
+            ElementFrame presented = addTranslation.Value == 0
                 ? arranged
                 : ElementPresentation.TranslateSubtree(arranged, addPath!, 0, addTranslation.Value);
-            commands = frame.Commands;
+            frame = presented;
+            commands = keyboardState?.FocusIndicator(presented) is { } focusIndicator
+                ? presented.Commands.Append<DrawCommand>(focusIndicator).ToArray()
+                : presented.Commands;
         }
 
         // Layout is performed before creating/redrawing a surface, never inside its draw callback.
@@ -103,6 +107,12 @@ public static class LayoutExperiment
                     [addTargetPath] = addButton,
                     [resetTargetPath] = resetButton
                 });
+                keyboardState = new LayoutKeyboardState([addTargetPath, resetTargetPath],
+                    new Dictionary<string, ButtonModel>(StringComparer.Ordinal)
+                    {
+                        [addTargetPath] = addButton,
+                        [resetTargetPath] = resetButton
+                    });
             }
             restingFrame = arranged;
             SetPresentedFrame();
@@ -140,6 +150,7 @@ public static class LayoutExperiment
             {
                 return;
             }
+
             if (result.ActivatedPath == addPath)
             {
                 activationCount++;
@@ -149,6 +160,26 @@ public static class LayoutExperiment
                 activationCount = 0;
             }
             if (result.Changed || result.ActivatedPath is not null)
+            {
+                Redraw();
+            }
+        }
+
+        void ApplyKeyboard(LayoutKeyboardResult result, bool pointerChanged)
+        {
+            if (recreating)
+            {
+                return;
+            }
+            if (result.ActivatedPath == addPath)
+            {
+                activationCount++;
+            }
+            else if (result.ActivatedPath == resetPath)
+            {
+                activationCount = 0;
+            }
+            if (pointerChanged || result.Changed || result.ActivatedPath is not null)
             {
                 Redraw();
             }
@@ -166,30 +197,63 @@ public static class LayoutExperiment
             return result.Changed;
         }
 
+        string? ButtonPathAt(int x, int y)
+        {
+            ArrangedElement? target = frame!.HitTestPixels(x, y, dpi);
+            return target is not null && (target.Path == addPath || target.Path == resetPath)
+                ? target.Path
+                : null;
+        }
+
+        void OnInputFocusLost()
+        {
+            if (recreating)
+            {
+                return;
+            }
+
+            bool focusChanged = keyboardState!.ClearFocus();
+            bool pointerChanged = pointerState!.Reset().Changed;
+            bool presentationChanged = addTranslation.Snap(addTranslation.Target);
+            if (focusChanged || pointerChanged || presentationChanged)
+            {
+                Redraw();
+            }
+        }
+
         void CreateInput()
         {
             panel!.CreateInput("ScratchGround layout input", new InputRegion
             {
-                KeyDown = OnKeyDown,
+                KeyDownWithRepeat = OnKeyDown,
+                KeyUp = OnKeyUp,
                 PointerMoved = (x, y) => Apply(pointerState!.PointerMoved(frame!, x, y, dpi)),
                 Left = () => Apply(pointerState!.PointerLeft()),
                 ButtonDown = (x, y) =>
                 {
+                    bool focusChanged = keyboardState!.SelectFromPointer(ButtonPathAt(x, y));
                     LayoutPointerResult result = pointerState!.ButtonDown(frame!, x, y, dpi);
                     Apply(result);
+                    if (focusChanged && !result.Changed && result.ActivatedPath is null)
+                    {
+                        RedrawPresentation();
+                    }
                     return result.CaptureWanted;
                 },
                 ButtonUp = (x, y) => Apply(pointerState!.ButtonUp(frame!, x, y, dpi)),
                 CaptureLost = () => Apply(pointerState!.CaptureLost()),
                 ActivationChanged = active =>
                 {
-                    if (!active && !recreating)
+                    if (!active)
                     {
-                        bool presentationChanged = addTranslation.Snap(addTranslation.Target);
-                        if (pointerState!.Reset().Changed || presentationChanged)
-                        {
-                            Redraw();
-                        }
+                        OnInputFocusLost();
+                    }
+                },
+                KeyboardFocusChanged = focused =>
+                {
+                    if (!focused)
+                    {
+                        OnInputFocusLost();
                     }
                 }
             }, activating: true);
@@ -208,7 +272,9 @@ public static class LayoutExperiment
                 recreating = wasRecreating;
             }
 
-            if (pointerState?.Reset().Changed == true)
+            bool focusChanged = keyboardState?.ClearFocus() == true;
+            bool pointerChanged = pointerState?.Reset().Changed == true;
+            if (focusChanged || pointerChanged)
             {
                 Redraw();
             }
@@ -276,6 +342,7 @@ public static class LayoutExperiment
         {
             addTranslation.Snap(addTranslation.Target);
             recreating = true;
+            keyboardState?.ClearFocus();
             pointerState?.Reset();
             try
             {
@@ -324,14 +391,51 @@ public static class LayoutExperiment
             }
         }
 
-        void OnKeyDown(int key)
+        bool IsKeyDown(VIRTUAL_KEY key) => (PInvoke.GetKeyState((int)key) & 0x8000) != 0;
+
+        LayoutKey? LayoutKeyFor(int key) => (VIRTUAL_KEY)key switch
         {
+            VIRTUAL_KEY.VK_TAB => LayoutKey.Tab,
+            VIRTUAL_KEY.VK_SPACE => LayoutKey.Space,
+            VIRTUAL_KEY.VK_RETURN => LayoutKey.Enter,
+            _ => null
+        };
+
+        void OnKeyDown(int key, bool isRepeat)
+        {
+            LayoutKey? layoutKey = LayoutKeyFor(key);
+            if (layoutKey is LayoutKey focusKey)
+            {
+                bool shift = IsKeyDown(VIRTUAL_KEY.VK_SHIFT);
+                bool control = IsKeyDown(VIRTUAL_KEY.VK_CONTROL);
+                bool alt = IsKeyDown(VIRTUAL_KEY.VK_MENU);
+                bool modifiersAllowed = focusKey == LayoutKey.Tab ? !control && !alt : !shift && !control && !alt;
+                if (modifiersAllowed)
+                {
+                    bool pointerChanged = pointerState!.Reset().Changed;
+                    LayoutKeyboardResult result = keyboardState!.KeyDown(focusKey, isRepeat, shift, control, alt);
+                    ApplyKeyboard(result, pointerChanged);
+                    return;
+                }
+            }
+
             // InputRegion's native callback boundary reports exceptions through FloatingWindows.RunLoop.
+            if (key == (int)VIRTUAL_KEY.VK_ESCAPE)
+            {
+                keyboardState!.ClearFocus();
+                PInvoke.PostQuitMessage(0);
+                return;
+            }
+            if (key == (int)VIRTUAL_KEY.VK_L || key == (int)VIRTUAL_KEY.VK_O ||
+                key == (int)VIRTUAL_KEY.VK_P || key == (int)VIRTUAL_KEY.VK_B ||
+                key == (int)VIRTUAL_KEY.VK_T || key == (int)VIRTUAL_KEY.VK_A ||
+                key == (int)VIRTUAL_KEY.VK_R || key == (int)VIRTUAL_KEY.VK_G)
+            {
+                keyboardState!.CancelPress();
+            }
+
             switch ((VIRTUAL_KEY)key)
             {
-                case VIRTUAL_KEY.VK_ESCAPE:
-                    PInvoke.PostQuitMessage(0);
-                    return;
                 case VIRTUAL_KEY.VK_W:
                     wide = !wide;
                     RecreatePanel();
@@ -379,6 +483,18 @@ public static class LayoutExperiment
             RefreshPointer();
         }
 
+        void OnKeyUp(int key)
+        {
+            LayoutKey? layoutKey = LayoutKeyFor(key);
+            if (layoutKey != LayoutKey.Space && layoutKey != LayoutKey.Enter)
+            {
+                return;
+            }
+
+            LayoutKeyboardResult result = keyboardState!.KeyUp(layoutKey.Value);
+            ApplyKeyboard(result, pointerChanged: false);
+        }
+
         GlobalHotKey surfaceHotKey;
         try
         {
@@ -400,6 +516,7 @@ public static class LayoutExperiment
             RecreatePanel();
             using var tray = new TrayIcon("ScratchGround layout experiment", () => PInvoke.PostQuitMessage(0));
             Console.WriteLine("Layout experiment: Ctrl+Alt+Space summons/dismisses the surface; W narrow/wide; L short/long labels; O reverse tiles; P padding/gaps; B filled/outline button; A animate Add; T snap Add; R wrapping trial; G Grow/Fit/Fixed paragraph width.");
+            Console.WriteLine("Keyboard: Tab/Shift+Tab focus Add/Reset; Space activates on release; Enter activates on press.");
             Console.WriteLine("R replaces tiles with a paragraph (Grow width by default); G cycles Grow/Fit/Fixed width. W changes available width, L the text. The following label tracks measured height.");
             Console.WriteLine("Escape or tray > Close exits. Click the panel to restore keyboard focus after summoning.");
             Console.WriteLine("The Add button fits its measured label; L also toggles Add/Add item. No explicit button width.");
@@ -413,6 +530,7 @@ public static class LayoutExperiment
         finally
         {
             recreating = true;
+            keyboardState?.ClearFocus();
             pointerState?.Reset();
             panel?.Dispose();
         }

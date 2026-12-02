@@ -17,12 +17,22 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 3. Composition presentation and first drawing | Spike complete | DirectComposition spike done (slices 3a-3g, findings below). A proper Direct2D drawing path with a robust lifecycle (device loss, resize, disposal) is still to build. |
 | 4. First interactive element | Complete | A clickable button in the dock: hover, press, capture, activation, partial redraw, and budding-dot animation (user-verified) |
 | 5. Text and a minimal drawing vocabulary | In progress | Text editing and carets accepted; renderer-neutral rounded-rectangle/text-box tile pilot implemented, awaiting visual comparison. |
-| 6. Layout experiment | Layout/interaction/border/Fit sizing, wrapping, and two-target interaction accepted; static and timed Add presentation implemented, detailed desktop checks pending | Own scoped API -> Clay geometry -> managed resting frames and a derived Add presentation; drawing and hit-testing share the translated frame. |
+| 6. Layout experiment | Layout, pointer interaction, keyboard focus/activation, border/Fit sizing, and wrapping implemented; detailed desktop checks pending | Own scoped API -> Clay geometry -> managed resting frames and derived presented geometry; drawing and hit-testing share the translated frame. |
 | 7. Animation and frame scheduling | In progress (reusable Add motion and whole-surface presentation integrated; desktop feel unverified) | `ScalarTransition` drives Add and `SurfaceTransition`; both use the active-only UI-thread loop. Surface transforms reuse the retained panel/shadow composition; hit-testing is disabled during surface transitions. |
 | 8. Compositor-driven animation and alternatives | Planned | Compositor-run animation vs CPU-driven, Windows.UI.Composition and backdrop blur evaluations |
 | 9. Integration and findings | Planned | End-to-end demo and documented conclusions |
 
-## Current surface-animation checkpoint — implementation complete; desktop validation pending
+## Current keyboard-interaction checkpoint — implementation complete; desktop validation pending
+
+- `LayoutKeyboardState.cs` owns a small explicit Add-then-Reset focus order, initially unfocused. Tab selects Add first and cycles forward; Shift+Tab selects Reset first and cycles backward. Space presses visually on key-down and activates only on its matching key-up; Enter activates on its first key-down. Auto-repeat and modified activation chords do not repeat or trigger actions.
+- `FloatingWindows.cs` now offers optional repeat-aware key-down and key-up callbacks alongside the existing key-down callback, so dock behavior remains unchanged. `LayoutExperiment.cs` maps the new key events on its owning UI thread, resets managed pointer capture before keyboard navigation, and shares the existing button models/actions.
+- Pointer-down selects the hit button and hides the keyboard cue. A high-contrast inset border is appended from the presented `ElementFrame` bounds, so it tracks Add's local translation without changing layout or hit geometry. Pending presses are cancelled on relayout/local motion; focus and presses are cleared on input removal, surface transitions, panel recreation, and native focus loss. No per-control HWND, general widget framework, or UI Automation provider was introduced.
+- `ScratchGround.Tests/LayoutKeyboardStateTests.cs` covers focus order/wrapping, no-focus behavior, repeat suppression, Space release ownership, Enter activation, modifier handling, mixed-key/cancellation cases, pointer handoff, and focus-outline geometry against translated frames.
+- Validation: `dotnet build ScratchGround.slnx` passed with 0 warnings and 0 errors; focused keyboard/pointer/presentation tests passed 42/42; `dotnet test ScratchGround.slnx` passed all 906 tests; `git diff --check` passed. The Rider formatter did not respond, so the edited C# was reviewed manually. The GUI was not launched, so appearance and actual desktop key delivery are unverified.
+- Manual checklist awaiting the user: run `dotnet run --project ScratchGround -- layout`; check Tab/Shift+Tab order and wrapping, focus-border contrast/alignment, Enter-on-press and Space-on-release, and holding Space/Tab for repeat behavior. Click Add/Reset to hide the keyboard cue and set pointer focus, then switch between pointer and keyboard while a press is held. Confirm Escape, deactivation, surface dismissal/summon, and `W` recreation clear stale focus/presses; animate Add with `A` and confirm the focus border tracks it; repeat at another DPI if available.
+- Limits/next: this bespoke pair is not a general focus/widget system, and keyboard accessibility/UI Automation remains out of scope. Finish the user-run desktop checks recorded here and the earlier surface-animation checklist before calling the combined interaction/presentation checkpoint accepted.
+
+## Previous surface-animation checkpoint — implementation complete; desktop validation pending
 
 - `ScalarTransition.cs` remains the shared elapsed-time scalar primitive. `ElementTranslation.cs` uses it for the Add element with its 0.3-second `Easing.OutCubic` motion; `SurfaceTransition.cs` independently interpolates visibility between `Presentation.Rest` and a hidden presentation translated down 24 DIPs, scaled to 0.94, and transparent. Both transitions retarget from their current sample and share no queue or state.
 - `LayoutExperiment.cs` toggles the surface with the registered Ctrl+Alt+Space global hotkey. It advances surface and Add transitions through `FloatingWindows.RunLoop`, which uses the existing `DwmFlush`-paced UI-thread path while either is active and blocks at rest. Composition transforms move/scale/fade the retained panel and shadow together; surface-only frames do not redraw content. Add can continue independently during summon; if dismissal completes first, Add snaps to its target while hidden.
@@ -43,7 +53,7 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 
 ## Deferred future feature: agent interaction with custom elements
 
-The user wants to develop a custom MCP integration later so an agent can inspect this application's custom-rendered UI, capture its appearance, and interact with its elements. This is a future feature, not the current checkpoint: finish the user-run desktop checks recorded in the current animation checkpoint above first. No MCP server, app bridge, or desktop-automation dependency is currently implemented or selected.
+The user wants to develop a custom MCP integration later so an agent can inspect this application's custom-rendered UI, capture its appearance, and interact with its elements. This is a future feature, not the current checkpoint: finish the user-run desktop checks recorded in the current keyboard and previous surface-animation checkpoints above first. No MCP server, app bridge, or desktop-automation dependency is currently implemented or selected.
 
 Proposed separation:
 
@@ -65,7 +75,7 @@ Required design constraints before implementation:
 - Make the bridge opt-in, local, current-user-only, and explicitly select the app instance. Expose bounded inspection and actions only; never provide arbitrary code execution.
 - Preserve native window/message-pump/rendering thread affinity and existing resource ownership. Rider remains the debugger; the MCP bridge is not a replacement for debugging.
 
-At the time this deferred direction was recorded, only `PLAN.md` and `README.md` documented it; application source, dependencies, and `scratch.md` were unchanged. The active animation checkpoint and validation are now summarized above. When agent tooling is eventually scheduled, begin with the layout-only inspect-and-capture checkpoint above.
+At the time this deferred direction was recorded, only `PLAN.md` and `README.md` documented it; application source, dependencies, and `scratch.md` were unchanged. The active keyboard checkpoint and previous animation checkpoint are now summarized above. When agent tooling is eventually scheduled, begin with the layout-only inspect-and-capture checkpoint above.
 
 Treat each stage as several small changes if needed. Stages 6–8 can be reordered after discussing what the earlier experiments reveal. Each stage should end with a runnable example, a short review, and an optional user-authorized commit.
 
