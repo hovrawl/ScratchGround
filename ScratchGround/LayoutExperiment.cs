@@ -240,11 +240,7 @@ public static class LayoutExperiment
                 {
                     bool focusChanged = keyboardState!.SelectFromPointer(ButtonPathAt(x, y));
                     LayoutPointerResult result = pointerState!.ButtonDown(frame!, x, y, dpi);
-                    Apply(result);
-                    if (focusChanged && !result.Changed && result.ActivatedPath is null)
-                    {
-                        RedrawPresentation();
-                    }
+                    Apply(result with { Changed = result.Changed || focusChanged });
                     return result.CaptureWanted;
                 },
                 ButtonUp = (x, y) => Apply(pointerState!.ButtonUp(frame!, x, y, dpi)),

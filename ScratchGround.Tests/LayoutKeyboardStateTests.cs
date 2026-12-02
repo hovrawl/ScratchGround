@@ -44,6 +44,13 @@ public class LayoutKeyboardStateTests
             return Keyboard.KeyDown(key, isRepeat, shift, control, alt);
         }
 
+        public ElementFrame ArrangeCurrentVisuals() => adapter.Arrange(
+            LayoutExperiment.BuildDescription(
+                buttonVisual: Keyboard.VisualFor(AddPath),
+                resetButtonVisual: Keyboard.VisualFor(ResetPath)), 1000, 420);
+
+        public ElementFrame ArrangeNormal() => adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
+
         public void Dispose() => adapter.Dispose();
     }
 
@@ -217,6 +224,51 @@ public class LayoutKeyboardStateTests
         Assert.Equal(ButtonVisual.Normal, fixture.Keyboard.VisualFor(AddPath));
         Assert.Equal(ButtonVisual.Hover, fixture.Keyboard.VisualFor(ResetPath));
         Assert.Null(fixture.Keyboard.KeyUp(LayoutKey.Space).ActivatedPath);
+    }
+
+    [Fact]
+    public void BackgroundPointerDownCancelsHeldSpaceEvenWhenPointerVisualsDoNotChange()
+    {
+        using var fixture = new Fixture();
+        fixture.DispatchKeyDown(LayoutKey.Tab);
+        fixture.DispatchKeyDown(LayoutKey.Space);
+        ElementFrame heldFrame = fixture.ArrangeCurrentVisuals();
+
+        bool keyboardChanged = fixture.Keyboard.SelectFromPointer(null);
+        LayoutPointerResult pointer = fixture.Pointer.ButtonDown(fixture.Frame, 0, 0, Dpi);
+        ElementFrame cancelledFrame = fixture.ArrangeCurrentVisuals();
+
+        Assert.True(keyboardChanged);
+        Assert.False(pointer.Changed);
+        Assert.Equal(ButtonVisual.Normal, fixture.Keyboard.VisualFor(AddPath));
+        Assert.False(heldFrame.Commands.SequenceEqual(cancelledFrame.Commands));
+        Assert.Null(fixture.Keyboard.KeyUp(LayoutKey.Space).ActivatedPath);
+    }
+
+    [Theory]
+    [InlineData("add", AddPath)]
+    [InlineData("reset", ResetPath)]
+    public void PointerDownTakesOwnershipFromHeldSpace(string targetId, string targetPath)
+    {
+        using var fixture = new Fixture();
+        fixture.DispatchKeyDown(LayoutKey.Tab);
+        fixture.DispatchKeyDown(LayoutKey.Space);
+        ArrangedElement target = Target(fixture.Frame, targetId);
+        int x = (int)(target.Bounds.X + target.Bounds.Width / 2);
+        int y = (int)(target.Bounds.Y + target.Bounds.Height / 2);
+
+        bool keyboardChanged = fixture.Keyboard.SelectFromPointer(targetPath);
+        LayoutPointerResult down = fixture.Pointer.ButtonDown(fixture.Frame, x, y, Dpi);
+        ElementFrame transferredFrame = fixture.ArrangeCurrentVisuals();
+
+        Assert.True(keyboardChanged);
+        Assert.True(down.Changed);
+        Assert.True(down.CaptureWanted);
+        Assert.Null(fixture.Keyboard.KeyUp(LayoutKey.Space).ActivatedPath);
+        Assert.Equal(ButtonVisual.Normal, fixture.Keyboard.VisualFor(AddPath == targetPath ? ResetPath : AddPath));
+        Assert.Equal(ButtonVisual.Pressed, fixture.Keyboard.VisualFor(targetPath));
+        Assert.False(fixture.ArrangeNormal().Commands.SequenceEqual(transferredFrame.Commands));
+        Assert.Equal(targetPath, fixture.Pointer.ButtonUp(fixture.Frame, x, y, Dpi).ActivatedPath);
     }
 
     [Fact]
