@@ -26,7 +26,9 @@ The original bootstrap checkpoint is complete:
 - Per-monitor-v2 DPI awareness enabled at startup.
 - A system-provided background brush; no custom drawing backend yet.
 
-Window roles and the composition spike are proven. The status bar supports hover-summon; the dock supports hotkey-summon, a button with budding dots, DirectWrite text, and two editable text fields. Editing, selection/navigation, visible/custom and hidden/native carets, I-beam cursor, multi-line scrolling, and per-field undo/redo are user-verified. A renderer-neutral tile drawing pilot is implemented but still awaiting visual comparison. A separate `layout` mode now exercises our scoped authoring API through a narrow Clay geometry adapter; the user reports the static layout works without issues. The user also verified Add-button activation, counter increments, and no accidental activation during relayout. See `PLAN.md` for the checkpoint history.
+Window roles and the composition spike are proven. The status bar supports hover-summon; the dock supports hotkey-summon, a button with budding dots, DirectWrite text, and two editable text fields. Editing, selection/navigation, visible/custom and hidden/native carets, I-beam cursor, multi-line scrolling, and per-field undo/redo are user-verified. A renderer-neutral tile drawing pilot is implemented but still awaiting visual comparison. A separate `layout` mode now exercises our scoped authoring API through a narrow Clay geometry adapter; the user reports the static layout works without issues. The two-button Add/Reset slice adds bespoke compositions and independent path-based pointer routing; the user tested it and reports it works well. Individual edge-case and additional DPI results were not itemized. See `PLAN.md` for the checkpoint history.
+
+The root `ScratchGround.slnx` contains sibling projects: the application in `ScratchGround/` and tests in `ScratchGround.Tests/`. Build and test from the root with `dotnet build ScratchGround.slnx` and `dotnet test ScratchGround.slnx`; run a mode with `dotnet run --project ScratchGround -- <mode>`.
 
 The plain test window is still a bootstrap. It has no resize edges, custom controls, layout engine, or animation, and it uses no drawing backend; the spike window demonstrates the drawing, animation, shadow, and input techniques separately. Returning `HTCAPTION` for the entire surface means it cannot yet distinguish interactive content from drag regions. Placement happens once at startup; monitor-change handling is still to come. The status bar and dock are separate runnable experiments with custom drawing and input.
 
@@ -41,28 +43,30 @@ The target framework does not currently declare that Windows minimum explicitly.
 
 ## Build and run
 
-From this directory:
+From the repository root, restore, build, and test the solution:
 
 ```sh
-dotnet restore
-dotnet build
-dotnet run
+dotnet restore ScratchGround.slnx
+dotnet build ScratchGround.slnx
+dotnet test ScratchGround.slnx
 ```
 
-To try the status bar, run `dotnet run -- statusbar`. It is hidden until you move the cursor to the top edge of a monitor, appears there with an animation, and goes away half a second after the cursor leaves it. It cannot take keyboard focus, so close it from its tray icon (right-click, **Close**). Ctrl+C only works while the terminal itself has focus. Close any running copy first, since a running app locks `ScratchGround.exe` and `dotnet run` cannot rebuild it. The console prints each monitor's hot zone at startup.
+Run the application with an explicit project path. For example, `dotnet run --project ScratchGround -- layout` starts the layout experiment; omit `layout` to start the default window.
 
-To try the dock, run `dotnet run -- dock` and press **Win+Space** to show or hide it on the monitor under the cursor (two thirds of the work-area width, two fifths of its height, lifted off the bottom edge). Windows may already own Win+Space (it switches the input language), as may another program; if `RegisterHotKey` fails the dock says so and falls back to a low-level keyboard hook, which takes the combination over while the dock runs. Close it from its tray icon. The dock's header has a button: hover and press change its look, the pointer is captured while it is held, releasing over it adds a dot to the header (each new dot buds out of the previous one like a dividing cell), and pressing then dragging off before releasing cancels it. The console reports the cost of the per-frame redraw when the dots settle. While summoned the dock has the keyboard: Escape (or clicking another window) dismisses it and N adds an item. Clicking one of the two editable text fields (a single line in the header and a scrolling multi-line area) focuses it; the mouse wheel scrolls the multi-line area. Clicking a field: click to place the caret, drag to select, double-click to select a word, triple-click to select the line, Ctrl+A to select all, and Escape leaves the field before it dismisses the dock. The button's label is measured with DirectWrite and the button is sized from it, and the tiles show text in several scripts (Latin, Japanese, Arabic, Greek, Cyrillic, emoji) with trimming and clipping.
+To try the status bar, run `dotnet run --project ScratchGround -- statusbar`. It is hidden until you move the cursor to the top edge of a monitor, appears there with an animation, and goes away half a second after the cursor leaves it. It cannot take keyboard focus, so close it from its tray icon (right-click, **Close**). Ctrl+C only works while the terminal itself has focus. Close any running copy first, since a running app locks `ScratchGround.exe` and `dotnet run` cannot rebuild it. The console prints each monitor's hot zone at startup.
+
+To try the dock, run `dotnet run --project ScratchGround -- dock` and press **Win+Space** to show or hide it on the monitor under the cursor (two thirds of the work-area width, two fifths of its height, lifted off the bottom edge). Windows may already own Win+Space (it switches the input language), as may another program; if `RegisterHotKey` fails the dock says so and falls back to a low-level keyboard hook, which takes the combination over while the dock runs. Close it from its tray icon. The dock's header has a button: hover and press change its look, the pointer is captured while it is held, releasing over it adds a dot to the header (each new dot buds out of the previous one like a dividing cell), and pressing then dragging off before releasing cancels it. The console reports the cost of the per-frame redraw when the dots settle. While summoned the dock has the keyboard: Escape (or clicking another window) dismisses it and N adds an item. Clicking one of the two editable text fields (a single line in the header and a scrolling multi-line area) focuses it; the mouse wheel scrolls the multi-line area. Clicking a field: click to place the caret, drag to select, double-click to select a word, triple-click to select the line, Ctrl+A to select all, and Escape leaves the field before it dismisses the dock. The button's label is measured with DirectWrite and the button is sized from it, and the tiles show text in several scripts (Latin, Japanese, Arabic, Greek, Cyrillic, emoji) with trimming and clipping.
 
 To try the new authoring/layout window, run `dotnet run -- layout`. It opens a separate dock-shaped panel on the cursor's monitor. **W** toggles narrow/wide, **L** toggles short/long tile labels and **Add / Add item** on the naturally sized button, **O** reverses the tiles, **P** changes padding/gaps, **B** toggles the button's filled/outline-only appearance, and **Escape** or the tray icon's **Close** exits. Click the panel if it needs keyboard focus. Width changes recreate the native panel; there are no native resize edges. Layout and drawing commands rebuild on these events, not continuously. Short work areas use compact spacing automatically; the trial needs at least 240 × 300 DIPs plus 42-DIP shadow margins on each side and reports an error rather than hiding overflowing content. The header's **Add** button changes fill and inside-border thickness on hover/press and increments the footer's **Clicks** count on release. Press and drag off before releasing to cancel, or drag back onto it before release to activate. Only this element opts into interaction; its label is a noninteractive child. Layout-changing keys and focus/capture loss cancel an in-flight press; the count survives the width/label/order/spacing toggles until exit. Tile labels remain single-line with ellipsis. **R** replaces the tiles with a wrapped paragraph and a label immediately below it. The paragraph defaults to **Grow width** (taking its parent's inner width); **G** cycles **Grow → Fit → Fixed**: Grow fills the parent, Fit prefers the text's natural width up to the available width, and Fixed uses the earlier explicit width. **W** changes available panel width (and the Fixed variant's requested 320/180-DIP width, clamped to the panel), **L** switches short/long text, and **P** changes spacing. DirectWrite-measured height moves the following label. Fit/Grow wrapping currently requires a chain of Fixed/Grow-width columns; row or Fit-width ancestry is explicitly unsupported. All wrapped paragraphs require positive content width after padding. No editing or animation is added.
 
-To try the DirectComposition spike (a transparent window with an anti-aliased rounded panel, drawn with Direct2D), run `dotnet run -- composition`; close it with **Escape** or **Alt+F4**. Extra keys are listed in the console when it starts.
+To try the DirectComposition spike (a transparent window with an anti-aliased rounded panel, drawn with Direct2D), run `dotnet run --project ScratchGround -- composition`; close it with **Escape** or **Alt+F4**. Extra keys are listed in the console when it starts.
 
 The window opens on the monitor where the cursor is. Drag inside the window to move it. Use **Alt+F4** to close it. A console window is expected while `OutputType` is `Exe`; it keeps startup errors visible during exploration.
 
 Run the tests (pure placement, animation, interaction, text editing, scrolling, and authoring logic, plus native win-x64 Clay layout integration) with:
 
 ```sh
-dotnet test ScratchGround.Tests
+dotnet test ScratchGround.slnx
 ```
 
 There are no automated window tests. Build and unit-test results plus manual window checks are the baseline; do not mistake a successful build for a verified interactive result.
@@ -96,6 +100,7 @@ There are no automated window tests. Build and unit-test results plus manual win
 | `Elements.cs` | Our scoped authoring API, aspect data, fit/grow/fixed sizing requests, and transient descriptions |
 | `ClayLayoutAdapter.cs` | Owns a native Clay context/arena; `Arrange` returns managed geometry/identity and drawing commands |
 | `ElementFrame.cs` | Managed layout snapshots and rounded, viewport-clipped pointer hit-testing in logical/client-pixel coordinates |
+| `LayoutPointerState.cs` | Stable-path pointer capture/routing among application-owned button models |
 | `LayoutExperiment.cs` | New `layout` window and readable `BuildDescription` DSL example; width/label/order/spacing experiments |
 | `Drawing.cs` | Renderer-neutral colors, logical rectangles, rounded-fill/border/text commands, and the pure tile command generator |
 | `BorderGeometry.cs` | Pure inside-border ring geometry; outer/inner contours, radius clamping, and thick-border collapse |
@@ -111,14 +116,15 @@ There are no automated window tests. Build and unit-test results plus manual win
 | `GlobalHotKey.cs` | A system-wide hotkey through `RegisterHotKey` |
 | `KeyboardHookHotKey.cs` | The fallback: a hotkey taken with a low-level keyboard hook |
 | `HotKeyChord.cs` | Pure logic for which key events make up a hotkey chord |
+| `ScratchGround.slnx` | Root solution containing the application and test projects |
 | `ScratchGround.Tests/` | xUnit pure-logic tests and native win-x64 layout integration tests; no automated GUI tests |
-| `NativeMethods.txt` | Requested CsWin32 APIs and constants |
-| `ScratchGround.csproj` | .NET target, package references, and compiler settings |
+| `ScratchGround/NativeMethods.txt` | Requested CsWin32 APIs and constants |
+| `ScratchGround/ScratchGround.csproj` | .NET target, package references, and compiler settings |
 | `PLAN.md` | Milestones, acceptance checks, decisions, and thread handoff |
 | `AGENTS.md` | Instructions for coding agents collaborating on the project |
 | `scratch.md` | Original rendering and architecture goals |
 
-CsWin32 generates bindings during the build. Add API names to `NativeMethods.txt`; do not edit generated files under `obj/`.
+Application source files are under `ScratchGround/`; the file names above are relative to that project unless a root path is shown. CsWin32 generates bindings during the build. Add API names to `ScratchGround/NativeMethods.txt`; do not edit generated files under `obj/`.
 
 ## Next checkpoint
 
@@ -128,7 +134,7 @@ CsWin32 generates bindings during the build. Add API names to `NativeMethods.txt
 
 Try selecting and replacing text, deleting an emoji or combining-accent sequence, inserting lines at the end, and clipboard round-trips with another app. Check blinking at rest, Left/Right, Shift+arrows, Ctrl+Left/Right, Ctrl+Shift+Left/Right, and Up/Down across short/long wrapped rows and blank lines. Also check horizontal scrolling through trailing spaces and that typing over an identical selected character clears the highlight.
 
-**Stage 3 composition spike: complete.** `dotnet run -- composition` runs it (the keys are listed in the console). Transparent anti-aliased rounded windows, several independent visuals, partial surface updates, input-driven animation, shadows as separate visuals, and input over the transparent margin all work. The decisions, pitfalls, and untested limits are recorded in [PLAN.md](PLAN.md).
+**Stage 3 composition spike: complete.** `dotnet run --project ScratchGround -- composition` runs it (the keys are listed in the console). Transparent anti-aliased rounded windows, several independent visuals, partial surface updates, input-driven animation, shadows as separate visuals, and input over the transparent margin all work. The decisions, pitfalls, and untested limits are recorded in [PLAN.md](PLAN.md).
 
 **Undo/redo slice: user-verified and committed as `af3d331`.** The user confirmed it works well, including multi-line text. Ctrl+Z undoes; Ctrl+Y or Ctrl+Shift+Z redoes in the focused field. Each field keeps up to 100 text-changing edits and restores the recorded text, caret, and selection direction together. Paste/cut/replacement are single steps; consecutive typing is not grouped yet. Selection/caret movement and no-op edits create no history and preserve redo; a new text change after undo discards the redo branch. History survives field switching and dock dismiss/summon but is not saved on exit. The bound is an edit count, not a byte limit: snapshots retain recent text strings. Scroll position and wrapped-row affinity are not snapshots; the restored caret is scrolled into view.
 
@@ -166,9 +172,13 @@ Validation: `dotnet build` and all **783 tests** passed, including 68 new Grow-w
 
 Validation: `dotnet build` and all **849 tests** passed, including 66 new Fit-wrapping cases; whitespace checks passed. Tests cover natural versus constrained widths, nested column padding/gaps, sibling reflow, height modes, intact Unicode/newlines, fractional widths, validation/recovery, mixed sizing and clip limits, owned snapshots, context isolation, and demo sizing cycles. Two earlier rejection tests were updated to retain unsupported Fit-parent coverage and positively exercise the newly supported Fit leaf. Read-only review found no concrete correctness/context/lifetime issues. Tests use deterministic metrics, not visual font verification. No GUI launched by agent. Try `dotnet run -- layout`: R, then G to Fit; short text should hug its content instead of filling the panel. L for long text, W/P for constraints; all lines and the following label should remain correctly placed. G cycles on to Fixed and back to Grow; check Add/B/count and press-then-G cancellation. The user accepted the visual result and authorized committing as `Add constrained Fit-width text wrapping`; individual input/DPI edge checks are not separately verified.
 
-**Next recommended slice:** add a second independently interactive composed button (Add + Reset), routing hover/press/capture by stable element identity while keeping state application-owned. Verify that dragging between targets cannot activate the wrong button and relayout still cancels presses. This is a proposal, not implemented; broader layout rules, editing, and animation remain deferred.
+**Two-button interaction slice: user-accepted; committed as `170709f` (`Add solution and two-target layout interaction`).** `LayoutExperiment` composes Add and Reset as bespoke application-owned compositions with separate `ButtonModel`s and visuals. `LayoutPointerState` maps stable arranged paths to those models; native capture remains on the input window, hover follows the current hit target, and release activates only the original pressed path when the pointer is still over it. Add-to-Reset and Reset-to-Add releases cannot activate the other target. Capture loss, panel recreation, and key-driven relayout cancel unfinished presses. This remains application-owned composition, not a widget framework.
 
-This is not a completed layout milestone: row-based wrapping, Fit-width container ancestry, clipping/scrolling hierarchy, multiple-target interaction/state, keyboard button activation, animation, and editor reflow remain separate small steps. Fit/Grow wrapping under row/Fit-width ancestors remains explicitly rejected, as are text elements with children; use a child label inside a container. Moving a tile between parent rows changes its parent-local identity; tile state is not retained. The one button's model/count are owned explicitly by the application. See stage 6 in `PLAN.md` for details. IME/TSF integration remains separate.
+Validation: `dotnet build ScratchGround.slnx` passed with 0 warnings and 0 errors; 74 focused layout/interaction/border tests and all **857 tests** passed. Coverage includes independent visuals, both cross-button release directions, drag-away-and-back activation across rebuilt frames, background/duplicate down, capture loss, and relayout reset. The user tested the desktop slice and reports it works well; individual checklist results and other DPI configurations were not itemized. No GUI was launched by the agent.
+
+**Next checkpoint proposal:** a static per-element translation experiment. Keep Clay's resting geometry unchanged, then make drawing and hit-testing agree on one translated presentation before adding animation or frame scheduling. Broader layout rules, keyboard button activation, and editor reflow remain deferred.
+
+This is not a completed layout milestone: row-based wrapping, Fit-width container ancestry, clipping/scrolling hierarchy, keyboard button activation, animation, and editor reflow remain separate small steps. Multiple-target routing has only been exercised for this bespoke Add/Reset pair; it does not establish a general widget system. Fit/Grow wrapping under row/Fit-width ancestors remains explicitly rejected, as are text elements with children; use a child label inside a container. Moving a tile between parent rows changes its parent-local identity; tile state is not retained. Both button models and action-count state are owned explicitly by the application. See stage 6 in `PLAN.md` for details. IME/TSF integration remains separate.
 
 The shared loop in `FloatingWindows.RunLoop` blocks on Windows messages while settled and ticks only while animation is active. Input and caret timers wake it as needed; retained surfaces stay visible without continuous redraw. Immediate-mode authoring can therefore rebuild on invalidation, not on every monitor refresh. Precise frame scheduling and coalesced layout/paint/presentation invalidation are future work, not existing features.
 

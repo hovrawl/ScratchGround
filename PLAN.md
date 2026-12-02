@@ -17,10 +17,19 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 3. Composition presentation and first drawing | Spike complete | DirectComposition spike done (slices 3a-3g, findings below). A proper Direct2D drawing path with a robust lifecycle (device loss, resize, disposal) is still to build. |
 | 4. First interactive element | Complete | A clickable button in the dock: hover, press, capture, activation, partial redraw, and budding-dot animation (user-verified) |
 | 5. Text and a minimal drawing vocabulary | In progress | Text editing and carets accepted; renderer-neutral rounded-rectangle/text-box tile pilot implemented, awaiting visual comparison. |
-| 6. Layout experiment | Layout/interaction/border/Fit sizing and fixed-width wrapping accepted; column Grow wrapping accepted; constrained Fit wrapping accepted | Own scoped API -> Clay geometry -> managed frames/commands; naturally sized button and measured wrapped paragraph. |
+| 6. Layout experiment | Layout/interaction/border/Fit sizing, wrapping, and two-target interaction accepted | Own scoped API -> Clay geometry -> managed frames/commands; naturally sized button, measured wrapped paragraph, and bespoke Add/Reset compositions. |
 | 7. Animation and frame scheduling | Planned | Layout-independent presentation animation |
 | 8. Compositor-driven animation and alternatives | Planned | Compositor-run animation vs CPU-driven, Windows.UI.Composition and backdrop blur evaluations |
 | 9. Integration and findings | Planned | End-to-end demo and documented conclusions |
+
+## Repository solution layout checkpoint — complete
+
+- The root `ScratchGround.slnx` includes `ScratchGround/ScratchGround.csproj` and `ScratchGround.Tests/ScratchGround.Tests.csproj`. Application sources and `NativeMethods.txt` live together under `ScratchGround/`; the test project reference points to that application project. The redundant test-source exclusion was removed from the application project.
+- Updated `AGENTS.md` and `README.md` for the new CsWin32 request-file location, solution build/test commands, and explicit `dotnet run --project ScratchGround -- <mode>` usage. Existing ignored root `bin/` and `obj/` outputs were left in place.
+- Validation: `dotnet sln ScratchGround.slnx list` shows both projects; `dotnet build ScratchGround.slnx` succeeded with 0 warnings and 0 errors; `dotnet test ScratchGround.slnx` passed all 857 tests (0 failed, 0 skipped).
+- The user tested the Add/Reset desktop interaction and reports it works well. Individual checklist results and other DPI configurations were not itemized; the agent did not launch the GUI.
+- Checkpoint commit: `170709f` — `Add solution and two-target layout interaction`. The application structure and interaction implementation are in this commit; no package versions changed.
+- Next small step proposal: test a static per-element translation while leaving Clay's resting geometry unchanged, and make drawing and hit-testing agree on that translated presentation. Defer animation and frame scheduling until this basic split is proven.
 
 Treat each stage as several small changes if needed. Stages 6–8 can be reordered after discussing what the earlier experiments reveal. Each stage should end with a runnable example, a short review, and an optional user-authorized commit.
 
@@ -285,6 +294,15 @@ Suggested starting prompt:
 > Read AGENTS.md, README.md, PLAN.md, and scratch.md, then inspect the current source and Git status. We are learning to build a Windows .NET GUI from scratch together. Start with the next incomplete checkpoint, propose the smallest useful slice and its acceptance checks, and explain it before implementation. Do not implement later stages or commit without asking.
 
 At each handoff, append/update a short checkpoint entry below. Only mark a stage complete after recording its acceptance results; distinguish build success from manual verification.
+
+### Handoff record: stage 6 slice 9, independent Add/Reset interaction (user-accepted; committed)
+
+- `LayoutExperiment.cs` composes Add and Reset directly in the header, with separate application-owned `ButtonModel`s, visuals, and action dispatch. Add increments the counter; Reset clears it. These are bespoke compositions, not widget classes.
+- `LayoutPointerState.cs` maps stable `ElementFrame` paths to the models. The native input window owns Win32 capture; managed state remembers the original pressed path. Hover follows the current target independently, while release activates only the original owner when released over that same path. Capture loss, panel recreation, and key-driven relayout reset unfinished presses.
+- Focused coverage exercises independent hover/press, Add-to-Reset and Reset-to-Add cancellation, drag-away-and-back across rebuilt frames, the Reset action's stable path, background/duplicate down, capture loss, and relayout reset. `LayoutInteractionTests` and `BorderAspectTests` also verify separate composition paint/border behavior and stable layout.
+- Validation: `dotnet build ScratchGround.slnx` passed with 0 warnings and 0 errors; focused layout/interaction/border tests passed 74/74; `dotnet test ScratchGround.slnx` passed all 857 tests. The user tested the desktop slice and reports it works well. Individual checklist results and other DPI configurations were not itemized; no GUI was launched by the agent.
+- Commit: `170709f` — `Add solution and two-target layout interaction`.
+- Next small step proposal: add one static presentation translation to a composed element without changing its Clay resting bounds. Ensure drawing and hit-testing use the same translated geometry, and cover the pure mapping with focused tests; leave animation, frame scheduling, and broader layout changes for later. Broader widget abstractions, keyboard button activation, hierarchy clipping/scrolling, and editor reflow remain out of scope.
 
 ### Handoff record: stage 6 slice 8, constrained Fit-width wrapping (user-accepted)
 
