@@ -13,29 +13,36 @@ if (typeof(ClayLayoutAdapter).Assembly.GetReferencedAssemblies().Any(assembly =>
 var renderer = new AccentBorderRenderer();
 using var layout = new ClayLayoutAdapter(new FixedTextMeasurer(), renderer);
 UiBuilder builder = new();
-using (builder.OpenElement("target", new()
+using (builder.OpenElement("root", new()
        {
-           Layout = new() { Width = ElementSize.Fixed(40), Height = ElementSize.Fixed(30) },
-           Background = new(new DrawColor(.1f, .2f, .3f)),
-           Border = new(new DrawColor(.2f, .3f, .4f), 2),
-           Interaction = new("activate")
+           Layout = new(ElementDirection.Row) { Width = ElementSize.Grow, Height = ElementSize.Grow }
        }))
 {
+    AddItemGroup(builder, "left");
+    AddItemGroup(builder, "right");
 }
 
+ElementAddress selectedAddress = ElementAddress.Root("root").Child("left").Child("item");
+ElementAddress siblingAddress = ElementAddress.Root("root").Child("right").Child("item");
 ElementFrame arranged = layout.Arrange(builder.Complete(), 100, 80);
-if (arranged.Commands.Count != arranged.CommandSources.Count ||
-    arranged.Commands.OfType<RoundedBorderCommand>().Single().Color != new DrawColor(0, 1, 1))
+IReadOnlyList<RoundedBorderCommand> borders = arranged.Commands.OfType<RoundedBorderCommand>().ToArray();
+if (arranged.Commands.Count != arranged.CommandSources.Count || borders.Count != 2 ||
+    borders.Any(border => border.Color != new DrawColor(0, 1, 1)))
 {
     throw new InvalidOperationException("The custom aspect renderer or command provenance failed.");
 }
 
-ArrangedElement target = arranged.Elements.Single(element => element.Id == "target");
-ElementFrame presented = ElementPresentation.TranslateSubtree(arranged, target.Path, 20, 10);
-if (arranged.HitTest(10, 10)?.Id != "target" || presented.HitTest(30, 20)?.Id != "target" ||
-    presented.HitTest(10, 10) is not null)
+ArrangedElement target = arranged.FindElement(selectedAddress)
+    ?? throw new InvalidOperationException("The named target was not resolved.");
+ArrangedElement sibling = arranged.FindElement(siblingAddress)
+    ?? throw new InvalidOperationException("The repeated local ID was not resolved under its other parent.");
+ElementFrame presented = ElementPresentation.TranslateSubtree(arranged, target.Path, 0, 30);
+if (arranged.HitTest(10, 10)?.Path != target.Path || presented.HitTest(10, 55)?.Path != target.Path ||
+    presented.HitTest(10, 10) is not null ||
+    presented.FindElement(selectedAddress)?.Bounds.Y != target.Bounds.Y + 30 ||
+    presented.FindElement(siblingAddress)?.Bounds != sibling.Bounds)
 {
-    throw new InvalidOperationException("Presented bounds and hit-testing are not aligned.");
+    throw new InvalidOperationException("The selected subtree's presentation and hit-testing are not aligned.");
 }
 
 ScalarTransition transition = new(0, 1, progress => progress * progress);
@@ -47,6 +54,25 @@ if (!transition.Advance(.5) || Math.Abs(transition.Value - .25f) > .001f)
 
 Console.WriteLine("Library consumer checks passed.");
 
+static void AddItemGroup(UiBuilder builder, string groupId)
+{
+    using (builder.OpenElement(groupId, new()
+           {
+               Layout = new() { Width = ElementSize.Fixed(40), Height = ElementSize.Fixed(40) }
+           }))
+    {
+        using (builder.OpenElement("item", new()
+               {
+                   Layout = new() { Width = ElementSize.Fixed(40), Height = ElementSize.Fixed(30) },
+                   Background = new(new DrawColor(.1f, .2f, .3f)),
+                   Border = new(new DrawColor(.2f, .3f, .4f), 2),
+                   Interaction = new("activate")
+               }))
+        {
+        }
+    }
+}
+
 internal sealed class FixedTextMeasurer : ITextMeasurer
 {
     public TextSize Measure(string text, TextStyle style) => new(text.Length * style.Size / 2, style.Size);
@@ -55,7 +81,7 @@ internal sealed class FixedTextMeasurer : ITextMeasurer
 internal sealed class AccentBorderRenderer : ElementAspectRenderer
 {
     public override IReadOnlyList<DrawCommand> CreateBorderCommands(ArrangedElement element) =>
-        element.Id == "target"
+        element.Id == "item"
             ? [new RoundedBorderCommand(element.Bounds, 0, 2, new(0, 1, 1))]
             : base.CreateBorderCommands(element);
 }

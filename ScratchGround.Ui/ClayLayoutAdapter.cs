@@ -210,8 +210,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 throw new ArgumentException("Element IDs must be non-empty and unique among siblings.");
             }
 
-            string segment = node.Id is { } id ? $"n{id.Length}:{id}" : $"a{index}";
-            string path = parentPath + "/" + segment;
+            string path = ElementPath.AppendElement(parentPath, node.Id, index);
             Clay_ElementId nativeId = ReserveId(path, identities);
             if (++budget.AuthoredElements > 511)
             {

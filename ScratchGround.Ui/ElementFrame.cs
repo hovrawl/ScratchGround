@@ -19,6 +19,33 @@ public sealed record ElementFrame(
     public IReadOnlyList<DrawCommandSource> CommandSources { get; init; } = Array.Empty<DrawCommandSource>();
 
     /// <summary>
+    /// Finds a named element in this resting or presented frame. Returns null when the route is absent;
+    /// duplicate matching paths in a manually created frame are rejected as ambiguous.
+    /// </summary>
+    public ArrangedElement? FindElement(ElementAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        string path = address.ToElementPath();
+        ArrangedElement? match = null;
+        foreach (ArrangedElement element in Elements)
+        {
+            if (!string.Equals(element.Path, path, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (match is not null)
+            {
+                throw new InvalidOperationException($"The frame contains multiple elements for address '{path}'.");
+            }
+
+            match = element;
+        }
+
+        return match;
+    }
+
+    /// <summary>
     /// Returns the last interactive element containing a logical point. Rectangle left/top
     /// edges are inclusive and right/bottom edges exclusive; rounded corner arcs are inclusive.
     /// </summary>
