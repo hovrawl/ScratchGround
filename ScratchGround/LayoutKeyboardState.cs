@@ -89,6 +89,21 @@ public sealed class LayoutKeyboardState
         return true;
     }
 
+    /// <summary>Transfers dock focus to its tile-group target without defining tile navigation.</summary>
+    public bool FocusTileGroup()
+    {
+        if (!tileGroupAvailable || tileGroupFocused)
+        {
+            return false;
+        }
+
+        CancelPress();
+        tileGroupFocused = true;
+        focusedPath = null;
+        showFocusIndicator = false;
+        return true;
+    }
+
     /// <summary>Returns the keyboard-owned pressed visual ahead of the button's pointer hover visual.</summary>
     public ButtonVisual VisualFor(string path)
     {

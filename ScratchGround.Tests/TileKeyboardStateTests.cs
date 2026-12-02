@@ -185,6 +185,43 @@ public class TileKeyboardStateTests
     }
 
     [Fact]
+    public void DockFocusHandoffRestoresRememberedTileWithoutChangingSelection()
+    {
+        using var fixture = new Fixture();
+        ArrangedElement add = Target(fixture.Frame, "add");
+        ArrangedElement remove = Target(fixture.Frame, "remove");
+        ArrangedElement reset = Target(fixture.Frame, "reset");
+        var buttons = new Dictionary<string, ButtonModel>
+        {
+            [add.Path] = new(),
+            [remove.Path] = new(),
+            [reset.Path] = new()
+        };
+        var dockKeyboard = new LayoutKeyboardState([add.Path, remove.Path, reset.Path], buttons);
+        dockKeyboard.SetTileGroupAvailable(true);
+        var selection = new TileSelection();
+        selection.Select("arabic", 0);
+
+        dockKeyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
+        Assert.True(dockKeyboard.FocusTileGroup());
+        Assert.True(fixture.Keyboard.EnterGroup());
+        Assert.Equal("inbox", fixture.Keyboard.FocusedId);
+        TileKeyboardResult move = fixture.Keyboard.KeyDown(LayoutKey.Right, false, false, false, false,
+            fixture.Frame);
+        Assert.Equal("japanese", fixture.Keyboard.FocusedId);
+        Assert.Null(move.ActivatedId);
+
+        fixture.Keyboard.LeaveGroup();
+        dockKeyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
+        Assert.Equal(add.Path, dockKeyboard.FocusedPath);
+        Assert.True(dockKeyboard.FocusTileGroup());
+        Assert.True(fixture.Keyboard.EnterGroup());
+
+        Assert.Equal("japanese", fixture.Keyboard.FocusedId);
+        Assert.Equal("arabic", selection.SelectedId);
+    }
+
+    [Fact]
     public void SpaceAndEnterSelectionUseTheExistingPulseWithoutMovingTheFocusCue()
     {
         using var fixture = new Fixture();
@@ -206,4 +243,7 @@ public class TileKeyboardStateTests
 
     private static ArrangedElement Tile(ElementFrame frame, string id) =>
         Assert.Single(frame.Elements, element => element.Id == id);
+
+    private static ArrangedElement Target(ElementFrame frame, string id) =>
+        Assert.Single(frame.Elements, element => element.Id == id && element.Options.Interaction is not null);
 }

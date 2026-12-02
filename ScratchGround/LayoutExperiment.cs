@@ -573,9 +573,27 @@ public static class LayoutExperiment
 
                         ApplyKeyboard(result with { Changed = result.Changed || focusChanged }, pointerChanged);
                     }
-                    else if (keyboardState!.TileGroupFocused &&
-                             focusKey is LayoutKey.Space or LayoutKey.Enter or LayoutKey.Left or
-                                 LayoutKey.Right or LayoutKey.Up or LayoutKey.Down)
+                    else if (focusKey is LayoutKey.Left or LayoutKey.Right or LayoutKey.Up or LayoutKey.Down)
+                    {
+                        if (keyboardState!.TileGroupFocused)
+                        {
+                            TileKeyboardResult result = tileKeyboardState.KeyDown(focusKey, isRepeat, shift,
+                                control, alt, restingFrame!);
+                            ApplyTileKeyboard(result, pointerChanged);
+                        }
+                        else if (tileKeyboardState.HasItems)
+                        {
+                            bool dockFocusChanged = keyboardState.FocusTileGroup();
+                            bool tileFocusChanged = tileKeyboardState.EnterGroup();
+                            ApplyKeyboard(new LayoutKeyboardResult(true, dockFocusChanged || tileFocusChanged, null),
+                                pointerChanged);
+                        }
+                        else if (pointerChanged)
+                        {
+                            ApplyKeyboard(default, pointerChanged);
+                        }
+                    }
+                    else if (keyboardState!.TileGroupFocused && focusKey is LayoutKey.Space or LayoutKey.Enter)
                     {
                         TileKeyboardResult result = tileKeyboardState.KeyDown(focusKey, isRepeat, shift,
                             control, alt, restingFrame!);

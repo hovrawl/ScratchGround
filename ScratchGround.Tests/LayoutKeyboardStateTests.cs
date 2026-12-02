@@ -126,6 +126,91 @@ public class LayoutKeyboardStateTests
         Assert.True(keyboard.TileGroupFocused);
     }
 
+    [Theory]
+    [InlineData("add", 1)]
+    [InlineData("remove", 2)]
+    [InlineData("reset", 3)]
+    public void DockCanTransferFocusToTheTileGroupFromEachButton(string path, int tabPresses)
+    {
+        var buttons = new Dictionary<string, ButtonModel>
+        {
+            ["add"] = new(),
+            ["remove"] = new(),
+            ["reset"] = new()
+        };
+        var keyboard = new LayoutKeyboardState(["add", "remove", "reset"], buttons);
+        keyboard.SetTileGroupAvailable(true);
+        for (int i = 0; i < tabPresses; i++)
+        {
+            keyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
+        }
+
+        Assert.Equal(path, keyboard.FocusedPath);
+        Assert.True(keyboard.FocusTileGroup());
+
+        Assert.True(keyboard.TileGroupFocused);
+        Assert.Null(keyboard.FocusedPath);
+        Assert.False(keyboard.ShowsFocusIndicator);
+    }
+
+    [Fact]
+    public void DockCanTransferFocusWithoutAButtonTargetButNotWhenTheGroupIsEmpty()
+    {
+        var buttons = new Dictionary<string, ButtonModel>
+        {
+            ["add"] = new(),
+            ["reset"] = new()
+        };
+        var keyboard = new LayoutKeyboardState(["add", "reset"], buttons);
+
+        Assert.False(keyboard.FocusTileGroup());
+        keyboard.SetTileGroupAvailable(true);
+
+        Assert.True(keyboard.FocusTileGroup());
+        Assert.True(keyboard.TileGroupFocused);
+        Assert.False(keyboard.FocusTileGroup());
+    }
+
+    [Theory]
+    [InlineData(false, "add")]
+    [InlineData(true, "reset")]
+    public void TabLeavesTheGroupInEitherDirectionAfterDockArrowEntry(bool shift, string path)
+    {
+        var buttons = new Dictionary<string, ButtonModel>
+        {
+            ["add"] = new(),
+            ["remove"] = new(),
+            ["reset"] = new()
+        };
+        var keyboard = new LayoutKeyboardState(["add", "remove", "reset"], buttons);
+        keyboard.SetTileGroupAvailable(true);
+        keyboard.FocusTileGroup();
+
+        LayoutKeyboardResult result = keyboard.KeyDown(LayoutKey.Tab, false, shift, false, false);
+
+        Assert.True(result.Handled);
+        Assert.True(result.Changed);
+        Assert.False(keyboard.TileGroupFocused);
+        Assert.Equal(path, keyboard.FocusedPath);
+    }
+
+    [Fact]
+    public void DockArrowEntryCancelsButtonSpaceAndMakesItsStaleReleaseHarmless()
+    {
+        using var fixture = new Fixture();
+        fixture.Keyboard.SetTileGroupAvailable(true);
+        fixture.Keyboard.KeyDown(LayoutKey.Tab, false, false, false, false);
+        fixture.Keyboard.KeyDown(LayoutKey.Space, false, false, false, false);
+
+        Assert.True(fixture.Keyboard.FocusTileGroup());
+
+        Assert.True(fixture.Keyboard.TileGroupFocused);
+        Assert.Null(fixture.Keyboard.FocusedPath);
+        Assert.False(fixture.Keyboard.ShowsFocusIndicator);
+        Assert.False(fixture.AddButton.IsPressed);
+        Assert.Null(fixture.Keyboard.KeyUp(LayoutKey.Space).ActivatedPath);
+    }
+
     [Fact]
     public void RemovingTileGroupWhileFocusedClearsItsFocusAndRestoresButtonTraversal()
     {
