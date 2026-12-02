@@ -76,6 +76,55 @@ public class ElementPresentationTests
     }
 
     [Fact]
+    public void MappingSubtreeToBoundsResizesCommandsAndDescendantsButNotSiblings()
+    {
+        var style = new TextStyle("Segoe UI", 12);
+        ArrangedElement root = Interactive("panel/tile", new(10, 20, 100, 50)) with
+        {
+            Options = new() { Interaction = new("root", 8) }
+        };
+        ArrangedElement label = Interactive("panel/tile/label", new(20, 30, 30, 10)) with
+        {
+            Options = new() { Interaction = new("label", 4) }
+        };
+        ArrangedElement sibling = Interactive("panel/other", new(300, 40, 40, 25));
+        DrawCommand[] commands =
+        [
+            new RoundedRectangleCommand(root.Bounds, 10, Ink),
+            new RoundedBorderCommand(label.Bounds, 6, 2, Ink),
+            new TextBoxCommand("label", style, new(22, 32, 28, 8), false, Ink),
+            new RoundedRectangleCommand(sibling.Bounds, 4, Ink)
+        ];
+        var frame = new ElementFrame(new(0, 0, 400, 100), commands, [root, label, sibling])
+        {
+            CommandSources =
+            [
+                new("panel/tile"),
+                new("panel/tile/label"),
+                new("panel/tile/label"),
+                new("panel/other")
+            ]
+        };
+
+        ElementFrame presented = ElementPresentation.MapSubtreeToBounds(frame, root.Path, new(30, 40, 200, 25));
+
+        Assert.Equal(new DrawRect(30, 40, 200, 25), presented.Elements[0].Bounds);
+        Assert.Equal(4, presented.Elements[0].Options.Interaction!.Radius);
+        Assert.Equal(new DrawRect(50, 45, 60, 5), presented.Elements[1].Bounds);
+        Assert.Equal(2, presented.Elements[1].Options.Interaction!.Radius);
+        Assert.Equal(new RoundedRectangleCommand(new(30, 40, 200, 25), 5, Ink), presented.Commands[0]);
+        Assert.Equal(new RoundedBorderCommand(new(50, 45, 60, 5), 3, 1, Ink), presented.Commands[1]);
+        Assert.Equal(new TextBoxCommand("label", style, new(54, 46, 56, 4), false, Ink),
+            presented.Commands[2]);
+        Assert.Same(sibling, presented.Elements[2]);
+        Assert.Same(commands[3], presented.Commands[3]);
+        Assert.Equal(frame.Viewport, presented.Viewport);
+        Assert.Equal(commands, frame.Commands);
+        Assert.Equal(new[] { root, label, sibling }, frame.Elements);
+        Assert.NotSame(frame, presented);
+    }
+
+    [Fact]
     public void SubtreeMatchingRequiresAPathBoundary()
     {
         ElementFrame frame = FrameWithOwnedElements(
@@ -131,6 +180,27 @@ public class ElementPresentationTests
             [Interactive("target", new(1, 2, 10, 10))]);
 
         Assert.Throws<InvalidOperationException>(() => ElementPresentation.TranslateSubtree(frame, "target", 0, 10));
+        Assert.Throws<InvalidOperationException>(() =>
+            ElementPresentation.MapSubtreeToBounds(frame, "target", new(1, 2, 10, 10)));
+    }
+
+    [Fact]
+    public void BoundsMappingRejectsMissingPathsInvalidTargetsAndZeroSourceDimensions()
+    {
+        ElementFrame frame = FrameWithOwnedElements(("target", new(1, 2, 10, 10)));
+
+        Assert.Throws<ArgumentException>(() =>
+            ElementPresentation.MapSubtreeToBounds(frame, "missing", new(0, 0, 10, 10)));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            ElementPresentation.MapSubtreeToBounds(frame, "target", new(float.NaN, 0, 10, 10)));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            ElementPresentation.MapSubtreeToBounds(frame, "target", new(0, 0, -1, 10)));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            ElementPresentation.MapSubtreeToBounds(frame, "target", new(float.MaxValue, 0, float.MaxValue, 10)));
+
+        ElementFrame zeroWidth = FrameWithOwnedElements(("target", new(1, 2, 0, 10)));
+        Assert.Throws<ArgumentException>(() =>
+            ElementPresentation.MapSubtreeToBounds(zeroWidth, "target", new(0, 0, 10, 10)));
     }
 
     [Theory]

@@ -1,27 +1,33 @@
 ﻿namespace ScratchGround;
 
-/// <summary>Independent, ID-keyed movement between arranged item slots.</summary>
+/// <summary>Independent, ID-keyed bounds transitions between arranged item slots.</summary>
 public sealed class ItemReflow
 {
     public const double DurationSeconds = 0.3;
 
     private sealed class Motion
     {
-        public Motion(float x, float y)
+        public Motion(float x, float y, float width, float height)
         {
             X = new ScalarTransition(x, DurationSeconds, Easing.OutCubic);
             Y = new ScalarTransition(y, DurationSeconds, Easing.OutCubic);
+            Width = new ScalarTransition(width, DurationSeconds, Easing.OutCubic);
+            Height = new ScalarTransition(height, DurationSeconds, Easing.OutCubic);
         }
 
         public ScalarTransition X { get; }
         public ScalarTransition Y { get; }
+        public ScalarTransition Width { get; }
+        public ScalarTransition Height { get; }
 
-        public bool IsRunning => X.IsRunning || Y.IsRunning;
+        public bool IsRunning => X.IsRunning || Y.IsRunning || Width.IsRunning || Height.IsRunning;
 
         public void Advance(double nowSeconds)
         {
             X.Advance(nowSeconds);
             Y.Advance(nowSeconds);
+            Width.Advance(nowSeconds);
+            Height.Advance(nowSeconds);
         }
     }
 
@@ -29,7 +35,7 @@ public sealed class ItemReflow
 
     public bool IsAnimating => motions.Values.Any(motion => motion.IsRunning);
 
-    /// <summary>Retargets selected stable IDs from their current positions to their new arranged slots.</summary>
+    /// <summary>Retargets selected stable IDs from their current bounds to their new arranged slots.</summary>
     public void Retarget(ElementFrame fromFrame, ElementFrame toFrame, IReadOnlyList<string> elementIds,
         double nowSeconds)
     {
@@ -60,13 +66,15 @@ public sealed class ItemReflow
         {
             if (!motions.TryGetValue(id, out Motion? motion))
             {
-                motion = new Motion(from.Bounds.X, from.Bounds.Y);
+                motion = new Motion(from.Bounds.X, from.Bounds.Y, from.Bounds.Width, from.Bounds.Height);
                 motions.Add(id, motion);
             }
 
             motion.Advance(nowSeconds);
             motion.X.Retarget(to.Bounds.X, nowSeconds);
             motion.Y.Retarget(to.Bounds.Y, nowSeconds);
+            motion.Width.Retarget(to.Bounds.Width, nowSeconds);
+            motion.Height.Retarget(to.Bounds.Height, nowSeconds);
         }
     }
 
@@ -88,7 +96,7 @@ public sealed class ItemReflow
         return true;
     }
 
-    /// <summary>Applies translations to selected item subtrees using each frame's current paths.</summary>
+    /// <summary>Applies interpolated bounds to selected item subtrees using each frame's current paths.</summary>
     public ElementFrame Present(ElementFrame frame, IReadOnlyList<string> elementIds)
     {
         ArgumentNullException.ThrowIfNull(frame);
@@ -108,11 +116,10 @@ public sealed class ItemReflow
                 continue;
             }
 
-            float offsetX = motion.X.Value - element.Bounds.X;
-            float offsetY = motion.Y.Value - element.Bounds.Y;
-            if (offsetX != 0 || offsetY != 0)
+            var bounds = new DrawRect(motion.X.Value, motion.Y.Value, motion.Width.Value, motion.Height.Value);
+            if (bounds != element.Bounds)
             {
-                presented = ElementPresentation.TranslateSubtree(presented, element.Path, offsetX, offsetY);
+                presented = ElementPresentation.MapSubtreeToBounds(presented, element.Path, bounds);
             }
         }
 

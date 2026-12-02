@@ -52,8 +52,143 @@ public static class ElementPresentation
         };
     }
 
+    /// <summary>Returns a copy with the selected element's subtree mapped into the requested bounds.</summary>
+    public static ElementFrame MapSubtreeToBounds(ElementFrame frame, string elementPath, DrawRect targetBounds)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        if (string.IsNullOrWhiteSpace(elementPath))
+        {
+            throw new ArgumentException("An element path is required.", nameof(elementPath));
+        }
+
+        ValidateBounds(targetBounds, nameof(targetBounds));
+        ArrangedElement root = frame.Elements.SingleOrDefault(element => element.Path == elementPath)
+            ?? throw new ArgumentException($"The frame does not contain element path '{elementPath}'.",
+                nameof(elementPath));
+        DrawRect sourceBounds = root.Bounds;
+        ValidateBounds(sourceBounds, nameof(frame));
+        if (sourceBounds.Width == 0 || sourceBounds.Height == 0)
+        {
+            throw new ArgumentException("The selected element must have non-zero bounds to map its subtree.",
+                nameof(elementPath));
+        }
+
+        if (frame.Commands.Count != frame.CommandSources.Count)
+        {
+            throw new InvalidOperationException(
+                "Command provenance must align with the frame's drawing commands before presentation transforms can be applied.");
+        }
+
+        float scaleX = targetBounds.Width / sourceBounds.Width;
+        float scaleY = targetBounds.Height / sourceBounds.Height;
+        if (!float.IsFinite(scaleX) || !float.IsFinite(scaleY))
+        {
+            throw new ArgumentOutOfRangeException(nameof(targetBounds), targetBounds,
+                "The target bounds produce a non-finite scale.");
+        }
+
+        float metricScale = Math.Min(scaleX, scaleY);
+        ArrangedElement[] elements = frame.Elements
+            .Select(element => IsInSubtree(element.Path, elementPath)
+                ? MapElement(element, sourceBounds, targetBounds, scaleX, scaleY, metricScale,
+                    element.Path == elementPath)
+                : element)
+            .ToArray();
+        DrawCommand[] commands = frame.Commands
+            .Select((command, index) => IsInSubtree(frame.CommandSources[index].ElementPath, elementPath)
+                ? MapCommand(command, sourceBounds, targetBounds, scaleX, scaleY, metricScale,
+                    frame.CommandSources[index].ElementPath == elementPath)
+                : command)
+            .ToArray();
+
+        return frame with
+        {
+            Elements = Array.AsReadOnly(elements),
+            Commands = Array.AsReadOnly(commands)
+        };
+    }
+
     private static bool IsInSubtree(string path, string rootPath) =>
         path == rootPath || path.StartsWith(rootPath + "/", StringComparison.Ordinal);
+
+    private static ArrangedElement MapElement(ArrangedElement element, DrawRect sourceBounds, DrawRect targetBounds,
+        float scaleX, float scaleY, float metricScale, bool isRoot)
+    {
+        ElementOptions options = element.Options;
+        if (options.Interaction is { } interaction)
+        {
+            options = options with
+            {
+                Interaction = interaction with { Radius = ScaleMetric(interaction.Radius, metricScale) }
+            };
+        }
+
+        return element with
+        {
+            Bounds = MapBounds(element.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot),
+            Options = options
+        };
+    }
+
+    private static DrawCommand MapCommand(DrawCommand command, DrawRect sourceBounds, DrawRect targetBounds,
+        float scaleX, float scaleY, float metricScale, bool isRoot) => command switch
+    {
+        RoundedRectangleCommand rectangle => rectangle with
+        {
+            Bounds = MapBounds(rectangle.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot),
+            Radius = ScaleMetric(rectangle.Radius, metricScale)
+        },
+        RoundedBorderCommand border => border with
+        {
+            Bounds = MapBounds(border.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot),
+            Radius = ScaleMetric(border.Radius, metricScale),
+            Width = ScaleMetric(border.Width, metricScale)
+        },
+        TextBoxCommand text => text with
+        {
+            Bounds = MapBounds(text.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
+        },
+        _ => throw new NotSupportedException("Unsupported drawing command in a layout frame.")
+    };
+
+    private static DrawRect MapBounds(DrawRect bounds, DrawRect sourceBounds, DrawRect targetBounds,
+        float scaleX, float scaleY, bool isRoot)
+    {
+        if (isRoot)
+        {
+            return targetBounds;
+        }
+
+        var mapped = new DrawRect(
+            targetBounds.X + (bounds.X - sourceBounds.X) * scaleX,
+            targetBounds.Y + (bounds.Y - sourceBounds.Y) * scaleY,
+            bounds.Width * scaleX,
+            bounds.Height * scaleY);
+        ValidateBounds(mapped, nameof(bounds));
+        return mapped;
+    }
+
+    private static float ScaleMetric(float value, float scale)
+    {
+        float scaled = value * scale;
+        if (!float.IsFinite(scaled))
+        {
+            throw new InvalidOperationException("The presentation mapping produced a non-finite drawing metric.");
+        }
+
+        return scaled;
+    }
+
+    private static void ValidateBounds(DrawRect bounds, string parameterName)
+    {
+        if (!float.IsFinite(bounds.X) || !float.IsFinite(bounds.Y) || !float.IsFinite(bounds.Width) ||
+            !float.IsFinite(bounds.Height) || bounds.Width < 0 || bounds.Height < 0 ||
+            !float.IsFinite(bounds.Right) || !float.IsFinite(bounds.Bottom))
+        {
+            throw new ArgumentOutOfRangeException(parameterName, bounds,
+                "Bounds must be finite with non-negative dimensions and finite edges.");
+        }
+    }
 
     private static DrawCommand Translate(DrawCommand command, float offsetX, float offsetY)
     {

@@ -105,6 +105,96 @@ public class ItemReflowTests
     }
 
     [Fact]
+    public void SpacingChangeInterpolatesTileBoundsAndSettlesToExactLayout()
+    {
+        using var adapter = new ClayLayoutAdapter(new Measuring());
+        ElementFrame spacious = Arrange(adapter, reverseOrder: false, itemCount: 6, spacious: true);
+        ElementFrame compact = Arrange(adapter, reverseOrder: false, itemCount: 6, spacious: false);
+        string[] ids = AllTileIds;
+        var reflow = new ItemReflow();
+        DrawRect spaciousBounds = Tile(spacious, "inbox").Bounds;
+        DrawRect compactBounds = Tile(compact, "inbox").Bounds;
+        Assert.NotEqual(spaciousBounds, compactBounds);
+
+        reflow.Retarget(spacious, compact, ids, 0);
+        ElementFrame starting = reflow.Present(compact, ids);
+        Assert.Equal(spaciousBounds, Tile(starting, "inbox").Bounds);
+        Assert.Equal(AddTarget(compact).Bounds, AddTarget(starting).Bounds);
+
+        Assert.True(reflow.Advance(ItemReflow.DurationSeconds / 2));
+        ElementFrame midway = reflow.Present(compact, ids);
+        DrawRect midBounds = Tile(midway, "inbox").Bounds;
+        Assert.InRange(midBounds.X, Math.Min(spaciousBounds.X, compactBounds.X),
+            Math.Max(spaciousBounds.X, compactBounds.X));
+        Assert.InRange(midBounds.Y, Math.Min(spaciousBounds.Y, compactBounds.Y),
+            Math.Max(spaciousBounds.Y, compactBounds.Y));
+        Assert.InRange(midBounds.Width, Math.Min(spaciousBounds.Width, compactBounds.Width),
+            Math.Max(spaciousBounds.Width, compactBounds.Width));
+        Assert.InRange(midBounds.Height, Math.Min(spaciousBounds.Height, compactBounds.Height),
+            Math.Max(spaciousBounds.Height, compactBounds.Height));
+        Assert.NotEqual(compactBounds, midBounds);
+        Assert.Equal(AddTarget(compact).Bounds, AddTarget(midway).Bounds);
+
+        TextBoxCommand targetLabel = Assert.Single(compact.Commands.OfType<TextBoxCommand>(), command => command.Text == "Inbox");
+        TextBoxCommand midLabel = Assert.Single(midway.Commands.OfType<TextBoxCommand>(), command => command.Text == "Inbox");
+        ArrangedElement targetTile = Tile(compact, "inbox");
+        Assert.Equal((targetLabel.Bounds.X - targetTile.Bounds.X) * midBounds.Width / targetTile.Bounds.Width,
+            midLabel.Bounds.X - midBounds.X, 1e-3f);
+        Assert.Equal((targetLabel.Bounds.Y - targetTile.Bounds.Y) * midBounds.Height / targetTile.Bounds.Height,
+            midLabel.Bounds.Y - midBounds.Y, 1e-3f);
+        Assert.Equal(targetLabel.Style, midLabel.Style);
+
+        Assert.True(reflow.Advance(ItemReflow.DurationSeconds));
+        Assert.False(reflow.IsAnimating);
+        ElementFrame settled = reflow.Present(compact, ids);
+        foreach (string id in ids)
+        {
+            Assert.Equal(Tile(compact, id).Bounds, Tile(settled, id).Bounds);
+        }
+
+        Assert.Equal(targetLabel.Bounds,
+            Assert.Single(settled.Commands.OfType<TextBoxCommand>(), command => command.Text == "Inbox").Bounds);
+    }
+
+    [Fact]
+    public void PaddingAndOrderChangesCanRetargetAllBoundsWithoutJumps()
+    {
+        using var adapter = new ClayLayoutAdapter(new Measuring());
+        ElementFrame spacious = Arrange(adapter, reverseOrder: false, itemCount: 6, spacious: true);
+        ElementFrame compact = Arrange(adapter, reverseOrder: false, itemCount: 6, spacious: false);
+        ElementFrame compactReversed = Arrange(adapter, reverseOrder: true, itemCount: 6, spacious: false);
+        ElementFrame spaciousReversed = Arrange(adapter, reverseOrder: true, itemCount: 6, spacious: true);
+        var reflow = new ItemReflow();
+
+        reflow.Retarget(spacious, compact, AllTileIds, 0);
+        Assert.True(reflow.Advance(.12));
+        ElementFrame beforeOrderChange = reflow.Present(compact, AllTileIds);
+        reflow.Retarget(compact, compactReversed, AllTileIds, .12);
+        ElementFrame afterOrderChange = reflow.Present(compactReversed, AllTileIds);
+        foreach (string id in AllTileIds)
+        {
+            Assert.Equal(Tile(beforeOrderChange, id).Bounds, Tile(afterOrderChange, id).Bounds);
+        }
+
+        Assert.True(reflow.Advance(.19));
+        ElementFrame beforeSpacingChange = reflow.Present(compactReversed, AllTileIds);
+        reflow.Retarget(compactReversed, spaciousReversed, AllTileIds, .19);
+        ElementFrame afterSpacingChange = reflow.Present(spaciousReversed, AllTileIds);
+        foreach (string id in AllTileIds)
+        {
+            Assert.Equal(Tile(beforeSpacingChange, id).Bounds, Tile(afterSpacingChange, id).Bounds);
+        }
+
+        Assert.True(reflow.Advance(.49));
+        Assert.False(reflow.IsAnimating);
+        ElementFrame settled = reflow.Present(spaciousReversed, AllTileIds);
+        foreach (string id in AllTileIds)
+        {
+            Assert.Equal(Tile(spaciousReversed, id).Bounds, Tile(settled, id).Bounds);
+        }
+    }
+
+    [Fact]
     public void BuddingCanRunAtTheSameTimeAsReflowAndResetClearsBothStates()
     {
         using var adapter = new ClayLayoutAdapter(new Measuring());
@@ -216,9 +306,10 @@ public class ItemReflowTests
         Assert.Throws<ArgumentOutOfRangeException>(() => reflow.Advance(-1));
     }
 
-    private static ElementFrame Arrange(ClayLayoutAdapter adapter, bool reverseOrder, int itemCount) =>
+    private static ElementFrame Arrange(ClayLayoutAdapter adapter, bool reverseOrder, int itemCount,
+        bool spacious = true) =>
         adapter.Arrange(LayoutExperiment.BuildDescription(showRemoveButton: true, reverseOrder: reverseOrder,
-            itemCount: itemCount), 1000, 420);
+            itemCount: itemCount, spacious: spacious), 1000, 420);
 
     private static ArrangedElement Tile(ElementFrame frame, string id) =>
         Assert.Single(frame.Elements, element => element.Id == id);
@@ -228,4 +319,5 @@ public class ItemReflowTests
 
     private static string[] ActivePaths(ElementFrame frame, int itemCount) =>
         AllTileIds.Take(itemCount).Select(id => Tile(frame, id).Path).ToArray();
+
 }

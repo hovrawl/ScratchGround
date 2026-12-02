@@ -503,7 +503,9 @@ public static class LayoutExperiment
             }
 
             bool reordering = key == (int)VIRTUAL_KEY.VK_O;
-            ElementFrame? priorLayout = reordering ? restingFrame : null;
+            bool changingSpacing = key == (int)VIRTUAL_KEY.VK_P;
+            bool reflowing = reordering || changingSpacing;
+            ElementFrame? priorLayout = reflowing ? restingFrame : null;
             if (key == (int)VIRTUAL_KEY.VK_L || reordering ||
                 key == (int)VIRTUAL_KEY.VK_P || key == (int)VIRTUAL_KEY.VK_B ||
                 key == (int)VIRTUAL_KEY.VK_T || key == (int)VIRTUAL_KEY.VK_A ||
@@ -554,7 +556,7 @@ public static class LayoutExperiment
                     return;
             }
 
-            if (reordering)
+            if (reflowing)
             {
                 pointerState!.Reset();
                 RebuildCommands();
