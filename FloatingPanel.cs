@@ -9,6 +9,63 @@ namespace ScratchGround;
 /// <summary>A floating panel's look, in logical units: its corner radius and its shadow.</summary>
 internal readonly record struct PanelStyle(float CornerRadius, float ShadowOffsetY, ShadowStyle Shadow);
 
+/// <summary>
+/// A small independent visual above a panel, for something that changes often and must not disturb the
+/// panel's own surface, such as a blinking caret. Moving or hiding it changes visual properties only, so
+/// no surface is redrawn. It lives in the panel's tree, so it moves and scales with the panel; it is not
+/// covered by the panel's fade, so hide it before the panel fades. Valid until the panel is disposed.
+/// </summary>
+internal sealed class PanelOverlay
+{
+    private readonly GraphicsDevices devices;
+    private readonly IDCompositionVisual visual;
+    private readonly IDCompositionEffectGroup effect;
+    private readonly int originX;
+    private readonly int originY;
+    private int x = int.MinValue;
+    private int y = int.MinValue;
+    private bool visible;
+
+    public PanelOverlay(
+        GraphicsDevices devices,
+        IDCompositionVisual visual,
+        IDCompositionEffectGroup effect,
+        int originX,
+        int originY)
+    {
+        this.devices = devices;
+        this.visual = visual;
+        this.effect = effect;
+        this.originX = originX;
+        this.originY = originY;
+    }
+
+    /// <summary>Positions the overlay (in the panel's pixels) and shows or hides it, committing only if something changed.</summary>
+    public void Set(int panelX, int panelY, bool show)
+    {
+        if (panelX == x && panelY == y && show == visible)
+        {
+            return;
+        }
+
+        if (panelX != x || panelY != y)
+        {
+            visual.SetOffsetX(originX + panelX);
+            visual.SetOffsetY(originY + panelY);
+            x = panelX;
+            y = panelY;
+        }
+
+        if (show != visible)
+        {
+            effect.SetOpacity(show ? 1 : 0);
+            visible = show;
+        }
+
+        devices.Composition.Commit();
+    }
+}
+
 internal enum PanelAnimation
 {
     Summon,
@@ -113,6 +170,34 @@ internal sealed unsafe class FloatingPanel : IDisposable
         {
             PInvoke.KillTimer(inputWindow, InputTimerId);
         }
+    }
+
+    /// <summary>
+    /// Adds a small overlay visual above the panel and its shadow, drawn once by <paramref name="draw"/> (in
+    /// logical units) into its own surface of the given pixel size. It starts hidden.
+    /// </summary>
+    public PanelOverlay CreateOverlay(int widthPixels, int heightPixels, Action<float, float> draw)
+    {
+        IDCompositionDevice composition = devices.Composition;
+
+        IDCompositionSurface surface = owner.Add(devices.CreateSurface(widthPixels, heightPixels));
+        devices.DrawIntoSurface(surface, widthPixels, heightPixels, dpi, null, draw);
+
+        composition.CreateVisual(out IDCompositionVisual overlayVisual);
+        owner.Add(overlayVisual);
+        overlayVisual.SetContent(surface);
+
+        composition.CreateEffectGroup(out IDCompositionEffectGroup overlayEffect);
+        owner.Add(overlayEffect);
+        overlayEffect.SetOpacity(0);
+        overlayVisual.SetEffect(overlayEffect);
+
+        // With no reference visual, insertAbove: true means topmost: above the panel and its shadow.
+        group!.AddVisual(overlayVisual, true, null);
+        composition.Commit();
+
+        PixelRect origin = layout.VisualInWindow;
+        return new PanelOverlay(devices, overlayVisual, overlayEffect, origin.X, origin.Y);
     }
 
     /// <summary>

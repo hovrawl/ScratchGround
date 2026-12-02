@@ -28,7 +28,10 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
     private readonly IDWriteFactory factory;
     private readonly string locale;
     private readonly Dictionary<TextStyle, IDWriteTextFormat> formats = [];
-    private readonly LruCache<LayoutKey, IDWriteTextLayout> layouts;
+    private readonly LruCache<LayoutKey, CachedLayout> layouts;
+
+    /// <summary>A laid-out piece of text and the offset of its first line's baseline from its top, in logical units.</summary>
+    private sealed record CachedLayout(IDWriteTextLayout Layout, float Baseline);
 
     /// <summary>What a laid-out piece of text depends on. Equal keys share one native layout.</summary>
     private readonly record struct LayoutKey(
@@ -43,7 +46,7 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
     {
         this.devices = devices;
         locale = CultureInfo.CurrentUICulture.Name.Length > 0 ? CultureInfo.CurrentUICulture.Name : "en-US";
-        layouts = new LruCache<LayoutKey, IDWriteTextLayout>(LayoutCacheCapacity, ReleaseCom);
+        layouts = new LruCache<LayoutKey, CachedLayout>(LayoutCacheCapacity, cached => ReleaseCom(cached.Layout));
 
         Guid factoryId = typeof(IDWriteFactory).GUID;
         PInvoke.DWriteCreateFactory(DWRITE_FACTORY_TYPE.DWRITE_FACTORY_TYPE_SHARED, &factoryId, out object created)
@@ -76,9 +79,9 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
     /// </summary>
     public TextSize DrawLine(string text, TextStyle style, float x, float y, D2D1_COLOR_F color)
     {
-        IDWriteTextLayout layout = GetLayout(text, style, Unconstrained, Unconstrained, wrap: false, ellipsis: false);
-        Draw(layout, x, y, color);
-        return MetricsOf(layout);
+        CachedLayout cached = GetCached(text, style, Unconstrained, Unconstrained, wrap: false, ellipsis: false);
+        Draw(cached, x, y, color);
+        return MetricsOf(cached.Layout);
     }
 
     /// <summary>
@@ -96,8 +99,7 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
         bool wrap,
         D2D1_COLOR_F color)
     {
-        IDWriteTextLayout layout = GetLayout(text, style, width, height, wrap, ellipsis: !wrap);
-        Draw(layout, x, y, color);
+        Draw(GetCached(text, style, width, height, wrap, ellipsis: !wrap), x, y, color);
     }
 
     /// <summary>
@@ -215,21 +217,36 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
         return $"text layout cache: {layouts.Count} layouts, {layouts.Hits} hits, {layouts.Misses} misses, {layouts.Evictions} evictions.";
     }
 
-    private void Draw(IDWriteTextLayout layout, float x, float y, D2D1_COLOR_F color)
+    private void Draw(CachedLayout cached, float x, float y, D2D1_COLOR_F color)
     {
+        IDWriteTextLayout layout = cached.Layout;
         ID2D1DeviceContext context = devices.Context;
         context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE.D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+
+        // Put the text on whole device pixels (the context's DPI was set for this draw). Direct2D snaps the
+        // baseline vertically, and from a half-pixel position a tiny float difference in a partial redraw's
+        // translation can flip the row, moving the text by one pixel between redraws. So the baseline, not just
+        // the origin, is aligned.
+        context.GetDpi(out float dpiX, out float dpiY);
+        x = PixelSnap.Align(x, dpiX / Placement.BaseDpi);
+        y = PixelSnap.AlignBaseline(y, cached.Baseline, dpiY / Placement.BaseDpi);
         context.CreateSolidColorBrush(&color, null, out ID2D1SolidColorBrush brush);
 
         try
         {
-            // CLIP clips to the layout's box; ENABLE_COLOR_FONT draws color glyphs such as emoji.
+            // CLIP clips to the layout's box; ENABLE_COLOR_FONT draws color glyphs such as emoji. NO_SNAP stops
+            // Direct2D from snapping the text vertically itself: the baseline was already put on a whole device
+            // pixel above, and successive partial updates of a composition surface get texture offsets one
+            // pixel apart (0,0 then 1,1), so the translation is exactly integral only on every other update
+            // (0.6666667 logical units times 1.5 is 1.0000001 pixels). Snapping the text differently for the
+            // two translations moved it by a row between redraws.
             context.DrawTextLayout(
                 new D2D_POINT_2F { x = x, y = y },
                 layout,
                 brush,
                 D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_CLIP
-                | D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+                | D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
+                | D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
         }
         finally
         {
@@ -246,12 +263,34 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
 
     private IDWriteTextLayout GetLayout(string text, TextStyle style, float maxWidth, float maxHeight, bool wrap, bool ellipsis)
     {
+        return GetCached(text, style, maxWidth, maxHeight, wrap, ellipsis).Layout;
+    }
+
+    private CachedLayout GetCached(string text, TextStyle style, float maxWidth, float maxHeight, bool wrap, bool ellipsis)
+    {
         return layouts.GetOrAdd(
             new LayoutKey(text, style, maxWidth, maxHeight, wrap, ellipsis),
             Create);
     }
 
-    private IDWriteTextLayout Create(LayoutKey key)
+    /// <summary>The offset of the first line's baseline from the top of a layout, or 0 if it cannot be read.</summary>
+    private static float FirstBaseline(IDWriteTextLayout layout)
+    {
+        // Room for many lines: asking for fewer than the layout has fails.
+        DWRITE_LINE_METRICS* lines = stackalloc DWRITE_LINE_METRICS[64];
+
+        try
+        {
+            layout.GetLineMetrics(lines, 64, out uint count);
+            return count > 0 ? lines[0].baseline : 0;
+        }
+        catch (COMException)
+        {
+            return 0;
+        }
+    }
+
+    private CachedLayout Create(LayoutKey key)
     {
         IDWriteTextFormat format = GetFormat(key.Style);
         IDWriteTextLayout layout;
@@ -293,7 +332,7 @@ internal sealed unsafe class TextService : ITextMeasurer, IDisposable
             throw;
         }
 
-        return layout;
+        return new CachedLayout(layout, FirstBaseline(layout));
     }
 
     private IDWriteTextFormat GetFormat(TextStyle style)

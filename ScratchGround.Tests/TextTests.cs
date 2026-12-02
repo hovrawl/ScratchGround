@@ -85,6 +85,106 @@ public class LruCacheTests
     }
 }
 
+public class PixelSnapTests
+{
+    [Theory]
+    [InlineData(10.3333f, 1.5f)]
+    [InlineData(21.6667f, 1.5f)]
+    [InlineData(18.25f, 1.25f)]
+    [InlineData(7.1f, 2f)]
+    [InlineData(0f, 1.5f)]
+    public void TheResultIsOnAWholeDevicePixel(float logical, float pixelsPerLogical)
+    {
+        float snapped = PixelSnap.Align(logical, pixelsPerLogical);
+        float pixels = snapped * pixelsPerLogical;
+
+        Assert.Equal(MathF.Round(pixels), pixels, 1e-3f);
+    }
+
+    [Theory]
+    [InlineData(10.3333f)]
+    [InlineData(10.6667f)]
+    [InlineData(21.0f)]
+    public void TinyErrorsAfterSnappingNeverChangeTheRoundedPixel(float logical)
+    {
+        const float scale = 1.5f;
+        float snapped = PixelSnap.Align(logical, scale);
+        float expected = MathF.Round(snapped * scale);
+
+        // The small differences a transform adds must not move the result off its pixel.
+        foreach (float error in new[] { -1e-4f, -1e-5f, 0f, 1e-5f, 1e-4f })
+        {
+            Assert.Equal(expected, MathF.Round((snapped + error) * scale));
+        }
+    }
+
+    [Fact]
+    public void AHalfPixelPositionIsResolvedOnceNotLeftToFloatingPointNoise()
+    {
+        // 10.25 logical is exactly 20.5 pixels at 200%: the case that could flip between redraws. It is resolved
+        // to the pixel above, and nearby values that float noise might produce land on the same pixel.
+        float snapped = PixelSnap.Align(10.25f, 2f);
+
+        Assert.Equal(21, MathF.Round(snapped * 2f));
+        Assert.Equal(snapped, PixelSnap.Align(10.2501f, 2f), 1e-5f);
+    }
+
+    [Theory]
+    [InlineData(10.0f, 19.0f)] // an odd whole-DIP baseline: 28.5 pixels at 150%, an exact tie
+    [InlineData(10.5f, 19.0f)]
+    [InlineData(13.37f, 15.1f)]
+    [InlineData(0.0f, 17.0f)]
+    public void TheBaselineEndsUpOnAWholePixel(float origin, float baseline)
+    {
+        const float scale = 1.5f;
+
+        float drawn = PixelSnap.AlignBaseline(origin, baseline, scale);
+        float baselinePixels = (drawn + baseline) * scale;
+
+        Assert.Equal(MathF.Round(baselinePixels), baselinePixels, 1e-3f);
+    }
+
+    [Fact]
+    public void AlignedBaselinesAreNotMovedByTinyTranslationErrors()
+    {
+        const float scale = 1.5f;
+        const float baseline = 19.0f; // 28.5 pixels: the case origin-only snapping left ambiguous
+        float drawn = PixelSnap.AlignBaseline(10.0f, baseline, scale);
+        float expected = MathF.Round((drawn + baseline) * scale);
+
+        foreach (float error in new[] { -1e-4f, -1e-5f, 0f, 1e-5f, 1e-4f })
+        {
+            Assert.Equal(expected, MathF.Round((drawn + baseline + error) * scale));
+        }
+    }
+
+    [Fact]
+    public void AlignBaselineWithAZeroBaselineMatchesAlign()
+    {
+        Assert.Equal(PixelSnap.Align(7.7f, 1.5f), PixelSnap.AlignBaseline(7.7f, 0, 1.5f), 1e-5f);
+    }
+
+    [Fact]
+    public void SnappingTwiceChangesNothing()
+    {
+        float once = PixelSnap.Align(13.7f, 1.5f);
+
+        Assert.Equal(once, PixelSnap.Align(once, 1.5f), 1e-5f);
+    }
+
+    [Fact]
+    public void NegativePositionsRoundSymmetrically()
+    {
+        Assert.Equal(-PixelSnap.Align(6.4f, 1.5f), PixelSnap.Align(-6.4f, 1.5f), 1e-5f);
+    }
+
+    [Fact]
+    public void ANonPositiveScaleLeavesThePositionAlone()
+    {
+        Assert.Equal(5.3f, PixelSnap.Align(5.3f, 0f));
+    }
+}
+
 public class ButtonMetricsTests
 {
     /// <summary>A measurer with no renderer: every character is half the font size wide.</summary>

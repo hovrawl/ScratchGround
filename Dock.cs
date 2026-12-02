@@ -21,8 +21,10 @@ namespace ScratchGround;
 ///
 /// The field is read-only for now: it shows text with a caret and mouse selection (click to place the
 /// caret, drag to select, Ctrl+A to select all), using DirectWrite hit-testing on the same layout that is
-/// drawn. The caret blinks on a timer that runs only while the field has focus. Typing, arrow keys, the
-/// clipboard, and IME are not implemented.
+/// drawn. The caret is its own small visual above the dock (<see cref="PanelOverlay"/>) and blinks by
+/// changing that visual's opacity on a timer that runs only while the field has focus, so a blink redraws
+/// nothing. (When it was drawn into the dock's surface with the text, the text measurably sat 1 pixel lower
+/// whenever the caret showed.) Typing, arrow keys, the clipboard, and IME are not implemented.
 ///
 /// The header also has a button (<see cref="ButtonModel"/>: hover, press, capture, activation). Its label
 /// is measured with DirectWrite and the button is sized from it. Each activation adds a dot that buds out of
@@ -70,6 +72,7 @@ internal static class Dock
     private const float FieldInset = 10;
     private const int FieldRedrawMargin = 2;
     private const uint DefaultCaretBlinkMilliseconds = 530;
+    private const float CaretWidth = 1.5f;
 
     private static readonly TextStyle ButtonTextStyle = new("Segoe UI", 14, 600);
     private static readonly TextStyle TileTextStyle = new("Segoe UI", 14);
@@ -112,6 +115,7 @@ internal static class Dock
     public static int Run()
     {
         using var devices = new GraphicsDevices();
+        devices.Trace = message => Console.WriteLine($"Dock: {message}");
         using var text = new TextService(devices);
         using var dock = new DockController(devices, text);
 
@@ -243,6 +247,12 @@ internal static class Dock
         private bool pressedOnField;
         private bool selecting;
 
+        // The caret is its own small visual above the dock, so blinking it never redraws the dock's surface (and
+        // so cannot disturb the text). Its pixel size is set by Layout; null until the controller attaches it.
+        private PanelOverlay? caretOverlay;
+        private int caretWidthPixels = 2;
+        private int caretHeightPixels = 20;
+
         /// <summary>A click counter using the system's double-click time and distance.</summary>
         private static ClickCounter NewClickCounter()
         {
@@ -269,6 +279,9 @@ internal static class Dock
             fieldLineHeight = text.Measure(FieldText, FieldTextStyle).Height;
             fieldTextX = fieldBounds.X * scale + FieldInset;
             fieldTextY = fieldBounds.Y * scale + ((float)DockContentLayout.FieldHeight - fieldLineHeight) / 2;
+            caretWidthPixels = Math.Max(1, Placement.ToPhysical(CaretWidth, dpi));
+            caretHeightPixels = Math.Max(1, Placement.ToPhysical(fieldLineHeight, dpi));
+            caretOverlay = null;
 
             button.Reset();
             focus.Reset();
@@ -280,7 +293,25 @@ internal static class Dock
             dots.SettleAll();
         }
 
-        /// <summary>Forgets any hover, press, focus, or drag, because the input window is going away (its timer dies with it).</summary>
+        /// <summary>The caret overlay's pixel size, for the controller to create it.</summary>
+        public (int Width, int Height) CaretOverlaySize => (caretWidthPixels, caretHeightPixels);
+
+        /// <summary>Draws the caret's glyph into its overlay surface (width and height in logical units).</summary>
+        public void DrawCaretGlyph(float width, float height)
+        {
+            devices.FillRoundedRectangle(0, 0, width, height, width / 2, new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 1 });
+        }
+
+        public void AttachCaretOverlay(PanelOverlay overlay)
+        {
+            caretOverlay = overlay;
+            UpdateCaret();
+        }
+
+        /// <summary>
+        /// Forgets any hover, press, focus, or drag, because the input window is going away (its timer dies with
+        /// it), and hides the caret before the dock fades (the overlay is not covered by the dock's fade).
+        /// </summary>
         public void Reset()
         {
             button.Reset();
@@ -289,6 +320,26 @@ internal static class Dock
             clicks.Reset();
             pressedOnField = false;
             selecting = false;
+            UpdateCaret();
+        }
+
+        /// <summary>
+        /// Positions the caret overlay at the caret index and shows it if the field has focus and the blink is in
+        /// its visible half. Changes visual properties only; nothing is redrawn.
+        /// </summary>
+        private void UpdateCaret()
+        {
+            if (caretOverlay is null)
+            {
+                return;
+            }
+
+            float pixelsPerLogical = (float)dpi / Placement.BaseDpi;
+            CaretPosition position = text.CaretAt(FieldText, FieldTextStyle, selection.Caret);
+            int x = (int)MathF.Round((fieldTextX + position.X) * pixelsPerLogical - caretWidthPixels / 2f);
+            int y = (int)MathF.Round(fieldTextY * pixelsPerLogical);
+
+            caretOverlay.Set(x, y, focus.State == DockFocusState.Field && caret.Visible);
         }
 
         /// <summary>True while a dot is still moving, so frames are needed.</summary>
@@ -339,6 +390,7 @@ internal static class Dock
                 pressedOnField = true;
                 SelectForClick(clicks.Register(Now(), x, y), x, y);
                 invalidate(FieldRedrawRect());
+                UpdateCaret();
                 return true;
             }
 
@@ -395,7 +447,7 @@ internal static class Dock
         public void BlinkTick()
         {
             caret.Toggle();
-            invalidate(FieldRedrawRect());
+            UpdateCaret();
         }
 
         /// <summary>
@@ -419,6 +471,7 @@ internal static class Dock
                     selection.SelectAll(FieldText.Length);
                     RunFocus(focus.FieldPressed()); // keeps focus and makes the caret solid again
                     invalidate(FieldRedrawRect());
+                    UpdateCaret();
                 }
 
                 return;
@@ -440,12 +493,14 @@ internal static class Dock
                         caret.Reset();
                         setCaretBlink(true);
                         invalidate(FieldRedrawRect());
+                        UpdateCaret();
                         break;
 
                     case DockFocusCommand.StopCaretBlink:
                         caret.Reset();
                         setCaretBlink(false);
                         invalidate(FieldRedrawRect());
+                        UpdateCaret();
                         break;
 
                     case DockFocusCommand.Dismiss:
@@ -530,6 +585,7 @@ internal static class Dock
             {
                 caret.Reset();
                 invalidate(FieldRedrawRect());
+                UpdateCaret();
             }
         }
 
@@ -607,21 +663,7 @@ internal static class Dock
                 fieldTextY,
                 new D2D1_COLOR_F { r = 0.92f, g = 0.94f, b = 0.97f, a = 1 });
 
-            if (focused && caret.Visible)
-            {
-                CaretPosition position = text.CaretAt(FieldText, FieldTextStyle, selection.Caret);
-                float x = fieldTextX + position.X;
-
-                // The caret spans the line's height, not the height of the character beside it, for the same reason.
-                devices.FillRoundedRectangle(
-                    x - 0.75f,
-                    fieldTextY,
-                    x + 0.75f,
-                    fieldTextY + fieldLineHeight,
-                    0.75f,
-                    new D2D1_COLOR_F { r = 1, g = 1, b = 1, a = 1 });
-            }
-
+            // The caret is not drawn here: it is a separate overlay visual (see UpdateCaret).
             devices.PopClip();
         }
 
@@ -826,6 +868,10 @@ internal static class Dock
                 Style,
                 content.Draw,
                 "ScratchGround dock");
+
+            // The caret is its own small visual above the dock: blinking it changes visual properties only.
+            (int caretWidth, int caretHeight) = content.CaretOverlaySize;
+            content.AttachCaretOverlay(dock.CreateOverlay(caretWidth, caretHeight, content.DrawCaretGlyph));
 
             animator.PrepareSummon(dock);
             dock.Show();

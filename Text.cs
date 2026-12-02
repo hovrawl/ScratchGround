@@ -81,6 +81,41 @@ public sealed class LruCache<TKey, TValue>(int capacity, Action<TValue>? onEvict
     }
 }
 
+/// <summary>
+/// Aligns positions to whole device pixels. Direct2D snaps text vertically to whole pixels, and when a text
+/// origin falls near a half pixel a tiny floating-point difference decides which way it snaps. Partial
+/// redraws translate drawing by a slightly different amount each time, so the same text could land on
+/// different pixel rows from one redraw to the next. A position already on a whole pixel has nothing
+/// ambiguous to snap, so it renders the same every time.
+/// </summary>
+public static class PixelSnap
+{
+    /// <summary>
+    /// Rounds a position in logical units to the nearest whole device pixel, returned in logical units.
+    /// <paramref name="pixelsPerLogical"/> is the DPI divided by 96.
+    /// </summary>
+    public static float Align(float logical, float pixelsPerLogical)
+    {
+        if (pixelsPerLogical <= 0)
+        {
+            return logical;
+        }
+
+        return MathF.Round(logical * pixelsPerLogical, MidpointRounding.AwayFromZero) / pixelsPerLogical;
+    }
+
+    /// <summary>
+    /// Positions text so that its <em>baseline</em> (the origin plus the first line's baseline offset) is on a
+    /// whole device pixel, and returns the origin to draw at. Direct2D snaps the baseline, not the origin, and a
+    /// baseline of a whole number of DIPs at a scale of 1.5 is exactly half a pixel, a tie that float noise
+    /// breaks either way; aligning only the origin cannot fix that.
+    /// </summary>
+    public static float AlignBaseline(float originLogical, float baselineLogical, float pixelsPerLogical)
+    {
+        return Align(originLogical + baselineLogical, pixelsPerLogical) - baselineLogical;
+    }
+}
+
 /// <summary>Pure sizing of a button from the text on it.</summary>
 public static class ButtonMetrics
 {

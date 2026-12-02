@@ -69,6 +69,16 @@ internal sealed unsafe class GraphicsDevices : IDisposable
         }
     }
 
+    /// <summary>
+    /// An optional diagnostic sink. When set, a partial update reports when the offset the composition surface
+    /// hands back (relative to the rectangle's own origin) is different from the previous partial update's.
+    /// </summary>
+    public Action<string>? Trace { get; set; }
+
+    private int lastDeltaX;
+    private int lastDeltaY;
+    private bool haveLastDelta;
+
     /// <summary>The Direct2D immediate context. Its DPI is set on every draw, never assumed.</summary>
     public ID2D1DeviceContext Context { get; }
 
@@ -114,11 +124,29 @@ internal sealed unsafe class GraphicsDevices : IDisposable
         Point offset;
 
         // The offset is where the dirty rectangle's top-left lives inside the returned texture. It is
-        // not necessarily the rectangle's own position, so drawing is translated by it.
+        // not necessarily the rectangle's own position, so drawing is translated by it. It can also differ
+        // between updates of the very same rectangle (it was seen alternating by one pixel), and the
+        // translation in logical units is then not exactly integral in device space, which can move text
+        // that Direct2D snaps. Text is therefore aligned and drawn unsnapped (see TextService.Draw).
+        // Set Trace to see when the offset changes.
         surface.BeginDraw(dirtyRect.HasValue ? &dirty : null, &surfaceId, out object updateObject, &offset);
 
         var dxgiSurface = (IDXGISurface)updateObject;
         ID2D1Bitmap1? target = null;
+
+        if (Trace is not null && dirtyRect.HasValue)
+        {
+            int deltaX = offset.X - dirty.left;
+            int deltaY = offset.Y - dirty.top;
+
+            if (!haveLastDelta || deltaX != lastDeltaX || deltaY != lastDeltaY)
+            {
+                Trace($"partial update: texture offset minus the rectangle's origin is ({deltaX}, {deltaY}) (offset ({offset.X}, {offset.Y}), rectangle origin ({dirty.left}, {dirty.top})){(haveLastDelta ? ", CHANGED" : string.Empty)}.");
+                lastDeltaX = deltaX;
+                lastDeltaY = deltaY;
+                haveLastDelta = true;
+            }
+        }
 
         try
         {
