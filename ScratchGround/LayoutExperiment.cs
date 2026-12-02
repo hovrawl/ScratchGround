@@ -51,6 +51,7 @@ public static class LayoutExperiment
         var surfaceTransition = new SurfaceTransition();
         var buddingItems = new BuddingItems();
         var itemReflow = new ItemReflow();
+        var tileSelection = new TileSelection();
         long animationClockStart = Stopwatch.GetTimestamp();
         var addButton = new ButtonModel();
         var removeButton = new ButtonModel();
@@ -84,6 +85,7 @@ public static class LayoutExperiment
             ElementFrame presented = addTranslation.Value == 0
                 ? itemsPresented
                 : ElementPresentation.TranslateSubtree(itemsPresented, addPath!, 0, addTranslation.Value);
+            presented = tileSelection.Present(presented, wrapping ? [] : activeTileIds);
             frame = presented;
             commands = keyboardState?.FocusIndicator(presented) is { } focusIndicator
                 ? presented.Commands.Append<DrawCommand>(focusIndicator).ToArray()
@@ -182,6 +184,11 @@ public static class LayoutExperiment
                 : path == removePath
                     ? buddingItems.TryRemove(AnimationTime())
                     : path == resetPath && buddingItems.Reset();
+            if (path == resetPath)
+            {
+                changed |= tileSelection.Clear();
+            }
+
             if (changed && wrapping)
             {
                 buddingItems.Settle();
@@ -284,9 +291,12 @@ public static class LayoutExperiment
                 Left = () => Apply(pointerState!.PointerLeft()),
                 ButtonDown = (x, y) =>
                 {
-                    bool focusChanged = keyboardState!.SelectFromPointer(ButtonPathAt(x, y));
+                    string? buttonPath = ButtonPathAt(x, y);
+                    bool selectionChanged = tileSelection.PointerDown(frame!, x, y, dpi, AnimationTime(),
+                        preserveSelection: buttonPath is not null);
+                    bool focusChanged = keyboardState!.SelectFromPointer(buttonPath);
                     LayoutPointerResult result = pointerState!.ButtonDown(frame!, x, y, dpi);
-                    Apply(result with { Changed = result.Changed || focusChanged });
+                    Apply(result with { Changed = result.Changed || focusChanged || selectionChanged });
                     return result.CaptureWanted;
                 },
                 ButtonUp = (x, y) => Apply(pointerState!.ButtonUp(frame!, x, y, dpi)),
@@ -346,7 +356,7 @@ public static class LayoutExperiment
         void OnAnimationFrame()
         {
             if (!surfaceTransition.IsRunning && !addTranslation.IsRunning && !buddingItems.IsAnimating &&
-                !itemReflow.IsAnimating)
+                !itemReflow.IsAnimating && !tileSelection.IsAnimating)
             {
                 return;
             }
@@ -372,7 +382,8 @@ public static class LayoutExperiment
                         bool settledItems = buddingItems.Settle();
                         bool snappedAdd = addTranslation.Snap(addTranslation.Target);
                         bool clearedReflow = itemReflow.Clear();
-                        if (settledItems || snappedAdd || clearedReflow)
+                        bool settledSelection = tileSelection.Settle();
+                        if (settledItems || snappedAdd || clearedReflow || settledSelection)
                         {
                             Redraw();
                         }
@@ -404,6 +415,11 @@ public static class LayoutExperiment
             }
 
             if (reflowChanged && !buddingItems.IsAnimating && !addTranslation.IsRunning)
+            {
+                RedrawPresentation();
+            }
+
+            if (tileSelection.Advance(now))
             {
                 RedrawPresentation();
             }
@@ -629,12 +645,14 @@ public static class LayoutExperiment
             Console.WriteLine(
                 "Start empty. Add buds the next tile, Remove reverses the last tile, and Reset clears the strip.");
             Console.WriteLine(
+                "Click a tile to select it with a push pulse; clicking the background clears selection.");
+            Console.WriteLine(
                 "Drag off before release to cancel; drag back onto it to activate. A animates Add; T snaps it to the other endpoint.");
             Console.WriteLine(
                 "Short work areas use compact spacing automatically; this trial requires at least 240 × 300 DIPs plus shadow margins.");
             return FloatingWindows.RunLoop(
                 () => surfaceTransition.IsRunning || addTranslation.IsRunning || buddingItems.IsAnimating ||
-                      itemReflow.IsAnimating,
+                      itemReflow.IsAnimating || tileSelection.IsAnimating,
                 OnAnimationFrame);
         }
         finally
