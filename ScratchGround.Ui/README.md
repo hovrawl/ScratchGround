@@ -84,6 +84,8 @@ For the ordinary standalone path, create a `WindowsUiHost` on the UI thread and 
 
 `WindowsUiHost.CursorMonitor` and `WindowsUiGeometry` can be used to choose signed physical-pixel window bounds for a monitor. The current host is fixed-size unless the application explicitly calls `SetBounds`. It does not expose an application-owned-HWND/message-loop attachment API yet. Do not run `WindowsUiHost.Run` on a worker thread or from a terminal session that cannot host an interactive GUI.
 
+`WindowsUiInputEvent` reports wheel input through `WheelDelta` in signed native 120-unit detents (including partial detents), along with the current `Shift` and `Control` states. `HorizontalWheel` distinguishes horizontal wheel input; wheel coordinates are client pixels at the event's DPI, like other pointer coordinates. Applications choose whether those gestures scroll, pan, or zoom.
+
 ## Runnable examples and validation
 
 From the repository root on Windows:

@@ -123,7 +123,8 @@ public sealed record WindowsUiHostOptions
         ScreenPixelRect bounds,
         bool topmost = true,
         WindowsUiHotKey? hotKey = null,
-        float presentationPaddingDips = 0)
+        float presentationPaddingDips = 0,
+        bool showInTaskbar = true)
     {
         if (string.IsNullOrWhiteSpace(title))
         {
@@ -143,6 +144,7 @@ public sealed record WindowsUiHostOptions
         Topmost = topmost;
         HotKey = hotKey;
         PresentationPaddingDips = presentationPaddingDips;
+        ShowInTaskbar = showInTaskbar;
     }
 
     public string Title { get; }
@@ -150,4 +152,5 @@ public sealed record WindowsUiHostOptions
     public bool Topmost { get; }
     public WindowsUiHotKey? HotKey { get; }
     public float PresentationPaddingDips { get; }
+    public bool ShowInTaskbar { get; }
 }

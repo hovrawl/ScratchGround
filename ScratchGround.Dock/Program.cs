@@ -15,7 +15,7 @@ internal static class Program
         var visibility = new DockVisibility();
         var hotKey = new WindowsUiHotKey(WindowsUiKey.Space, control: true, alt: true);
         using var uiHost = new WindowsUiHost(new WindowsUiHostOptions(
-            "ScratchGround Dock", bounds, hotKey: hotKey, presentationPaddingDips: 192));
+            "ScratchGround Dock", bounds, hotKey: hotKey, presentationPaddingDips: 192, showInTaskbar: false));
         var callbacks = new WindowsUiHostCallbacks
         {
             HasFocusedTextEditor = () => scene.HasFocusedTextEditor,

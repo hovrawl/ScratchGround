@@ -66,6 +66,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private bool presentationWindowShown;
     private bool presentationWindowClickThrough;
     private bool surfaceAcceptsInput = true;
+    private bool minimized;
     private WindowsUiSurfacePresentation? surfacePresentation;
     private WindowsUiSurfaceAnimation? activeSurfaceAnimation;
     private bool disposed;
@@ -355,6 +356,21 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
     }
 
+    /// <summary>Minimises the active host and hides its separate presentation window until the host is restored.</summary>
+    public void Minimize()
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        if (window.IsNull || !running)
+        {
+            throw new InvalidOperationException("The host can only be minimised while it is running.");
+        }
+
+        minimized = true;
+        SetPresentationWindowVisible(false);
+        PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_MINIMIZE);
+    }
+
     public void Dispose()
     {
         if (disposed)
@@ -398,7 +414,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
             classRegistered = true;
         }
 
-        WINDOW_EX_STYLE extendedStyle = WINDOW_EX_STYLE.WS_EX_NOREDIRECTIONBITMAP | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW;
+        WINDOW_EX_STYLE extendedStyle = WINDOW_EX_STYLE.WS_EX_NOREDIRECTIONBITMAP
+                                        | (options.ShowInTaskbar
+                                            ? WINDOW_EX_STYLE.WS_EX_APPWINDOW
+                                            : WINDOW_EX_STYLE.WS_EX_TOOLWINDOW);
         if (options.Topmost)
         {
             extendedStyle |= WINDOW_EX_STYLE.WS_EX_TOPMOST;
@@ -510,21 +529,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 windowShown = false;
             }
 
-            if (!presentationWindow.IsNull && presentationWindowShown)
-            {
-                PInvoke.ShowWindow(presentationWindow, SHOW_WINDOW_CMD.SW_HIDE);
-                presentationWindowShown = false;
-            }
+            SetPresentationWindowVisible(false);
 
             return;
         }
 
-        if (!presentationWindow.IsNull && !presentationWindowShown)
-        {
-            PInvoke.ShowWindow(presentationWindow, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
-            presentationWindowShown = true;
-            MakePresentationWindowClickThrough();
-        }
+        SetPresentationWindowVisible(true);
 
         if (!windowShown)
         {
@@ -542,6 +552,22 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 throw new Win32Exception(Marshal.GetLastPInvokeError(),
                     "Placing the input window above its presentation window failed.");
             }
+        }
+    }
+
+    private void SetPresentationWindowVisible(bool visible)
+    {
+        if (presentationWindow.IsNull || presentationWindowShown == visible)
+        {
+            return;
+        }
+
+        PInvoke.ShowWindow(presentationWindow,
+            visible ? SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE : SHOW_WINDOW_CMD.SW_HIDE);
+        presentationWindowShown = visible;
+        if (visible)
+        {
+            MakePresentationWindowClickThrough();
         }
     }
 
@@ -699,6 +725,25 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 return default;
             }
 
+            if (message == PInvoke.WM_SIZE)
+            {
+                if (wParam.Value == PInvoke.SIZE_MINIMIZED)
+                {
+                    minimized = true;
+                    SetPresentationWindowVisible(false);
+                }
+                else if (minimized && wParam.Value == PInvoke.SIZE_RESTORED)
+                {
+                    minimized = false;
+                    if (windowShown)
+                    {
+                        SetPresentationWindowVisible(true);
+                    }
+                }
+
+                return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
+            }
+
             if (message == PInvoke.WM_HOTKEY && (int)wParam.Value == GlobalHotKeyId)
             {
                 if (callbacks?.GlobalHotKeyPressed?.Invoke(clock.Elapsed.TotalSeconds) == true)
@@ -714,6 +759,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             if (!surfaceAcceptsInput && message is PInvoke.WM_LBUTTONDOWN or PInvoke.WM_LBUTTONUP or
                     PInvoke.WM_MOUSEMOVE or PInvoke.WM_MOUSELEAVE or PInvoke.WM_MOUSEWHEEL or
+                    PInvoke.WM_MOUSEHWHEEL or
                     PInvoke.WM_KEYDOWN or PInvoke.WM_KEYUP or PInvoke.WM_CHAR)
             {
                 return default;
@@ -768,7 +814,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 return default;
             }
 
-            if (message == PInvoke.WM_MOUSEWHEEL)
+            if (message is PInvoke.WM_MOUSEWHEEL or PInvoke.WM_MOUSEHWHEEL)
             {
                 var point = new Point(ClientX(lParam), ClientY(lParam));
                 if (!PInvoke.ScreenToClient(hwnd, &point))
@@ -780,7 +826,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 string? path = frame?.HitTestPixels(point.X, point.Y, dpi)?.Path;
                 int wheelDelta = unchecked((short)((ulong)wParam.Value >> 16));
                 DispatchInput(CreateInput(WindowsUiInputKind.PointerWheel, point.X, point.Y, path,
-                    wheelDelta: wheelDelta));
+                    wheelDelta: wheelDelta, horizontalWheel: message == PInvoke.WM_MOUSEHWHEEL));
                 return default;
             }
 
@@ -890,10 +936,11 @@ public sealed unsafe class WindowsUiHost : IDisposable
     }
 
     private WindowsUiInputEvent CreateInput(WindowsUiInputKind kind, int x, int y, string? elementPath,
-        WindowsUiKey? key = null, bool isRepeat = false, char character = '\0', int wheelDelta = 0) =>
+        WindowsUiKey? key = null, bool isRepeat = false, char character = '\0', int wheelDelta = 0,
+        bool horizontalWheel = false) =>
         new(kind, frame, elementPath, key, x, y, dpi, clock.Elapsed.TotalSeconds, isRepeat,
             IsKeyDown(VIRTUAL_KEY.VK_SHIFT), IsKeyDown(VIRTUAL_KEY.VK_CONTROL), IsKeyDown(VIRTUAL_KEY.VK_MENU),
-            character, wheelDelta);
+            character, wheelDelta, horizontalWheel);
 
     private void DispatchInput(WindowsUiInputEvent input)
     {

@@ -145,6 +145,19 @@ public static class ElementPresentation
             Radius = ScaleMetric(border.Radius, metricScale),
             Width = ScaleMetric(border.Width, metricScale)
         },
+        LineSegmentCommand line => line with
+        {
+            StartX = MapCoordinate(line.StartX, sourceBounds.X, targetBounds.X, scaleX),
+            StartY = MapCoordinate(line.StartY, sourceBounds.Y, targetBounds.Y, scaleY),
+            EndX = MapCoordinate(line.EndX, sourceBounds.X, targetBounds.X, scaleX),
+            EndY = MapCoordinate(line.EndY, sourceBounds.Y, targetBounds.Y, scaleY),
+            Width = ScaleMetric(line.Width, metricScale)
+        },
+        PushClipCommand clip => clip with
+        {
+            Bounds = MapBounds(clip.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
+        },
+        PopClipCommand => command,
         TextBoxCommand text => text with
         {
             Bounds = MapBounds(text.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
@@ -170,6 +183,17 @@ public static class ElementPresentation
             bounds.Width * scaleX,
             bounds.Height * scaleY);
         ValidateBounds(mapped, nameof(bounds));
+        return mapped;
+    }
+
+    private static float MapCoordinate(float value, float sourceOrigin, float targetOrigin, float scale)
+    {
+        float mapped = targetOrigin + (value - sourceOrigin) * scale;
+        if (!float.IsFinite(mapped))
+        {
+            throw new InvalidOperationException("The presentation mapping produced a non-finite drawing coordinate.");
+        }
+
         return mapped;
     }
 
@@ -204,6 +228,15 @@ public static class ElementPresentation
                 Bounds = Translate(rectangle.Bounds, offsetX, offsetY)
             },
             RoundedBorderCommand border => border with { Bounds = Translate(border.Bounds, offsetX, offsetY) },
+            LineSegmentCommand line => line with
+            {
+                StartX = TranslateCoordinate(line.StartX, offsetX),
+                StartY = TranslateCoordinate(line.StartY, offsetY),
+                EndX = TranslateCoordinate(line.EndX, offsetX),
+                EndY = TranslateCoordinate(line.EndY, offsetY)
+            },
+            PushClipCommand clip => clip with { Bounds = Translate(clip.Bounds, offsetX, offsetY) },
+            PopClipCommand => command,
             TextBoxCommand text => text with { Bounds = Translate(text.Bounds, offsetX, offsetY) },
             TextEditorCommand editor => editor with { Bounds = Translate(editor.Bounds, offsetX, offsetY) },
             _ => throw new NotSupportedException("Unsupported drawing command in a layout frame.")
@@ -217,6 +250,17 @@ public static class ElementPresentation
             !float.IsFinite(translated.Right) || !float.IsFinite(translated.Bottom))
         {
             throw new InvalidOperationException("The presentation translation produced non-finite bounds.");
+        }
+
+        return translated;
+    }
+
+    private static float TranslateCoordinate(float value, float offset)
+    {
+        float translated = value + offset;
+        if (!float.IsFinite(translated))
+        {
+            throw new InvalidOperationException("The presentation translation produced a non-finite drawing coordinate.");
         }
 
         return translated;

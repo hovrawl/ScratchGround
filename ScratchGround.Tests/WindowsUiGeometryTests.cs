@@ -54,6 +54,15 @@ public sealed class WindowsUiGeometryTests
     }
 
     [Fact]
+    public void NormalHostShowsInTaskbarUnlessItOptsOut()
+    {
+        var bounds = new ScreenPixelRect(-400, 50, 900, 600);
+
+        Assert.True(new WindowsUiHostOptions("Visualiser", bounds).ShowInTaskbar);
+        Assert.False(new WindowsUiHostOptions("Dock", bounds, showInTaskbar: false).ShowInTaskbar);
+    }
+
+    [Fact]
     public void RejectsInvalidPresentationPaddingAndDpi()
     {
         var bounds = new ScreenPixelRect(0, 0, 100, 100);

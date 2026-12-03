@@ -60,7 +60,8 @@ public readonly record struct WindowsUiInputEvent(
     bool Control = false,
     bool Alt = false,
     char Character = '\0',
-    int WheelDelta = 0);
+    int WheelDelta = 0,
+    bool HorizontalWheel = false);
 
 /// <summary>Application-owned input, frame advancement, and presentation policy for a managed host.</summary>
 public sealed record WindowsUiHostCallbacks

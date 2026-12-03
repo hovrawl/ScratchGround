@@ -166,6 +166,33 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         }
     }
 
+    public void DrawLine(
+        ID2D1DeviceContext context, float startX, float startY, float endX, float endY, float width, D2D1_COLOR_F color)
+    {
+        if (!float.IsFinite(startX) || !float.IsFinite(startY) ||
+            !float.IsFinite(endX) || !float.IsFinite(endY))
+        {
+            throw new ArgumentOutOfRangeException(nameof(startX), "Line endpoints must be finite.");
+        }
+
+        if (!float.IsFinite(width) || width <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width), "Line width must be finite and positive.");
+        }
+
+        context.CreateSolidColorBrush(&color, null, out ID2D1SolidColorBrush brush);
+        try
+        {
+            var start = new D2D_POINT_2F { x = startX, y = startY };
+            var end = new D2D_POINT_2F { x = endX, y = endY };
+            context.DrawLine(start, end, brush, width, null);
+        }
+        finally
+        {
+            ReleaseCom(brush);
+        }
+    }
+
     public void FillRoundedBorder(ID2D1DeviceContext context, InsideBorderGeometry geometry, D2D1_COLOR_F color)
     {
         ID2D1Factory? factory = null;

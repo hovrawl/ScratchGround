@@ -20,9 +20,61 @@ public sealed record RoundedRectangleCommand(DrawRect Bounds, float Radius, Draw
 /// <summary>A uniform border entirely inside Bounds; Radius is the outer corner radius, all in DIPs.</summary>
 public sealed record RoundedBorderCommand(DrawRect Bounds, float Radius, float Width, DrawColor Color) : DrawCommand;
 
+/// <summary>A straight line segment in logical units (DIPs).</summary>
+public sealed record LineSegmentCommand(
+    float StartX, float StartY, float EndX, float EndY, float Width, DrawColor Color) : DrawCommand;
+
+/// <summary>Begins a scoped axis-aligned drawing clip in logical units (DIPs).</summary>
+public sealed record PushClipCommand(DrawRect Bounds) : DrawCommand;
+
+/// <summary>Ends the most recently opened drawing clip.</summary>
+public sealed record PopClipCommand : DrawCommand;
+
 /// <summary>Text clipped to Bounds: wrap over lines, or use one line with end ellipsis.</summary>
 public sealed record TextBoxCommand(string Text, TextStyle Style, DrawRect Bounds, bool Wrap, DrawColor Color)
     : DrawCommand;
 
 /// <summary>Renders an editor snapshot with clipped text, selection, caret, and optional scroll thumb.</summary>
 public sealed record TextEditorCommand(DrawRect Bounds, TextEditorSnapshot Snapshot) : DrawCommand;
+
+internal static class DrawingClipScope
+{
+    public static void Validate(IReadOnlyList<DrawCommand> commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        int depth = 0;
+        foreach (DrawCommand command in commands)
+        {
+            switch (command)
+            {
+                case PushClipCommand clip:
+                    DrawRect bounds = clip.Bounds;
+                    if (!float.IsFinite(bounds.X) || !float.IsFinite(bounds.Y) ||
+                        !float.IsFinite(bounds.Width) || !float.IsFinite(bounds.Height) ||
+                        bounds.Width < 0 || bounds.Height < 0 ||
+                        !float.IsFinite(bounds.Right) || !float.IsFinite(bounds.Bottom))
+                    {
+                        throw new ArgumentOutOfRangeException(nameof(commands),
+                            "Clip bounds must be finite with non-negative dimensions and finite edges.");
+                    }
+
+                    depth++;
+                    break;
+
+                case PopClipCommand:
+                    if (depth == 0)
+                    {
+                        throw new InvalidOperationException("A drawing clip cannot be closed before it is opened.");
+                    }
+
+                    depth--;
+                    break;
+            }
+        }
+
+        if (depth != 0)
+        {
+            throw new InvalidOperationException("Every drawing clip must be closed before the frame ends.");
+        }
+    }
+}
