@@ -25,11 +25,16 @@ using (builder.OpenElement("root", new()
 ElementAddress selectedAddress = ElementAddress.Root("root").Child("left").Child("item");
 ElementAddress siblingAddress = ElementAddress.Root("root").Child("right").Child("item");
 ElementFrame arranged = layout.Arrange(builder.Complete(), 100, 80);
-IReadOnlyList<RoundedBorderCommand> borders = arranged.Commands.OfType<RoundedBorderCommand>().ToArray();
-if (arranged.Commands.Count != arranged.CommandSources.Count || borders.Count != 2 ||
-    borders.Any(border => border.Color != new DrawColor(0, 1, 1)))
+IReadOnlyList<RoundedBorderCommand> borders = arranged.Commands.OfType<RoundedBorderCommand>()
+    .Where(border => border.Color == new DrawColor(0, 1, 1)).ToArray();
+IReadOnlyList<RoundedBorderCommand> overlays = arranged.Commands.OfType<RoundedBorderCommand>()
+    .Where(border => border.Color == new DrawColor(1, 1, 0)).ToArray();
+IReadOnlyList<RoundedRectangleCommand> underlays = arranged.Commands.OfType<RoundedRectangleCommand>()
+    .Where(command => command.Color == new DrawColor(1, 0, 0)).ToArray();
+if (arranged.Commands.Count != arranged.CommandSources.Count || borders.Count != 2 || overlays.Count != 2 ||
+    underlays.Count != 2)
 {
-    throw new InvalidOperationException("The custom aspect renderer or command provenance failed.");
+    throw new InvalidOperationException("The custom aspect renderer, paint commands, or command provenance failed.");
 }
 
 ArrangedElement target = arranged.FindElement(selectedAddress)
@@ -66,6 +71,7 @@ static void AddItemGroup(UiBuilder builder, string groupId)
                    Layout = new() { Width = ElementSize.Fixed(40), Height = ElementSize.Fixed(30) },
                    Background = new(new DrawColor(.1f, .2f, .3f)),
                    Border = new(new DrawColor(.2f, .3f, .4f), 2),
+                   PaintAspects = [new AccentPaintAspect(new(1, 0, 0), new(1, 1, 0))],
                    Interaction = new("activate")
                }))
         {
@@ -80,8 +86,20 @@ internal sealed class FixedTextMeasurer : ITextMeasurer
 
 internal sealed class AccentBorderRenderer : ElementAspectRenderer
 {
+    public override IReadOnlyList<DrawCommand> CreateUnderlayCommands(ArrangedElement element) =>
+        element.Options.PaintAspects.OfType<AccentPaintAspect>()
+            .Select(aspect => (DrawCommand)new RoundedRectangleCommand(element.Bounds, 0, aspect.UnderlayColor))
+            .ToArray();
+
     public override IReadOnlyList<DrawCommand> CreateBorderCommands(ArrangedElement element) =>
         element.Id == "item"
             ? [new RoundedBorderCommand(element.Bounds, 0, 2, new(0, 1, 1))]
             : base.CreateBorderCommands(element);
+
+    public override IReadOnlyList<DrawCommand> CreateOverlayCommands(ArrangedElement element) =>
+        element.Options.PaintAspects.OfType<AccentPaintAspect>()
+            .Select(aspect => (DrawCommand)new RoundedBorderCommand(element.Bounds, 0, 1, aspect.OverlayColor))
+            .ToArray();
 }
+
+internal sealed record AccentPaintAspect(DrawColor UnderlayColor, DrawColor OverlayColor) : IElementPaintAspect;

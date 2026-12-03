@@ -12,6 +12,13 @@ public class ElementAspectRenderer
             : Array.Empty<DrawCommand>();
     }
 
+    /// <summary>Creates commands painted after the background and before text and children.</summary>
+    public virtual IReadOnlyList<DrawCommand> CreateUnderlayCommands(ArrangedElement element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        return Array.Empty<DrawCommand>();
+    }
+
     /// <summary>Creates commands painted after the background and before children.</summary>
     public virtual IReadOnlyList<DrawCommand> CreateTextCommands(ArrangedElement element)
     {
@@ -39,5 +46,12 @@ public class ElementAspectRenderer
         return element.Options.Border is { Width: > 0 } border
             ? [new RoundedBorderCommand(element.Bounds, border.Radius, border.Width, border.Color)]
             : Array.Empty<DrawCommand>();
+    }
+
+    /// <summary>Creates commands painted after an element's children and built-in border.</summary>
+    public virtual IReadOnlyList<DrawCommand> CreateOverlayCommands(ArrangedElement element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        return Array.Empty<DrawCommand>();
     }
 }

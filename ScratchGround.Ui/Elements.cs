@@ -29,14 +29,41 @@ public sealed record ElementText(string Content, TextStyle Style, DrawColor Colo
 /// <summary>Opt in to pointer targeting; application code owns the action and its state.</summary>
 public sealed record ElementInteraction(string Action, float Radius = 0);
 
+/// <summary>
+/// Marker for application-owned, paint-only element data. Implementations should be immutable;
+/// the default renderer ignores aspects it does not explicitly handle.
+/// </summary>
+public interface IElementPaintAspect
+{
+}
+
 /// <summary>Independent opt-in data; no native resources, behavior, or widget type.</summary>
 public sealed record ElementOptions
 {
+    private IReadOnlyList<IElementPaintAspect> paintAspects = Array.Empty<IElementPaintAspect>();
+
     public ElementLayout Layout { get; init; } = new();
     public ElementBackground? Background { get; init; }
     public ElementBorder? Border { get; init; }
     public ElementText? Text { get; init; }
     public ElementInteraction? Interaction { get; init; }
+
+    /// <summary>Application-defined paint data, copied when assigned and ignored by default.</summary>
+    public IReadOnlyList<IElementPaintAspect> PaintAspects
+    {
+        get => paintAspects;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            IElementPaintAspect[] snapshot = value.ToArray();
+            if (snapshot.Any(aspect => aspect is null))
+            {
+                throw new ArgumentException("Paint aspects cannot contain null values.", nameof(value));
+            }
+
+            paintAspects = Array.AsReadOnly(snapshot);
+        }
+    }
 }
 
 /// <summary>A transient description, not persistent interaction state or a render command.</summary>

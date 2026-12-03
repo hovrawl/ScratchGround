@@ -393,6 +393,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
     {
         ArrangedElement element = elements[node.Path];
         AppendCommands(aspectRenderer.CreateBackgroundCommands(element), node.Path, commands, commandSources);
+        AppendCommands(aspectRenderer.CreateUnderlayCommands(element), node.Path, commands, commandSources);
         AppendCommands(aspectRenderer.CreateTextCommands(element), node.Path, commands, commandSources);
         foreach (Prepared child in node.Children)
         {
@@ -400,6 +401,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         }
 
         AppendCommands(aspectRenderer.CreateBorderCommands(element), node.Path, commands, commandSources);
+        AppendCommands(aspectRenderer.CreateOverlayCommands(element), node.Path, commands, commandSources);
     }
 
     private static void AppendCommands(IReadOnlyList<DrawCommand> aspectCommands, string elementPath,
