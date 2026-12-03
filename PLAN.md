@@ -2,9 +2,9 @@
 
 ## Objective
 
-Explore building a Windows .NET GUI application from scratch, collaboratively and in understandable increments. The desired end demonstration is a custom-rendered interface with layout-driven elements, independent presentation animation, and input aligned with what the user sees.
+Build a reusable Windows .NET GUI library and consumer applications collaboratively in understandable increments. The desired approach removes repeated Win32, rendering, layout, editing, and animation boilerplate while keeping each application's state, interface composition, and interaction policy bespoke.
 
-The experiment matters more than creating a reusable framework. A milestone may lead to a documented decision not to pursue a technology. Do not build abstractions for hypothetical backends or promise production-level toolkit features.
+The project is a focused Windows-only library experiment, not a component catalog or production-complete framework. A milestone may lead to a documented decision not to pursue a technology. Do not build abstractions for hypothetical backends or promise toolkit features without a concrete consumer need.
 
 Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals.
 
@@ -16,11 +16,19 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 2. Window roles and placement | Proven | Status bar (hover-summoned) and dock (Win+Space) work with tray icons. Taskbar/Alt+Tab setting, display/DPI change handling, drag/resize, and device loss are left for a production application (user decision). |
 | 3. Composition presentation and first drawing | Initial host, dock interaction, and optional presentation padding accepted | `ScratchGround.Dock` exercises the library host with the six-slot scene, custom input, managed element-animation callbacks, and native DirectComposition surface animation. A separately padded, click-through composition window provides app-selected overscan while the content-sized HWND retains input ownership. The original app spike remains unchanged. |
 | 4. First interactive element | Complete | A clickable button in the dock: hover, press, capture, activation, partial redraw, and budding-dot animation (user-verified) |
-| 5. Text and a minimal drawing vocabulary | Library editor implemented; dock desktop check pending | `ScratchGround.Ui` now owns reusable text editing, DirectWrite hit-testing/selection/caret drawing, and the renderer command; the dock demonstrates single-line and per-tile multi-line fields. The original experiment remains intact; new dock appearance/input checks await the user. |
+| 5. Text and a minimal drawing vocabulary | Library editor committed; dock desktop checks pending | `ScratchGround.Ui` owns reusable text editing, DirectWrite hit-testing/selection/caret drawing, and the renderer command; the dock demonstrates single-line and per-tile multi-line fields. The original experiment is retained under `archive/ScratchGround`; detailed dock appearance/input checks await the user. |
 | 6. Layout experiment | Library extraction, hierarchical targeting, and custom paint aspects implemented; observed layout accepted | App-owned description/state/input -> `ScratchGround.Ui` scoped API and Clay geometry -> managed resting frames -> default or overridden aspects -> addressable elements and derived presentation; drawing and hit-testing share the presented frame. |
 | 7. Animation and frame scheduling | In progress (element and surface animation accepted) | `BoundsTransition` provides reusable four-axis motion and `ScalarKeyframeCurve` provides stateless multi-stage scalar evaluation. The dock owns budding/reflow/press-release policy and supplies optional callbacks to the library host, which ticks only while content animation is active; `RenderFrame` rechecks after presenting/drawing because that callback may start a transition. Surface-only motion uses DirectComposition tracks and a completion wakeup, not the content timer. |
 | 8. Compositor-driven animation and alternatives | DirectComposition surface tracks and app-selected padded viewport user-accepted | The user reports the original-style summon/dismiss/recovery and click-through presentation padding work as intended. Each application chooses headroom for its own animation envelope; automatic padding calculation is not a goal. No alternate backend or Windows.UI.Composition evaluation is required currently. |
 | 9. Integration and findings | Planned | End-to-end demo and documented conclusions |
+
+## Library organization, guidance, and archive checkpoint — complete; changes uncommitted for review
+
+- The accepted text-editing checkpoint is already committed as `8d34ffa` (`Extract reusable text editing`); no duplicate commit is needed. This checkpoint organizes existing library sources by responsibility, documents the public usage path and key ownership/lifetime expectations, retains the original app under `archive/ScratchGround`, and aligns solution/project references and repository guidance.
+- `ScratchGround.Ui` source is grouped into `Authoring`, `Layout`, `Rendering`, `Presentation`, `Animation`, `Text`, and `Windows` directories without changing the public `ScratchGround` namespace. The archived project stays in the solution under its own solution folder and remains the target of legacy regression tests; `ScratchGround.Dock` remains the current GUI consumer.
+- Added `ScratchGround.Ui/README.md` with authoring/layout, aspect override, editor, animation, and host examples and current limits. The root `README.md` now points to maintained entry points, the former root README is preserved as `archive/EXPERIMENT_HISTORY.md`, `archive/README.md` explains the archive, and `AGENTS.md` reflects the actual library/backend ownership. Added focused `TextEditor` and `WindowsUiHost` comments clarifying state, presented bounds, callback/thread, and native resource lifetime expectations.
+- `dotnet build ScratchGround.slnx` passed with 0 warnings and 0 errors; `dotnet test ScratchGround.slnx --no-build` passed all 1,067 tests; `dotnet run --project ScratchGround.Consumer --no-build` printed `Library consumer checks passed.`; staged and unstaged `git diff --check` passed with only expected LF-to-CRLF notices.
+- The GUI was not launched. The user accepts the text-editing implementation, but the detailed editor appearance/input checklist in the preceding checkpoint remains pending. No new commit was made; the organization/archive/docs changes remain staged and unstaged for review.
 
 ## Committed dock interaction and animation checkpoint — `da5225f`
 
@@ -74,7 +82,7 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 
 ## Next small checkpoint
 
-- Await the user's desktop review of the new library-backed editors before deciding whether to adjust their visuals/input or select a further extraction target.
+- Use the library README alongside `ScratchGround.Dock` to walk through one edit/render or host/input path, then choose one concrete API/comment improvement from any point that remains unclear. Keep native IME, accessibility, device loss, and dynamic display lifecycle limitations explicit; do not broaden the API speculatively.
 
 ## First library-managed Windows host checkpoint — committed; first launch and rendering user-confirmed
 

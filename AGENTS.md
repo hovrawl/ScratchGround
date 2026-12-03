@@ -2,9 +2,9 @@
 
 ## Purpose
 
-This is an experiment in building a Windows .NET GUI application from scratch. The user wants to learn and work side by side, understanding each layer rather than receiving a large, opaque framework implementation.
+This is an experiment in building a reusable Windows .NET GUI library and applications from scratch. The user wants to learn each layer side by side rather than receive a large, opaque framework implementation. The library removes repeated platform/UI boilerplate while application state, composition choices, and interaction policy stay bespoke.
 
-Read `README.md`, `PLAN.md`, and `scratch.md` before proposing significant changes. Inspect the actual source and Git status: documentation describes intent, but must not override newer user work.
+Read `README.md`, `ScratchGround.Ui/README.md`, `PLAN.md`, and `scratch.md` before proposing significant changes. Inspect the actual source and Git status: documentation describes intent, but must not override newer user work. `archive/ScratchGround` is the original comparison experiment; new reusable behavior belongs in `ScratchGround.Ui` and is demonstrated by consumers such as `ScratchGround.Dock`.
 
 ## Collaboration
 
@@ -18,10 +18,9 @@ Read `README.md`, `PLAN.md`, and `scratch.md` before proposing significant chang
 ## Current technology constraints
 
 - Windows-only; currently `net11.0-windows`.
-- CsWin32 is the chosen Win32 binding generator. Add requests to `ScratchGround/NativeMethods.txt`, beside the application project; avoid handwritten extern declarations when generation supports the API.
+- CsWin32 is the chosen Win32 binding generator. Library-host requests belong in `ScratchGround.Ui/NativeMethods.txt`; the archived original retains its own requests in `archive/ScratchGround/NativeMethods.txt`. Avoid handwritten extern declarations when generation supports the API.
 - No Silk.NET. Do not introduce WPF, WinForms, WinUI, Avalonia, or another conventional UI framework without discussing a change of direction.
-- Direct2D/DirectWrite through Vortice is the intended first drawing experiment, not an installed dependency yet. Check compatible package versions and actual signatures before use.
-- Clay, Skia, and application-level Windows composition are not integrated. Treat them as future evaluations, not available components.
+- Direct2D, DirectWrite, and DirectComposition through the Windows bindings are integrated in `ScratchGround.Ui/Windows`; preserve the Windows-only direction. Clay is integrated for layout. Do not introduce Skia or another renderer without discussing a change of direction.
 - Platform warning `CA1416` is intentionally suppressed through `NoWarn`. Preserve that decision unless asked to revisit it; suppression does not remove runtime OS requirements.
 
 ## Implementation principles
@@ -29,7 +28,8 @@ Read `README.md`, `PLAN.md`, and `scratch.md` before proposing significant chang
 - Keep native window behavior, rendering, layout, animation, and interaction conceptually distinct. Extract code when a concrete responsibility emerges; do not scaffold a general-purpose engine.
 - Window placement, moving, and resizing are application-controlled by design: no `WS_THICKFRAME`, maximize, or snap behavior. Compute placement from monitor geometry; implement any drag or resize explicitly (pointer capture, own hit regions) and only where a window role needs it.
 - Keep physical pixels, logical units, client coordinates, and screen coordinates explicit. Support signed coordinates on multi-monitor desktops.
-- Keep resting layout separate from animated presentation. Hit-testing must eventually account for presentation transforms and clipping.
+- Keep resting layout separate from animated presentation. Hit-testing uses the presented frame so it follows supported presentation transforms; hierarchy-aware clipping remains a documented limitation.
+- Keep `ScratchGround.Ui` reusable and app-agnostic: no application-specific widgets, domain state, focus policy, or bespoke dock composition in the library. Keep the archived experiment intact unless a request explicitly targets it.
 - Keep native window creation, message pumping, and thread-affine rendering work on the owning UI thread.
 - A window procedure can be called during window creation. Do not depend on the returned HWND already being stored.
 - Root managed delegates passed as retained native callbacks. Prevent managed exceptions from escaping native callbacks; report failures through a controlled path.

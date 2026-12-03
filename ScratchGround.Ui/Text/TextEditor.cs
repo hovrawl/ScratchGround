@@ -59,10 +59,13 @@ public sealed record TextEditorSnapshot(
     float VerticalScroll,
     TextEditorAppearance Appearance);
 
-/// <summary>
-/// Renderer-neutral editing state. The caller chooses focus and routes input; a backend-provided text layout
-/// supplies shaping queries so pointer, keyboard, selection, and drawing use the same text metrics.
-/// </summary>
+/// <summary>Renderer-neutral editing mechanics for one application-owned editable field.</summary>
+/// <remarks>
+/// Keep an instance across description rebuilds. The application chooses focus and routes input, places
+/// <see cref="Snapshot"/> in <see cref="ElementOptions.EditableText"/>, and updates bounds from the element's
+/// presented frame before geometry-dependent input. A backend-provided text layout keeps shaping, pointer,
+/// keyboard, selection, and drawing on the same text metrics; this type does not own native input resources.
+/// </remarks>
 public sealed class TextEditor
 {
     private const float WheelLinesPerNotch = 3;
@@ -82,6 +85,7 @@ public sealed class TextEditor
     private bool pressed;
     private bool dragging;
 
+    /// <summary>Creates persistent managed state for one single-line or multi-line field.</summary>
     public TextEditor(string text, TextStyle style, bool multiLine = false, TextEditorAppearance? appearance = null)
     {
         Style = style;
@@ -399,6 +403,7 @@ public sealed class TextEditor
         return verticalScroll.ScrollBy(-wheelDelta / WheelNotch * WheelLinesPerNotch * Math.Max(1, lineHeight));
     }
 
+    /// <summary>Captures the current render state; rebuild this snapshot when editor presentation changes.</summary>
     public TextEditorSnapshot Snapshot(bool caretVisible) => new(
         Text,
         Style,

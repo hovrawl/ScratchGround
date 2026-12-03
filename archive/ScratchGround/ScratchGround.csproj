@@ -20,15 +20,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\ScratchGround.Ui\ScratchGround.Ui.csproj"/>
-    </ItemGroup>
-
-    <ItemGroup>
-        <Compile Remove="TextBuffer.cs"/>
-        <Compile Remove="TextNavigation.cs"/>
-        <Compile Remove="ScrollModel.cs"/>
-        <Compile Remove="Utf16Input.cs"/>
-        <Compile Remove="WordSelection.cs"/>
+        <ProjectReference Include="..\..\ScratchGround.Ui\ScratchGround.Ui.csproj"/>
     </ItemGroup>
 
 </Project>

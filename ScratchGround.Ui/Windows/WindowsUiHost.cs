@@ -15,6 +15,11 @@ namespace ScratchGround;
 /// A directly managed, borderless Windows host. It owns its HWND, message loop, Direct2D/DirectWrite
 /// resources, and one DirectComposition surface. Application descriptions and interaction policy remain caller-owned.
 /// </summary>
+/// <remarks>
+/// Create and run the host on the UI thread, then dispose it on that same thread. <see cref="Run"/> owns a blocking
+/// message loop and its native resources for the duration of the call; this API does not attach to an external HWND
+/// or message pump.
+/// </remarks>
 public sealed unsafe class WindowsUiHost : IDisposable
 {
     private const uint AnimationTimerId = 1;
