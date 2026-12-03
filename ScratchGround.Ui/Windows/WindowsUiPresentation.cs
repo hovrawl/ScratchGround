@@ -50,6 +50,18 @@ public sealed record WindowsUiSurfacePresentation
         float opacity,
         bool isVisible,
         bool acceptsInput)
+        : this(offsetXDips, offsetYDips, scale, scale, opacity, isVisible, acceptsInput)
+    {
+    }
+
+    public WindowsUiSurfacePresentation(
+        float offsetXDips,
+        float offsetYDips,
+        float scaleX,
+        float scaleY,
+        float opacity,
+        bool isVisible,
+        bool acceptsInput)
     {
         if (!float.IsFinite(offsetXDips))
         {
@@ -61,9 +73,14 @@ public sealed record WindowsUiSurfacePresentation
             throw new ArgumentOutOfRangeException(nameof(offsetYDips));
         }
 
-        if (!float.IsFinite(scale) || scale <= 0)
+        if (!float.IsFinite(scaleX) || scaleX <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(scale), "Surface scale must be finite and positive.");
+            throw new ArgumentOutOfRangeException(nameof(scaleX), "Surface scale must be finite and positive.");
+        }
+
+        if (!float.IsFinite(scaleY) || scaleY <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(scaleY), "Surface scale must be finite and positive.");
         }
 
         if (!float.IsFinite(opacity) || opacity is < 0 or > 1)
@@ -78,7 +95,8 @@ public sealed record WindowsUiSurfacePresentation
 
         OffsetXDips = offsetXDips;
         OffsetYDips = offsetYDips;
-        Scale = scale;
+        ScaleX = scaleX;
+        ScaleY = scaleY;
         Opacity = opacity;
         IsVisible = isVisible;
         AcceptsInput = acceptsInput;
@@ -86,7 +104,10 @@ public sealed record WindowsUiSurfacePresentation
 
     public float OffsetXDips { get; }
     public float OffsetYDips { get; }
-    public float Scale { get; }
+    /// <summary>The x-axis scale; retained for callers using the original uniform-scale API.</summary>
+    public float Scale => ScaleX;
+    public float ScaleX { get; }
+    public float ScaleY { get; }
     public float Opacity { get; }
     public bool IsVisible { get; }
     public bool AcceptsInput { get; }

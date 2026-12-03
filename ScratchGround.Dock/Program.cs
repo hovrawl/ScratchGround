@@ -34,14 +34,15 @@ internal static class Program
 
                 return changed;
             },
-            HasActiveAnimations = () => scene.HasActiveAnimations || visibility.IsAnimating,
+            HasActiveAnimations = () => scene.HasActiveAnimations,
             AdvanceAnimations = nowSeconds =>
             {
                 scene.AdvanceAnimations(nowSeconds);
-                visibility.Advance(nowSeconds);
             },
             PresentFrame = scene.PresentFrame,
             PresentSurface = () => visibility.CurrentPresentation,
+            SurfaceAnimationRequested = _ => visibility.TakePendingAnimation(),
+            SurfaceAnimationCompleted = visibility.CompleteAnimation,
             GlobalHotKeyPressed = nowSeconds =>
             {
                 visibility.Toggle(nowSeconds, () =>

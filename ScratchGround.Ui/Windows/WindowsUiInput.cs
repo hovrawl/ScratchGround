@@ -66,6 +66,12 @@ public sealed record WindowsUiHostCallbacks
     /// <summary>Supplies the retained surface's composition presentation.</summary>
     public Func<WindowsUiSurfacePresentation>? PresentSurface { get; init; }
 
+    /// <summary>Supplies one pending surface animation after input or a global hotkey changes its policy.</summary>
+    public Func<double, WindowsUiSurfaceAnimation?>? SurfaceAnimationRequested { get; init; }
+
+    /// <summary>Finalizes application-owned surface state after native composition playback completes.</summary>
+    public Action<double>? SurfaceAnimationCompleted { get; init; }
+
     /// <summary>Receives a registered global hotkey on the owning UI thread, including while the window is hidden.</summary>
     public Func<double, bool>? GlobalHotKeyPressed { get; init; }
 }

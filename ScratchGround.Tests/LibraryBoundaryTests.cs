@@ -19,6 +19,8 @@ public class LibraryBoundaryTests
         Assert.Same(library, typeof(ScalarKeyframeCurve).Assembly);
         Assert.Same(library, typeof(WindowsUiHotKey).Assembly);
         Assert.Same(library, typeof(WindowsUiSurfacePresentation).Assembly);
+        Assert.Same(library, typeof(WindowsUiSurfaceAnimation).Assembly);
+        Assert.Same(library, typeof(WindowsUiAnimationTrack).Assembly);
         Assert.DoesNotContain(library.GetReferencedAssemblies(), reference => reference.Name == "ScratchGround");
     }
 

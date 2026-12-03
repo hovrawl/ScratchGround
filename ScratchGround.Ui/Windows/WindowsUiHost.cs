@@ -20,6 +20,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private const uint AnimationTimerId = 1;
     private const int GlobalHotKeyId = 2;
     private const uint AnimationIntervalMilliseconds = 16;
+    private const uint FirstSurfaceAnimationTimerId = 2;
 
     private readonly WindowsUiHostOptions options;
     private readonly int ownerThreadId;
@@ -33,6 +34,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private IDCompositionSurface? surface;
     private IDCompositionEffectGroup? surfaceEffect;
     private IDCompositionScaleTransform? surfaceScale;
+    private readonly List<IDCompositionAnimation> surfaceAnimations = [];
     private WindowsGraphicsDevice? devices;
     private WindowsTextService? text;
     private WindowsCommandRenderer? renderer;
@@ -44,11 +46,14 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private bool suppressQuit;
     private bool invalidationPosted;
     private bool animationTimerActive;
+    private uint surfaceAnimationTimerId;
+    private uint nextSurfaceAnimationTimerId = FirstSurfaceAnimationTimerId;
     private bool trackingMouseLeave;
     private bool hotKeyRegistered;
     private bool windowShown;
     private bool surfaceAcceptsInput = true;
     private WindowsUiSurfacePresentation? surfacePresentation;
+    private WindowsUiSurfaceAnimation? activeSurfaceAnimation;
     private bool disposed;
     private string? pressedPath;
     private Exception? callbackFailure;
@@ -159,6 +164,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
         {
             throw new ArgumentException(
                 "A configured global hotkey and its callback must be supplied together.", nameof(callbacks));
+        }
+
+        if ((callbacks?.SurfaceAnimationRequested is null) != (callbacks?.SurfaceAnimationCompleted is null))
+        {
+            throw new ArgumentException(
+                "Surface animation request and completion callbacks must be supplied together.", nameof(callbacks));
         }
 
         if (running)
@@ -477,6 +488,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
             {
                 UnregisterGlobalHotKey(hwnd);
                 window = default;
+                StopAnimationTimer(hwnd);
+                StopSurfaceAnimationTimer(hwnd);
                 animationTimerActive = false;
                 if (!suppressQuit)
                 {
@@ -493,6 +506,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                     Invalidate();
                 }
 
+                StartRequestedSurfaceAnimation();
                 UpdateSurfacePresentation();
                 SynchronizeAnimationTimer();
                 return default;
@@ -597,16 +611,31 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 }
             }
 
-            if (message == PInvoke.WM_TIMER && (uint)wParam.Value == AnimationTimerId)
+            if (message == PInvoke.WM_TIMER)
             {
-                if (callbacks?.HasActiveAnimations?.Invoke() == true)
+                uint timerId = (uint)wParam.Value;
+                if (timerId == AnimationTimerId)
                 {
-                    callbacks.AdvanceAnimations!(clock.Elapsed.TotalSeconds);
-                    Invalidate();
+                    if (callbacks?.HasActiveAnimations?.Invoke() == true)
+                    {
+                        callbacks.AdvanceAnimations!(clock.Elapsed.TotalSeconds);
+                        Invalidate();
+                    }
+
+                    SynchronizeAnimationTimer();
+                    return default;
                 }
 
-                SynchronizeAnimationTimer();
-                return default;
+                if (surfaceAnimationTimerId != 0 && timerId == surfaceAnimationTimerId)
+                {
+                    CompleteSurfaceAnimation();
+                    return default;
+                }
+
+                if (timerId >= FirstSurfaceAnimationTimerId)
+                {
+                    return default;
+                }
             }
 
             if (message == PInvoke.WM_APP + 1)
@@ -642,6 +671,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             Invalidate();
         }
 
+        StartRequestedSurfaceAnimation();
         UpdateSurfacePresentation();
         SynchronizeAnimationTimer();
     }
@@ -653,6 +683,25 @@ public sealed unsafe class WindowsUiHost : IDisposable
         if (visual is null || surfaceScale is null || surfaceEffect is null || devices is null || dpi == 0)
         {
             surfaceAcceptsInput = presentation.AcceptsInput;
+            return;
+        }
+
+        if (activeSurfaceAnimation is { } animation)
+        {
+            bool inputWasEnabledDuringAnimation = surfaceAcceptsInput;
+            surfaceAcceptsInput = false;
+            bool shouldBeVisible = animation.StartPresentation.IsVisible || animation.EndPresentation.IsVisible;
+            if (windowShown != shouldBeVisible)
+            {
+                PInvoke.ShowWindow(window, shouldBeVisible ? SHOW_WINDOW_CMD.SW_SHOW : SHOW_WINDOW_CMD.SW_HIDE);
+                windowShown = shouldBeVisible;
+            }
+
+            if (inputWasEnabledDuringAnimation)
+            {
+                CancelNativeInput();
+            }
+
             return;
         }
 
@@ -671,8 +720,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
         surfacePresentation = presentation;
 
         float pixelsPerDip = dpi / 96f;
-        surfaceScale!.SetScaleX(presentation.Scale);
-        surfaceScale.SetScaleY(presentation.Scale);
+        surfaceScale!.SetScaleX(presentation.ScaleX);
+        surfaceScale.SetScaleY(presentation.ScaleY);
         surfaceEffect!.SetOpacity(presentation.Opacity);
         visual!.SetOffsetX(presentation.OffsetXDips * pixelsPerDip);
         visual.SetOffsetY(presentation.OffsetYDips * pixelsPerDip);
@@ -687,6 +736,203 @@ public sealed unsafe class WindowsUiHost : IDisposable
         if (wasInputEnabled && !surfaceAcceptsInput)
         {
             CancelNativeInput();
+        }
+    }
+
+    private void StartRequestedSurfaceAnimation()
+    {
+        WindowsUiSurfaceAnimation? animation =
+            callbacks?.SurfaceAnimationRequested?.Invoke(clock.Elapsed.TotalSeconds);
+        if (animation is not null)
+        {
+            StartSurfaceAnimation(animation);
+        }
+    }
+
+    private void StartSurfaceAnimation(WindowsUiSurfaceAnimation animation)
+    {
+        if (devices is null || visual is null || surfaceScale is null || surfaceEffect is null || dpi == 0)
+        {
+            throw new InvalidOperationException("The composition surface is not ready for animation.");
+        }
+
+        StopSurfaceAnimationTimer(window);
+        bool wasInputEnabled = surfaceAcceptsInput;
+        surfaceAcceptsInput = false;
+        activeSurfaceAnimation = animation;
+        surfacePresentation = animation.StartPresentation;
+        if (wasInputEnabled)
+        {
+            CancelNativeInput();
+        }
+
+        var replacements = new List<IDCompositionAnimation>(5);
+        try
+        {
+            WindowsUiSurfacePresentation start = animation.StartPresentation;
+            float pixelsPerDip = dpi / 96f;
+            surfaceScale.SetScaleX(start.ScaleX);
+            surfaceScale.SetScaleY(start.ScaleY);
+            surfaceEffect.SetOpacity(start.Opacity);
+            visual.SetOffsetX(start.OffsetXDips * pixelsPerDip);
+            visual.SetOffsetY(start.OffsetYDips * pixelsPerDip);
+
+            long absoluteStartTime = GetAbsoluteStartTime(animation.StartTimeSeconds);
+            IDCompositionAnimation offsetX = CreateNativeAnimation(
+                animation.OffsetX, absoluteStartTime, pixelsPerDip, replacements);
+            IDCompositionAnimation offsetY = CreateNativeAnimation(
+                animation.OffsetY, absoluteStartTime, pixelsPerDip, replacements);
+            IDCompositionAnimation scaleX = CreateNativeAnimation(
+                animation.ScaleX, absoluteStartTime, 1, replacements);
+            IDCompositionAnimation scaleY = CreateNativeAnimation(
+                animation.ScaleY, absoluteStartTime, 1, replacements);
+            IDCompositionAnimation opacity = CreateNativeAnimation(
+                animation.Opacity, absoluteStartTime, 1, replacements);
+
+            visual.SetOffsetX(offsetX);
+            visual.SetOffsetY(offsetY);
+            surfaceScale.SetScaleX(scaleX);
+            surfaceScale.SetScaleY(scaleY);
+            surfaceEffect.SetOpacity(opacity);
+            devices.Composition.Commit();
+        }
+        catch
+        {
+            ReleaseSurfaceAnimations(replacements);
+            throw;
+        }
+
+        List<IDCompositionAnimation> previous = [.. surfaceAnimations];
+        surfaceAnimations.Clear();
+        surfaceAnimations.AddRange(replacements);
+        ReleaseSurfaceAnimations(previous);
+
+        ScheduleSurfaceAnimationCompletion(animation.EndTimeSeconds);
+        bool shouldBeVisible = animation.StartPresentation.IsVisible || animation.EndPresentation.IsVisible;
+        if (windowShown != shouldBeVisible)
+        {
+            PInvoke.ShowWindow(window, shouldBeVisible ? SHOW_WINDOW_CMD.SW_SHOW : SHOW_WINDOW_CMD.SW_HIDE);
+            windowShown = shouldBeVisible;
+        }
+    }
+
+    private IDCompositionAnimation CreateNativeAnimation(
+        WindowsUiAnimationTrack track,
+        long absoluteStartTime,
+        float valueScale,
+        List<IDCompositionAnimation> owner)
+    {
+        devices!.Composition.CreateAnimation(out IDCompositionAnimation animation);
+        owner.Add(animation);
+
+        IReadOnlyList<WindowsUiAnimationKeyframe> keyframes = track.Keyframes;
+        for (int index = 0; index < keyframes.Count - 1; index++)
+        {
+            WindowsUiAnimationKeyframe from = keyframes[index];
+            WindowsUiAnimationKeyframe to = keyframes[index + 1];
+            float slope = (to.Value - from.Value) / (float)(to.TimeSeconds - from.TimeSeconds);
+            animation.AddCubic(from.TimeSeconds, from.Value * valueScale, slope * valueScale, 0, 0);
+        }
+
+        WindowsUiAnimationKeyframe last = keyframes[^1];
+        animation.End(track.DurationSeconds, last.Value * valueScale);
+        animation.SetAbsoluteBeginTime(absoluteStartTime);
+        return animation;
+    }
+
+    private long GetAbsoluteStartTime(double startTimeSeconds)
+    {
+        double deltaSeconds = startTimeSeconds - clock.Elapsed.TotalSeconds;
+        double start = Stopwatch.GetTimestamp() + deltaSeconds * Stopwatch.Frequency;
+        if (!double.IsFinite(start) || start < long.MinValue || start > long.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(startTimeSeconds), "The animation start time is outside the QPC range.");
+        }
+
+        return (long)Math.Round(start);
+    }
+
+    private void ScheduleSurfaceAnimationCompletion(double endTimeSeconds)
+    {
+        double delayMilliseconds = Math.Ceiling(Math.Max(0, endTimeSeconds - clock.Elapsed.TotalSeconds) * 1000);
+        if (!double.IsFinite(delayMilliseconds) || delayMilliseconds > uint.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(endTimeSeconds), "The animation duration exceeds the Win32 timer range.");
+        }
+
+        uint timerId = AllocateSurfaceAnimationTimerId();
+        uint interval = (uint)Math.Max(1, delayMilliseconds);
+        nuint createdTimerId = PInvoke.SetTimer(window, timerId, interval, null);
+        if (createdTimerId == 0)
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Starting the surface animation completion timer failed.");
+        }
+
+        surfaceAnimationTimerId = checked((uint)createdTimerId);
+    }
+
+    private uint AllocateSurfaceAnimationTimerId()
+    {
+        uint timerId = nextSurfaceAnimationTimerId++;
+        if (timerId < FirstSurfaceAnimationTimerId)
+        {
+            timerId = FirstSurfaceAnimationTimerId;
+            nextSurfaceAnimationTimerId = FirstSurfaceAnimationTimerId + 1;
+        }
+
+        return timerId;
+    }
+
+    private void CompleteSurfaceAnimation()
+    {
+        uint timerId = surfaceAnimationTimerId;
+        surfaceAnimationTimerId = 0;
+        if (!PInvoke.KillTimer(window, timerId))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Stopping the surface animation completion timer failed.");
+        }
+
+        if (activeSurfaceAnimation is not { } animation)
+        {
+            return;
+        }
+
+        double nowSeconds = clock.Elapsed.TotalSeconds;
+        if (nowSeconds < animation.EndTimeSeconds)
+        {
+            ScheduleSurfaceAnimationCompletion(animation.EndTimeSeconds);
+            return;
+        }
+
+        callbacks!.SurfaceAnimationCompleted!(nowSeconds);
+        activeSurfaceAnimation = null;
+        surfacePresentation = null;
+        UpdateSurfacePresentation();
+        ReleaseSurfaceAnimations(surfaceAnimations);
+        surfaceAnimations.Clear();
+        SynchronizeAnimationTimer();
+    }
+
+    private void StopSurfaceAnimationTimer(HWND hwnd)
+    {
+        if (surfaceAnimationTimerId == 0)
+        {
+            return;
+        }
+
+        uint timerId = surfaceAnimationTimerId;
+        surfaceAnimationTimerId = 0;
+        if (!PInvoke.KillTimer(hwnd, timerId))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Stopping the surface animation completion timer failed.");
+        }
+    }
+
+    private static void ReleaseSurfaceAnimations(List<IDCompositionAnimation> animations)
+    {
+        for (int index = animations.Count - 1; index >= 0; index--)
+        {
+            ReleaseCom(animations[index]);
         }
     }
 
@@ -838,6 +1084,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
             HWND ownedWindow = window;
             window = default;
             UnregisterGlobalHotKey(ownedWindow);
+            Attempt(() => StopAnimationTimer(ownedWindow));
+            Attempt(() => StopSurfaceAnimationTimer(ownedWindow));
             Attempt(() =>
             {
                 if (!PInvoke.DestroyWindow(ownedWindow))
@@ -862,6 +1110,9 @@ public sealed unsafe class WindowsUiHost : IDisposable
         IDCompositionTarget? ownedTarget = target;
         target = null;
         Attempt(() => ReleaseCom(ownedTarget));
+        Attempt(() => ReleaseSurfaceAnimations(surfaceAnimations));
+        surfaceAnimations.Clear();
+        activeSurfaceAnimation = null;
         Attempt(() => layout?.Dispose());
         layout = null;
         Attempt(() => text?.Dispose());

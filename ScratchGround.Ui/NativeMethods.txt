@@ -63,6 +63,7 @@ ID2D1GeometryGroup
 ID2D1RoundedRectangleGeometry
 IDCompositionDevice
 IDCompositionEffectGroup
+IDCompositionAnimation
 IDCompositionScaleTransform
 IDCompositionSurface
 IDCompositionTarget
