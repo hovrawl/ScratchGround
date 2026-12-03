@@ -66,7 +66,8 @@ public static class WindowsUiGeometry
             (long)rect.X + rect.Width is > int.MaxValue or < int.MinValue ||
             (long)rect.Y + rect.Height is > int.MaxValue or < int.MinValue)
         {
-            throw new ArgumentOutOfRangeException(name, "Rectangle dimensions must be positive and its edges must fit in signed pixels.");
+            throw new ArgumentOutOfRangeException(name,
+                "Rectangle dimensions must be positive and its edges must fit in signed pixels.");
         }
     }
 
@@ -82,7 +83,11 @@ public static class WindowsUiGeometry
 /// <summary>Configuration for one borderless, library-managed Windows UI window.</summary>
 public sealed record WindowsUiHostOptions
 {
-    public WindowsUiHostOptions(string title, ScreenPixelRect bounds, bool topmost = true)
+    public WindowsUiHostOptions(
+        string title,
+        ScreenPixelRect bounds,
+        bool topmost = true,
+        WindowsUiHotKey? hotKey = null)
     {
         if (string.IsNullOrWhiteSpace(title))
         {
@@ -93,9 +98,11 @@ public sealed record WindowsUiHostOptions
         Title = title;
         Bounds = bounds;
         Topmost = topmost;
+        HotKey = hotKey;
     }
 
     public string Title { get; }
     public ScreenPixelRect Bounds { get; }
     public bool Topmost { get; }
+    public WindowsUiHotKey? HotKey { get; }
 }

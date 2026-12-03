@@ -10,11 +10,11 @@ internal static class Program
     [STAThread]
     private static int Main()
     {
-        WindowsMonitorInfo monitor = WindowsUiHost.CursorMonitor;
-        PixelSize pixels = WindowsUiGeometry.ToPixels(WindowWidth, WindowHeight, monitor.Dpi);
-        ScreenPixelRect bounds = WindowsUiGeometry.CenteredWithin(monitor.WorkArea, pixels);
+        (ScreenPixelRect bounds, _) = CurrentCursorMonitorPlacement();
         var scene = new DockScene();
-        using var uiHost = new WindowsUiHost(new WindowsUiHostOptions("ScratchGround Dock", bounds));
+        var visibility = new DockVisibility();
+        var hotKey = new WindowsUiHotKey(WindowsUiKey.Space, control: true, alt: true);
+        using var uiHost = new WindowsUiHost(new WindowsUiHostOptions("ScratchGround Dock", bounds, hotKey: hotKey));
         var callbacks = new WindowsUiHostCallbacks
         {
             Input = input =>
@@ -25,11 +25,32 @@ internal static class Program
                     uiHost.Close();
                 }
 
+                if (scene.WantsDismiss)
+                {
+                    scene.ClearDismissRequest();
+                    visibility.Dismiss(input.TimeSeconds);
+                    changed = true;
+                }
+
                 return changed;
             },
-            HasActiveAnimations = () => scene.HasActiveAnimations,
-            AdvanceAnimations = scene.AdvanceAnimations,
-            PresentFrame = scene.PresentFrame
+            HasActiveAnimations = () => scene.HasActiveAnimations || visibility.IsAnimating,
+            AdvanceAnimations = nowSeconds =>
+            {
+                scene.AdvanceAnimations(nowSeconds);
+                visibility.Advance(nowSeconds);
+            },
+            PresentFrame = scene.PresentFrame,
+            PresentSurface = () => visibility.CurrentPresentation,
+            GlobalHotKeyPressed = nowSeconds =>
+            {
+                visibility.Toggle(nowSeconds, () =>
+                {
+                    (ScreenPixelRect newBounds, uint dpi) = CurrentCursorMonitorPlacement();
+                    uiHost.SetBounds(newBounds, dpi);
+                });
+                return true;
+            }
         };
         return uiHost.Run(_ => scene.Describe(), element =>
         {
@@ -43,5 +64,12 @@ internal static class Program
                 scene.Activate(action, scene.LastTimeSeconds);
             }
         }, callbacks);
+    }
+
+    private static (ScreenPixelRect Bounds, uint Dpi) CurrentCursorMonitorPlacement()
+    {
+        WindowsMonitorInfo monitor = WindowsUiHost.CursorMonitor;
+        PixelSize pixels = WindowsUiGeometry.ToPixels(WindowWidth, WindowHeight, monitor.Dpi);
+        return (WindowsUiGeometry.CenteredWithin(monitor.WorkArea, pixels), monitor.Dpi);
     }
 }

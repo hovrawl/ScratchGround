@@ -269,7 +269,8 @@ public sealed class DockInteractionTests
         Assert.True(Tile(selected, "japanese").Bounds.Width < Tile(secondFocus, "japanese").Bounds.Width);
 
         Assert.True(scene.HandleInput(Key(WindowsUiKey.Escape, 0.4)));
-        Assert.True(scene.WantsClose);
+        Assert.True(scene.WantsDismiss);
+        Assert.False(scene.WantsClose);
     }
 
     [Fact]
@@ -370,6 +371,33 @@ public sealed class DockInteractionTests
         Assert.True(scene.HandleInput(Key(WindowsUiKey.O, 0.45)));
         ElementFrame reflowStart = Present(scene, adapter);
         Assert.Equal(pressedBounds, Tile(reflowStart, "japanese").Bounds);
+    }
+
+    [Fact]
+    public void EscapeRequestsDismissalAndFocusLossReleasesHeldTilePress()
+    {
+        var scene = new DockScene();
+        using var adapter = new ClayLayoutAdapter(new Measuring());
+        Assert.True(scene.Activate("add", 0));
+        scene.AdvanceAnimations(0.3);
+        ElementFrame resting = Present(scene, adapter);
+        ArrangedElement tile = Tile(resting, "inbox");
+
+        Assert.True(scene.HandleInput(Pointer(WindowsUiInputKind.PointerDown, resting, tile.Path, 0.3)));
+        scene.AdvanceAnimations(0.45);
+        Assert.False(scene.HasActiveAnimations);
+
+        Assert.True(scene.HandleInput(Key(WindowsUiKey.Escape, 0.45)));
+        Assert.True(scene.WantsDismiss);
+        Assert.False(scene.WantsClose);
+        Assert.True(scene.HandleInput(Pointer(WindowsUiInputKind.FocusLost, resting, null, 0.46)));
+        Assert.True(scene.HasActiveAnimations);
+
+        scene.ClearDismissRequest();
+        scene.AdvanceAnimations(0.76);
+        Assert.False(scene.WantsDismiss);
+        Assert.False(scene.WantsClose);
+        Assert.False(scene.HasActiveAnimations);
     }
 
     private static ElementFrame Present(DockScene scene, ClayLayoutAdapter adapter) =>

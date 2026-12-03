@@ -20,14 +20,17 @@ MonitorFromPoint
 PostMessage
 PostQuitMessage
 RegisterClass
+RegisterHotKey
 ReleaseCapture
 SetCapture
+SetWindowPos
 ShowWindow
 SetTimer
 KillTimer
 TrackMouseEvent
 TranslateMessage
 UnregisterClass
+UnregisterHotKey
 
 D2D1_DRAW_TEXT_OPTIONS
 D2D1_ANTIALIAS_MODE
@@ -59,6 +62,8 @@ ID2D1DeviceContext
 ID2D1GeometryGroup
 ID2D1RoundedRectangleGeometry
 IDCompositionDevice
+IDCompositionEffectGroup
+IDCompositionScaleTransform
 IDCompositionSurface
 IDCompositionTarget
 IDCompositionVisual
@@ -77,12 +82,14 @@ MONITOR_DPI_TYPE
 MONITOR_FROM_FLAGS
 MONITORINFO
 SHOW_WINDOW_CMD
+SET_WINDOW_POS_FLAGS
 WNDCLASSW
 WM_APP
 WM_CAPTURECHANGED
 WM_CLOSE
 WM_DESTROY
 WM_KILLFOCUS
+WM_HOTKEY
 WM_KEYDOWN
 WM_KEYUP
 WM_LBUTTONDOWN
@@ -98,3 +105,4 @@ WINDOW_STYLE
 TRACKMOUSEEVENT
 TRACKMOUSEEVENT_FLAGS
 VIRTUAL_KEY
+HOT_KEY_MODIFIERS

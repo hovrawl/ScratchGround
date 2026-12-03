@@ -53,7 +53,11 @@ internal sealed class DockScene
 
     internal bool WantsClose { get; private set; }
 
+    internal bool WantsDismiss { get; private set; }
+
     internal double LastTimeSeconds => lastTimeSeconds;
+
+    internal void ClearDismissRequest() => WantsDismiss = false;
 
     internal IReadOnlyList<ElementDescription> Describe()
     {
@@ -370,7 +374,7 @@ internal sealed class DockScene
 
         if (key == WindowsUiKey.Escape && !input.IsRepeat)
         {
-            WantsClose = true;
+            WantsDismiss = true;
             return true;
         }
 

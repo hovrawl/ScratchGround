@@ -1,5 +1,6 @@
 using System.Reflection;
 using ScratchGround;
+using ScratchGround.Dock;
 
 namespace ScratchGround.Tests;
 
@@ -16,6 +17,8 @@ public class LibraryBoundaryTests
         Assert.Same(library, typeof(ScalarTransition).Assembly);
         Assert.Same(library, typeof(BoundsTransition).Assembly);
         Assert.Same(library, typeof(ScalarKeyframeCurve).Assembly);
+        Assert.Same(library, typeof(WindowsUiHotKey).Assembly);
+        Assert.Same(library, typeof(WindowsUiSurfacePresentation).Assembly);
         Assert.DoesNotContain(library.GetReferencedAssemblies(), reference => reference.Name == "ScratchGround");
     }
 
@@ -23,11 +26,14 @@ public class LibraryBoundaryTests
     public void ApplicationHelpersRemainOutsideTheReusableLibrary()
     {
         Assembly application = typeof(TileDrawing).Assembly;
+        Assembly dock = typeof(DockScene).Assembly;
 
         Assert.Equal("ScratchGround", application.GetName().Name);
         Assert.Same(application, typeof(PixelSnap).Assembly);
         Assert.Same(application, typeof(Presentation).Assembly);
         Assert.Same(application, typeof(TileSelection).Assembly);
+        Assert.NotSame(application, dock);
+        Assert.Same(dock, typeof(DockVisibility).Assembly);
     }
 
     [Fact]
@@ -38,15 +44,22 @@ public class LibraryBoundaryTests
 
         Type[] publicApiTypes = typeof(WindowsUiHost).GetConstructors()
             .SelectMany(constructor => constructor.GetParameters().Select(parameter => parameter.ParameterType))
-            .Concat(typeof(WindowsUiHost).GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly)
-                .SelectMany(method => method.GetParameters().Select(parameter => parameter.ParameterType).Append(method.ReturnType)))
-            .Concat(typeof(WindowsUiHost).GetProperties(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly)
+            .Concat(typeof(WindowsUiHost)
+                .GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public |
+                            BindingFlags.DeclaredOnly)
+                .SelectMany(method =>
+                    method.GetParameters().Select(parameter => parameter.ParameterType).Append(method.ReturnType)))
+            .Concat(typeof(WindowsUiHost)
+                .GetProperties(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public |
+                               BindingFlags.DeclaredOnly)
                 .Select(property => property.PropertyType))
             .Concat(typeof(WindowsUiHostOptions).GetProperties().Select(property => property.PropertyType))
+            .Concat(typeof(WindowsUiHostCallbacks).GetProperties().Select(property => property.PropertyType))
             .SelectMany(ExpandType)
             .ToArray();
 
-        Assert.DoesNotContain(publicApiTypes, type => type.Namespace?.StartsWith("Windows.Win32", StringComparison.Ordinal) == true);
+        Assert.DoesNotContain(publicApiTypes,
+            type => type.Namespace?.StartsWith("Windows.Win32", StringComparison.Ordinal) == true);
         Assert.DoesNotContain(library.GetReferencedAssemblies(), reference => reference.Name == "ScratchGround");
     }
 

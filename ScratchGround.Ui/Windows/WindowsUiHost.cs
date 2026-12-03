@@ -18,17 +18,21 @@ namespace ScratchGround;
 public sealed unsafe class WindowsUiHost : IDisposable
 {
     private const uint AnimationTimerId = 1;
+    private const int GlobalHotKeyId = 2;
     private const uint AnimationIntervalMilliseconds = 16;
 
     private readonly WindowsUiHostOptions options;
     private readonly int ownerThreadId;
     private readonly WNDPROC windowProcedure;
     private readonly string className = $"ScratchGround.Ui.Host.{Guid.NewGuid():N}";
+    private ScreenPixelRect bounds;
     private HMODULE module;
     private HWND window;
     private IDCompositionTarget? target;
     private IDCompositionVisual? visual;
     private IDCompositionSurface? surface;
+    private IDCompositionEffectGroup? surfaceEffect;
+    private IDCompositionScaleTransform? surfaceScale;
     private WindowsGraphicsDevice? devices;
     private WindowsTextService? text;
     private WindowsCommandRenderer? renderer;
@@ -41,6 +45,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private bool invalidationPosted;
     private bool animationTimerActive;
     private bool trackingMouseLeave;
+    private bool hotKeyRegistered;
+    private bool windowShown;
+    private bool surfaceAcceptsInput = true;
+    private WindowsUiSurfacePresentation? surfacePresentation;
     private bool disposed;
     private string? pressedPath;
     private Exception? callbackFailure;
@@ -51,6 +59,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     {
         this.options = options ?? throw new ArgumentNullException(nameof(options));
         ownerThreadId = Environment.CurrentManagedThreadId;
+        bounds = options.Bounds;
         windowProcedure = WindowProcedure;
     }
 
@@ -62,6 +71,71 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
     /// <summary>The monitor containing the current mouse cursor, or the nearest monitor.</summary>
     public static WindowsMonitorInfo CursorMonitor => WindowsMonitorQueries.AtCursor();
+
+    /// <summary>Moves and resizes the active host using physical pixels and the destination monitor's DPI.</summary>
+    public void SetBounds(ScreenPixelRect newBounds, uint newDpi)
+    {
+        EnsureOwnerThread();
+        ThrowIfDisposed();
+        WindowsUiGeometry.ValidateRect(newBounds, nameof(newBounds));
+        if (newDpi == 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(newDpi), "DPI must be greater than zero.");
+        }
+
+        if (window.IsNull || devices is null || visual is null || surfaceScale is null || surface is null)
+        {
+            throw new InvalidOperationException("Bounds can only be changed while the host is running.");
+        }
+
+        if (bounds == newBounds && dpi == newDpi)
+        {
+            RenderPendingFrame();
+            return;
+        }
+
+        IDCompositionSurface? replacementSurface = null;
+        IDCompositionSurface? previousSurface = null;
+        if (bounds.Width != newBounds.Width || bounds.Height != newBounds.Height)
+        {
+            replacementSurface = devices.CreateSurface(newBounds.Width, newBounds.Height);
+        }
+
+        try
+        {
+            if (bounds != newBounds && !PInvoke.SetWindowPos(
+                    window,
+                    default,
+                    newBounds.X,
+                    newBounds.Y,
+                    newBounds.Width,
+                    newBounds.Height,
+                    SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE))
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Moving or resizing the UI window failed.");
+            }
+
+            if (replacementSurface is not null)
+            {
+                visual.SetContent(replacementSurface);
+                previousSurface = surface;
+                surface = replacementSurface;
+                replacementSurface = null;
+            }
+
+            bounds = newBounds;
+            dpi = newDpi;
+            surfacePresentation = null;
+            surfaceScale.SetCenterX(newBounds.Width / 2f);
+            surfaceScale.SetCenterY(newBounds.Height / 2f);
+            RenderPendingFrame();
+        }
+        finally
+        {
+            ReleaseCom(replacementSurface);
+            ReleaseCom(previousSurface);
+        }
+    }
 
     /// <summary>
     /// Runs until the window closes. The description callback is called for the initial frame and after each
@@ -81,6 +155,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 "Animation activity and advancement callbacks must be supplied together.", nameof(callbacks));
         }
 
+        if ((options.HotKey is null) != (callbacks?.GlobalHotKeyPressed is null))
+        {
+            throw new ArgumentException(
+                "A configured global hotkey and its callback must be supplied together.", nameof(callbacks));
+        }
+
         if (running)
         {
             throw new InvalidOperationException("This host is already running.");
@@ -97,6 +177,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         try
         {
             CreateWindow();
+            RegisterGlobalHotKey();
             dpi = PInvoke.GetDpiForWindow(window);
             if (dpi == 0)
             {
@@ -110,7 +191,6 @@ public sealed unsafe class WindowsUiHost : IDisposable
             BuildCompositionTree();
             BuildAndDraw(describe);
             SynchronizeAnimationTimer();
-            PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_SHOW);
 
             MSG message = default;
             while (true)
@@ -177,8 +257,18 @@ public sealed unsafe class WindowsUiHost : IDisposable
             target = newTarget;
             devices.Composition.CreateVisual(out IDCompositionVisual newVisual);
             visual = newVisual;
-            surface = devices.CreateSurface(options.Bounds.Width, options.Bounds.Height);
+            surface = devices.CreateSurface(bounds.Width, bounds.Height);
+            devices.Composition.CreateEffectGroup(out IDCompositionEffectGroup effect);
+            surfaceEffect = effect;
+            devices.Composition.CreateScaleTransform(out IDCompositionScaleTransform scale);
+            surfaceScale = scale;
+            scale.SetCenterX(bounds.Width / 2f);
+            scale.SetCenterY(bounds.Height / 2f);
+            scale.SetScaleX(1);
+            scale.SetScaleY(1);
             visual.SetContent(surface);
+            visual.SetEffect(effect);
+            visual.SetTransform(scale);
             target.SetRoot(visual);
             devices.Composition.Commit();
         }
@@ -287,6 +377,85 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
     }
 
+    private void RegisterGlobalHotKey()
+    {
+        if (options.HotKey is not { } hotKey)
+        {
+            return;
+        }
+
+        HOT_KEY_MODIFIERS modifiers = 0;
+        if (hotKey.Alt)
+        {
+            modifiers |= HOT_KEY_MODIFIERS.MOD_ALT;
+        }
+
+        if (hotKey.Control)
+        {
+            modifiers |= HOT_KEY_MODIFIERS.MOD_CONTROL;
+        }
+
+        if (hotKey.Shift)
+        {
+            modifiers |= HOT_KEY_MODIFIERS.MOD_SHIFT;
+        }
+
+        if (hotKey.Windows)
+        {
+            modifiers |= HOT_KEY_MODIFIERS.MOD_WIN;
+        }
+
+        if (hotKey.NoRepeat)
+        {
+            modifiers |= HOT_KEY_MODIFIERS.MOD_NOREPEAT;
+        }
+
+        if (!PInvoke.RegisterHotKey(window, GlobalHotKeyId, modifiers, (uint)ToVirtualKey(hotKey.Key)))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                "Registering the configured global hotkey failed; another application may already own it.");
+        }
+
+        hotKeyRegistered = true;
+    }
+
+    private static VIRTUAL_KEY ToVirtualKey(WindowsUiKey key) => key switch
+    {
+        WindowsUiKey.Tab => VIRTUAL_KEY.VK_TAB,
+        WindowsUiKey.Space => VIRTUAL_KEY.VK_SPACE,
+        WindowsUiKey.Enter => VIRTUAL_KEY.VK_RETURN,
+        WindowsUiKey.Left => VIRTUAL_KEY.VK_LEFT,
+        WindowsUiKey.Right => VIRTUAL_KEY.VK_RIGHT,
+        WindowsUiKey.Up => VIRTUAL_KEY.VK_UP,
+        WindowsUiKey.Down => VIRTUAL_KEY.VK_DOWN,
+        WindowsUiKey.Escape => VIRTUAL_KEY.VK_ESCAPE,
+        WindowsUiKey.A => VIRTUAL_KEY.VK_A,
+        WindowsUiKey.B => VIRTUAL_KEY.VK_B,
+        WindowsUiKey.G => VIRTUAL_KEY.VK_G,
+        WindowsUiKey.L => VIRTUAL_KEY.VK_L,
+        WindowsUiKey.O => VIRTUAL_KEY.VK_O,
+        WindowsUiKey.P => VIRTUAL_KEY.VK_P,
+        WindowsUiKey.R => VIRTUAL_KEY.VK_R,
+        WindowsUiKey.T => VIRTUAL_KEY.VK_T,
+        WindowsUiKey.W => VIRTUAL_KEY.VK_W,
+        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "The hotkey key is not supported.")
+    };
+
+    private void UnregisterGlobalHotKey(HWND hwnd)
+    {
+        if (!hotKeyRegistered)
+        {
+            return;
+        }
+
+        hotKeyRegistered = false;
+        if (!PInvoke.UnregisterHotKey(hwnd, GlobalHotKeyId))
+        {
+            callbackFailure ??= new Win32Exception(
+                Marshal.GetLastPInvokeError(), "Unregistering the configured global hotkey failed.");
+        }
+    }
+
     private LRESULT WindowProcedure(HWND hwnd, uint message, WPARAM wParam, LPARAM lParam)
     {
         try
@@ -306,6 +475,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             if (message == PInvoke.WM_DESTROY)
             {
+                UnregisterGlobalHotKey(hwnd);
                 window = default;
                 animationTimerActive = false;
                 if (!suppressQuit)
@@ -313,6 +483,24 @@ public sealed unsafe class WindowsUiHost : IDisposable
                     PInvoke.PostQuitMessage(0);
                 }
 
+                return default;
+            }
+
+            if (message == PInvoke.WM_HOTKEY && (int)wParam.Value == GlobalHotKeyId)
+            {
+                if (callbacks?.GlobalHotKeyPressed?.Invoke(clock.Elapsed.TotalSeconds) == true)
+                {
+                    Invalidate();
+                }
+
+                UpdateSurfacePresentation();
+                SynchronizeAnimationTimer();
+                return default;
+            }
+
+            if (!surfaceAcceptsInput && message is PInvoke.WM_LBUTTONDOWN or PInvoke.WM_LBUTTONUP or
+                    PInvoke.WM_MOUSEMOVE or PInvoke.WM_MOUSELEAVE or PInvoke.WM_KEYDOWN or PInvoke.WM_KEYUP)
+            {
                 return default;
             }
 
@@ -454,7 +642,64 @@ public sealed unsafe class WindowsUiHost : IDisposable
             Invalidate();
         }
 
+        UpdateSurfacePresentation();
         SynchronizeAnimationTimer();
+    }
+
+    private void UpdateSurfacePresentation(bool commitWhenUnchanged = false)
+    {
+        WindowsUiSurfacePresentation presentation =
+            callbacks?.PresentSurface?.Invoke() ?? WindowsUiSurfacePresentation.VisibleRest;
+        if (visual is null || surfaceScale is null || surfaceEffect is null || devices is null || dpi == 0)
+        {
+            surfaceAcceptsInput = presentation.AcceptsInput;
+            return;
+        }
+
+        if (surfacePresentation == presentation)
+        {
+            if (commitWhenUnchanged)
+            {
+                devices.Composition.Commit();
+            }
+
+            return;
+        }
+
+        bool wasInputEnabled = surfaceAcceptsInput;
+        surfaceAcceptsInput = presentation.AcceptsInput;
+        surfacePresentation = presentation;
+
+        float pixelsPerDip = dpi / 96f;
+        surfaceScale!.SetScaleX(presentation.Scale);
+        surfaceScale.SetScaleY(presentation.Scale);
+        surfaceEffect!.SetOpacity(presentation.Opacity);
+        visual!.SetOffsetX(presentation.OffsetXDips * pixelsPerDip);
+        visual.SetOffsetY(presentation.OffsetYDips * pixelsPerDip);
+        devices!.Composition.Commit();
+
+        if (windowShown != presentation.IsVisible)
+        {
+            PInvoke.ShowWindow(window, presentation.IsVisible ? SHOW_WINDOW_CMD.SW_SHOW : SHOW_WINDOW_CMD.SW_HIDE);
+            windowShown = presentation.IsVisible;
+        }
+
+        if (wasInputEnabled && !surfaceAcceptsInput)
+        {
+            CancelNativeInput();
+        }
+    }
+
+    private void CancelNativeInput()
+    {
+        pressedPath = null;
+        trackingMouseLeave = false;
+        if (PInvoke.GetCapture().Value == window.Value)
+        {
+            PInvoke.ReleaseCapture();
+        }
+
+        DispatchInput(CreateInput(WindowsUiInputKind.FocusLost, -1, -1, null));
     }
 
     private void SynchronizeAnimationTimer()
@@ -556,13 +801,13 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
     private void RenderFrame(IReadOnlyList<ElementDescription> descriptions)
     {
-        float width = options.Bounds.Width * 96f / dpi;
-        float height = options.Bounds.Height * 96f / dpi;
+        float width = bounds.Width * 96f / dpi;
+        float height = bounds.Height * 96f / dpi;
         ElementFrame arranged = layout!.Arrange(descriptions, width, height);
         frame = callbacks?.PresentFrame?.Invoke(arranged) ?? arranged;
-        devices!.DrawIntoSurface(surface!, options.Bounds.Width, options.Bounds.Height, dpi,
+        devices!.DrawIntoSurface(surface!, bounds.Width, bounds.Height, dpi,
             context => renderer!.Draw(frame.Commands, context));
-        devices.Composition.Commit();
+        UpdateSurfacePresentation(commitWhenUnchanged: true);
         SynchronizeAnimationTimer();
     }
 
@@ -592,6 +837,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         {
             HWND ownedWindow = window;
             window = default;
+            UnregisterGlobalHotKey(ownedWindow);
             Attempt(() =>
             {
                 if (!PInvoke.DestroyWindow(ownedWindow))
@@ -601,6 +847,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
             });
         }
 
+        IDCompositionScaleTransform? ownedScale = surfaceScale;
+        surfaceScale = null;
+        Attempt(() => ReleaseCom(ownedScale));
+        IDCompositionEffectGroup? ownedEffect = surfaceEffect;
+        surfaceEffect = null;
+        Attempt(() => ReleaseCom(ownedEffect));
         IDCompositionSurface? ownedSurface = surface;
         surface = null;
         Attempt(() => ReleaseCom(ownedSurface));
