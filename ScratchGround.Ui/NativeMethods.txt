@@ -10,6 +10,8 @@ GetCapture
 GetDpiForMonitor
 GetDpiForWindow
 GetMessage
+GetCursorPos
+GetKeyState
 GetModuleHandle
 GetMonitorInfo
 IDC_ARROW
@@ -21,6 +23,9 @@ RegisterClass
 ReleaseCapture
 SetCapture
 ShowWindow
+SetTimer
+KillTimer
+TrackMouseEvent
 TranslateMessage
 UnregisterClass
 
@@ -77,9 +82,19 @@ WM_APP
 WM_CAPTURECHANGED
 WM_CLOSE
 WM_DESTROY
+WM_KILLFOCUS
+WM_KEYDOWN
+WM_KEYUP
 WM_LBUTTONDOWN
 WM_LBUTTONUP
+WM_MOUSELEAVE
+WM_MOUSEMOVE
 WM_NCCREATE
+WM_SETFOCUS
+WM_TIMER
 WM_QUIT
 WINDOW_EX_STYLE
 WINDOW_STYLE
+TRACKMOUSEEVENT
+TRACKMOUSEEVENT_FLAGS
+VIRTUAL_KEY

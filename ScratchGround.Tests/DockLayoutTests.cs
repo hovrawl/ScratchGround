@@ -24,9 +24,10 @@ public sealed class DockLayoutTests
             ElementFrame frame = adapter.Arrange(scene.Describe(), 1120, 620);
             ArrangedElement[] slots = frame.Elements.Where(element => TileIds.Contains(element.Id)).ToArray();
             Assert.Equal(TileIds.Length, slots.Length);
-            Assert.Equal(4, frame.Elements.Count(element => element.Options.Interaction is not null));
+            Assert.Equal(4 + count, frame.Elements.Count(element => element.Options.Interaction is not null));
             Assert.Equal(
-                new[] { "add", "remove", "reset", "close" },
+                new[] { "add", "remove", "reset", "close" }.Concat(
+                    TileIds.Take(count).Select(id => $"tile:{id}")),
                 frame.Elements.Where(element => element.Options.Interaction is not null)
                     .Select(element => element.Options.Interaction!.Action));
 
@@ -63,6 +64,54 @@ public sealed class DockLayoutTests
         Assert.Contains(textCommands, command => command.Text == "Ελληνικά");
         Assert.Contains(textCommands, command => command.Text == "Кириллица");
         Assert.Contains(textCommands, command => command.Text == "🙂 🎉");
+    }
+
+    [Fact]
+    public void GridSpacingButtonInsetsAndBordersMatchTheDockDesign()
+    {
+        var scene = new DockScene();
+        Assert.True(scene.Activate("add"));
+        using var adapter = new ClayLayoutAdapter(new Measuring());
+        ElementFrame frame = adapter.Arrange(scene.Describe(), 1120, 620);
+        ArrangedElement inbox = frame.Elements.Single(element => element.Id == "inbox");
+        ArrangedElement japanese = frame.Elements.Single(element => element.Id == "japanese");
+        ArrangedElement greek = frame.Elements.Single(element => element.Id == "greek");
+        Assert.Equal(16, japanese.Bounds.X - inbox.Bounds.Right, 2);
+        Assert.Equal(16, greek.Bounds.Y - inbox.Bounds.Bottom, 2);
+
+        ArrangedElement add = frame.Elements.Single(element => element.Id == "add");
+        ArrangedElement addLabelElement = frame.Elements.Single(element => element.Id == "label" &&
+                                                                           element.Path.StartsWith(add.Path + "/",
+                                                                               StringComparison.Ordinal));
+        TextBoxCommand addLabel = CommandFor(frame, addLabelElement, "Add");
+        Assert.True(addLabel.Bounds.X >= add.Bounds.X + 7.9f);
+        Assert.True(addLabel.Bounds.Y >= add.Bounds.Y + 7.9f);
+        Assert.True(addLabel.Bounds.Right <= add.Bounds.Right - 7.9f);
+        Assert.True(addLabel.Bounds.Bottom <= add.Bounds.Bottom - 7.9f);
+        Assert.Equal(addLabel.Bounds.Width + 16, add.Bounds.Width, 2);
+
+        ArrangedElement inboxLabel = frame.Elements.Single(element => element.Id == "label" &&
+                                                                      element.Path.StartsWith(inbox.Path + "/",
+                                                                          StringComparison.Ordinal));
+        TextBoxCommand tileLabel = CommandFor(frame, inboxLabel, "Inbox");
+        Assert.True(tileLabel.Bounds.X >= inbox.Bounds.X + 15.9f);
+        Assert.True(tileLabel.Bounds.Y >= inbox.Bounds.Y + 15.9f);
+
+        Assert.Equal("Add", addLabel.Text);
+        Assert.Equal("Remove", ButtonLabelCommand(frame, "remove", "Remove").Text);
+        Assert.Equal("Reset", ButtonLabelCommand(frame, "reset", "Reset").Text);
+        Assert.Equal("Close", ButtonLabelCommand(frame, "close", "Close").Text);
+        Assert.DoesNotContain(frame.Commands.Zip(frame.CommandSources), pair =>
+            pair.First is RoundedBorderCommand { Color: var color } &&
+            color == new DrawColor(0.25f, 0.88f, 0.88f) && pair.Second.ElementPath == add.Path);
+
+        Assert.True(scene.HandleInput(new(
+            WindowsUiInputKind.KeyDown, null, null, WindowsUiKey.Tab, 0, 0, 96, 0)));
+        ElementFrame focusedFrame = adapter.Arrange(scene.Describe(), 1120, 620);
+        ArrangedElement focusedAdd = focusedFrame.Elements.Single(element => element.Id == "add");
+        Assert.Contains(focusedFrame.Commands.Zip(focusedFrame.CommandSources), pair =>
+            pair.First is RoundedBorderCommand { Color: var color } &&
+            color == new DrawColor(0.25f, 0.88f, 0.88f) && pair.Second.ElementPath == focusedAdd.Path);
     }
 
     [Fact]
@@ -113,6 +162,22 @@ public sealed class DockLayoutTests
                 yield return descendant;
             }
         }
+    }
+
+    private static TextBoxCommand CommandFor(ElementFrame frame, ArrangedElement element, string text) =>
+        frame.Commands.Zip(frame.CommandSources)
+            .Where(pair => pair.Second.ElementPath == element.Path)
+            .Select(pair => pair.First)
+            .OfType<TextBoxCommand>()
+            .Single(command => command.Text == text);
+
+    private static TextBoxCommand ButtonLabelCommand(ElementFrame frame, string id, string text)
+    {
+        ArrangedElement button = frame.Elements.Single(element => element.Id == id);
+        ArrangedElement label = frame.Elements.Single(element => element.Id == "label" &&
+                                                                 element.Path.StartsWith(button.Path + "/",
+                                                                     StringComparison.Ordinal));
+        return CommandFor(frame, label, text);
     }
 
     private sealed class Measuring : ITextLayoutMeasurer

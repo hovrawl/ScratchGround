@@ -20,6 +20,18 @@ internal static unsafe class WindowsMonitorQueries
         return Describe(monitor);
     }
 
+    public static WindowsMonitorInfo AtCursor()
+    {
+        Point cursor;
+        if (!PInvoke.GetCursorPos(&cursor))
+        {
+            throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal
+                .GetLastPInvokeError());
+        }
+
+        return AtPoint(cursor.X, cursor.Y);
+    }
+
     private static WindowsMonitorInfo Describe(HMONITOR monitor)
     {
         if (monitor.IsNull)
@@ -30,7 +42,8 @@ internal static unsafe class WindowsMonitorQueries
         MONITORINFO info = new() { cbSize = (uint)sizeof(MONITORINFO) };
         if (!PInvoke.GetMonitorInfo(monitor, &info))
         {
-            throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastPInvokeError());
+            throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal
+                .GetLastPInvokeError());
         }
 
         HRESULT result = PInvoke.GetDpiForMonitor(

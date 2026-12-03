@@ -1,0 +1,65 @@
+﻿namespace ScratchGround;
+
+public enum WindowsUiInputKind
+{
+    PointerMoved,
+    PointerLeft,
+    PointerDown,
+    PointerUp,
+    PointerCaptureLost,
+    KeyDown,
+    KeyUp,
+    FocusLost
+}
+
+public enum WindowsUiKey
+{
+    Tab,
+    Space,
+    Enter,
+    Left,
+    Right,
+    Up,
+    Down,
+    Escape,
+    A,
+    B,
+    G,
+    L,
+    O,
+    P,
+    R,
+    T,
+    W
+}
+
+/// <summary>Input delivered by the managed window host, using signed client pixels and a presented frame.</summary>
+public readonly record struct WindowsUiInputEvent(
+    WindowsUiInputKind Kind,
+    ElementFrame? PresentedFrame,
+    string? ElementPath,
+    WindowsUiKey? Key,
+    int ClientX,
+    int ClientY,
+    uint Dpi,
+    double TimeSeconds,
+    bool IsRepeat = false,
+    bool Shift = false,
+    bool Control = false,
+    bool Alt = false);
+
+/// <summary>Application-owned input, frame advancement, and presentation policy for a managed host.</summary>
+public sealed record WindowsUiHostCallbacks
+{
+    /// <summary>Receives native input on the UI thread; return true when the visible frame changed.</summary>
+    public Func<WindowsUiInputEvent, bool>? Input { get; init; }
+
+    /// <summary>Reports whether application-owned animation currently needs frames.</summary>
+    public Func<bool>? HasActiveAnimations { get; init; }
+
+    /// <summary>Advances application-owned animation state at monotonic elapsed seconds.</summary>
+    public Action<double>? AdvanceAnimations { get; init; }
+
+    /// <summary>Transforms an arranged frame for drawing and hit-testing.</summary>
+    public Func<ElementFrame, ElementFrame>? PresentFrame { get; init; }
+}

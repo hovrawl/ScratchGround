@@ -1,10 +1,12 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.DirectComposition;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace ScratchGround;
@@ -15,6 +17,9 @@ namespace ScratchGround;
 /// </summary>
 public sealed unsafe class WindowsUiHost : IDisposable
 {
+    private const uint AnimationTimerId = 1;
+    private const uint AnimationIntervalMilliseconds = 16;
+
     private readonly WindowsUiHostOptions options;
     private readonly int ownerThreadId;
     private readonly WNDPROC windowProcedure;
@@ -34,9 +39,13 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private bool running;
     private bool suppressQuit;
     private bool invalidationPosted;
+    private bool animationTimerActive;
+    private bool trackingMouseLeave;
     private bool disposed;
     private string? pressedPath;
     private Exception? callbackFailure;
+    private WindowsUiHostCallbacks? callbacks;
+    private readonly Stopwatch clock = new();
 
     public WindowsUiHost(WindowsUiHostOptions options)
     {
@@ -51,17 +60,27 @@ public sealed unsafe class WindowsUiHost : IDisposable
     /// <summary>The monitor nearest a signed physical virtual-desktop point.</summary>
     public static WindowsMonitorInfo MonitorAt(int x, int y) => WindowsMonitorQueries.AtPoint(x, y);
 
+    /// <summary>The monitor containing the current mouse cursor, or the nearest monitor.</summary>
+    public static WindowsMonitorInfo CursorMonitor => WindowsMonitorQueries.AtCursor();
+
     /// <summary>
     /// Runs until the window closes. The description callback is called for the initial frame and after each
     /// activation; it receives the host's shared DirectWrite measurer. The activation callback owns application policy.
     /// </summary>
     public int Run(
         Func<ITextLayoutMeasurer, IReadOnlyList<ElementDescription>> describe,
-        Action<ArrangedElement>? activate = null)
+        Action<ArrangedElement>? activate = null,
+        WindowsUiHostCallbacks? callbacks = null)
     {
         ArgumentNullException.ThrowIfNull(describe);
         ThrowIfDisposed();
         EnsureOwnerThread();
+        if (callbacks?.HasActiveAnimations is not null != callbacks?.AdvanceAnimations is not null)
+        {
+            throw new ArgumentException(
+                "Animation activity and advancement callbacks must be supplied together.", nameof(callbacks));
+        }
+
         if (running)
         {
             throw new InvalidOperationException("This host is already running.");
@@ -69,8 +88,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         this.describe = describe;
         this.activate = activate;
+        this.callbacks = callbacks;
         callbackFailure = null;
         running = true;
+        clock.Restart();
         int exitCode = 0;
         Exception? runFailure = null;
         try
@@ -88,6 +109,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             layout = new ClayLayoutAdapter(text);
             BuildCompositionTree();
             BuildAndDraw(describe);
+            SynchronizeAnimationTimer();
             PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_SHOW);
 
             MSG message = default;
@@ -96,7 +118,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 int result = PInvoke.GetMessage(&message, default, 0, 0).Value;
                 if (result == -1)
                 {
-                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "Reading the Windows message queue failed.");
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                        "Reading the Windows message queue failed.");
                 }
 
                 if (result == 0)
@@ -129,6 +152,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 running = false;
                 this.describe = null;
                 this.activate = null;
+                this.callbacks = null;
+                clock.Stop();
             }
         }
 
@@ -143,12 +168,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         void BuildAndDraw(Func<ITextLayoutMeasurer, IReadOnlyList<ElementDescription>> build)
         {
             IReadOnlyList<ElementDescription> descriptions = build(text!);
-            float width = options.Bounds.Width * 96f / dpi;
-            float height = options.Bounds.Height * 96f / dpi;
-            frame = layout!.Arrange(descriptions, width, height);
-            devices!.DrawIntoSurface(surface!, options.Bounds.Width, options.Bounds.Height, dpi,
-                context => renderer!.Draw(frame.Commands, context));
-            devices.Composition.Commit();
+            RenderFrame(descriptions);
         }
 
         void BuildCompositionTree()
@@ -276,7 +296,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 if (!PInvoke.DestroyWindow(hwnd))
                 {
                     callbackFailure ??= new Win32Exception(
-                        Marshal.GetLastPInvokeError(), "Destroying the UI window in response to a close request failed.");
+                        Marshal.GetLastPInvokeError(),
+                        "Destroying the UI window in response to a close request failed.");
                     PInvoke.PostQuitMessage(1);
                 }
 
@@ -286,6 +307,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             if (message == PInvoke.WM_DESTROY)
             {
                 window = default;
+                animationTimerActive = false;
                 if (!suppressQuit)
                 {
                     PInvoke.PostQuitMessage(0);
@@ -296,12 +318,16 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             if (message == PInvoke.WM_LBUTTONDOWN)
             {
-                pressedPath = frame?.HitTestPixels(ClientX(lParam), ClientY(lParam), dpi)?.Path;
+                int x = ClientX(lParam);
+                int y = ClientY(lParam);
+                ArrangedElement? target = frame?.HitTestPixels(x, y, dpi);
+                pressedPath = target?.Options.Interaction is null ? null : target.Path;
                 if (pressedPath is not null)
                 {
                     PInvoke.SetCapture(hwnd);
                 }
 
+                DispatchInput(CreateInput(WindowsUiInputKind.PointerDown, x, y, target?.Path));
                 return default;
             }
 
@@ -309,7 +335,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
             {
                 string? pressed = pressedPath;
                 pressedPath = null;
-                ArrangedElement? released = frame?.HitTestPixels(ClientX(lParam), ClientY(lParam), dpi);
+                int x = ClientX(lParam);
+                int y = ClientY(lParam);
+                ArrangedElement? released = frame?.HitTestPixels(x, y, dpi);
+                DispatchInput(CreateInput(WindowsUiInputKind.PointerUp, x, y, released?.Path));
                 if (PInvoke.GetCapture().Value == hwnd.Value)
                 {
                     PInvoke.ReleaseCapture();
@@ -319,15 +348,76 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 {
                     activate?.Invoke(released);
                     Invalidate();
+                    SynchronizeAnimationTimer();
                     return default;
                 }
 
                 return default;
             }
 
+            if (message == PInvoke.WM_MOUSEMOVE)
+            {
+                TrackMouseLeave(hwnd);
+                int x = ClientX(lParam);
+                int y = ClientY(lParam);
+                string? path = frame?.HitTestPixels(x, y, dpi)?.Path;
+                DispatchInput(CreateInput(WindowsUiInputKind.PointerMoved, x, y, path));
+                return default;
+            }
+
+            if (message == PInvoke.WM_MOUSELEAVE)
+            {
+                trackingMouseLeave = false;
+                DispatchInput(CreateInput(WindowsUiInputKind.PointerLeft, -1, -1, null));
+                return default;
+            }
+
             if (message == PInvoke.WM_CAPTURECHANGED)
             {
+                if (pressedPath is not null)
+                {
+                    pressedPath = null;
+                    DispatchInput(CreateInput(WindowsUiInputKind.PointerCaptureLost, -1, -1, null));
+                }
+
+                return default;
+            }
+
+            if (message == PInvoke.WM_KILLFOCUS)
+            {
                 pressedPath = null;
+                if (PInvoke.GetCapture().Value == hwnd.Value)
+                {
+                    PInvoke.ReleaseCapture();
+                }
+
+                DispatchInput(CreateInput(WindowsUiInputKind.FocusLost, -1, -1, null));
+                return default;
+            }
+
+            if (message is PInvoke.WM_KEYDOWN or PInvoke.WM_KEYUP)
+            {
+                WindowsUiKey? key = TranslateKey(wParam.Value);
+                if (key is not null)
+                {
+                    bool repeated = (((long)lParam.Value) & (1L << 30)) != 0;
+                    WindowsUiInputKind kind = message == PInvoke.WM_KEYDOWN
+                        ? WindowsUiInputKind.KeyDown
+                        : WindowsUiInputKind.KeyUp;
+                    DispatchInput(CreateInput(kind, -1, -1, null, key, repeated));
+                    return default;
+                }
+            }
+
+            if (message == PInvoke.WM_TIMER && (uint)wParam.Value == AnimationTimerId)
+            {
+                if (callbacks?.HasActiveAnimations?.Invoke() == true)
+                {
+                    callbacks.AdvanceAnimations!(clock.Elapsed.TotalSeconds);
+                    Invalidate();
+                }
+
+                SynchronizeAnimationTimer();
                 return default;
             }
 
@@ -352,6 +442,108 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
     }
 
+    private WindowsUiInputEvent CreateInput(WindowsUiInputKind kind, int x, int y, string? elementPath,
+        WindowsUiKey? key = null, bool isRepeat = false) =>
+        new(kind, frame, elementPath, key, x, y, dpi, clock.Elapsed.TotalSeconds, isRepeat,
+            IsKeyDown(VIRTUAL_KEY.VK_SHIFT), IsKeyDown(VIRTUAL_KEY.VK_CONTROL), IsKeyDown(VIRTUAL_KEY.VK_MENU));
+
+    private void DispatchInput(WindowsUiInputEvent input)
+    {
+        if (callbacks?.Input?.Invoke(input) == true)
+        {
+            Invalidate();
+        }
+
+        SynchronizeAnimationTimer();
+    }
+
+    private void SynchronizeAnimationTimer()
+    {
+        if (window.IsNull || callbacks?.HasActiveAnimations is null)
+        {
+            return;
+        }
+
+        bool shouldRun = callbacks.HasActiveAnimations();
+        if (shouldRun == animationTimerActive)
+        {
+            return;
+        }
+
+        if (shouldRun)
+        {
+            if (PInvoke.SetTimer(window, AnimationTimerId, AnimationIntervalMilliseconds, null) == 0)
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Starting the UI animation timer failed.");
+            }
+
+            animationTimerActive = true;
+        }
+        else
+        {
+            StopAnimationTimer(window);
+        }
+    }
+
+    private void StopAnimationTimer(HWND hwnd)
+    {
+        if (!animationTimerActive)
+        {
+            return;
+        }
+
+        animationTimerActive = false;
+        if (!PInvoke.KillTimer(hwnd, AnimationTimerId))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Stopping the UI animation timer failed.");
+        }
+    }
+
+    private void TrackMouseLeave(HWND hwnd)
+    {
+        if (trackingMouseLeave)
+        {
+            return;
+        }
+
+        var tracking = new TRACKMOUSEEVENT
+        {
+            cbSize = (uint)sizeof(TRACKMOUSEEVENT),
+            dwFlags = TRACKMOUSEEVENT_FLAGS.TME_LEAVE,
+            hwndTrack = hwnd
+        };
+        if (!PInvoke.TrackMouseEvent(&tracking))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Tracking pointer leave failed.");
+        }
+
+        trackingMouseLeave = true;
+    }
+
+    private static bool IsKeyDown(VIRTUAL_KEY key) => PInvoke.GetKeyState((int)key) < 0;
+
+    private static WindowsUiKey? TranslateKey(nuint value) => (VIRTUAL_KEY)value switch
+    {
+        VIRTUAL_KEY.VK_TAB => WindowsUiKey.Tab,
+        VIRTUAL_KEY.VK_SPACE => WindowsUiKey.Space,
+        VIRTUAL_KEY.VK_RETURN => WindowsUiKey.Enter,
+        VIRTUAL_KEY.VK_LEFT => WindowsUiKey.Left,
+        VIRTUAL_KEY.VK_RIGHT => WindowsUiKey.Right,
+        VIRTUAL_KEY.VK_UP => WindowsUiKey.Up,
+        VIRTUAL_KEY.VK_DOWN => WindowsUiKey.Down,
+        VIRTUAL_KEY.VK_ESCAPE => WindowsUiKey.Escape,
+        VIRTUAL_KEY.VK_A => WindowsUiKey.A,
+        VIRTUAL_KEY.VK_B => WindowsUiKey.B,
+        VIRTUAL_KEY.VK_G => WindowsUiKey.G,
+        VIRTUAL_KEY.VK_L => WindowsUiKey.L,
+        VIRTUAL_KEY.VK_O => WindowsUiKey.O,
+        VIRTUAL_KEY.VK_P => WindowsUiKey.P,
+        VIRTUAL_KEY.VK_R => WindowsUiKey.R,
+        VIRTUAL_KEY.VK_T => WindowsUiKey.T,
+        VIRTUAL_KEY.VK_W => WindowsUiKey.W,
+        _ => null
+    };
+
     private void RenderPendingFrame()
     {
         if (describe is null)
@@ -359,13 +551,19 @@ public sealed unsafe class WindowsUiHost : IDisposable
             return;
         }
 
-        IReadOnlyList<ElementDescription> descriptions = describe(text!);
+        RenderFrame(describe(text!));
+    }
+
+    private void RenderFrame(IReadOnlyList<ElementDescription> descriptions)
+    {
         float width = options.Bounds.Width * 96f / dpi;
         float height = options.Bounds.Height * 96f / dpi;
-        frame = layout!.Arrange(descriptions, width, height);
+        ElementFrame arranged = layout!.Arrange(descriptions, width, height);
+        frame = callbacks?.PresentFrame?.Invoke(arranged) ?? arranged;
         devices!.DrawIntoSurface(surface!, options.Bounds.Width, options.Bounds.Height, dpi,
             context => renderer!.Draw(frame.Commands, context));
         devices.Composition.Commit();
+        SynchronizeAnimationTimer();
     }
 
     private Func<ITextLayoutMeasurer, IReadOnlyList<ElementDescription>>? describe;
@@ -447,7 +645,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
     {
         if (Environment.CurrentManagedThreadId != ownerThreadId)
         {
-            throw new InvalidOperationException("Window, rendering, and composition work must remain on the host's owning UI thread.");
+            throw new InvalidOperationException(
+                "Window, rendering, and composition work must remain on the host's owning UI thread.");
         }
     }
 
