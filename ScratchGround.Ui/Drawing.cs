@@ -21,4 +21,8 @@ public sealed record RoundedRectangleCommand(DrawRect Bounds, float Radius, Draw
 public sealed record RoundedBorderCommand(DrawRect Bounds, float Radius, float Width, DrawColor Color) : DrawCommand;
 
 /// <summary>Text clipped to Bounds: wrap over lines, or use one line with end ellipsis.</summary>
-public sealed record TextBoxCommand(string Text, TextStyle Style, DrawRect Bounds, bool Wrap, DrawColor Color) : DrawCommand;
+public sealed record TextBoxCommand(string Text, TextStyle Style, DrawRect Bounds, bool Wrap, DrawColor Color)
+    : DrawCommand;
+
+/// <summary>Renders an editor snapshot with clipped text, selection, caret, and optional scroll thumb.</summary>
+public sealed record TextEditorCommand(DrawRect Bounds, TextEditorSnapshot Snapshot) : DrawCommand;

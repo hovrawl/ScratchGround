@@ -21,6 +21,15 @@ public class LibraryBoundaryTests
         Assert.Same(library, typeof(WindowsUiSurfacePresentation).Assembly);
         Assert.Same(library, typeof(WindowsUiSurfaceAnimation).Assembly);
         Assert.Same(library, typeof(WindowsUiAnimationTrack).Assembly);
+        Assert.Same(library, typeof(TextBuffer).Assembly);
+        Assert.Same(library, typeof(TextSelectionModel).Assembly);
+        Assert.Same(library, typeof(ClickCounter).Assembly);
+        Assert.Same(library, typeof(CaretBlinkModel).Assembly);
+        Assert.Same(library, typeof(TextNavigation).Assembly);
+        Assert.Same(library, typeof(ScrollModel).Assembly);
+        Assert.Same(library, typeof(Utf16Input).Assembly);
+        Assert.Same(library, typeof(WordSelection).Assembly);
+        Assert.Same(library, typeof(LineSelection).Assembly);
         Assert.DoesNotContain(library.GetReferencedAssemblies(), reference => reference.Name == "ScratchGround");
     }
 
@@ -34,6 +43,7 @@ public class LibraryBoundaryTests
         Assert.Same(application, typeof(PixelSnap).Assembly);
         Assert.Same(application, typeof(Presentation).Assembly);
         Assert.Same(application, typeof(TileSelection).Assembly);
+        Assert.Same(application, typeof(DockFocusModel).Assembly);
         Assert.NotSame(application, dock);
         Assert.Same(dock, typeof(DockVisibility).Assembly);
     }

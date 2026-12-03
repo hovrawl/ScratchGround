@@ -21,15 +21,16 @@ internal sealed class DockScene
 
     private static readonly (string Id, string Label, string Detail, DrawColor Color)[] Tiles =
     [
-        ("inbox", "Inbox", "Latin · café", new(0.30f, 0.62f, 1.00f)),
-        ("japanese", "日本語", "ひらがな · 漢字", new(0.40f, 0.80f, 0.55f)),
-        ("arabic", "مرحبا بالعالم", "Arabic · العربية", new(1.00f, 0.65f, 0.40f)),
-        ("greek", "Ελληνικά", "Greek · Καλημέρα", new(0.80f, 0.60f, 0.95f)),
-        ("cyrillic", "Кириллица", "Cyrillic · Привет", new(0.95f, 0.80f, 0.40f)),
-        ("emoji", "🙂 🎉", "Emoji · Unicode", new(0.45f, 0.80f, 0.85f))
+        ("inbox", "Inbox", "Latin · café\nClick to edit this item", new(0.30f, 0.62f, 1.00f)),
+        ("japanese", "日本語", "ひらがな · 漢字\n編集できます", new(0.40f, 0.80f, 0.55f)),
+        ("arabic", "مرحبا بالعالم", "Arabic · العربية\nيمكنك التعديل", new(1.00f, 0.65f, 0.40f)),
+        ("greek", "Ελληνικά", "Greek · Καλημέρα\nΜπορείτε να επεξεργαστείτε", new(0.80f, 0.60f, 0.95f)),
+        ("cyrillic", "Кириллица", "Cyrillic · Привет\nМожно редактировать", new(0.95f, 0.80f, 0.40f)),
+        ("emoji", "🙂 🎉", "Emoji · Unicode\nEdit this multiline text", new(0.45f, 0.80f, 0.85f))
     ];
 
     private readonly DockMotion motion = new();
+    private readonly DockEditing editing;
     private int itemCount;
     private int focusStop = -1;
     private int focusedTileIndex;
@@ -46,10 +47,19 @@ internal sealed class DockScene
     private string? hoveredAction;
     private string? pressedAction;
     private double lastTimeSeconds;
+    private bool suppressEscapeUntilKeyUp;
+
+    internal DockScene(ITextClipboard? clipboard = null)
+    {
+        editing = new DockEditing(Tiles.Select(tile => (tile.Id, tile.Detail)), DetailStyle,
+            clipboard ?? new WindowsTextClipboard());
+    }
 
     internal int ItemCount => itemCount;
 
     internal bool HasActiveAnimations => motion.HasActiveAnimations;
+
+    internal bool HasFocusedTextEditor => editing.HasFocusedEditor;
 
     internal bool WantsClose { get; private set; }
 
@@ -59,8 +69,13 @@ internal sealed class DockScene
 
     internal void ClearDismissRequest() => WantsDismiss = false;
 
-    internal IReadOnlyList<ElementDescription> Describe()
+    internal IReadOnlyList<ElementDescription> Describe(ITextEditorLayout? editorLayout = null)
     {
+        if (editorLayout is not null)
+        {
+            editing.SetLayout(editorLayout);
+        }
+
         float gap = compactSpacing ? CompactGap : DefaultGap;
         var ui = new UiBuilder();
         using (ui.OpenElement("panel", new()
@@ -94,6 +109,16 @@ internal sealed class DockScene
                 Button(ui, 1, "Remove", "remove", new(0.34f, 0.44f, 0.56f));
                 Button(ui, 2, "Reset", "reset", new(0.72f, 0.34f, 0.24f));
                 Button(ui, 3, "Close", "close", new(0.25f, 0.16f, 0.20f));
+            }
+
+            Label(ui, "single-line-caption", "Single-line text editor", DetailStyle, Muted);
+            using (ui.OpenElement("single-line-editor", new()
+                   {
+                       Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fixed(44) },
+                       EditableText = editing.Snapshot("single-line"),
+                       Interaction = new("edit:single-line", 8)
+                   }))
+            {
             }
 
             Label(ui, "summary", $"Items: {itemCount} / {TileCapacity} · two rows · multilingual text",
@@ -161,8 +186,18 @@ internal sealed class DockScene
 
                                     if (showDetails)
                                     {
-                                        Label(ui, "detail", detail, DetailStyle, TileInk, growWidth: growLabelWidth,
-                                            wrap: wrapLabels, fixedWidth: wrapLabels ? textWidth : null);
+                                        using (ui.OpenElement("detail", new()
+                                               {
+                                                   Layout = new()
+                                                   {
+                                                       Width = ElementSize.Grow,
+                                                       Height = ElementSize.Fixed(68)
+                                                   },
+                                                   EditableText = editing.Snapshot(id),
+                                                   Interaction = interactive ? new($"edit:{id}", 6) : null
+                                               }))
+                                        {
+                                        }
                                     }
                                 }
                             }
@@ -174,8 +209,8 @@ internal sealed class DockScene
             Label(ui, "keyboard-help",
                 "Tab controls · arrows enter/move tiles · Space/Enter select · W width · O order · P spacing · B border · A animate · T snap",
                 DetailStyle, Muted, growWidth: true);
-            Label(ui, "layout-help", "L details · R wrap · G sizing · Esc close", DetailStyle, Muted,
-                growWidth: true);
+            Label(ui, "layout-help", "L details · R wrap · G sizing · Esc leaves an editor first · Tab leaves editing",
+                DetailStyle, Muted, growWidth: true);
         }
 
         return ui.Complete();
@@ -235,7 +270,7 @@ internal sealed class DockScene
     internal ElementFrame PresentFrame(ElementFrame arranged)
     {
         string[] tileIds = OrderedTiles().Where(tile => motion.IsVisible(tile.Id)).Select(tile => tile.Id).ToArray();
-        return motion.Present(arranged, tileIds, lastTimeSeconds);
+        return editing.UpdateFrame(motion.Present(arranged, tileIds, lastTimeSeconds));
     }
 
     internal void AdvanceAnimations(double nowSeconds)
@@ -247,6 +282,69 @@ internal sealed class DockScene
     internal bool HandleInput(WindowsUiInputEvent input)
     {
         lastTimeSeconds = input.TimeSeconds;
+        bool editorBlurred = false;
+        if (input.Kind == WindowsUiInputKind.KeyUp && input.Key == WindowsUiKey.Escape &&
+            suppressEscapeUntilKeyUp)
+        {
+            suppressEscapeUntilKeyUp = false;
+            return false;
+        }
+
+        if (input.Kind == WindowsUiInputKind.KeyDown && input.Key == WindowsUiKey.Escape &&
+            suppressEscapeUntilKeyUp)
+        {
+            return true;
+        }
+
+        if (input.Kind == WindowsUiInputKind.PointerDown)
+        {
+            if (editing.TryFocus(input))
+            {
+                return true;
+            }
+
+            editing.Blur();
+        }
+
+        if (input.Kind == WindowsUiInputKind.PointerWheel && editing.TryScroll(input))
+        {
+            return true;
+        }
+
+        if (editing.HasFocusedEditor)
+        {
+            if (input.Kind == WindowsUiInputKind.KeyDown && input.Key == WindowsUiKey.Escape)
+            {
+                if (!input.IsRepeat)
+                {
+                    editing.Blur();
+                    suppressEscapeUntilKeyUp = true;
+                }
+
+                return true;
+            }
+
+            if (input.Kind == WindowsUiInputKind.KeyDown && input.Key == WindowsUiKey.Tab)
+            {
+                if (!input.IsRepeat)
+                {
+                    editing.Blur();
+                    MoveFocus(input.Shift);
+                }
+
+                return true;
+            }
+
+            if (input.Kind is not (WindowsUiInputKind.FocusLost or WindowsUiInputKind.PointerLeft))
+            {
+                bool editorChanged = editing.HandleFocusedInput(input);
+                return editorChanged || input.Kind == WindowsUiInputKind.KeyDown;
+            }
+
+            editing.ClearInteraction();
+            editorBlurred = editing.Blur();
+        }
+
         switch (input.Kind)
         {
             case WindowsUiInputKind.PointerMoved:
@@ -299,7 +397,7 @@ internal sealed class DockScene
                 return UpdateHover(input.PresentedFrame, input.ElementPath) || upChanged;
             case WindowsUiInputKind.PointerCaptureLost:
             case WindowsUiInputKind.FocusLost:
-                bool lostChanged = pressedAction is not null || pressedTileId is not null;
+                bool lostChanged = editorBlurred || pressedAction is not null || pressedTileId is not null;
                 pressedAction = null;
                 if (pressedTileId is not null)
                 {

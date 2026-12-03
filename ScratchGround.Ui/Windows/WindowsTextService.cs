@@ -7,7 +7,7 @@ using Windows.Win32.Graphics.DirectWrite;
 
 namespace ScratchGround;
 
-internal sealed unsafe class WindowsTextService : ITextLayoutMeasurer, IDisposable
+internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
 {
     private const float Unconstrained = TextShape.Unconstrained;
     private const int CacheCapacity = 256;
@@ -17,14 +17,20 @@ internal sealed unsafe class WindowsTextService : ITextLayoutMeasurer, IDisposab
     private readonly WindowsTextLayoutCache<TextLayoutKey, CachedLayout> layouts;
 
     private readonly record struct TextLayoutKey(
-        string Text, TextStyle Style, float MaxWidth, float MaxHeight, bool Wrap, bool Ellipsis);
+        string Text,
+        TextStyle Style,
+        float MaxWidth,
+        float MaxHeight,
+        bool Wrap,
+        bool Ellipsis);
 
-    private sealed record CachedLayout(IDWriteTextLayout Layout, float Baseline);
+    private sealed record CachedLayout(IDWriteTextLayout Layout, float Baseline, float[] LineTops, float[] LineHeights);
 
     public WindowsTextService()
     {
         locale = CultureInfo.CurrentUICulture.Name.Length > 0 ? CultureInfo.CurrentUICulture.Name : "en-US";
-        layouts = new WindowsTextLayoutCache<TextLayoutKey, CachedLayout>(CacheCapacity, cached => ReleaseCom(cached.Layout));
+        layouts = new WindowsTextLayoutCache<TextLayoutKey, CachedLayout>(CacheCapacity,
+            cached => ReleaseCom(cached.Layout));
 
         Guid factoryId = typeof(IDWriteFactory).GUID;
         PInvoke.DWriteCreateFactory(DWRITE_FACTORY_TYPE.DWRITE_FACTORY_TYPE_SHARED, &factoryId, out object created)
@@ -41,6 +47,109 @@ internal sealed unsafe class WindowsTextService : ITextLayoutMeasurer, IDisposab
         return MetricsOf(GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false).Layout);
     }
 
+    public float MaxLineHeight(string text, TextStyle style, TextShape shape)
+    {
+        CachedLayout cached = GetCached(text.Length == 0 ? "M" : text, style, shape.MaxWidth, Unconstrained, shape.Wrap,
+            false);
+        return cached.LineHeights.Length == 0 ? MetricsOf(cached.Layout).Height : cached.LineHeights.Max();
+    }
+
+    public (int Index, bool Trailing) HitTest(string text, TextStyle style, TextShape shape, float x, float y)
+    {
+        if (text.Length == 0)
+        {
+            return (0, false);
+        }
+
+        IDWriteTextLayout layout = GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false).Layout;
+        Windows.Win32.Foundation.BOOL trailing;
+        Windows.Win32.Foundation.BOOL inside;
+        DWRITE_HIT_TEST_METRICS metrics;
+        layout.HitTestPoint(x, y, &trailing, &inside, &metrics);
+        return ((int)metrics.textPosition + (trailing ? (int)metrics.length : 0), trailing);
+    }
+
+    public int CharacterAt(string text, TextStyle style, TextShape shape, float x, float y)
+    {
+        if (text.Length == 0)
+        {
+            return 0;
+        }
+
+        IDWriteTextLayout layout = GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false).Layout;
+        Windows.Win32.Foundation.BOOL trailing;
+        Windows.Win32.Foundation.BOOL inside;
+        DWRITE_HIT_TEST_METRICS metrics;
+        layout.HitTestPoint(x, y, &trailing, &inside, &metrics);
+        return Math.Min((int)metrics.textPosition, text.Length - 1);
+    }
+
+    public CaretPosition CaretAt(string text, TextStyle style, TextShape shape, int index, bool trailing = false)
+    {
+        if (text.Length == 0)
+        {
+            return new CaretPosition(0, 0, MaxLineHeight(text, style, shape));
+        }
+
+        CachedLayout cached = GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false);
+        index = Math.Clamp(index, 0, text.Length);
+        bool useTrailing = trailing && index > 0;
+        cached.Layout.HitTestTextPosition((uint)(useTrailing ? index - 1 : index), useTrailing,
+            out float x, out float y, out DWRITE_HIT_TEST_METRICS metrics);
+        (float lineTop, float lineHeight) = LineAt(cached, y + metrics.height / 2, metrics.top, metrics.height);
+        return new CaretPosition(x, lineTop, lineHeight);
+    }
+
+    public (int Index, bool Trailing) VerticalCaretIndex(
+        string text, TextStyle style, TextShape shape, int index, bool trailing, bool down, float preferredX)
+    {
+        CachedLayout cached = GetCached(text.Length == 0 ? "M" : text, style, shape.MaxWidth, Unconstrained, shape.Wrap,
+            false);
+        CaretPosition current = CaretAt(text, style, shape, index, trailing);
+        float? targetY = TextNavigation.AdjacentRowY(current.Y, down, cached.LineTops, cached.LineHeights);
+        return targetY is float y ? HitTest(text, style, shape, preferredX, y) : (down ? text.Length : 0, false);
+    }
+
+    public IReadOnlyList<TextRect> RangeRects(string text, TextStyle style, TextShape shape, int start, int length)
+    {
+        start = Math.Clamp(start, 0, text.Length);
+        length = Math.Clamp(length, 0, text.Length - start);
+        if (length == 0)
+        {
+            return [];
+        }
+
+        CachedLayout cached = GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false);
+        for (uint capacity = 8; capacity <= 2048; capacity *= 4)
+        {
+            var buffer = new DWRITE_HIT_TEST_METRICS[capacity];
+            uint actual;
+            try
+            {
+                fixed (DWRITE_HIT_TEST_METRICS* metrics = buffer)
+                {
+                    cached.Layout.HitTestTextRange((uint)start, (uint)length, 0, 0, metrics, capacity, out actual);
+                }
+            }
+            catch (COMException exception) when (exception.HResult == unchecked((int)0x8007007A))
+            {
+                continue;
+            }
+
+            var rects = new List<TextRect>((int)actual);
+            for (int i = 0; i < actual; i++)
+            {
+                DWRITE_HIT_TEST_METRICS box = buffer[i];
+                (float lineTop, float lineHeight) = LineAt(cached, box.top + box.height / 2, box.top, box.height);
+                rects.Add(new TextRect(box.left, lineTop, box.width, lineHeight));
+            }
+
+            return rects;
+        }
+
+        return [];
+    }
+
     public void DrawInBox(
         ID2D1DeviceContext context, string text, TextStyle style,
         float x, float y, float width, float height, bool wrap, DrawColor color)
@@ -50,6 +159,55 @@ internal sealed unsafe class WindowsTextService : ITextLayoutMeasurer, IDisposab
         Positive(height, nameof(height));
         CachedLayout cached = GetCached(text, style, width, height, wrap, !wrap);
         Draw(context, cached, x, y, NativeColor(color));
+    }
+
+    public void DrawEditor(ID2D1DeviceContext context, DrawRect bounds, TextEditorSnapshot snapshot)
+    {
+        TextEditorAppearance appearance = snapshot.Appearance;
+        float width = Math.Max(1, bounds.Width - 2 * appearance.HorizontalInset -
+                                  (snapshot.MultiLine ? appearance.ScrollbarGutter : 0));
+        TextShape shape = snapshot.MultiLine ? TextShape.WrappedTo(width) : TextShape.SingleLine;
+        float lineHeight = MaxLineHeight(snapshot.Text, snapshot.Style, shape);
+        float originX = bounds.X + appearance.HorizontalInset - snapshot.HorizontalScroll;
+        float originY = snapshot.MultiLine
+            ? bounds.Y + appearance.VerticalInset - snapshot.VerticalScroll
+            : bounds.Y + (bounds.Height - lineHeight) / 2;
+        float clipLeft = bounds.X + appearance.BorderWidth;
+        float clipTop = bounds.Y + appearance.BorderWidth;
+        float clipRight = Math.Max(clipLeft, bounds.Right - appearance.BorderWidth -
+                                             (snapshot.MultiLine ? appearance.ScrollbarGutter : 0));
+        float clipBottom = Math.Max(clipTop, bounds.Bottom - appearance.BorderWidth);
+        var clip = new D2D_RECT_F { left = clipLeft, top = clipTop, right = clipRight, bottom = clipBottom };
+
+        context.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        try
+        {
+            if (snapshot.Focused && snapshot.SelectionLength > 0)
+            {
+                FillSelection(context, snapshot, shape, originX, originY);
+            }
+
+            if (snapshot.Text.Length > 0)
+            {
+                CachedLayout cached = GetCached(snapshot.Text, snapshot.Style, shape.MaxWidth, Unconstrained,
+                    shape.Wrap, false);
+                Draw(context, cached, originX, originY, NativeColor(appearance.TextColor));
+            }
+
+            if (snapshot.CaretVisible)
+            {
+                DrawCaret(context, snapshot, shape, originX, originY, appearance.CaretColor);
+            }
+
+            if (snapshot.MultiLine)
+            {
+                DrawScrollThumb(context, snapshot, shape, bounds, appearance);
+            }
+        }
+        finally
+        {
+            context.PopAxisAlignedClip();
+        }
     }
 
     public void Dispose()
@@ -100,7 +258,8 @@ internal sealed unsafe class WindowsTextService : ITextLayoutMeasurer, IDisposab
                 }
             }
 
-            return new CachedLayout(layout, ReadBaseline(layout));
+            (float baseline, float[] lineTops, float[] lineHeights) = ReadLines(layout);
+            return new CachedLayout(layout, baseline, lineTops, lineHeights);
         }
         catch
         {
@@ -119,7 +278,8 @@ internal sealed unsafe class WindowsTextService : ITextLayoutMeasurer, IDisposab
         if (string.IsNullOrWhiteSpace(style.Family) || !float.IsFinite(style.Size) || style.Size <= 0 ||
             style.Weight is < 1 or > 999)
         {
-            throw new ArgumentOutOfRangeException(nameof(style), "Text styles require a family, positive finite size, and weight from 1 through 999.");
+            throw new ArgumentOutOfRangeException(nameof(style),
+                "Text styles require a family, positive finite size, and weight from 1 through 999.");
         }
 
         IDWriteTextFormat format;
@@ -164,21 +324,143 @@ internal sealed unsafe class WindowsTextService : ITextLayoutMeasurer, IDisposab
         }
     }
 
-    private static float ReadBaseline(IDWriteTextLayout layout)
+    private void FillSelection(
+        ID2D1DeviceContext context, TextEditorSnapshot snapshot, TextShape shape, float originX, float originY)
+    {
+        D2D1_COLOR_F color = NativeColor(snapshot.Appearance.SelectionColor);
+        context.CreateSolidColorBrush(&color, null, out ID2D1SolidColorBrush brush);
+        try
+        {
+            foreach (TextRect selection in RangeRects(
+                         snapshot.Text, snapshot.Style, shape, snapshot.SelectionStart, snapshot.SelectionLength))
+            {
+                var rect = new D2D_RECT_F
+                {
+                    left = originX + selection.Left,
+                    top = originY + selection.Top,
+                    right = originX + selection.Left + selection.Width,
+                    bottom = originY + selection.Top + selection.Height
+                };
+                context.FillRectangle(&rect, brush);
+            }
+        }
+        finally
+        {
+            ReleaseCom(brush);
+        }
+    }
+
+    private void DrawCaret(
+        ID2D1DeviceContext context, TextEditorSnapshot snapshot, TextShape shape,
+        float originX, float originY, DrawColor color)
+    {
+        CaretPosition caret = CaretAt(snapshot.Text, snapshot.Style, shape, snapshot.CaretIndex,
+            snapshot.CaretTrailing);
+        context.GetDpi(out float dpiX, out _);
+        float pixelsPerDip = dpiX / 96f;
+        float x = Align(originX + caret.X, pixelsPerDip);
+        var rect = new D2D_RECT_F
+        {
+            left = x,
+            top = originY + caret.Y,
+            right = x + 1 / pixelsPerDip,
+            bottom = originY + caret.Y + caret.Height
+        };
+        D2D1_COLOR_F nativeColor = NativeColor(color);
+        context.CreateSolidColorBrush(&nativeColor, null, out ID2D1SolidColorBrush brush);
+        try
+        {
+            context.FillRectangle(&rect, brush);
+        }
+        finally
+        {
+            ReleaseCom(brush);
+        }
+    }
+
+    private void DrawScrollThumb(
+        ID2D1DeviceContext context, TextEditorSnapshot snapshot, TextShape shape,
+        DrawRect bounds, TextEditorAppearance appearance)
+    {
+        float trackHeight = Math.Max(0, bounds.Height - 2 * appearance.VerticalInset);
+        float viewportHeight = trackHeight;
+        float contentHeight = Measure(snapshot.Text, snapshot.Style, shape).Height;
+        float maxOffset = Math.Max(0, contentHeight - viewportHeight);
+        if (maxOffset <= 0 || trackHeight <= 0)
+        {
+            return;
+        }
+
+        float thumbHeight = Math.Clamp(trackHeight * viewportHeight / contentHeight,
+            Math.Min(12, trackHeight), trackHeight);
+        float thumbY = bounds.Y + appearance.VerticalInset +
+                       (trackHeight - thumbHeight) * snapshot.VerticalScroll / maxOffset;
+        float x = bounds.Right - appearance.ScrollbarGutter / 2 - appearance.ScrollbarWidth / 2;
+        var rect = new D2D_RECT_F
+        {
+            left = x,
+            top = thumbY,
+            right = x + appearance.ScrollbarWidth,
+            bottom = thumbY + thumbHeight
+        };
+        D2D1_COLOR_F color = NativeColor(appearance.ScrollbarColor);
+        context.CreateSolidColorBrush(&color, null, out ID2D1SolidColorBrush brush);
+        try
+        {
+            context.FillRectangle(&rect, brush);
+        }
+        finally
+        {
+            ReleaseCom(brush);
+        }
+    }
+
+    private static (float Baseline, float[] Tops, float[] Heights) ReadLines(IDWriteTextLayout layout)
     {
         DWRITE_TEXT_METRICS metrics;
         layout.GetMetrics(&metrics);
         if (metrics.lineCount == 0)
         {
-            return 0;
+            return (0, [], []);
         }
 
-        DWRITE_LINE_METRICS[] lines = new DWRITE_LINE_METRICS[metrics.lineCount];
+        DWRITE_LINE_METRICS[] lines = new DWRITE_LINE_METRICS[(int)metrics.lineCount];
         fixed (DWRITE_LINE_METRICS* buffer = lines)
         {
             layout.GetLineMetrics(buffer, (uint)lines.Length, out uint count);
-            return count == 0 ? 0 : lines[0].baseline;
+            if (count == 0)
+            {
+                return (0, [], []);
+            }
+
+            var tops = new float[count];
+            var heights = new float[count];
+            float top = 0;
+            for (int i = 0; i < count; i++)
+            {
+                tops[i] = top;
+                heights[i] = lines[i].height;
+                top += lines[i].height;
+            }
+
+            return (lines[0].baseline, tops, heights);
         }
+    }
+
+    private static (float Top, float Height) LineAt(CachedLayout cached, float y, float fallbackTop,
+        float fallbackHeight)
+    {
+        for (int i = cached.LineTops.Length - 1; i >= 0; i--)
+        {
+            if (y >= cached.LineTops[i])
+            {
+                return (cached.LineTops[i], cached.LineHeights[i]);
+            }
+        }
+
+        return cached.LineTops.Length == 0
+            ? (fallbackTop, fallbackHeight)
+            : (cached.LineTops[0], cached.LineHeights[0]);
     }
 
     private static TextSize MetricsOf(IDWriteTextLayout layout)

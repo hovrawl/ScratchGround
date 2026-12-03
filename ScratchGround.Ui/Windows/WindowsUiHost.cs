@@ -20,6 +20,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private const uint AnimationTimerId = 1;
     private const int GlobalHotKeyId = 2;
     private const uint AnimationIntervalMilliseconds = 16;
+    private const uint CaretBlinkTimerId = uint.MaxValue;
+    private const uint CaretBlinkIntervalMilliseconds = 530;
     private const uint FirstSurfaceAnimationTimerId = 2;
 
     private readonly WindowsUiHostOptions options;
@@ -50,6 +52,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private bool suppressQuit;
     private bool invalidationPosted;
     private bool animationTimerActive;
+    private bool caretBlinkTimerActive;
     private uint surfaceAnimationTimerId;
     private uint nextSurfaceAnimationTimerId = FirstSurfaceAnimationTimerId;
     private bool trackingMouseLeave;
@@ -705,7 +708,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
             }
 
             if (!surfaceAcceptsInput && message is PInvoke.WM_LBUTTONDOWN or PInvoke.WM_LBUTTONUP or
-                    PInvoke.WM_MOUSEMOVE or PInvoke.WM_MOUSELEAVE or PInvoke.WM_KEYDOWN or PInvoke.WM_KEYUP)
+                    PInvoke.WM_MOUSEMOVE or PInvoke.WM_MOUSELEAVE or PInvoke.WM_MOUSEWHEEL or
+                    PInvoke.WM_KEYDOWN or PInvoke.WM_KEYUP or PInvoke.WM_CHAR)
             {
                 return default;
             }
@@ -759,6 +763,22 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 return default;
             }
 
+            if (message == PInvoke.WM_MOUSEWHEEL)
+            {
+                var point = new Point(ClientX(lParam), ClientY(lParam));
+                if (!PInvoke.ScreenToClient(hwnd, &point))
+                {
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                        "Converting the wheel position to client coordinates failed.");
+                }
+
+                string? path = frame?.HitTestPixels(point.X, point.Y, dpi)?.Path;
+                int wheelDelta = unchecked((short)((ulong)wParam.Value >> 16));
+                DispatchInput(CreateInput(WindowsUiInputKind.PointerWheel, point.X, point.Y, path,
+                    wheelDelta: wheelDelta));
+                return default;
+            }
+
             if (message == PInvoke.WM_MOUSELEAVE)
             {
                 trackingMouseLeave = false;
@@ -803,9 +823,22 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 }
             }
 
+            if (message == PInvoke.WM_CHAR)
+            {
+                DispatchInput(CreateInput(WindowsUiInputKind.Character, -1, -1, null,
+                    character: unchecked((char)wParam.Value)));
+                return default;
+            }
+
             if (message == PInvoke.WM_TIMER)
             {
                 uint timerId = (uint)wParam.Value;
+                if (timerId == CaretBlinkTimerId)
+                {
+                    DispatchInput(CreateInput(WindowsUiInputKind.CaretBlink, -1, -1, null));
+                    return default;
+                }
+
                 if (timerId == AnimationTimerId)
                 {
                     if (callbacks?.HasActiveAnimations?.Invoke() == true)
@@ -852,9 +885,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
     }
 
     private WindowsUiInputEvent CreateInput(WindowsUiInputKind kind, int x, int y, string? elementPath,
-        WindowsUiKey? key = null, bool isRepeat = false) =>
+        WindowsUiKey? key = null, bool isRepeat = false, char character = '\0', int wheelDelta = 0) =>
         new(kind, frame, elementPath, key, x, y, dpi, clock.Elapsed.TotalSeconds, isRepeat,
-            IsKeyDown(VIRTUAL_KEY.VK_SHIFT), IsKeyDown(VIRTUAL_KEY.VK_CONTROL), IsKeyDown(VIRTUAL_KEY.VK_MENU));
+            IsKeyDown(VIRTUAL_KEY.VK_SHIFT), IsKeyDown(VIRTUAL_KEY.VK_CONTROL), IsKeyDown(VIRTUAL_KEY.VK_MENU),
+            character, wheelDelta);
 
     private void DispatchInput(WindowsUiInputEvent input)
     {
@@ -866,6 +900,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
         StartRequestedSurfaceAnimation();
         UpdateSurfacePresentation();
         SynchronizeAnimationTimer();
+        SynchronizeCaretBlinkTimer(input.Kind is WindowsUiInputKind.PointerDown or WindowsUiInputKind.PointerUp or
+            WindowsUiInputKind.KeyDown or WindowsUiInputKind.Character or WindowsUiInputKind.PointerWheel);
     }
 
     private void UpdateSurfacePresentation(bool commitWhenUnchanged = false)
@@ -1164,6 +1200,48 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
     }
 
+    private void SynchronizeCaretBlinkTimer(bool restart = false)
+    {
+        if (window.IsNull)
+        {
+            return;
+        }
+
+        bool shouldRun = windowShown && surfaceAcceptsInput && callbacks?.HasFocusedTextEditor?.Invoke() == true;
+        if (!shouldRun)
+        {
+            StopCaretBlinkTimer(window);
+            return;
+        }
+
+        if (caretBlinkTimerActive && !restart)
+        {
+            return;
+        }
+
+        StopCaretBlinkTimer(window);
+        if (PInvoke.SetTimer(window, CaretBlinkTimerId, CaretBlinkIntervalMilliseconds, null) == 0)
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Starting the text caret timer failed.");
+        }
+
+        caretBlinkTimerActive = true;
+    }
+
+    private void StopCaretBlinkTimer(HWND hwnd)
+    {
+        if (!caretBlinkTimerActive)
+        {
+            return;
+        }
+
+        caretBlinkTimerActive = false;
+        if (!PInvoke.KillTimer(hwnd, CaretBlinkTimerId))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Stopping the text caret timer failed.");
+        }
+    }
+
     private void StopAnimationTimer(HWND hwnd)
     {
         if (!animationTimerActive)
@@ -1220,6 +1298,15 @@ public sealed unsafe class WindowsUiHost : IDisposable
         VIRTUAL_KEY.VK_R => WindowsUiKey.R,
         VIRTUAL_KEY.VK_T => WindowsUiKey.T,
         VIRTUAL_KEY.VK_W => WindowsUiKey.W,
+        VIRTUAL_KEY.VK_C => WindowsUiKey.C,
+        VIRTUAL_KEY.VK_X => WindowsUiKey.X,
+        VIRTUAL_KEY.VK_V => WindowsUiKey.V,
+        VIRTUAL_KEY.VK_Y => WindowsUiKey.Y,
+        VIRTUAL_KEY.VK_Z => WindowsUiKey.Z,
+        VIRTUAL_KEY.VK_HOME => WindowsUiKey.Home,
+        VIRTUAL_KEY.VK_END => WindowsUiKey.End,
+        VIRTUAL_KEY.VK_BACK => WindowsUiKey.Backspace,
+        VIRTUAL_KEY.VK_DELETE => WindowsUiKey.Delete,
         _ => null
     };
 
@@ -1288,6 +1375,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             window = default;
             UnregisterGlobalHotKey(ownedWindow);
             Attempt(() => StopAnimationTimer(ownedWindow));
+            Attempt(() => StopCaretBlinkTimer(ownedWindow));
             Attempt(() => StopSurfaceAnimationTimer(ownedWindow));
             Attempt(() =>
             {

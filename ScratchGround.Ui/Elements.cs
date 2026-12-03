@@ -1,8 +1,17 @@
 namespace ScratchGround;
 
-public enum ElementDirection { Column, Row }
+public enum ElementDirection
+{
+    Column,
+    Row
+}
 
-public enum ElementSizeMode { Fit, Grow, Fixed }
+public enum ElementSizeMode
+{
+    Fit,
+    Grow,
+    Fixed
+}
 
 /// <summary>Our sizing vocabulary; no layout-binding types leak into authoring code.</summary>
 public readonly record struct ElementSize(ElementSizeMode Mode, float Value = 0)
@@ -13,7 +22,10 @@ public readonly record struct ElementSize(ElementSizeMode Mode, float Value = 0)
 }
 
 /// <summary>Layout requests in logical units, not calculated geometry.</summary>
-public sealed record ElementLayout(ElementDirection Direction = ElementDirection.Column, float Padding = 0, float Gap = 0)
+public sealed record ElementLayout(
+    ElementDirection Direction = ElementDirection.Column,
+    float Padding = 0,
+    float Gap = 0)
 {
     public ElementSize Width { get; init; } = ElementSize.Fit;
     public ElementSize Height { get; init; } = ElementSize.Fit;
@@ -46,6 +58,7 @@ public sealed record ElementOptions
     public ElementBackground? Background { get; init; }
     public ElementBorder? Border { get; init; }
     public ElementText? Text { get; init; }
+    public TextEditorSnapshot? EditableText { get; init; }
     public ElementInteraction? Interaction { get; init; }
 
     /// <summary>Application-defined paint data, copied when assigned and ignored by default.</summary>
@@ -68,7 +81,9 @@ public sealed record ElementOptions
 
 /// <summary>A transient description, not persistent interaction state or a render command.</summary>
 public sealed record ElementDescription(
-    string? Id, ElementOptions Options, IReadOnlyList<ElementDescription> Children);
+    string? Id,
+    ElementOptions Options,
+    IReadOnlyList<ElementDescription> Children);
 
 /// <summary>
 /// One description pass on the owning UI thread. Named IDs are local to their parent;

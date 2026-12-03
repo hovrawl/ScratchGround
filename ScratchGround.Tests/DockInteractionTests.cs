@@ -149,7 +149,7 @@ public sealed class DockInteractionTests
         for (int count = 0; count < TileIds.Length; count++)
         {
             Assert.True(scene.Activate("add", now));
-            Assert.Equal(4 + count + 1, InteractiveCount(scene, adapter));
+            Assert.Equal(5 + (count + 1) * 2, InteractiveCount(scene, adapter));
             now += 0.01;
         }
 
@@ -158,7 +158,7 @@ public sealed class DockInteractionTests
         for (int count = TileIds.Length - 1; count >= 0; count--)
         {
             Assert.True(scene.Activate("remove", now));
-            Assert.Equal(4 + count, InteractiveCount(scene, adapter));
+            Assert.Equal(5 + count * 2, InteractiveCount(scene, adapter));
             now += 0.01;
         }
 
@@ -167,7 +167,7 @@ public sealed class DockInteractionTests
         Assert.True(scene.Activate("add", now + 0.01));
         now += 0.02;
         Assert.True(scene.Activate("reset", now));
-        Assert.Equal(4, InteractiveCount(scene, adapter));
+        Assert.Equal(5, InteractiveCount(scene, adapter));
         Assert.True(scene.Activate("add", now + 0.01));
         Assert.True(scene.Activate("add", now + 0.02));
         Assert.True(scene.Activate("remove", now + 0.03));
@@ -229,11 +229,11 @@ public sealed class DockInteractionTests
         DrawColor restingBorder = add.Options.Border!.Color;
 
         Assert.True(scene.HandleInput(Pointer(WindowsUiInputKind.PointerMoved, resting, add.Path, 0)));
-        ElementFrame hovered = adapter.Arrange(scene.Describe(), 1120, 620);
+        ElementFrame hovered = adapter.Arrange(scene.Describe(), 1120, 720);
         Assert.NotEqual(restingBorder, hovered.Elements.Single(element => element.Id == "add").Options.Border!.Color);
 
         Assert.True(scene.HandleInput(Pointer(WindowsUiInputKind.PointerLeft, hovered, null, 0.01)));
-        ElementFrame left = adapter.Arrange(scene.Describe(), 1120, 620);
+        ElementFrame left = adapter.Arrange(scene.Describe(), 1120, 720);
         Assert.Equal(restingBorder, left.Elements.Single(element => element.Id == "add").Options.Border!.Color);
     }
 
@@ -253,12 +253,12 @@ public sealed class DockInteractionTests
             Assert.True(scene.HandleInput(Key(WindowsUiKey.Tab, 0.3)));
         }
 
-        ElementFrame firstFocus = adapter.Arrange(scene.Describe(), 1120, 620);
+        ElementFrame firstFocus = adapter.Arrange(scene.Describe(), 1120, 720);
         Assert.NotNull(Tile(firstFocus, "inbox").Options.Border);
         Assert.Null(Tile(firstFocus, "japanese").Options.Border);
 
         Assert.True(scene.HandleInput(Key(WindowsUiKey.Right, 0.3)));
-        ElementFrame secondFocus = adapter.Arrange(scene.Describe(), 1120, 620);
+        ElementFrame secondFocus = adapter.Arrange(scene.Describe(), 1120, 720);
         Assert.Null(Tile(secondFocus, "inbox").Options.Border);
         Assert.NotNull(Tile(secondFocus, "japanese").Options.Border);
 
@@ -401,10 +401,10 @@ public sealed class DockInteractionTests
     }
 
     private static ElementFrame Present(DockScene scene, ClayLayoutAdapter adapter) =>
-        scene.PresentFrame(adapter.Arrange(scene.Describe(), 1120, 620));
+        scene.PresentFrame(adapter.Arrange(scene.Describe(), 1120, 720));
 
     private static int InteractiveCount(DockScene scene, ClayLayoutAdapter adapter) =>
-        adapter.Arrange(scene.Describe(), 1120, 620)
+        adapter.Arrange(scene.Describe(), 1120, 720)
             .Elements.Count(element => element.Options.Interaction is not null);
 
     private static void AssertRectClose(DrawRect expected, DrawRect actual)

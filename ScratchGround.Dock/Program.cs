@@ -5,7 +5,7 @@ namespace ScratchGround.Dock;
 internal static class Program
 {
     private const float WindowWidth = 1120;
-    private const float WindowHeight = 620;
+    private const float WindowHeight = 720;
 
     [STAThread]
     private static int Main()
@@ -15,9 +15,10 @@ internal static class Program
         var visibility = new DockVisibility();
         var hotKey = new WindowsUiHotKey(WindowsUiKey.Space, control: true, alt: true);
         using var uiHost = new WindowsUiHost(new WindowsUiHostOptions(
-            "ScratchGround Dock", bounds, hotKey: hotKey, presentationPaddingDips: 180));
+            "ScratchGround Dock", bounds, hotKey: hotKey, presentationPaddingDips: 192));
         var callbacks = new WindowsUiHostCallbacks
         {
+            HasFocusedTextEditor = () => scene.HasFocusedTextEditor,
             Input = input =>
             {
                 bool changed = scene.HandleInput(input);
@@ -51,7 +52,7 @@ internal static class Program
                 return true;
             }
         };
-        return uiHost.Run(_ => scene.Describe(), element =>
+        return uiHost.Run(layout => scene.Describe((ITextEditorLayout)layout), element =>
         {
             string? action = element.Options.Interaction?.Action;
             if (action == "close")

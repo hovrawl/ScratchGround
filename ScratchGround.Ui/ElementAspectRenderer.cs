@@ -23,6 +23,11 @@ public class ElementAspectRenderer
     public virtual IReadOnlyList<DrawCommand> CreateTextCommands(ArrangedElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
+        if (element.Options.EditableText is { } editor)
+        {
+            return [new TextEditorCommand(element.Bounds, editor)];
+        }
+
         if (element.Options.Text is not { } text)
         {
             return Array.Empty<DrawCommand>();

@@ -11,7 +11,8 @@ public sealed class DockSurfaceVisibilityTests
         var visibility = new DockVisibility(initiallyVisible: false);
 
         visibility.Toggle(1);
-        WindowsUiSurfaceAnimation animation = Assert.IsType<WindowsUiSurfaceAnimation>(visibility.TakePendingAnimation());
+        WindowsUiSurfaceAnimation animation =
+            Assert.IsType<WindowsUiSurfaceAnimation>(visibility.TakePendingAnimation());
 
         Assert.Equal(1, animation.StartTimeSeconds);
         Assert.Equal(DockVisibility.SummonDurationSeconds, animation.DurationSeconds);
@@ -47,7 +48,8 @@ public sealed class DockSurfaceVisibilityTests
     {
         var visibility = new DockVisibility();
         visibility.Dismiss(2);
-        WindowsUiSurfaceAnimation animation = Assert.IsType<WindowsUiSurfaceAnimation>(visibility.TakePendingAnimation());
+        WindowsUiSurfaceAnimation animation =
+            Assert.IsType<WindowsUiSurfaceAnimation>(visibility.TakePendingAnimation());
 
         Assert.Equal(DockVisibility.DismissDurationSeconds, animation.DurationSeconds);
         Assert.True(animation.StartPresentation.IsVisible);
@@ -79,11 +81,13 @@ public sealed class DockSurfaceVisibilityTests
     {
         var visibility = new DockVisibility();
         visibility.Dismiss(3);
-        WindowsUiSurfaceAnimation dismissal = Assert.IsType<WindowsUiSurfaceAnimation>(visibility.TakePendingAnimation());
+        WindowsUiSurfaceAnimation dismissal =
+            Assert.IsType<WindowsUiSurfaceAnimation>(visibility.TakePendingAnimation());
         WindowsUiSurfacePresentation beforeReverse = visibility.CurrentPresentationAt(3.12);
 
         visibility.Toggle(3.12);
-        WindowsUiSurfaceAnimation recovery = Assert.IsType<WindowsUiSurfaceAnimation>(visibility.TakePendingAnimation());
+        WindowsUiSurfaceAnimation
+            recovery = Assert.IsType<WindowsUiSurfaceAnimation>(visibility.TakePendingAnimation());
         WindowsUiSurfacePresentation afterReverse = recovery.Evaluate(3.12);
 
         Assert.Equal(DockVisibility.RecoveryDurationSeconds, recovery.DurationSeconds);
@@ -132,7 +136,7 @@ public sealed class DockSurfaceVisibilityTests
     public void SummonAndDismissalReversalRequeryMonitorAndCenterUsingItsDpi()
     {
         const float widthDips = 1120;
-        const float heightDips = 620;
+        const float heightDips = 720;
         WindowsMonitorInfo[] monitors =
         [
             new(new ScreenPixelRect(-2560, 0, 2560, 1440), new ScreenPixelRect(-2560, 0, 2560, 1400), 96),
@@ -157,7 +161,7 @@ public sealed class DockSurfaceVisibilityTests
 
         visibility.Toggle(DockVisibility.DismissDurationSeconds, PlaceOnCurrentMonitor);
         Assert.True(visibility.TargetVisible);
-        Assert.Equal(new ScreenPixelRect(-1840, 390, 1120, 620), Assert.Single(summonedBounds));
+        Assert.Equal(new ScreenPixelRect(-1840, 340, 1120, 720), Assert.Single(summonedBounds));
         _ = visibility.TakePendingAnimation();
         visibility.CompleteAnimation(DockVisibility.DismissDurationSeconds + DockVisibility.SummonDurationSeconds);
 
@@ -168,7 +172,7 @@ public sealed class DockSurfaceVisibilityTests
         visibility.Toggle(1.2, PlaceOnCurrentMonitor);
         Assert.True(visibility.TargetVisible);
         Assert.Equal(2, monitorQueries);
-        Assert.Equal(new ScreenPixelRect(1080, 575, 1680, 930), summonedBounds[1]);
+        Assert.Equal(new ScreenPixelRect(1080, 500, 1680, 1080), summonedBounds[1]);
         Assert.Equal(DockVisibility.RecoveryDurationSeconds, visibility.TakePendingAnimation()!.DurationSeconds);
     }
 
@@ -189,7 +193,8 @@ public sealed class DockSurfaceVisibilityTests
         Assert.False(scene.HasActiveAnimations);
         Assert.True(visibility.IsAnimating);
 
-        WindowsUiSurfaceAnimation dismissal = Assert.IsType<WindowsUiSurfaceAnimation>(visibility.TakePendingAnimation());
+        WindowsUiSurfaceAnimation dismissal =
+            Assert.IsType<WindowsUiSurfaceAnimation>(visibility.TakePendingAnimation());
         visibility.CompleteAnimation(dismissal.EndTimeSeconds);
         Assert.False(scene.HasActiveAnimations || visibility.IsAnimating);
     }

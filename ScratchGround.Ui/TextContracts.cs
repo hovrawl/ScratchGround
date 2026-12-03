@@ -41,3 +41,24 @@ public interface ITextLayoutMeasurer : ITextMeasurer
 {
     TextSize Measure(string text, TextStyle style, TextShape shape);
 }
+
+/// <summary>Shaping queries used by an editor so hit-testing and selection match the text the backend draws.</summary>
+public interface ITextEditorLayout : ITextLayoutMeasurer
+{
+    (int Index, bool Trailing) HitTest(string text, TextStyle style, TextShape shape, float x, float y);
+    int CharacterAt(string text, TextStyle style, TextShape shape, float x, float y);
+    CaretPosition CaretAt(string text, TextStyle style, TextShape shape, int index, bool trailing = false);
+
+    (int Index, bool Trailing) VerticalCaretIndex(
+        string text, TextStyle style, TextShape shape, int index, bool trailing, bool down, float preferredX);
+
+    IReadOnlyList<TextRect> RangeRects(string text, TextStyle style, TextShape shape, int start, int length);
+    float MaxLineHeight(string text, TextStyle style, TextShape shape);
+}
+
+/// <summary>Clipboard operations supplied to an editor; implementations report failure without losing edits.</summary>
+public interface ITextClipboard
+{
+    string? ReadText();
+    bool TryWriteText(string text);
+}

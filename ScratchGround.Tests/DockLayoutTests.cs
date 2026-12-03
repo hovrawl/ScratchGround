@@ -21,13 +21,13 @@ public sealed class DockLayoutTests
                 Assert.True(scene.Activate("add"));
             }
 
-            ElementFrame frame = adapter.Arrange(scene.Describe(), 1120, 620);
+            ElementFrame frame = adapter.Arrange(scene.Describe(), 1120, 720);
             ArrangedElement[] slots = frame.Elements.Where(element => TileIds.Contains(element.Id)).ToArray();
             Assert.Equal(TileIds.Length, slots.Length);
-            Assert.Equal(4 + count, frame.Elements.Count(element => element.Options.Interaction is not null));
+            Assert.Equal(5 + count * 2, frame.Elements.Count(element => element.Options.Interaction is not null));
             Assert.Equal(
-                new[] { "add", "remove", "reset", "close" }.Concat(
-                    TileIds.Take(count).Select(id => $"tile:{id}")),
+                new[] { "add", "remove", "reset", "close", "edit:single-line" }.Concat(
+                    TileIds.Take(count).SelectMany(id => new[] { $"tile:{id}", $"edit:{id}" })),
                 frame.Elements.Where(element => element.Options.Interaction is not null)
                     .Select(element => element.Options.Interaction!.Action));
 
@@ -57,7 +57,7 @@ public sealed class DockLayoutTests
             }
         }
 
-        TextBoxCommand[] textCommands = adapter.Arrange(scene.Describe(), 1120, 620)
+        TextBoxCommand[] textCommands = adapter.Arrange(scene.Describe(), 1120, 720)
             .Commands.OfType<TextBoxCommand>().ToArray();
         Assert.Contains(textCommands, command => command.Text == "日本語");
         Assert.Contains(textCommands, command => command.Text == "مرحبا بالعالم");
@@ -67,12 +67,32 @@ public sealed class DockLayoutTests
     }
 
     [Fact]
+    public void DockOffersSingleLineAndVisibleMultilineEditors()
+    {
+        var scene = new DockScene();
+        using var adapter = new ClayLayoutAdapter(new Measuring());
+
+        ElementFrame empty = adapter.Arrange(scene.Describe(), 1120, 720);
+        Assert.Collection(empty.Elements.Where(element => element.Options.EditableText is not null),
+            editor => Assert.Equal("single-line", editor.Options.Interaction?.Action?[5..]));
+
+        Assert.True(scene.Activate("add"));
+        ElementFrame oneItem = adapter.Arrange(scene.Describe(), 1120, 720);
+        Assert.Equal(
+            new[] { "single-line", "inbox" },
+            oneItem.Elements.Where(element => element.Options.EditableText is not null)
+                .Select(element => element.Options.Interaction!.Action![5..]));
+        Assert.Contains(oneItem.Commands.OfType<TextEditorCommand>(), command => !command.Snapshot.MultiLine);
+        Assert.Contains(oneItem.Commands.OfType<TextEditorCommand>(), command => command.Snapshot.MultiLine);
+    }
+
+    [Fact]
     public void GridSpacingButtonInsetsAndBordersMatchTheDockDesign()
     {
         var scene = new DockScene();
         Assert.True(scene.Activate("add"));
         using var adapter = new ClayLayoutAdapter(new Measuring());
-        ElementFrame frame = adapter.Arrange(scene.Describe(), 1120, 620);
+        ElementFrame frame = adapter.Arrange(scene.Describe(), 1120, 720);
         ArrangedElement inbox = frame.Elements.Single(element => element.Id == "inbox");
         ArrangedElement japanese = frame.Elements.Single(element => element.Id == "japanese");
         ArrangedElement greek = frame.Elements.Single(element => element.Id == "greek");
@@ -107,7 +127,7 @@ public sealed class DockLayoutTests
 
         Assert.True(scene.HandleInput(new(
             WindowsUiInputKind.KeyDown, null, null, WindowsUiKey.Tab, 0, 0, 96, 0)));
-        ElementFrame focusedFrame = adapter.Arrange(scene.Describe(), 1120, 620);
+        ElementFrame focusedFrame = adapter.Arrange(scene.Describe(), 1120, 720);
         ArrangedElement focusedAdd = focusedFrame.Elements.Single(element => element.Id == "add");
         Assert.Contains(focusedFrame.Commands.Zip(focusedFrame.CommandSources), pair =>
             pair.First is RoundedBorderCommand { Color: var color } &&

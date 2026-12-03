@@ -9,6 +9,9 @@ public enum WindowsUiInputKind
     PointerCaptureLost,
     KeyDown,
     KeyUp,
+    Character,
+    PointerWheel,
+    CaretBlink,
     FocusLost
 }
 
@@ -30,7 +33,16 @@ public enum WindowsUiKey
     P,
     R,
     T,
-    W
+    W,
+    C,
+    X,
+    V,
+    Y,
+    Z,
+    Home,
+    End,
+    Backspace,
+    Delete
 }
 
 /// <summary>Input delivered by the managed window host, using signed client pixels and a presented frame.</summary>
@@ -46,7 +58,9 @@ public readonly record struct WindowsUiInputEvent(
     bool IsRepeat = false,
     bool Shift = false,
     bool Control = false,
-    bool Alt = false);
+    bool Alt = false,
+    char Character = '\0',
+    int WheelDelta = 0);
 
 /// <summary>Application-owned input, frame advancement, and presentation policy for a managed host.</summary>
 public sealed record WindowsUiHostCallbacks
@@ -56,6 +70,9 @@ public sealed record WindowsUiHostCallbacks
 
     /// <summary>Reports whether application-owned animation currently needs frames.</summary>
     public Func<bool>? HasActiveAnimations { get; init; }
+
+    /// <summary>Reports whether an application-owned text editor currently needs a caret blink.</summary>
+    public Func<bool>? HasFocusedTextEditor { get; init; }
 
     /// <summary>Advances application-owned animation state at monotonic elapsed seconds.</summary>
     public Action<double>? AdvanceAnimations { get; init; }

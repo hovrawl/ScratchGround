@@ -1,26 +1,34 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net11.0-windows</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>$(NoWarn);CA1416</NoWarn>
-    <!-- Shell_NotifyIcon's structure layout depends on the CPU architecture, so CsWin32 only generates it for
-         a named architecture. The project stays AnyCPU; only x64 layouts are generated. -->
-    <CsWin32PlatformTarget>x64</CsWin32PlatformTarget>
-  </PropertyGroup>
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net11.0-windows</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <NoWarn>$(NoWarn);CA1416</NoWarn>
+        <!-- Shell_NotifyIcon's structure layout depends on the CPU architecture, so CsWin32 only generates it for
+             a named architecture. The project stays AnyCPU; only x64 layouts are generated. -->
+        <CsWin32PlatformTarget>x64</CsWin32PlatformTarget>
+    </PropertyGroup>
 
-  <ItemGroup>
-    <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.371">
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-      <PrivateAssets>all</PrivateAssets>
-    </PackageReference>
-  </ItemGroup>
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.371">
+            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+            <PrivateAssets>all</PrivateAssets>
+        </PackageReference>
+    </ItemGroup>
 
-  <ItemGroup>
-    <ProjectReference Include="..\ScratchGround.Ui\ScratchGround.Ui.csproj" />
-  </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="..\ScratchGround.Ui\ScratchGround.Ui.csproj"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <Compile Remove="TextBuffer.cs"/>
+        <Compile Remove="TextNavigation.cs"/>
+        <Compile Remove="ScrollModel.cs"/>
+        <Compile Remove="Utf16Input.cs"/>
+        <Compile Remove="WordSelection.cs"/>
+    </ItemGroup>
 
 </Project>

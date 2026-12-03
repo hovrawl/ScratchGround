@@ -63,8 +63,9 @@ public static class ElementPresentation
 
         ValidateBounds(targetBounds, nameof(targetBounds));
         ArrangedElement root = frame.Elements.SingleOrDefault(element => element.Path == elementPath)
-            ?? throw new ArgumentException($"The frame does not contain element path '{elementPath}'.",
-                nameof(elementPath));
+                               ?? throw new ArgumentException(
+                                   $"The frame does not contain element path '{elementPath}'.",
+                                   nameof(elementPath));
         DrawRect sourceBounds = root.Bounds;
         ValidateBounds(sourceBounds, nameof(frame));
         if (sourceBounds.Width == 0 || sourceBounds.Height == 0)
@@ -148,6 +149,10 @@ public static class ElementPresentation
         {
             Bounds = MapBounds(text.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
         },
+        TextEditorCommand editor => editor with
+        {
+            Bounds = MapBounds(editor.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
+        },
         _ => throw new NotSupportedException("Unsupported drawing command in a layout frame.")
     };
 
@@ -200,6 +205,7 @@ public static class ElementPresentation
             },
             RoundedBorderCommand border => border with { Bounds = Translate(border.Bounds, offsetX, offsetY) },
             TextBoxCommand text => text with { Bounds = Translate(text.Bounds, offsetX, offsetY) },
+            TextEditorCommand editor => editor with { Bounds = Translate(editor.Bounds, offsetX, offsetY) },
             _ => throw new NotSupportedException("Unsupported drawing command in a layout frame.")
         };
     }

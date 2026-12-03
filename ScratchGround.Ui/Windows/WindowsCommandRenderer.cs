@@ -20,12 +20,30 @@ internal sealed class WindowsCommandRenderer(WindowsGraphicsDevice devices, Wind
                     {
                         devices.FillRoundedBorder(context, geometry, NativeColor(border.Color));
                     }
+
                     break;
 
                 case TextBoxCommand label:
                     text.DrawInBox(context, label.Text, label.Style,
                         label.Bounds.X, label.Bounds.Y, label.Bounds.Width, label.Bounds.Height,
                         label.Wrap, label.Color);
+                    break;
+
+                case TextEditorCommand editor:
+                    TextEditorAppearance appearance = editor.Snapshot.Appearance;
+                    devices.FillRoundedRectangle(context, editor.Bounds, appearance.CornerRadius,
+                        NativeColor(appearance.BackgroundColor));
+                    DrawRect borderBounds = editor.Bounds;
+                    DrawColor borderColor = editor.Snapshot.Focused
+                        ? appearance.FocusBorderColor
+                        : appearance.BorderColor;
+                    if (InsideBorderGeometry.Create(borderBounds, appearance.CornerRadius, appearance.BorderWidth)
+                        is { } editorBorder)
+                    {
+                        devices.FillRoundedBorder(context, editorBorder, NativeColor(borderColor));
+                    }
+
+                    text.DrawEditor(context, editor.Bounds, editor.Snapshot);
                     break;
 
                 default:

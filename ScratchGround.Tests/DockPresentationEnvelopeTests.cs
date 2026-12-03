@@ -9,8 +9,8 @@ public sealed class DockPresentationEnvelopeTests
     public void PresentationPaddingContainsSampledDockSurfaceAnimations()
     {
         const float contentWidth = 1120;
-        const float contentHeight = 620;
-        const float paddingDips = 180;
+        const float contentHeight = 720;
+        const float paddingDips = 192;
         var animations = new List<WindowsUiSurfaceAnimation>();
 
         var visibility = new DockVisibility(initiallyVisible: false);
