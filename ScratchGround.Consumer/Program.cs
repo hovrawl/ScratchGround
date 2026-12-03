@@ -50,6 +50,21 @@ if (arranged.HitTest(10, 10)?.Path != target.Path || presented.HitTest(10, 55)?.
     throw new InvalidOperationException("The selected subtree's presentation and hit-testing are not aligned.");
 }
 
+var boundsTransition = new BoundsTransition(target.Bounds, .5, progress => progress);
+boundsTransition.Retarget(new(target.Bounds.X + 20, target.Bounds.Y + 30, target.Bounds.Width, target.Bounds.Height), 0);
+if (!boundsTransition.Advance(.25))
+{
+    throw new InvalidOperationException("The bounds transition did not remain active halfway through its duration.");
+}
+
+ElementFrame animated = ElementPresentation.MapSubtreeToBounds(arranged, target.Path, boundsTransition.Value);
+if (animated.FindElement(selectedAddress)?.Bounds != boundsTransition.Value ||
+    animated.FindElement(siblingAddress)?.Bounds != sibling.Bounds ||
+    animated.HitTest(boundsTransition.Value.X + 10, boundsTransition.Value.Y + 20)?.Path != target.Path)
+{
+    throw new InvalidOperationException("Bounds motion did not map only the selected subtree and its hit target.");
+}
+
 ScalarTransition transition = new(0, 1, progress => progress * progress);
 transition.Retarget(1, 0);
 if (!transition.Advance(.5) || Math.Abs(transition.Value - .25f) > .001f)

@@ -14,6 +14,7 @@ public class LibraryBoundaryTests
         Assert.Same(library, typeof(ClayLayoutAdapter).Assembly);
         Assert.Same(library, typeof(ElementPresentation).Assembly);
         Assert.Same(library, typeof(ScalarTransition).Assembly);
+        Assert.Same(library, typeof(BoundsTransition).Assembly);
         Assert.DoesNotContain(library.GetReferencedAssemblies(), reference => reference.Name == "ScratchGround");
     }
 

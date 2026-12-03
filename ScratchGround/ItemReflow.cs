@@ -5,33 +5,7 @@ public sealed class ItemReflow
 {
     public const double DurationSeconds = 0.3;
 
-    private sealed class Motion
-    {
-        public Motion(float x, float y, float width, float height)
-        {
-            X = new ScalarTransition(x, DurationSeconds, Easing.OutCubic);
-            Y = new ScalarTransition(y, DurationSeconds, Easing.OutCubic);
-            Width = new ScalarTransition(width, DurationSeconds, Easing.OutCubic);
-            Height = new ScalarTransition(height, DurationSeconds, Easing.OutCubic);
-        }
-
-        public ScalarTransition X { get; }
-        public ScalarTransition Y { get; }
-        public ScalarTransition Width { get; }
-        public ScalarTransition Height { get; }
-
-        public bool IsRunning => X.IsRunning || Y.IsRunning || Width.IsRunning || Height.IsRunning;
-
-        public void Advance(double nowSeconds)
-        {
-            X.Advance(nowSeconds);
-            Y.Advance(nowSeconds);
-            Width.Advance(nowSeconds);
-            Height.Advance(nowSeconds);
-        }
-    }
-
-    private readonly Dictionary<string, Motion> motions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BoundsTransition> motions = new(StringComparer.Ordinal);
 
     public bool IsAnimating => motions.Values.Any(motion => motion.IsRunning);
 
@@ -64,17 +38,13 @@ public sealed class ItemReflow
         RetainItems(ids);
         foreach ((string id, ArrangedElement from, ArrangedElement to) in elements)
         {
-            if (!motions.TryGetValue(id, out Motion? motion))
+            if (!motions.TryGetValue(id, out BoundsTransition? motion))
             {
-                motion = new Motion(from.Bounds.X, from.Bounds.Y, from.Bounds.Width, from.Bounds.Height);
+                motion = new BoundsTransition(from.Bounds, DurationSeconds, Easing.OutCubic);
                 motions.Add(id, motion);
             }
 
-            motion.Advance(nowSeconds);
-            motion.X.Retarget(to.Bounds.X, nowSeconds);
-            motion.Y.Retarget(to.Bounds.Y, nowSeconds);
-            motion.Width.Retarget(to.Bounds.Width, nowSeconds);
-            motion.Height.Retarget(to.Bounds.Height, nowSeconds);
+            motion.Retarget(to.Bounds, nowSeconds);
         }
     }
 
@@ -88,7 +58,7 @@ public sealed class ItemReflow
             return false;
         }
 
-        foreach (Motion motion in motions.Values)
+        foreach (BoundsTransition motion in motions.Values)
         {
             motion.Advance(nowSeconds);
         }
@@ -111,12 +81,12 @@ public sealed class ItemReflow
             }
 
             ArrangedElement element = FindById(presented, id, nameof(elementIds));
-            if (!motions.TryGetValue(id, out Motion? motion))
+            if (!motions.TryGetValue(id, out BoundsTransition? motion))
             {
                 continue;
             }
 
-            var bounds = new DrawRect(motion.X.Value, motion.Y.Value, motion.Width.Value, motion.Height.Value);
+            DrawRect bounds = motion.Value;
             if (bounds != element.Bounds)
             {
                 presented = ElementPresentation.MapSubtreeToBounds(presented, element.Path, bounds);
