@@ -1,0 +1,466 @@
+using System.ComponentModel;
+using System.Drawing;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.DirectComposition;
+using Windows.Win32.UI.WindowsAndMessaging;
+
+namespace ScratchGround;
+
+/// <summary>
+/// A directly managed, borderless Windows host. It owns its HWND, message loop, Direct2D/DirectWrite
+/// resources, and one DirectComposition surface. Application descriptions and interaction policy remain caller-owned.
+/// </summary>
+public sealed unsafe class WindowsUiHost : IDisposable
+{
+    private readonly WindowsUiHostOptions options;
+    private readonly int ownerThreadId;
+    private readonly WNDPROC windowProcedure;
+    private readonly string className = $"ScratchGround.Ui.Host.{Guid.NewGuid():N}";
+    private HMODULE module;
+    private HWND window;
+    private IDCompositionTarget? target;
+    private IDCompositionVisual? visual;
+    private IDCompositionSurface? surface;
+    private WindowsGraphicsDevice? devices;
+    private WindowsTextService? text;
+    private WindowsCommandRenderer? renderer;
+    private ClayLayoutAdapter? layout;
+    private ElementFrame? frame;
+    private uint dpi;
+    private bool classRegistered;
+    private bool running;
+    private bool suppressQuit;
+    private bool invalidationPosted;
+    private bool disposed;
+    private string? pressedPath;
+    private Exception? callbackFailure;
+
+    public WindowsUiHost(WindowsUiHostOptions options)
+    {
+        this.options = options ?? throw new ArgumentNullException(nameof(options));
+        ownerThreadId = Environment.CurrentManagedThreadId;
+        windowProcedure = WindowProcedure;
+    }
+
+    /// <summary>The primary monitor geometry in physical virtual-desktop pixels.</summary>
+    public static WindowsMonitorInfo PrimaryMonitor => WindowsMonitorQueries.Primary();
+
+    /// <summary>The monitor nearest a signed physical virtual-desktop point.</summary>
+    public static WindowsMonitorInfo MonitorAt(int x, int y) => WindowsMonitorQueries.AtPoint(x, y);
+
+    /// <summary>
+    /// Runs until the window closes. The description callback is called for the initial frame and after each
+    /// activation; it receives the host's shared DirectWrite measurer. The activation callback owns application policy.
+    /// </summary>
+    public int Run(
+        Func<ITextLayoutMeasurer, IReadOnlyList<ElementDescription>> describe,
+        Action<ArrangedElement>? activate = null)
+    {
+        ArgumentNullException.ThrowIfNull(describe);
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        if (running)
+        {
+            throw new InvalidOperationException("This host is already running.");
+        }
+
+        this.describe = describe;
+        this.activate = activate;
+        callbackFailure = null;
+        running = true;
+        int exitCode = 0;
+        Exception? runFailure = null;
+        try
+        {
+            CreateWindow();
+            dpi = PInvoke.GetDpiForWindow(window);
+            if (dpi == 0)
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Getting the created window's DPI failed.");
+            }
+
+            devices = new WindowsGraphicsDevice();
+            text = new WindowsTextService();
+            renderer = new WindowsCommandRenderer(devices, text);
+            layout = new ClayLayoutAdapter(text);
+            BuildCompositionTree();
+            BuildAndDraw(describe);
+            PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_SHOW);
+
+            MSG message = default;
+            while (true)
+            {
+                int result = PInvoke.GetMessage(&message, default, 0, 0).Value;
+                if (result == -1)
+                {
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "Reading the Windows message queue failed.");
+                }
+
+                if (result == 0)
+                {
+                    exitCode = unchecked((int)message.wParam.Value);
+                    break;
+                }
+
+                PInvoke.TranslateMessage(in message);
+                PInvoke.DispatchMessage(in message);
+            }
+        }
+        catch (Exception exception)
+        {
+            runFailure = exception;
+        }
+        finally
+        {
+            suppressQuit = true;
+            try
+            {
+                DisposeResources();
+            }
+            catch (Exception exception)
+            {
+                runFailure ??= exception;
+            }
+            finally
+            {
+                running = false;
+                this.describe = null;
+                this.activate = null;
+            }
+        }
+
+        runFailure ??= callbackFailure;
+        if (runFailure is not null)
+        {
+            ExceptionDispatchInfo.Capture(runFailure).Throw();
+        }
+
+        return exitCode;
+
+        void BuildAndDraw(Func<ITextLayoutMeasurer, IReadOnlyList<ElementDescription>> build)
+        {
+            IReadOnlyList<ElementDescription> descriptions = build(text!);
+            float width = options.Bounds.Width * 96f / dpi;
+            float height = options.Bounds.Height * 96f / dpi;
+            frame = layout!.Arrange(descriptions, width, height);
+            devices!.DrawIntoSurface(surface!, options.Bounds.Width, options.Bounds.Height, dpi,
+                context => renderer!.Draw(frame.Commands, context));
+            devices.Composition.Commit();
+        }
+
+        void BuildCompositionTree()
+        {
+            devices!.Composition.CreateTargetForHwnd(window, options.Topmost, out IDCompositionTarget newTarget);
+            target = newTarget;
+            devices.Composition.CreateVisual(out IDCompositionVisual newVisual);
+            visual = newVisual;
+            surface = devices.CreateSurface(options.Bounds.Width, options.Bounds.Height);
+            visual.SetContent(surface);
+            target.SetRoot(visual);
+            devices.Composition.Commit();
+        }
+    }
+
+    /// <summary>Coalesces a frame request into one UI-thread message; it never starts a render loop.</summary>
+    public void Invalidate()
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        if (window.IsNull || invalidationPosted)
+        {
+            return;
+        }
+
+        uint message = PInvoke.WM_APP + 1;
+        if (!PInvoke.PostMessage(window, message, default, default))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Posting a frame request failed.");
+        }
+
+        invalidationPosted = true;
+    }
+
+    /// <summary>Requests a normal close through the host's message queue.</summary>
+    public void Close()
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        if (!window.IsNull && !PInvoke.PostMessage(window, PInvoke.WM_CLOSE, default, default))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Posting a close request failed.");
+        }
+    }
+
+    public void Dispose()
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        EnsureOwnerThread();
+        if (running)
+        {
+            throw new InvalidOperationException("Close the host through its message loop before disposing it.");
+        }
+
+        suppressQuit = true;
+        DisposeResources();
+        disposed = true;
+    }
+
+    private void CreateWindow()
+    {
+        module = PInvoke.GetModuleHandle((PCWSTR)null);
+        if (module.IsNull)
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Getting the current module handle failed.");
+        }
+
+        fixed (char* classNamePointer = className)
+        {
+            var windowClass = new WNDCLASSW
+            {
+                lpfnWndProc = windowProcedure,
+                hInstance = module,
+                lpszClassName = classNamePointer,
+                hCursor = PInvoke.LoadCursor(default, PInvoke.IDC_ARROW)
+            };
+            if (PInvoke.RegisterClass(in windowClass) == 0)
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Registering the UI window class failed.");
+            }
+
+            classRegistered = true;
+        }
+
+        WINDOW_EX_STYLE extendedStyle = WINDOW_EX_STYLE.WS_EX_NOREDIRECTIONBITMAP | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW;
+        if (options.Topmost)
+        {
+            extendedStyle |= WINDOW_EX_STYLE.WS_EX_TOPMOST;
+        }
+
+        fixed (char* classNamePointer = className)
+        fixed (char* titlePointer = options.Title)
+        {
+            window = PInvoke.CreateWindowEx(
+                extendedStyle,
+                classNamePointer,
+                titlePointer,
+                WINDOW_STYLE.WS_POPUP,
+                options.Bounds.X,
+                options.Bounds.Y,
+                options.Bounds.Width,
+                options.Bounds.Height,
+                default,
+                default,
+                module,
+                null);
+        }
+
+        if (window.IsNull)
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Creating the UI window failed.");
+        }
+    }
+
+    private LRESULT WindowProcedure(HWND hwnd, uint message, WPARAM wParam, LPARAM lParam)
+    {
+        try
+        {
+            if (message == PInvoke.WM_CLOSE)
+            {
+                if (!PInvoke.DestroyWindow(hwnd))
+                {
+                    callbackFailure ??= new Win32Exception(
+                        Marshal.GetLastPInvokeError(), "Destroying the UI window in response to a close request failed.");
+                    PInvoke.PostQuitMessage(1);
+                }
+
+                return default;
+            }
+
+            if (message == PInvoke.WM_DESTROY)
+            {
+                window = default;
+                if (!suppressQuit)
+                {
+                    PInvoke.PostQuitMessage(0);
+                }
+
+                return default;
+            }
+
+            if (message == PInvoke.WM_LBUTTONDOWN)
+            {
+                pressedPath = frame?.HitTestPixels(ClientX(lParam), ClientY(lParam), dpi)?.Path;
+                if (pressedPath is not null)
+                {
+                    PInvoke.SetCapture(hwnd);
+                }
+
+                return default;
+            }
+
+            if (message == PInvoke.WM_LBUTTONUP)
+            {
+                string? pressed = pressedPath;
+                pressedPath = null;
+                ArrangedElement? released = frame?.HitTestPixels(ClientX(lParam), ClientY(lParam), dpi);
+                if (PInvoke.GetCapture().Value == hwnd.Value)
+                {
+                    PInvoke.ReleaseCapture();
+                }
+
+                if (pressed is not null && released?.Path == pressed && released.Options.Interaction is not null)
+                {
+                    activate?.Invoke(released);
+                    Invalidate();
+                    return default;
+                }
+
+                return default;
+            }
+
+            if (message == PInvoke.WM_CAPTURECHANGED)
+            {
+                pressedPath = null;
+                return default;
+            }
+
+            if (message == PInvoke.WM_APP + 1)
+            {
+                invalidationPosted = false;
+                RenderPendingFrame();
+                return default;
+            }
+
+            return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
+        }
+        catch (Exception exception)
+        {
+            callbackFailure ??= exception;
+            if (!PInvoke.PostMessage(hwnd, PInvoke.WM_CLOSE, default, default))
+            {
+                PInvoke.PostQuitMessage(1);
+            }
+
+            return default;
+        }
+    }
+
+    private void RenderPendingFrame()
+    {
+        if (describe is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<ElementDescription> descriptions = describe(text!);
+        float width = options.Bounds.Width * 96f / dpi;
+        float height = options.Bounds.Height * 96f / dpi;
+        frame = layout!.Arrange(descriptions, width, height);
+        devices!.DrawIntoSurface(surface!, options.Bounds.Width, options.Bounds.Height, dpi,
+            context => renderer!.Draw(frame.Commands, context));
+        devices.Composition.Commit();
+    }
+
+    private Func<ITextLayoutMeasurer, IReadOnlyList<ElementDescription>>? describe;
+    private Action<ArrangedElement>? activate;
+
+    private static int ClientX(LPARAM value) => unchecked((short)(value.Value & 0xFFFF));
+    private static int ClientY(LPARAM value) => unchecked((short)((value.Value >> 16) & 0xFFFF));
+
+    private void DisposeResources()
+    {
+        Exception? failure = null;
+
+        void Attempt(Action release)
+        {
+            try
+            {
+                release();
+            }
+            catch (Exception exception)
+            {
+                failure ??= exception;
+            }
+        }
+
+        if (!window.IsNull)
+        {
+            HWND ownedWindow = window;
+            window = default;
+            Attempt(() =>
+            {
+                if (!PInvoke.DestroyWindow(ownedWindow))
+                {
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "Destroying the UI window failed.");
+                }
+            });
+        }
+
+        IDCompositionSurface? ownedSurface = surface;
+        surface = null;
+        Attempt(() => ReleaseCom(ownedSurface));
+        IDCompositionVisual? ownedVisual = visual;
+        visual = null;
+        Attempt(() => ReleaseCom(ownedVisual));
+        IDCompositionTarget? ownedTarget = target;
+        target = null;
+        Attempt(() => ReleaseCom(ownedTarget));
+        Attempt(() => layout?.Dispose());
+        layout = null;
+        Attempt(() => text?.Dispose());
+        text = null;
+        renderer = null;
+        Attempt(() => devices?.Dispose());
+        devices = null;
+
+        if (classRegistered)
+        {
+            classRegistered = false;
+            Attempt(UnregisterWindowClass);
+        }
+
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
+
+    private void UnregisterWindowClass()
+    {
+        fixed (char* classNamePointer = className)
+        {
+            if (!PInvoke.UnregisterClass(classNamePointer, module))
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Unregistering the UI window class failed.");
+            }
+        }
+    }
+
+    private void EnsureOwnerThread()
+    {
+        if (Environment.CurrentManagedThreadId != ownerThreadId)
+        {
+            throw new InvalidOperationException("Window, rendering, and composition work must remain on the host's owning UI thread.");
+        }
+    }
+
+    private void ThrowIfDisposed()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+    }
+
+    private static void ReleaseCom(object? value)
+    {
+        if (value is not null)
+        {
+            Marshal.FinalReleaseComObject(value);
+        }
+    }
+}

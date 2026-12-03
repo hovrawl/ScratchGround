@@ -29,4 +29,44 @@ public class LibraryBoundaryTests
         Assert.Same(application, typeof(Presentation).Assembly);
         Assert.Same(application, typeof(TileSelection).Assembly);
     }
+
+    [Fact]
+    public void ManagedWindowsHostBelongsToTheLibraryAndKeepsGeneratedTypesPrivate()
+    {
+        Assembly library = typeof(UiBuilder).Assembly;
+        Assert.Same(library, typeof(WindowsUiHost).Assembly);
+
+        Type[] publicApiTypes = typeof(WindowsUiHost).GetConstructors()
+            .SelectMany(constructor => constructor.GetParameters().Select(parameter => parameter.ParameterType))
+            .Concat(typeof(WindowsUiHost).GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly)
+                .SelectMany(method => method.GetParameters().Select(parameter => parameter.ParameterType).Append(method.ReturnType)))
+            .Concat(typeof(WindowsUiHost).GetProperties(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly)
+                .Select(property => property.PropertyType))
+            .Concat(typeof(WindowsUiHostOptions).GetProperties().Select(property => property.PropertyType))
+            .SelectMany(ExpandType)
+            .ToArray();
+
+        Assert.DoesNotContain(publicApiTypes, type => type.Namespace?.StartsWith("Windows.Win32", StringComparison.Ordinal) == true);
+        Assert.DoesNotContain(library.GetReferencedAssemblies(), reference => reference.Name == "ScratchGround");
+    }
+
+    private static IEnumerable<Type> ExpandType(Type type)
+    {
+        yield return type;
+        if (type.HasElementType && type.GetElementType() is { } elementType)
+        {
+            foreach (Type nested in ExpandType(elementType))
+            {
+                yield return nested;
+            }
+        }
+
+        foreach (Type argument in type.GetGenericArguments())
+        {
+            foreach (Type nested in ExpandType(argument))
+            {
+                yield return nested;
+            }
+        }
+    }
 }
