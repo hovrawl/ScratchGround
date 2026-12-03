@@ -29,6 +29,46 @@ public sealed class WindowsUiGeometryTests
     }
 
     [Theory]
+    [InlineData(96, 10)]
+    [InlineData(144, 15)]
+    [InlineData(120, 13)]
+    public void InflatesPresentationBoundsByRoundedDpiAwarePadding(uint dpi, int expectedPadding)
+    {
+        ScreenPixelRect result = WindowsUiGeometry.InflateForPresentation(
+            new ScreenPixelRect(-1920, 100, 800, 600), 10, dpi);
+
+        Assert.Equal(new ScreenPixelRect(
+            -1920 - expectedPadding,
+            100 - expectedPadding,
+            800 + 2 * expectedPadding,
+            600 + 2 * expectedPadding), result);
+    }
+
+    [Fact]
+    public void ZeroPresentationPaddingPreservesContentBounds()
+    {
+        ScreenPixelRect content = new(-2560, -100, 800, 600);
+
+        Assert.Equal(content, WindowsUiGeometry.InflateForPresentation(content, 0, 144));
+        Assert.Equal(0, new WindowsUiHostOptions("Dock", content).PresentationPaddingDips);
+    }
+
+    [Fact]
+    public void RejectsInvalidPresentationPaddingAndDpi()
+    {
+        var bounds = new ScreenPixelRect(0, 0, 100, 100);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => WindowsUiGeometry.InflateForPresentation(bounds, -1, 96));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            WindowsUiGeometry.InflateForPresentation(bounds, float.NaN, 96));
+        Assert.Throws<ArgumentOutOfRangeException>(() => WindowsUiGeometry.InflateForPresentation(bounds, 1, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new WindowsUiHostOptions("Dock", bounds, presentationPaddingDips: float.PositiveInfinity));
+        Assert.Throws<OverflowException>(() => WindowsUiGeometry.InflateForPresentation(
+            new ScreenPixelRect(int.MinValue, 0, 10, 10), 1, 96));
+    }
+
+    [Theory]
     [InlineData(0, 100)]
     [InlineData(100, 0)]
     [InlineData(-1, 100)]
@@ -51,6 +91,7 @@ public sealed class WindowsUiGeometryTests
     public void HostOptionsRejectInvalidBoundsAndTitle()
     {
         Assert.Throws<ArgumentException>(() => new WindowsUiHostOptions(" ", new ScreenPixelRect(0, 0, 10, 10)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new WindowsUiHostOptions("Dock", new ScreenPixelRect(0, 0, -1, 10)));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new WindowsUiHostOptions("Dock", new ScreenPixelRect(0, 0, -1, 10)));
     }
 }

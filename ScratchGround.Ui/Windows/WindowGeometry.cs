@@ -49,6 +49,22 @@ public static class WindowsUiGeometry
             checked((int)MathF.Ceiling(heightDips * dpi / 96f)));
     }
 
+    public static ScreenPixelRect InflateForPresentation(
+        ScreenPixelRect contentBounds,
+        float paddingDips,
+        uint dpi)
+    {
+        ValidateRect(contentBounds, nameof(contentBounds));
+        int paddingPixels = PaddingToPixels(paddingDips, dpi);
+        var result = new ScreenPixelRect(
+            checked(contentBounds.X - paddingPixels),
+            checked(contentBounds.Y - paddingPixels),
+            checked(contentBounds.Width + 2 * paddingPixels),
+            checked(contentBounds.Height + 2 * paddingPixels));
+        ValidateRect(result, nameof(contentBounds));
+        return result;
+    }
+
     public static LogicalPoint ClientPixelsToDips(int x, int y, uint dpi)
     {
         if (dpi == 0)
@@ -71,11 +87,30 @@ public static class WindowsUiGeometry
         }
     }
 
+    internal static int PaddingToPixels(float paddingDips, uint dpi)
+    {
+        ValidatePadding(paddingDips, nameof(paddingDips));
+        if (dpi == 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(dpi), "DPI must be greater than zero.");
+        }
+
+        return checked((int)MathF.Ceiling(paddingDips * dpi / 96f));
+    }
+
     private static void Positive(float value, string name)
     {
         if (!float.IsFinite(value) || value <= 0 || value > int.MaxValue)
         {
             throw new ArgumentOutOfRangeException(name, "Expected a finite positive logical size.");
+        }
+    }
+
+    private static void ValidatePadding(float value, string name)
+    {
+        if (!float.IsFinite(value) || value < 0 || value > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(name, "Expected a finite non-negative logical padding.");
         }
     }
 }
@@ -87,7 +122,8 @@ public sealed record WindowsUiHostOptions
         string title,
         ScreenPixelRect bounds,
         bool topmost = true,
-        WindowsUiHotKey? hotKey = null)
+        WindowsUiHotKey? hotKey = null,
+        float presentationPaddingDips = 0)
     {
         if (string.IsNullOrWhiteSpace(title))
         {
@@ -95,14 +131,23 @@ public sealed record WindowsUiHostOptions
         }
 
         WindowsUiGeometry.ValidateRect(bounds, nameof(bounds));
+        if (!float.IsFinite(presentationPaddingDips) || presentationPaddingDips < 0 ||
+            presentationPaddingDips > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(presentationPaddingDips),
+                "Presentation padding must be finite and non-negative.");
+        }
+
         Title = title;
         Bounds = bounds;
         Topmost = topmost;
         HotKey = hotKey;
+        PresentationPaddingDips = presentationPaddingDips;
     }
 
     public string Title { get; }
     public ScreenPixelRect Bounds { get; }
     public bool Topmost { get; }
     public WindowsUiHotKey? HotKey { get; }
+    public float PresentationPaddingDips { get; }
 }

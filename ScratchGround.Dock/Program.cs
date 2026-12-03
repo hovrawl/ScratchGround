@@ -14,7 +14,8 @@ internal static class Program
         var scene = new DockScene();
         var visibility = new DockVisibility();
         var hotKey = new WindowsUiHotKey(WindowsUiKey.Space, control: true, alt: true);
-        using var uiHost = new WindowsUiHost(new WindowsUiHostOptions("ScratchGround Dock", bounds, hotKey: hotKey));
+        using var uiHost = new WindowsUiHost(new WindowsUiHostOptions(
+            "ScratchGround Dock", bounds, hotKey: hotKey, presentationPaddingDips: 180));
         var callbacks = new WindowsUiHostCallbacks
         {
             Input = input =>
@@ -35,10 +36,7 @@ internal static class Program
                 return changed;
             },
             HasActiveAnimations = () => scene.HasActiveAnimations,
-            AdvanceAnimations = nowSeconds =>
-            {
-                scene.AdvanceAnimations(nowSeconds);
-            },
+            AdvanceAnimations = nowSeconds => { scene.AdvanceAnimations(nowSeconds); },
             PresentFrame = scene.PresentFrame,
             PresentSurface = () => visibility.CurrentPresentation,
             SurfaceAnimationRequested = _ => visibility.TakePendingAnimation(),

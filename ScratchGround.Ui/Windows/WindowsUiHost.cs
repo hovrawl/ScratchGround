@@ -25,10 +25,13 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private readonly WindowsUiHostOptions options;
     private readonly int ownerThreadId;
     private readonly WNDPROC windowProcedure;
+    private readonly WNDPROC presentationWindowProcedure;
     private readonly string className = $"ScratchGround.Ui.Host.{Guid.NewGuid():N}";
+    private readonly string presentationClassName = $"ScratchGround.Ui.Presentation.{Guid.NewGuid():N}";
     private ScreenPixelRect bounds;
     private HMODULE module;
     private HWND window;
+    private HWND presentationWindow;
     private IDCompositionTarget? target;
     private IDCompositionVisual? visual;
     private IDCompositionSurface? surface;
@@ -42,6 +45,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private ElementFrame? frame;
     private uint dpi;
     private bool classRegistered;
+    private bool presentationClassRegistered;
     private bool running;
     private bool suppressQuit;
     private bool invalidationPosted;
@@ -51,6 +55,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private bool trackingMouseLeave;
     private bool hotKeyRegistered;
     private bool windowShown;
+    private bool presentationWindowShown;
+    private bool presentationWindowClickThrough;
     private bool surfaceAcceptsInput = true;
     private WindowsUiSurfacePresentation? surfacePresentation;
     private WindowsUiSurfaceAnimation? activeSurfaceAnimation;
@@ -66,6 +72,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         ownerThreadId = Environment.CurrentManagedThreadId;
         bounds = options.Bounds;
         windowProcedure = WindowProcedure;
+        presentationWindowProcedure = PresentationWindowProcedure;
     }
 
     /// <summary>The primary monitor geometry in physical virtual-desktop pixels.</summary>
@@ -101,6 +108,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         IDCompositionSurface? replacementSurface = null;
         IDCompositionSurface? previousSurface = null;
+        ScreenPixelRect newPresentationBounds = PresentationBounds(newBounds, newDpi);
         if (bounds.Width != newBounds.Width || bounds.Height != newBounds.Height)
         {
             replacementSurface = devices.CreateSurface(newBounds.Width, newBounds.Height);
@@ -120,6 +128,19 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "Moving or resizing the UI window failed.");
             }
 
+            if (!presentationWindow.IsNull && (bounds != newBounds || dpi != newDpi) && !PInvoke.SetWindowPos(
+                    presentationWindow,
+                    default,
+                    newPresentationBounds.X,
+                    newPresentationBounds.Y,
+                    newPresentationBounds.Width,
+                    newPresentationBounds.Height,
+                    SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE))
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                    "Moving or resizing the presentation window failed.");
+            }
+
             if (replacementSurface is not null)
             {
                 visual.SetContent(replacementSurface);
@@ -133,6 +154,9 @@ public sealed unsafe class WindowsUiHost : IDisposable
             surfacePresentation = null;
             surfaceScale.SetCenterX(newBounds.Width / 2f);
             surfaceScale.SetCenterY(newBounds.Height / 2f);
+            int inset = PresentationPaddingPixels(newDpi);
+            visual.SetOffsetX(inset);
+            visual.SetOffsetY(inset);
             RenderPendingFrame();
         }
         finally
@@ -194,6 +218,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
             {
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "Getting the created window's DPI failed.");
             }
+
+            CreatePresentationWindow();
 
             devices = new WindowsGraphicsDevice();
             text = new WindowsTextService();
@@ -264,7 +290,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         void BuildCompositionTree()
         {
-            devices!.Composition.CreateTargetForHwnd(window, options.Topmost, out IDCompositionTarget newTarget);
+            devices!.Composition.CreateTargetForHwnd(
+                presentationWindow.IsNull ? window : presentationWindow,
+                options.Topmost,
+                out IDCompositionTarget newTarget);
             target = newTarget;
             devices.Composition.CreateVisual(out IDCompositionVisual newVisual);
             visual = newVisual;
@@ -280,6 +309,9 @@ public sealed unsafe class WindowsUiHost : IDisposable
             visual.SetContent(surface);
             visual.SetEffect(effect);
             visual.SetTransform(scale);
+            int inset = PresentationPaddingPixels(dpi);
+            visual.SetOffsetX(inset);
+            visual.SetOffsetY(inset);
             target.SetRoot(visual);
             devices.Composition.Commit();
         }
@@ -387,6 +419,166 @@ public sealed unsafe class WindowsUiHost : IDisposable
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Creating the UI window failed.");
         }
     }
+
+    private void CreatePresentationWindow()
+    {
+        if (options.PresentationPaddingDips == 0)
+        {
+            return;
+        }
+
+        fixed (char* classNamePointer = presentationClassName)
+        {
+            var windowClass = new WNDCLASSW
+            {
+                lpfnWndProc = presentationWindowProcedure,
+                hInstance = module,
+                lpszClassName = classNamePointer,
+                hCursor = PInvoke.LoadCursor(default, PInvoke.IDC_ARROW)
+            };
+            if (PInvoke.RegisterClass(in windowClass) == 0)
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                    "Registering the presentation window class failed.");
+            }
+
+            presentationClassRegistered = true;
+        }
+
+        WINDOW_EX_STYLE extendedStyle = WINDOW_EX_STYLE.WS_EX_NOREDIRECTIONBITMAP
+                                        | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
+                                        | WINDOW_EX_STYLE.WS_EX_NOACTIVATE;
+        if (options.Topmost)
+        {
+            extendedStyle |= WINDOW_EX_STYLE.WS_EX_TOPMOST;
+        }
+
+        ScreenPixelRect presentationBounds = PresentationBounds(bounds, dpi);
+        fixed (char* classNamePointer = presentationClassName)
+        fixed (char* titlePointer = options.Title)
+        {
+            presentationWindow = PInvoke.CreateWindowEx(
+                extendedStyle,
+                classNamePointer,
+                titlePointer,
+                WINDOW_STYLE.WS_POPUP,
+                presentationBounds.X,
+                presentationBounds.Y,
+                presentationBounds.Width,
+                presentationBounds.Height,
+                default,
+                default,
+                module,
+                null);
+        }
+
+        if (presentationWindow.IsNull)
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Creating the presentation window failed.");
+        }
+
+        HWND insertAfter = options.Topmost ? new HWND(new IntPtr(-1)) : default;
+        if (!PInvoke.SetWindowPos(window, insertAfter, 0, 0, 0, 0,
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                                                | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                "Placing the input window above its presentation window failed.");
+        }
+    }
+
+    private void SetHostWindowsVisible(bool visible)
+    {
+        if (window.IsNull)
+        {
+            return;
+        }
+
+        if (!visible)
+        {
+            if (windowShown)
+            {
+                PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_HIDE);
+                windowShown = false;
+            }
+
+            if (!presentationWindow.IsNull && presentationWindowShown)
+            {
+                PInvoke.ShowWindow(presentationWindow, SHOW_WINDOW_CMD.SW_HIDE);
+                presentationWindowShown = false;
+            }
+
+            return;
+        }
+
+        if (!presentationWindow.IsNull && !presentationWindowShown)
+        {
+            PInvoke.ShowWindow(presentationWindow, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+            presentationWindowShown = true;
+            MakePresentationWindowClickThrough();
+        }
+
+        if (!windowShown)
+        {
+            PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_SHOW);
+            windowShown = true;
+        }
+
+        if (!presentationWindow.IsNull)
+        {
+            HWND insertAfter = options.Topmost ? new HWND(new IntPtr(-1)) : default;
+            if (!PInvoke.SetWindowPos(window, insertAfter, 0, 0, 0, 0,
+                    SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                                                    | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE))
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                    "Placing the input window above its presentation window failed.");
+            }
+        }
+    }
+
+    private void MakePresentationWindowClickThrough()
+    {
+        if (presentationWindow.IsNull || presentationWindowClickThrough)
+        {
+            return;
+        }
+
+        int extendedStyle = PInvoke.GetWindowLong(presentationWindow, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+        extendedStyle |= (int)(WINDOW_EX_STYLE.WS_EX_LAYERED | WINDOW_EX_STYLE.WS_EX_TRANSPARENT);
+        PInvoke.SetWindowLong(presentationWindow, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, extendedStyle);
+        if (!PInvoke.SetLayeredWindowAttributes(
+                presentationWindow,
+                default,
+                byte.MaxValue,
+                LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                "Making the presentation window layered and click-through failed.");
+        }
+
+        if (!PInvoke.SetWindowPos(presentationWindow, default, 0, 0, 0, 0,
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                                                | SET_WINDOW_POS_FLAGS.SWP_NOZORDER |
+                                                SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+                                                | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                "Applying click-through presentation window styles failed.");
+        }
+
+        presentationWindowClickThrough = true;
+    }
+
+    private ScreenPixelRect PresentationBounds(ScreenPixelRect contentBounds, uint currentDpi) =>
+        WindowsUiGeometry.InflateForPresentation(contentBounds, options.PresentationPaddingDips, currentDpi);
+
+    private int PresentationPaddingPixels(uint currentDpi) => options.PresentationPaddingDips == 0
+        ? 0
+        : WindowsUiGeometry.PaddingToPixels(options.PresentationPaddingDips, currentDpi);
+
+    private LRESULT PresentationWindowProcedure(HWND hwnd, uint message, WPARAM wParam, LPARAM lParam) =>
+        message == PInvoke.WM_CLOSE ? default : PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
 
     private void RegisterGlobalHotKey()
     {
@@ -691,11 +883,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             bool inputWasEnabledDuringAnimation = surfaceAcceptsInput;
             surfaceAcceptsInput = false;
             bool shouldBeVisible = animation.StartPresentation.IsVisible || animation.EndPresentation.IsVisible;
-            if (windowShown != shouldBeVisible)
-            {
-                PInvoke.ShowWindow(window, shouldBeVisible ? SHOW_WINDOW_CMD.SW_SHOW : SHOW_WINDOW_CMD.SW_HIDE);
-                windowShown = shouldBeVisible;
-            }
+            SetHostWindowsVisible(shouldBeVisible);
 
             if (inputWasEnabledDuringAnimation)
             {
@@ -723,15 +911,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
         surfaceScale!.SetScaleX(presentation.ScaleX);
         surfaceScale.SetScaleY(presentation.ScaleY);
         surfaceEffect!.SetOpacity(presentation.Opacity);
-        visual!.SetOffsetX(presentation.OffsetXDips * pixelsPerDip);
-        visual.SetOffsetY(presentation.OffsetYDips * pixelsPerDip);
+        int inset = PresentationPaddingPixels(dpi);
+        visual!.SetOffsetX(inset + presentation.OffsetXDips * pixelsPerDip);
+        visual.SetOffsetY(inset + presentation.OffsetYDips * pixelsPerDip);
         devices!.Composition.Commit();
 
-        if (windowShown != presentation.IsVisible)
-        {
-            PInvoke.ShowWindow(window, presentation.IsVisible ? SHOW_WINDOW_CMD.SW_SHOW : SHOW_WINDOW_CMD.SW_HIDE);
-            windowShown = presentation.IsVisible;
-        }
+        SetHostWindowsVisible(presentation.IsVisible);
 
         if (wasInputEnabled && !surfaceAcceptsInput)
         {
@@ -774,14 +959,15 @@ public sealed unsafe class WindowsUiHost : IDisposable
             surfaceScale.SetScaleX(start.ScaleX);
             surfaceScale.SetScaleY(start.ScaleY);
             surfaceEffect.SetOpacity(start.Opacity);
-            visual.SetOffsetX(start.OffsetXDips * pixelsPerDip);
-            visual.SetOffsetY(start.OffsetYDips * pixelsPerDip);
+            int inset = PresentationPaddingPixels(dpi);
+            visual.SetOffsetX(inset + start.OffsetXDips * pixelsPerDip);
+            visual.SetOffsetY(inset + start.OffsetYDips * pixelsPerDip);
 
             long absoluteStartTime = GetAbsoluteStartTime(animation.StartTimeSeconds);
             IDCompositionAnimation offsetX = CreateNativeAnimation(
-                animation.OffsetX, absoluteStartTime, pixelsPerDip, replacements);
+                animation.OffsetX, absoluteStartTime, pixelsPerDip, replacements, inset);
             IDCompositionAnimation offsetY = CreateNativeAnimation(
-                animation.OffsetY, absoluteStartTime, pixelsPerDip, replacements);
+                animation.OffsetY, absoluteStartTime, pixelsPerDip, replacements, inset);
             IDCompositionAnimation scaleX = CreateNativeAnimation(
                 animation.ScaleX, absoluteStartTime, 1, replacements);
             IDCompositionAnimation scaleY = CreateNativeAnimation(
@@ -809,18 +995,15 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         ScheduleSurfaceAnimationCompletion(animation.EndTimeSeconds);
         bool shouldBeVisible = animation.StartPresentation.IsVisible || animation.EndPresentation.IsVisible;
-        if (windowShown != shouldBeVisible)
-        {
-            PInvoke.ShowWindow(window, shouldBeVisible ? SHOW_WINDOW_CMD.SW_SHOW : SHOW_WINDOW_CMD.SW_HIDE);
-            windowShown = shouldBeVisible;
-        }
+        SetHostWindowsVisible(shouldBeVisible);
     }
 
     private IDCompositionAnimation CreateNativeAnimation(
         WindowsUiAnimationTrack track,
         long absoluteStartTime,
         float valueScale,
-        List<IDCompositionAnimation> owner)
+        List<IDCompositionAnimation> owner,
+        float valueOffset = 0)
     {
         devices!.Composition.CreateAnimation(out IDCompositionAnimation animation);
         owner.Add(animation);
@@ -831,11 +1014,11 @@ public sealed unsafe class WindowsUiHost : IDisposable
             WindowsUiAnimationKeyframe from = keyframes[index];
             WindowsUiAnimationKeyframe to = keyframes[index + 1];
             float slope = (to.Value - from.Value) / (float)(to.TimeSeconds - from.TimeSeconds);
-            animation.AddCubic(from.TimeSeconds, from.Value * valueScale, slope * valueScale, 0, 0);
+            animation.AddCubic(from.TimeSeconds, from.Value * valueScale + valueOffset, slope * valueScale, 0, 0);
         }
 
         WindowsUiAnimationKeyframe last = keyframes[^1];
-        animation.End(track.DurationSeconds, last.Value * valueScale);
+        animation.End(track.DurationSeconds, last.Value * valueScale + valueOffset);
         animation.SetAbsoluteBeginTime(absoluteStartTime);
         return animation;
     }
@@ -846,7 +1029,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
         double start = Stopwatch.GetTimestamp() + deltaSeconds * Stopwatch.Frequency;
         if (!double.IsFinite(start) || start < long.MinValue || start > long.MaxValue)
         {
-            throw new ArgumentOutOfRangeException(nameof(startTimeSeconds), "The animation start time is outside the QPC range.");
+            throw new ArgumentOutOfRangeException(nameof(startTimeSeconds),
+                "The animation start time is outside the QPC range.");
         }
 
         return (long)Math.Round(start);
@@ -857,7 +1041,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
         double delayMilliseconds = Math.Ceiling(Math.Max(0, endTimeSeconds - clock.Elapsed.TotalSeconds) * 1000);
         if (!double.IsFinite(delayMilliseconds) || delayMilliseconds > uint.MaxValue)
         {
-            throw new ArgumentOutOfRangeException(nameof(endTimeSeconds), "The animation duration exceeds the Win32 timer range.");
+            throw new ArgumentOutOfRangeException(nameof(endTimeSeconds),
+                "The animation duration exceeds the Win32 timer range.");
         }
 
         uint timerId = AllocateSurfaceAnimationTimerId();
@@ -865,7 +1050,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
         nuint createdTimerId = PInvoke.SetTimer(window, timerId, interval, null);
         if (createdTimerId == 0)
         {
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Starting the surface animation completion timer failed.");
+            throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                "Starting the surface animation completion timer failed.");
         }
 
         surfaceAnimationTimerId = checked((uint)createdTimerId);
@@ -889,7 +1075,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
         surfaceAnimationTimerId = 0;
         if (!PInvoke.KillTimer(window, timerId))
         {
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Stopping the surface animation completion timer failed.");
+            throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                "Stopping the surface animation completion timer failed.");
         }
 
         if (activeSurfaceAnimation is not { } animation)
@@ -924,7 +1111,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
         surfaceAnimationTimerId = 0;
         if (!PInvoke.KillTimer(hwnd, timerId))
         {
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Stopping the surface animation completion timer failed.");
+            throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                "Stopping the surface animation completion timer failed.");
         }
     }
 
@@ -1079,6 +1267,21 @@ public sealed unsafe class WindowsUiHost : IDisposable
             }
         }
 
+        if (!presentationWindow.IsNull)
+        {
+            HWND ownedPresentationWindow = presentationWindow;
+            presentationWindow = default;
+            presentationWindowShown = false;
+            Attempt(() =>
+            {
+                if (!PInvoke.DestroyWindow(ownedPresentationWindow))
+                {
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                        "Destroying the presentation window failed.");
+                }
+            });
+        }
+
         if (!window.IsNull)
         {
             HWND ownedWindow = window;
@@ -1127,6 +1330,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
             Attempt(UnregisterWindowClass);
         }
 
+        if (presentationClassRegistered)
+        {
+            presentationClassRegistered = false;
+            Attempt(UnregisterPresentationWindowClass);
+        }
+
         if (failure is not null)
         {
             ExceptionDispatchInfo.Capture(failure).Throw();
@@ -1140,6 +1349,18 @@ public sealed unsafe class WindowsUiHost : IDisposable
             if (!PInvoke.UnregisterClass(classNamePointer, module))
             {
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "Unregistering the UI window class failed.");
+            }
+        }
+    }
+
+    private void UnregisterPresentationWindowClass()
+    {
+        fixed (char* classNamePointer = presentationClassName)
+        {
+            if (!PInvoke.UnregisterClass(classNamePointer, module))
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                    "Unregistering the presentation window class failed.");
             }
         }
     }

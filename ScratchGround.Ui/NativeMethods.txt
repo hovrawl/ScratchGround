@@ -9,6 +9,7 @@ DispatchMessage
 GetCapture
 GetDpiForMonitor
 GetDpiForWindow
+GetWindowLong
 GetMessage
 GetCursorPos
 GetKeyState
@@ -24,6 +25,8 @@ RegisterHotKey
 ReleaseCapture
 SetCapture
 SetWindowPos
+SetWindowLong
+SetLayeredWindowAttributes
 ShowWindow
 SetTimer
 KillTimer
@@ -84,6 +87,8 @@ MONITOR_FROM_FLAGS
 MONITORINFO
 SHOW_WINDOW_CMD
 SET_WINDOW_POS_FLAGS
+WINDOW_LONG_PTR_INDEX
+LAYERED_WINDOW_ATTRIBUTES_FLAGS
 WNDCLASSW
 WM_APP
 WM_CAPTURECHANGED
