@@ -12,7 +12,7 @@ public class TileSelectionTests
     }
 
     [Fact]
-    public void PointerDownSelectsTileAndPresentsCenteredSqueezeReboundAndExactRest()
+    public void PointerDownSqueezesAndHoldsUntilReleaseReboundsAndSettles()
     {
         using var adapter = new ClayLayoutAdapter(new Measuring());
         ElementFrame arranged = Arrange(adapter, itemCount: 1);
@@ -27,38 +27,115 @@ public class TileSelectionTests
             Pixel(restingTile.Bounds.Y + 1, 96), 96));
         Assert.True(selection.PointerDown(hittable, centerX, centerY, 96, 0, preserveSelection: false));
         Assert.Equal("inbox", selection.SelectedId);
+        Assert.Equal("inbox", selection.PointerPressedId);
         Assert.True(selection.IsAnimating);
 
-        ElementFrame initial = selection.Present(arranged, ["inbox"]);
-        Assert.Equal(restingTile.Bounds, Tile(initial, "inbox").Bounds);
-        AssertSelectionOutline(initial, Tile(initial, "inbox"));
-
-        Assert.True(selection.Advance(0.045));
-        ElementFrame squeezed = selection.Present(arranged, ["inbox"]);
-        ArrangedElement squeezedTile = Tile(squeezed, "inbox");
-        Assert.True(squeezedTile.Bounds.Width < restingTile.Bounds.Width);
-        Assert.True(squeezedTile.Bounds.Height < restingTile.Bounds.Height);
+        Assert.True(selection.Advance(TileSelection.PressDurationSeconds / 2));
+        ElementFrame squeezing = selection.Present(arranged, ["inbox"]);
+        ArrangedElement squeezingTile = Tile(squeezing, "inbox");
+        Assert.True(squeezingTile.Bounds.Width < restingTile.Bounds.Width);
+        Assert.True(squeezingTile.Bounds.Height < restingTile.Bounds.Height);
         Assert.Equal(restingTile.Bounds.X + restingTile.Bounds.Width / 2,
-            squeezedTile.Bounds.X + squeezedTile.Bounds.Width / 2, 3);
+            squeezingTile.Bounds.X + squeezingTile.Bounds.Width / 2, 3);
         Assert.Equal(restingTile.Bounds.Y + restingTile.Bounds.Height / 2,
-            squeezedTile.Bounds.Y + squeezedTile.Bounds.Height / 2, 3);
-        Assert.Null(selection.HitTestId(squeezed, Pixel(restingTile.Bounds.X + 1, 96), centerY, 96));
-        Assert.Equal("inbox", selection.HitTestId(squeezed,
-            Pixel(squeezedTile.Bounds.X + squeezedTile.Bounds.Width / 2, 144),
-            Pixel(squeezedTile.Bounds.Y + squeezedTile.Bounds.Height / 2, 144), 144));
+            squeezingTile.Bounds.Y + squeezingTile.Bounds.Height / 2, 3);
 
-        Assert.True(selection.Advance(0.15));
-        ElementFrame expanded = selection.Present(arranged, ["inbox"]);
-        ArrangedElement expandedTile = Tile(expanded, "inbox");
-        Assert.True(expandedTile.Bounds.Width > restingTile.Bounds.Width);
-        Assert.Equal("inbox", selection.HitTestId(expanded, Pixel(restingTile.Bounds.X - 1, 96), centerY, 96));
+        Assert.True(selection.Advance(TileSelection.PressDurationSeconds));
+        Assert.False(selection.IsAnimating);
+        Assert.Equal("inbox", selection.PointerPressedId);
+        ElementFrame held = selection.Present(arranged, ["inbox"]);
+        ArrangedElement heldTile = Tile(held, "inbox");
+        Assert.Equal(restingTile.Bounds.Width * .95f, heldTile.Bounds.Width, 3);
+        Assert.Equal(restingTile.Bounds.Height * .95f, heldTile.Bounds.Height, 3);
+        AssertSelectionOutline(held, heldTile);
+        Assert.False(selection.PointerMoved(held, centerX, centerY, 96, TileSelection.PressDurationSeconds));
+        Assert.False(selection.Advance(1));
+        Assert.False(selection.IsAnimating);
+        Assert.Equal(heldTile.Bounds, Tile(selection.Present(arranged, ["inbox"]), "inbox").Bounds);
 
-        Assert.True(selection.Advance(TileSelection.PulseDurationSeconds));
+        Assert.True(selection.PointerUp(1));
+        Assert.Null(selection.PointerPressedId);
+        Assert.True(selection.IsAnimating);
+        Assert.Equal(heldTile.Bounds, Tile(selection.Present(arranged, ["inbox"]), "inbox").Bounds);
+        Assert.True(selection.Advance(1 + TileSelection.ReleaseDurationSeconds / 2));
+        ElementFrame rebounding = selection.Present(arranged, ["inbox"]);
+        Assert.True(Tile(rebounding, "inbox").Bounds.Width > heldTile.Bounds.Width);
+
+        Assert.True(selection.Advance(1 + TileSelection.ReleaseDurationSeconds + 0.001));
         Assert.False(selection.IsAnimating);
         ElementFrame settled = selection.Present(arranged, ["inbox"]);
         Assert.Equal(restingTile.Bounds, Tile(settled, "inbox").Bounds);
         AssertSelectionOutline(settled, Tile(settled, "inbox"));
         Assert.Equal(arranged.Commands.Count + 1, settled.Commands.Count);
+    }
+
+    [Fact]
+    public void EarlyReleaseContinuesFromTheScaleReachedDuringPress()
+    {
+        using var adapter = new ClayLayoutAdapter(new Measuring());
+        ElementFrame arranged = Arrange(adapter, itemCount: 1);
+        var selection = new TileSelection();
+        ArrangedElement tile = Tile(arranged, "inbox");
+        int centerX = Pixel(tile.Bounds.X + tile.Bounds.Width / 2, 96);
+        int centerY = Pixel(tile.Bounds.Y + tile.Bounds.Height / 2, 96);
+
+        Assert.True(selection.PointerDown(selection.Present(arranged, ["inbox"]), centerX, centerY, 96, 0,
+            preserveSelection: false));
+        Assert.True(selection.Advance(0.06));
+        DrawRect beforeRelease = Tile(selection.Present(arranged, ["inbox"]), "inbox").Bounds;
+
+        Assert.True(selection.PointerUp(0.06));
+        DrawRect afterRelease = Tile(selection.Present(arranged, ["inbox"]), "inbox").Bounds;
+        Assert.Equal(beforeRelease, afterRelease);
+        Assert.True(selection.Advance(0.06 + TileSelection.ReleaseDurationSeconds));
+        Assert.Equal(tile.Bounds, Tile(selection.Present(arranged, ["inbox"]), "inbox").Bounds);
+    }
+
+    [Fact]
+    public void MovingOffPressedTileStartsReleaseAndReturningDoesNotRearmPress()
+    {
+        using var adapter = new ClayLayoutAdapter(new Measuring());
+        ElementFrame arranged = Arrange(adapter, itemCount: 1);
+        var selection = new TileSelection();
+        ArrangedElement tile = Tile(arranged, "inbox");
+        int centerX = Pixel(tile.Bounds.X + tile.Bounds.Width / 2, 96);
+        int centerY = Pixel(tile.Bounds.Y + tile.Bounds.Height / 2, 96);
+        ElementFrame hittable = selection.Present(arranged, ["inbox"]);
+
+        Assert.True(selection.PointerDown(hittable, centerX, centerY, 96, 0, preserveSelection: false));
+        Assert.True(selection.PointerMoved(hittable, -1, -1, 96, 0.02));
+        Assert.Null(selection.PointerPressedId);
+        Assert.True(selection.IsAnimating);
+        Assert.False(selection.PointerMoved(hittable, centerX, centerY, 96, 0.03));
+        Assert.Null(selection.PointerPressedId);
+        Assert.False(selection.PointerUp(0.03));
+        Assert.False(selection.PointerCaptureLost(0.03));
+        Assert.False(selection.PointerLeft(0.03));
+        Assert.True(selection.Advance(0.02 + TileSelection.ReleaseDurationSeconds + 0.001));
+        Assert.False(selection.IsAnimating);
+        Assert.Equal(tile.Bounds, Tile(selection.Present(arranged, ["inbox"]), "inbox").Bounds);
+    }
+
+    [Fact]
+    public void KeyboardSelectionEndsHeldPointerFeedbackWithoutAJump()
+    {
+        using var adapter = new ClayLayoutAdapter(new Measuring());
+        ElementFrame arranged = Arrange(adapter, itemCount: 1);
+        var selection = new TileSelection();
+        ArrangedElement tile = Tile(arranged, "inbox");
+        int centerX = Pixel(tile.Bounds.X + tile.Bounds.Width / 2, 96);
+        int centerY = Pixel(tile.Bounds.Y + tile.Bounds.Height / 2, 96);
+
+        Assert.True(selection.PointerDown(selection.Present(arranged, ["inbox"]), centerX, centerY, 96, 0,
+            preserveSelection: false));
+        Assert.True(selection.Advance(TileSelection.PressDurationSeconds));
+        DrawRect heldBounds = Tile(selection.Present(arranged, ["inbox"]), "inbox").Bounds;
+
+        Assert.True(selection.Select("inbox", TileSelection.PressDurationSeconds + 0.01));
+        Assert.Null(selection.PointerPressedId);
+        Assert.Equal(heldBounds,
+            Tile(selection.Present(arranged, ["inbox"]), "inbox").Bounds);
+        Assert.True(selection.IsAnimating);
     }
 
     [Fact]
@@ -260,8 +337,13 @@ public class TileSelectionTests
         Assert.True(selection.PointerDown(interactive, -1, -1, 96, 0.06, preserveSelection: false));
         Assert.Null(selection.SelectedId);
 
-        selection.Select("inbox", 0.1);
+        ArrangedElement inbox = Tile(interactive, "inbox");
+        Assert.True(selection.PointerDown(interactive,
+            Pixel(inbox.Bounds.X + inbox.Bounds.Width / 2, 96),
+            Pixel(inbox.Bounds.Y + inbox.Bounds.Height / 2, 96), 96, 0.1, preserveSelection: false));
+        Assert.Equal("inbox", selection.PointerPressedId);
         Assert.True(selection.RetainItems(["japanese"]));
+        Assert.Null(selection.PointerPressedId);
         Assert.Null(selection.SelectedId);
         Assert.False(selection.IsAnimating);
         Assert.True(selection.Select("japanese", 0.2));

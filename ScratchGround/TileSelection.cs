@@ -5,6 +5,8 @@ public sealed class TileSelection
 {
     public const string InteractionAction = "select-tile";
     public const double PulseDurationSeconds = 0.3;
+    public const double PressDurationSeconds = PulseDurationSeconds / 2;
+    public const double ReleaseDurationSeconds = PulseDurationSeconds / 2;
 
     private const float SqueezeScale = 0.95f;
     private const float ExpandScale = 1.02f;
@@ -13,31 +15,95 @@ public sealed class TileSelection
     private const float TileCornerRadius = 12;
     private const float SelectionBorderWidth = 2;
 
-    private sealed class Pulse(float startingScale, double nowSeconds)
+    private enum PulsePhase
     {
-        private readonly ScalarTransition progress = CreateProgress(nowSeconds);
+        Full,
+        Pressing,
+        Held,
+        Releasing
+    }
+
+    private sealed class Pulse
+    {
+        private ScalarTransition progress;
+        private ScalarKeyframeCurve scaleCurve;
+        private PulsePhase phase;
+
+        public Pulse(float startingScale, double nowSeconds, bool pointerPress)
+        {
+            phase = pointerPress ? PulsePhase.Pressing : PulsePhase.Full;
+            scaleCurve = pointerPress
+                ? new(startingScale, [new(1, SqueezeScale, Easing.OutCubic)])
+                : CreateFullCurve(startingScale);
+            progress = CreateProgress(pointerPress ? PressDurationSeconds : PulseDurationSeconds, nowSeconds);
+        }
 
         public bool IsRunning => progress.IsRunning;
 
-        public float CurrentScale => ScaleAt(startingScale, progress.Value);
+        public bool ShouldRemove => phase != PulsePhase.Held && !progress.IsRunning;
+
+        public bool IsPointerPressed => phase is PulsePhase.Pressing or PulsePhase.Held;
+
+        public float CurrentScale => scaleCurve.Evaluate(progress.Value);
 
         public float SampleScale(double nowSeconds)
         {
             progress.Advance(nowSeconds);
+            UpdatePhase();
             return CurrentScale;
         }
 
-        public bool Advance(double nowSeconds) => progress.Advance(nowSeconds);
-
-        private static ScalarTransition CreateProgress(double nowSeconds)
+        public bool Advance(double nowSeconds)
         {
-            var transition = new ScalarTransition(0, PulseDurationSeconds, static value => value);
+            bool needsAnotherFrame = progress.Advance(nowSeconds);
+            UpdatePhase();
+            return needsAnotherFrame;
+        }
+
+        public bool BeginRelease(double nowSeconds)
+        {
+            if (!IsPointerPressed)
+            {
+                return false;
+            }
+
+            float startingScale = SampleScale(nowSeconds);
+            phase = PulsePhase.Releasing;
+            scaleCurve = new(startingScale,
+            [
+                new(0.5f, ExpandScale, Easing.OutCubic),
+                new(1, 1, Easing.OutCubic)
+            ]);
+            progress = CreateProgress(ReleaseDurationSeconds, nowSeconds);
+            return true;
+        }
+
+        private void UpdatePhase()
+        {
+            if (phase == PulsePhase.Pressing && !progress.IsRunning)
+            {
+                phase = PulsePhase.Held;
+            }
+        }
+
+        private static ScalarKeyframeCurve CreateFullCurve(float startingScale) => new(startingScale,
+        [
+            new(SqueezeEnd, SqueezeScale, Easing.OutCubic),
+            new(ExpandEnd, ExpandScale, Easing.OutCubic),
+            new(1, 1, Easing.OutCubic)
+        ]);
+
+        private static ScalarTransition CreateProgress(double durationSeconds, double nowSeconds)
+        {
+            var transition = new ScalarTransition(0, durationSeconds, static value => value);
             transition.Retarget(1, nowSeconds);
             return transition;
         }
     }
 
     private readonly Dictionary<string, Pulse> pulses = new(StringComparer.Ordinal);
+
+    public string? PointerPressedId { get; private set; }
 
     public string? SelectedId { get; private set; }
 
@@ -56,7 +122,7 @@ public sealed class TileSelection
         foreach ((string id, Pulse pulse) in pulses.ToArray())
         {
             pulse.Advance(nowSeconds);
-            if (!pulse.IsRunning)
+            if (pulse.ShouldRemove)
             {
                 pulses.Remove(id);
             }
@@ -78,14 +144,48 @@ public sealed class TileSelection
         bool preserveSelection)
     {
         ArgumentNullException.ThrowIfNull(presentedFrame);
+        ValidateTime(nowSeconds);
+        bool changed = PointerUp(nowSeconds);
         string? tileId = HitTestId(presentedFrame, x, y, dpi);
         if (tileId is not null)
         {
-            return Select(tileId, nowSeconds);
+            float startingScale = pulses.TryGetValue(tileId, out Pulse? current)
+                ? current.SampleScale(nowSeconds)
+                : 1;
+            SelectedId = tileId;
+            pulses[tileId] = new Pulse(startingScale, nowSeconds, pointerPress: true);
+            PointerPressedId = tileId;
+            return true;
         }
 
-        return preserveSelection ? false : ClearSelection();
+        return changed || (!preserveSelection && ClearSelection());
     }
+
+    /// <summary>Ends pointer feedback after it leaves the originally pressed presented tile.</summary>
+    public bool PointerMoved(ElementFrame presentedFrame, int x, int y, uint dpi, double nowSeconds)
+    {
+        ArgumentNullException.ThrowIfNull(presentedFrame);
+        ValidateTime(nowSeconds);
+        return PointerPressedId is string pressedId && HitTestId(presentedFrame, x, y, dpi) != pressedId &&
+               PointerUp(nowSeconds);
+    }
+
+    /// <summary>Releases pointer feedback; repeated release notifications are harmless.</summary>
+    public bool PointerUp(double nowSeconds)
+    {
+        ValidateTime(nowSeconds);
+        if (PointerPressedId is not string pressedId)
+        {
+            return false;
+        }
+
+        PointerPressedId = null;
+        return pulses.TryGetValue(pressedId, out Pulse? pulse) && pulse.BeginRelease(nowSeconds);
+    }
+
+    public bool PointerLeft(double nowSeconds) => PointerUp(nowSeconds);
+
+    public bool PointerCaptureLost(double nowSeconds) => PointerUp(nowSeconds);
 
     /// <summary>Selects an item and restarts its pulse from the scale visible at this time.</summary>
     public bool Select(string id, double nowSeconds)
@@ -96,11 +196,16 @@ public sealed class TileSelection
         }
 
         ValidateTime(nowSeconds);
+        if (PointerPressedId is not null)
+        {
+            PointerUp(nowSeconds);
+        }
+
         float startingScale = pulses.TryGetValue(id, out Pulse? current)
             ? current.SampleScale(nowSeconds)
             : 1;
         SelectedId = id;
-        pulses[id] = new Pulse(startingScale, nowSeconds);
+        pulses[id] = new Pulse(startingScale, nowSeconds, pointerPress: false);
         return true;
     }
 
@@ -131,6 +236,12 @@ public sealed class TileSelection
             changed = true;
         }
 
+        if (PointerPressedId is string pressedId && !retained.Contains(pressedId))
+        {
+            PointerPressedId = null;
+            changed = true;
+        }
+
         if (SelectedId is string selectedId && !retained.Contains(selectedId))
         {
             SelectedId = null;
@@ -143,7 +254,8 @@ public sealed class TileSelection
     /// <summary>Stops all pulses while keeping the current selection.</summary>
     public bool Settle()
     {
-        bool changed = pulses.Count != 0;
+        bool changed = pulses.Count != 0 || PointerPressedId is not null;
+        PointerPressedId = null;
         pulses.Clear();
         return changed;
     }
@@ -240,23 +352,6 @@ public sealed class TileSelection
             .Select(pair => pair.First)
             .OfType<RoundedRectangleCommand>()
             .LastOrDefault();
-
-    private static float ScaleAt(float startingScale, float progress)
-    {
-        float t = Easing.Clamp01(progress);
-        if (t <= SqueezeEnd)
-        {
-            return Easing.Lerp(startingScale, SqueezeScale, Easing.OutCubic(t / SqueezeEnd));
-        }
-
-        if (t <= ExpandEnd)
-        {
-            return Easing.Lerp(SqueezeScale, ExpandScale,
-                Easing.OutCubic((t - SqueezeEnd) / (ExpandEnd - SqueezeEnd)));
-        }
-
-        return Easing.Lerp(ExpandScale, 1, Easing.OutCubic((t - ExpandEnd) / (1 - ExpandEnd)));
-    }
 
     private static DrawRect ScaleAboutCenter(DrawRect bounds, float scale)
     {

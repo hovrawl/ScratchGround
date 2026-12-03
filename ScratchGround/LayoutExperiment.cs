@@ -321,6 +321,7 @@ public static class LayoutExperiment
             bool focusChanged = keyboardState!.ClearFocus();
             focusChanged |= tileKeyboardState.ClearFocus();
             bool pointerChanged = pointerState!.Reset().Changed;
+            pointerChanged |= tileSelection.PointerCaptureLost(AnimationTime());
             bool presentationChanged = addTranslation.Snap(addTranslation.Target);
             if (focusChanged || pointerChanged || presentationChanged)
             {
@@ -334,8 +335,18 @@ public static class LayoutExperiment
             {
                 KeyDownWithRepeat = OnKeyDown,
                 KeyUp = OnKeyUp,
-                PointerMoved = (x, y) => Apply(pointerState!.PointerMoved(frame!, x, y, dpi)),
-                Left = () => Apply(pointerState!.PointerLeft()),
+                PointerMoved = (x, y) =>
+                {
+                    bool selectionChanged = tileSelection.PointerMoved(frame!, x, y, dpi, AnimationTime());
+                    LayoutPointerResult result = pointerState!.PointerMoved(frame!, x, y, dpi);
+                    Apply(result with { Changed = result.Changed || selectionChanged });
+                },
+                Left = () =>
+                {
+                    bool selectionChanged = tileSelection.PointerLeft(AnimationTime());
+                    LayoutPointerResult result = pointerState!.PointerLeft();
+                    Apply(result with { Changed = result.Changed || selectionChanged });
+                },
                 ButtonDown = (x, y) =>
                 {
                     string? buttonPath = ButtonPathAt(x, y);
@@ -345,10 +356,20 @@ public static class LayoutExperiment
                     focusChanged |= tileKeyboardState.ClearFocus();
                     LayoutPointerResult result = pointerState!.ButtonDown(frame!, x, y, dpi);
                     Apply(result with { Changed = result.Changed || focusChanged || selectionChanged });
-                    return result.CaptureWanted;
+                    return result.CaptureWanted || tileSelection.PointerPressedId is not null;
                 },
-                ButtonUp = (x, y) => Apply(pointerState!.ButtonUp(frame!, x, y, dpi)),
-                CaptureLost = () => Apply(pointerState!.CaptureLost()),
+                ButtonUp = (x, y) =>
+                {
+                    bool selectionChanged = tileSelection.PointerUp(AnimationTime());
+                    LayoutPointerResult result = pointerState!.ButtonUp(frame!, x, y, dpi);
+                    Apply(result with { Changed = result.Changed || selectionChanged });
+                },
+                CaptureLost = () =>
+                {
+                    bool selectionChanged = tileSelection.PointerCaptureLost(AnimationTime());
+                    LayoutPointerResult result = pointerState!.CaptureLost();
+                    Apply(result with { Changed = result.Changed || selectionChanged });
+                },
                 ActivationChanged = active =>
                 {
                     if (!active)
@@ -368,6 +389,7 @@ public static class LayoutExperiment
 
         void RemoveInput()
         {
+            bool pointerFeedbackChanged = tileSelection.PointerCaptureLost(AnimationTime());
             bool wasRecreating = recreating;
             recreating = true;
             try
@@ -382,7 +404,7 @@ public static class LayoutExperiment
             bool focusChanged = keyboardState?.ClearFocus() == true;
             focusChanged |= tileKeyboardState.ClearFocus();
             bool pointerChanged = pointerState?.Reset().Changed == true;
-            if (focusChanged || pointerChanged)
+            if (focusChanged || pointerChanged || pointerFeedbackChanged)
             {
                 Redraw();
             }
@@ -477,6 +499,7 @@ public static class LayoutExperiment
         void RecreatePanel()
         {
             addTranslation.Snap(addTranslation.Target);
+            tileSelection.PointerCaptureLost(AnimationTime());
             itemReflow.Clear();
             recreating = true;
             keyboardState?.ClearFocus();
@@ -558,6 +581,7 @@ public static class LayoutExperiment
                 if (modifiersAllowed)
                 {
                     bool pointerChanged = pointerState!.CaptureLost().Changed;
+                    pointerChanged |= tileSelection.PointerCaptureLost(AnimationTime());
                     if (focusKey == LayoutKey.Tab)
                     {
                         bool hadTileGroupFocus = keyboardState!.TileGroupFocused;

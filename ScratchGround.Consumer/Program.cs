@@ -38,9 +38,10 @@ if (arranged.Commands.Count != arranged.CommandSources.Count || borders.Count !=
 }
 
 ArrangedElement target = arranged.FindElement(selectedAddress)
-    ?? throw new InvalidOperationException("The named target was not resolved.");
+                         ?? throw new InvalidOperationException("The named target was not resolved.");
 ArrangedElement sibling = arranged.FindElement(siblingAddress)
-    ?? throw new InvalidOperationException("The repeated local ID was not resolved under its other parent.");
+                          ?? throw new InvalidOperationException(
+                              "The repeated local ID was not resolved under its other parent.");
 ElementFrame presented = ElementPresentation.TranslateSubtree(arranged, target.Path, 0, 30);
 if (arranged.HitTest(10, 10)?.Path != target.Path || presented.HitTest(10, 55)?.Path != target.Path ||
     presented.HitTest(10, 10) is not null ||
@@ -51,7 +52,8 @@ if (arranged.HitTest(10, 10)?.Path != target.Path || presented.HitTest(10, 55)?.
 }
 
 var boundsTransition = new BoundsTransition(target.Bounds, .5, progress => progress);
-boundsTransition.Retarget(new(target.Bounds.X + 20, target.Bounds.Y + 30, target.Bounds.Width, target.Bounds.Height), 0);
+boundsTransition.Retarget(new(target.Bounds.X + 20, target.Bounds.Y + 30, target.Bounds.Width, target.Bounds.Height),
+    0);
 if (!boundsTransition.Advance(.25))
 {
     throw new InvalidOperationException("The bounds transition did not remain active halfway through its duration.");
@@ -63,6 +65,25 @@ if (animated.FindElement(selectedAddress)?.Bounds != boundsTransition.Value ||
     animated.HitTest(boundsTransition.Value.X + 10, boundsTransition.Value.Y + 20)?.Path != target.Path)
 {
     throw new InvalidOperationException("Bounds motion did not map only the selected subtree and its hit target.");
+}
+
+var scaleCurve = new ScalarKeyframeCurve(1,
+[
+    new(.25f, .8f, progress => progress),
+    new(.75f, 1.2f, progress => progress * progress),
+    new(1, 1, Easing.OutCubic)
+]);
+float scale = scaleCurve.Evaluate(.5f);
+float pulseWidth = target.Bounds.Width * scale;
+float pulseHeight = target.Bounds.Height * scale;
+DrawRect pulseBounds = new(target.Bounds.X + (target.Bounds.Width - pulseWidth) / 2,
+    target.Bounds.Y + (target.Bounds.Height - pulseHeight) / 2, pulseWidth, pulseHeight);
+ElementFrame pulsed = ElementPresentation.MapSubtreeToBounds(arranged, target.Path, pulseBounds);
+if (pulsed.FindElement(selectedAddress)?.Bounds != pulseBounds ||
+    pulsed.FindElement(siblingAddress)?.Bounds != sibling.Bounds ||
+    pulsed.HitTest(pulseBounds.X + pulseBounds.Width / 2, pulseBounds.Y + pulseBounds.Height / 2)?.Path != target.Path)
+{
+    throw new InvalidOperationException("The custom keyframe curve did not present and hit-test the selected subtree.");
 }
 
 ScalarTransition transition = new(0, 1, progress => progress * progress);
