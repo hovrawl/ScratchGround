@@ -7,6 +7,7 @@ ScratchGround is a Windows-only .NET GUI library experiment: build custom interf
 - [`ScratchGround.Ui/README.md`](ScratchGround.Ui/README.md) — library responsibilities, API usage, text editing, animations, hosting, and current limits.
 - [`ScratchGround.Dock/`](ScratchGround.Dock/) — the runnable graphical consumer and current worked example.
 - [`ScratchGround.Visualiser/`](ScratchGround.Visualiser/) — the fixture- and source-backed program-flow visualiser and its navigable graph canvas.
+- [`Scratch.Library/`](Scratch.Library/) — LCPL-backed library import, download progress/cancel, metadata/cover, and passphrase-based EPUB export.
 - [`ScratchGround.Consumer/`](ScratchGround.Consumer/) — terminating library-only checks that do not open a window.
 - [`ScratchGround.Tests/`](ScratchGround.Tests/) — automated layout, editor, presentation, animation, and application regressions.
 - [`archive/ScratchGround/`](archive/ScratchGround/) — the original experiment, retained as a historical comparison and test dependency.
@@ -24,11 +25,14 @@ dotnet test ScratchGround.slnx
 dotnet run --project ScratchGround.Consumer
 dotnet run --project ScratchGround.Dock
 dotnet run --project ScratchGround.Visualiser
+dotnet run --project Scratch.Library
 ```
 
 The dock and visualiser are interactive GUIs; launch them from a desktop session rather than a terminal runner that cannot host an interactive window.
 
 ## Current checkpoint
+
+`Scratch.Library` now owns a persistent LCPL catalog, paged left navigation, selected-book details, publication downloads with received-byte/known-total progress and Cancel, and a masked passphrase prompt followed by native Save As. Licenses and encrypted publications remain under `%LOCALAPPDATA%\ScratchGround\Library`; temporary decrypted EPUBs are removed after export, cancellation, failure, and orderly shutdown. Background operations never invalidate or render from worker threads; the host polls only while work is pending. Title/publisher/cover come from the downloaded EPUB when available, with filename/provider placeholders before then. The existing managed LCP helper supports a bounded subset, not every license/profile or publication format. Native interaction and successful decryption of the user's passkey-protected sample remain desktop checks; see `PLAN.md`.
 
 Dock and Visualiser now derive from `WindowsUiWindow`: their STA entry points only construct, run, and dispose an application-owned window. Virtual hooks hide the one-time callback wiring while scenes and application policy remain separate. The host supplies elapsed/delta animation seconds with active-only scheduling. Dock registers its global binding from `OnStarted`; explicit runtime registration/removal allows one active binding, with automatic shutdown cleanup. See the library README for lifetime and failure semantics.
 
@@ -43,6 +47,8 @@ Source loading now shows an animated indeterminate bar, the current Roslyn opera
 This repository is an evolving Windows-specific learning project, not a released package or production-complete UI framework. Review `PLAN.md` for the precise current limitations and manual checks that remain pending.
 
 ## Next checkpoint
+
+Validate the library workflow from a desktop session: run `dotnet run --project Scratch.Library`, add an LCPL license, download and cancel/retry, check metadata/cover, restart, and unlock/export with its passphrase. Try a wrong passphrase, cancel Save As, and close during a download; confirm responsiveness and temporary-file cleanup. No passphrase is saved in the catalog. Review these checks before adding reader UI or broader LCP support.
 
 Validate this window-coordinator slice interactively: Dock hotkey summon/dismiss/reversal and hidden idle, editing, Close, and cursor-monitor placement; Visualiser dragging/window controls, native pickers, loading, popups, animation, and shutdown. Also exercise runtime hotkey removal/re-registration and a conflicting chord from a UI-thread handler. Automated tests passed 1,150 with 2 existing opt-in debugger tests skipped; the affected project build passed without warnings/errors. The solution build is blocked by separate in-progress `Scratch.Library` export-service dependencies; that work was not modified. No desktop behavior or Native AOT publish was verified in this pass.
 
