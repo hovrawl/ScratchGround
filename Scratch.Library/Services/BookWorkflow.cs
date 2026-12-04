@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Net.Http.Headers;
 using System.Xml;
 using Scratch.Library.Models;
 
@@ -23,6 +24,17 @@ public sealed class TemporaryPublication(string path) : IDisposable
 
 public sealed class BookWorkflow : IDisposable
 {
+    private const int MaximumMetadataBytes = 256 * 1024;
+    private static readonly TimeSpan MetadataTimeout = TimeSpan.FromSeconds(8);
+
+    private static readonly HashSet<string> MetadataMediaTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "application/opds+json",
+        "application/opds-publication+json",
+        "application/vnd.opds+json",
+        "application/vnd.readium+json"
+    };
+
     private readonly string directory;
     private readonly HttpClient client;
     private readonly bool ownsClient;
@@ -36,25 +48,37 @@ public sealed class BookWorkflow : IDisposable
 
     public string LicensePath(Book book) => CachePath(book, ".lcpl");
     public string PublicationPath(Book book) => CachePath(book, ".epub");
+
     public string? CoverPath(Book book) => book.CoverFileName is { } name && Path.GetFileName(name) == name
-        ? Path.Combine(directory, "covers", name) : null;
+        ? Path.Combine(directory, "covers", name)
+        : null;
 
     private string CachePath(Book book, string extension)
     {
-        if (book.Key.Length != 64 || !book.Key.All(Uri.IsHexDigit)) throw new InvalidDataException("Invalid book cache key.");
+        if (book.Key.Length != 64 || !book.Key.All(Uri.IsHexDigit))
+            throw new InvalidDataException("Invalid book cache key.");
         return Path.Combine(directory, book.Key + extension);
     }
 
-    public async Task<Book> ImportAsync(string path, IReadOnlyList<Book> existing, CancellationToken cancellationToken = default)
+    public async Task<Book> ImportAsync(string path, IReadOnlyList<Book> existing,
+        CancellationToken cancellationToken = default)
     {
         byte[] bytes = await File.ReadAllBytesAsync(path, cancellationToken);
         LcpLicense license = JsonSerializer.Deserialize(bytes, LcpJsonContext.Default.LcpLicense)
-            ?? throw new InvalidDataException("The selected file is not an LCPL license.");
+                             ?? throw new InvalidDataException("The selected file is not an LCPL license.");
         if (string.IsNullOrWhiteSpace(license.Id)) throw new InvalidDataException("The LCPL license has no identity.");
-        string key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(license.Provider + "\n" + license.Id)));
+        string key =
+            Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(license.Provider + "\n" + license.Id)));
         Book? duplicate = existing.FirstOrDefault(book => book.Key == key);
         if (duplicate is not null) return duplicate;
-        var book = new Book(key, license.Id, license.Provider, Path.GetFileNameWithoutExtension(path),
+        string title =
+            license.Links
+                ?.FirstOrDefault(link => string.Equals(link.Rel, "publication", StringComparison.OrdinalIgnoreCase))
+                ?.Title is { } linkTitle &&
+            !string.IsNullOrWhiteSpace(linkTitle)
+                ? linkTitle.Trim()
+                : Path.GetFileNameWithoutExtension(path);
+        var book = new Book(key, license.Id, license.Provider, title,
             PassphraseHint: license.Encryption?.UserKey?.TextHint);
         Directory.CreateDirectory(directory);
         string temporary = LicensePath(book) + ".partial";
@@ -68,6 +92,7 @@ public sealed class BookWorkflow : IDisposable
         {
             if (File.Exists(temporary)) File.Delete(temporary);
         }
+
         return book;
     }
 
@@ -81,7 +106,8 @@ public sealed class BookWorkflow : IDisposable
         string temporary = PublicationPath(book) + ".partial";
         try
         {
-            using HttpResponseMessage response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using HttpResponseMessage response =
+                await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
             long? total = response.Content.Headers.ContentLength;
             long received = 0;
@@ -98,7 +124,9 @@ public sealed class BookWorkflow : IDisposable
                     progress?.Report(new(received, total));
                 }
             }
-            if (total.HasValue && received != total) throw new InvalidDataException("The publication download was incomplete.");
+
+            if (total.HasValue && received != total)
+                throw new InvalidDataException("The publication download was incomplete.");
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporary, PublicationPath(book), overwrite: true);
         }
@@ -109,21 +137,153 @@ public sealed class BookWorkflow : IDisposable
 
         try
         {
-            EpubMetadata metadata = await EpubMetadataReader.ReadAsync(PublicationPath(book), Path.Combine(directory, "covers"), cancellationToken);
+            EpubMetadata metadata = await EpubMetadataReader.ReadAsync(PublicationPath(book),
+                Path.Combine(directory, "covers"), cancellationToken);
             return book with
             {
                 Downloaded = true, Title = metadata.Title ?? book.Title, Publisher = metadata.Publisher,
-                Authors = metadata.Authors, CoverFileName = metadata.CoverPath is null ? null : Path.GetFileName(metadata.CoverPath),
+                Authors = metadata.Authors,
+                CoverFileName = metadata.CoverPath is null ? null : Path.GetFileName(metadata.CoverPath),
                 PassphraseHint = book.PassphraseHint ?? metadata.PassphraseHint, MetadataWarning = null
             };
         }
-        catch (Exception exception) when (exception is InvalidDataException or InvalidOperationException or XmlException or JsonException)
+        catch (Exception exception) when (exception is InvalidDataException or InvalidOperationException or XmlException
+                                              or JsonException)
         {
-            return book with { Downloaded = true, MetadataWarning = "Publication downloaded; metadata is unavailable or encrypted." };
+            return book with
+            {
+                Downloaded = true, MetadataWarning = "Publication downloaded; metadata is unavailable or encrypted."
+            };
         }
     }
 
-    public async Task<TemporaryPublication> DecryptAsync(Book book, string passphrase, CancellationToken cancellationToken = default)
+    public async Task<Book?> LookupMetadataAsync(Book book, CancellationToken cancellationToken = default)
+    {
+        LcpLicense license = await ReadLicenseAsync(book, cancellationToken);
+        LinkItem? link = license.Links?.FirstOrDefault(item =>
+            item.Rel is not null &&
+            (item.Rel.Equals("metadata", StringComparison.OrdinalIgnoreCase) ||
+             item.Rel.Equals("alternate", StringComparison.OrdinalIgnoreCase) ||
+             item.Rel.Equals("publication", StringComparison.OrdinalIgnoreCase)) &&
+            IsSupportedMetadataType(item.Type));
+        if (link is null) return null;
+        if (string.IsNullOrWhiteSpace(link.Href) || link.Href.Contains('{') || link.Href.Contains('}') ||
+            !Uri.TryCreate(link.Href, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https"))
+            throw new InvalidDataException("The license metadata link must be a non-templated HTTP(S) URL.");
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(MetadataTimeout);
+        using HttpResponseMessage response =
+            await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        response.EnsureSuccessStatusCode();
+        string? responseType = response.Content.Headers.ContentType?.MediaType;
+        if (!IsSupportedMetadataType(responseType))
+            throw new InvalidDataException(
+                "The metadata response did not use an advertised OPDS or Readium JSON media type.");
+        if (response.Content.Headers.ContentLength is > MaximumMetadataBytes)
+            throw new InvalidDataException("The metadata response exceeded the size limit.");
+
+        await using Stream source = await response.Content.ReadAsStreamAsync(timeout.Token);
+        using var content = new MemoryStream();
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = await source.ReadAsync(buffer, timeout.Token)) > 0)
+        {
+            if (content.Length + count > MaximumMetadataBytes)
+                throw new InvalidDataException("The metadata response exceeded the size limit.");
+            await content.WriteAsync(buffer.AsMemory(0, count), timeout.Token);
+        }
+
+        using JsonDocument document = JsonDocument.Parse(content.ToArray(), new JsonDocumentOptions { MaxDepth = 32 });
+        JsonElement metadata = GetMetadataObject(document.RootElement);
+        string? title = ReadText(metadata, "title");
+        string? publisher = ReadText(metadata, "publisher");
+        string? authors = ReadNames(metadata, "author") ?? ReadNames(metadata, "authors");
+        if (title is null && publisher is null && authors is null) return null;
+        return book with
+        {
+            Title = title ?? book.Title,
+            Publisher = publisher ?? book.Publisher,
+            Authors = authors ?? book.Authors,
+            MetadataWarning = null
+        };
+    }
+
+    private static bool IsSupportedMetadataType(string? value)
+    {
+        return MediaTypeHeaderValue.TryParse(value, out MediaTypeHeaderValue? parsed) &&
+               parsed.MediaType is { } mediaType && MetadataMediaTypes.Contains(mediaType);
+    }
+
+    private static JsonElement GetMetadataObject(JsonElement root)
+    {
+        if (root.ValueKind == JsonValueKind.Object && TryGetProperty(root, "metadata", out JsonElement metadata) &&
+            metadata.ValueKind == JsonValueKind.Object)
+            return metadata;
+        if (root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty("publications", out JsonElement publications) &&
+            publications.ValueKind == JsonValueKind.Array && publications.GetArrayLength() > 0)
+        {
+            JsonElement first = publications[0];
+            if (first.ValueKind == JsonValueKind.Object)
+            {
+                if (TryGetProperty(first, "metadata", out metadata) && metadata.ValueKind == JsonValueKind.Object)
+                    return metadata;
+                return first;
+            }
+        }
+
+        return root;
+    }
+
+    private static string? ReadText(JsonElement element, string propertyName)
+    {
+        if (element.ValueKind != JsonValueKind.Object ||
+            !TryGetProperty(element, propertyName, out JsonElement value)) return null;
+        if (value.ValueKind == JsonValueKind.String) return NonEmpty(value.GetString());
+        if (value.ValueKind == JsonValueKind.Object)
+            return value.EnumerateObject().Select(property => property.Value.ValueKind == JsonValueKind.String
+                    ? NonEmpty(property.Value.GetString())
+                    : null)
+                .FirstOrDefault(text => text is not null);
+        return null;
+    }
+
+    private static string? ReadNames(JsonElement element, string propertyName)
+    {
+        if (element.ValueKind != JsonValueKind.Object ||
+            !TryGetProperty(element, propertyName, out JsonElement value)) return null;
+        IEnumerable<JsonElement> items = value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : [value];
+        string[] names = items.Select(item => item.ValueKind == JsonValueKind.String
+                ? NonEmpty(item.GetString())
+                : item.ValueKind == JsonValueKind.Object
+                    ? ReadText(item, "name")
+                    : null)
+            .Where(name => name is not null)
+            .Select(name => name!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        return names.Length == 0 ? null : string.Join(", ", names);
+    }
+
+    private static bool TryGetProperty(JsonElement element, string name, out JsonElement value)
+    {
+        if (element.TryGetProperty(name, out value)) return true;
+        foreach (JsonProperty property in element.EnumerateObject())
+            if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+
+        value = default;
+        return false;
+    }
+
+    private static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    public async Task<TemporaryPublication> DecryptAsync(Book book, string passphrase,
+        CancellationToken cancellationToken = default)
     {
         LcpLicense license = await ReadLicenseAsync(book, cancellationToken);
         byte[] key = LcpDecryptor.Unlock(license, passphrase);
@@ -150,7 +310,8 @@ public sealed class BookWorkflow : IDisposable
         }
     }
 
-    public async Task ExportAsync(TemporaryPublication publication, string? destination, CancellationToken cancellationToken = default)
+    public async Task ExportAsync(TemporaryPublication publication, string? destination,
+        CancellationToken cancellationToken = default)
     {
         using (publication)
         {
@@ -174,7 +335,8 @@ public sealed class BookWorkflow : IDisposable
     private async Task<LcpLicense> ReadLicenseAsync(Book book, CancellationToken cancellationToken)
     {
         await using FileStream source = File.OpenRead(LicensePath(book));
-        LcpLicense license = await JsonSerializer.DeserializeAsync(source, LcpJsonContext.Default.LcpLicense, cancellationToken)
+        LcpLicense license =
+            await JsonSerializer.DeserializeAsync(source, LcpJsonContext.Default.LcpLicense, cancellationToken)
             ?? throw new InvalidDataException("The cached LCPL license is invalid.");
         if (license.Id != book.LicenseId || license.Provider != book.Provider)
             throw new InvalidDataException("The cached LCPL license identity has changed.");

@@ -10,4 +10,5 @@ public sealed record Book(
     string? CoverFileName = null,
     string? PassphraseHint = null,
     bool Downloaded = false,
-    string? MetadataWarning = null);
+    string? MetadataWarning = null,
+    string? ManualGroup = null);
