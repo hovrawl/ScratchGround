@@ -26,6 +26,16 @@ public sealed record ElementFrame(
     {
         ArgumentNullException.ThrowIfNull(address);
         string path = address.ToElementPath();
+        return FindElement(path);
+    }
+    
+    /// <summary>
+    /// Finds a named element in this resting or presented frame. Returns null when the route is absent;
+    /// duplicate matching paths in a manually created frame are rejected as ambiguous.
+    /// </summary>
+    public ArrangedElement? FindElement(string path)
+    {
+       
         ArrangedElement? match = null;
         foreach (ArrangedElement element in Elements)
         {
