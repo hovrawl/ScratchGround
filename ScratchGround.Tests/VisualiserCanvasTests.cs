@@ -12,7 +12,7 @@ public sealed class VisualiserCanvasTests
     [Fact]
     public void SceneArrangesViewportAndAddsClearlyLabeledFixtureDrawing()
     {
-        var scene = new VisualiserScene();
+        using var scene = new VisualiserScene(textMeasurer: new Measuring());
         using var adapter = new ClayLayoutAdapter(new Measuring());
 
         ElementFrame arranged = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
@@ -149,7 +149,7 @@ public sealed class VisualiserCanvasTests
     [Fact]
     public void WheelPansVerticallyAndHorizontallyWithFractionalDeltasAtEventDpi()
     {
-        var scene = new VisualiserScene();
+        using var scene = new VisualiserScene(textMeasurer: new Measuring());
         ElementFrame arranged = ArrangeScene(scene);
         DrawRect viewport = arranged.Elements.Single(element => element.Id == "graph-viewport").Bounds;
         DrawRect before = NodeBounds(scene.PresentFrame(arranged), "Program.Main");
@@ -184,7 +184,7 @@ public sealed class VisualiserCanvasTests
     [Fact]
     public void ControlWheelZoomsAtThePointerAndOrdinaryWheelDoesNotZoom()
     {
-        var scene = new VisualiserScene();
+        using var scene = new VisualiserScene(textMeasurer: new Measuring());
         ElementFrame arranged = ArrangeScene(scene);
         DrawRect viewport = arranged.Elements.Single(element => element.Id == "graph-viewport").Bounds;
         DrawRect before = NodeBounds(scene.PresentFrame(arranged), "Program.Main");
@@ -208,7 +208,7 @@ public sealed class VisualiserCanvasTests
     [Fact]
     public void WheelInputOutsideViewportIsIgnored()
     {
-        var scene = new VisualiserScene();
+        using var scene = new VisualiserScene(textMeasurer: new Measuring());
         ElementFrame arranged = ArrangeScene(scene);
         DrawRect viewport = arranged.Elements.Single(element => element.Id == "graph-viewport").Bounds;
         DrawRect before = NodeBounds(scene.PresentFrame(arranged), "Program.Main");

@@ -11,7 +11,7 @@ public sealed class VisualiserSourceLoadingTests
     {
         var backend = new PendingBackend();
         using var session = new AnalysisSession(backend);
-        var scene = new VisualiserScene(session);
+        using var scene = new VisualiserScene(session, textMeasurer: new Measuring());
 
         scene.LoadSource(new("fixture.csproj"));
         IProgress<AnalysisProgress> progress = await backend.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -19,7 +19,14 @@ public sealed class VisualiserSourceLoadingTests
         progress.Report(new("Resolving call sites", "Fixture", 1, 2));
         ElementFrame first = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
         ArrangedElement firstMarker = Assert.Single(first.Elements, element => element.Id == "loading-marker");
-        Assert.Contains(first.Elements, element => element.Options.Interaction?.Action == "cancel-load");
+        ArrangedElement loadingColumn = Assert.Single(first.Elements, element => element.Id == "loading-status-column");
+        ArrangedElement loadingTrack = Assert.Single(first.Elements, element => element.Id == "loading-track");
+        ArrangedElement cancel = Assert.Single(first.Elements,
+            element => element.Options.Interaction?.Action == "cancel-load");
+        Assert.True(loadingTrack.Bounds.X >= loadingColumn.Bounds.X &&
+                    loadingTrack.Bounds.Right <= loadingColumn.Bounds.Right);
+        Assert.True(cancel.Bounds.X >= loadingColumn.Bounds.Right);
+        Assert.True(cancel.Bounds.Y >= loadingColumn.Bounds.Y && cancel.Bounds.Bottom <= loadingColumn.Bounds.Bottom);
         Assert.Contains(first.Commands.OfType<TextBoxCommand>(), command =>
             command.Text.Contains("Resolving call sites · Fixture · 1/2 projects completed in this stage"));
         Assert.Contains(first.Commands.OfType<TextBoxCommand>(), command =>
@@ -47,7 +54,7 @@ public sealed class VisualiserSourceLoadingTests
     {
         var backend = new PendingBackend();
         using var session = new AnalysisSession(backend);
-        var scene = new VisualiserScene(session);
+        using var scene = new VisualiserScene(session, textMeasurer: new Measuring());
         scene.LoadSource(new("fixture.csproj"));
         backend.Result.SetResult(new("fixture.csproj", [], [], [], []));
         await WaitUntilAsync(() => session.HasPendingCompletion);
@@ -67,7 +74,7 @@ public sealed class VisualiserSourceLoadingTests
     {
         var backend = new PendingBackend();
         using var session = new AnalysisSession(backend);
-        var scene = new VisualiserScene(session);
+        using var scene = new VisualiserScene(session, textMeasurer: new Measuring());
         scene.LoadSource(new("fixture.csproj"));
         backend.Result.SetException(new InvalidOperationException("fixture failure"));
         await WaitUntilAsync(() => session.HasPendingCompletion);
@@ -79,10 +86,11 @@ public sealed class VisualiserSourceLoadingTests
         Assert.Contains(failed.Commands.OfType<TextBoxCommand>(), command =>
             command.Text == "Source load failed: fixture failure");
     }
+
     [Fact]
     public void TrustedLoaderShowsFileAndFolderSelectionBeforeLoading()
     {
-        var scene = new VisualiserScene();
+        using var scene = new VisualiserScene(textMeasurer: new Measuring());
         using var adapter = new ClayLayoutAdapter(new Measuring());
 
         ElementFrame frame = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
@@ -94,9 +102,12 @@ public sealed class VisualiserSourceLoadingTests
         Assert.Contains(frame.Elements, element => element.Options.Interaction?.Action == "load-source");
 
         Assert.True(scene.Activate("load-source"));
+        scene.AdvanceAnimations(.18);
         ElementFrame picker = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
-        Assert.Contains(picker.Elements, element => element.Options.Interaction?.Action == "pick-source-file");
-        Assert.Contains(picker.Elements, element => element.Options.Interaction?.Action == "pick-source-folder");
+        ElementFrame presentedPicker = scene.PresentFrame(picker);
+        Assert.Contains(presentedPicker.Elements, element => element.Options.Interaction?.Action == "pick-source-file");
+        Assert.Contains(presentedPicker.Elements,
+            element => element.Options.Interaction?.Action == "pick-source-folder");
     }
 
     [Fact]
@@ -108,7 +119,9 @@ public sealed class VisualiserSourceLoadingTests
                     new("Root.cs", 3, 5))
                 {
                     SourceProjectId = "sample",
-                    SourceExcerpt = "public void SourceRoot() => SourceCallee();"
+                    SourceExcerpt = string.Join(Environment.NewLine,
+                        new[] { "public void SourceRoot() => SourceCallee();" }
+                            .Concat(Enumerable.Range(1, 80).Select(line => $"// source line {line}")))
                 },
                 new(new("source-callee"), "SourceCallee", "Sample.Callee.SourceCallee()", "Sample",
                     AnalysisNodeKind.Method, new("Callee.cs", 8, 9)) { SourceProjectId = "sample" },
@@ -132,7 +145,8 @@ public sealed class VisualiserSourceLoadingTests
             [
                 new("sample", "Sample", "sample.csproj", "Sample", true, ["Debug", "Release"],
                     ["net11.0"], false),
-                new("other", "Other", "other.csproj", "Other", false, ["Debug", "Release"],
+                new("other", "Other project with a longer display name", "other.csproj", "Other", false,
+                    ["Debug", "Release"],
                     ["net11.0"], false)
             ],
             Configurations = ["Debug", "Release"],
@@ -144,7 +158,7 @@ public sealed class VisualiserSourceLoadingTests
         };
         var backend = new ImmediateBackend(index);
         using var session = new AnalysisSession(backend);
-        var scene = new VisualiserScene(session);
+        using var scene = new VisualiserScene(session, textMeasurer: new Measuring());
 
         Assert.True(scene.LoadSource(new("fixture.csproj")));
         await WaitUntilAsync(() => session.HasPendingCompletion);
@@ -153,21 +167,191 @@ public sealed class VisualiserSourceLoadingTests
         {
             ElementFrame arranged = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
             ElementFrame presented = scene.PresentFrame(arranged);
+            foreach (string id in new[] { "root", "content", "details-panel", "graph-viewport" })
+            {
+                DrawRect bounds = Assert.Single(arranged.Elements, element => element.Id == id).Bounds;
+                Assert.True(bounds.Bottom <= arranged.Viewport.Bottom,
+                    $"{id} extends beyond client bounds: {bounds}, viewport={arranged.Viewport}");
+            }
+
             string[] labels = presented.Commands.OfType<TextBoxCommand>().Select(command => command.Text).ToArray();
+            ArrangedElement scrollViewport = Assert.Single(presented.Elements,
+                element => element.Id == "details-scroll-content");
+            ArrangedElement scrollBody = Assert.Single(presented.Elements,
+                element => element.Id == "details-scroll-body");
+            ArrangedElement excerptViewport = Assert.Single(presented.Elements,
+                element => element.Id == "source-excerpt-viewport");
+            ArrangedElement excerptBody = Assert.Single(presented.Elements,
+                element => element.Id == "source-excerpt-body");
 
             Assert.Contains("SourceRoot", labels);
             Assert.Contains("SourceCallee", labels);
             Assert.Contains("public void SourceRoot() => SourceCallee();", labels);
             Assert.Contains("Static source relationships are possibilities,", labels);
             Assert.DoesNotContain("Program.Main", labels);
-            ArrangedElement callbackButton = Assert.Single(arranged.Elements, element =>
+            float detailsContentBottom = presented.Elements
+                .Where(element => element.Path.StartsWith(scrollBody.Path + "/", StringComparison.Ordinal))
+                .Max(element => element.Bounds.Bottom);
+            Assert.True(detailsContentBottom > scrollViewport.Bounds.Bottom,
+                $"Expected overflowing details; content bottom={detailsContentBottom}, viewport={scrollViewport.Bounds}.");
+            ArrangedElement finalExcerptLine = Assert.Single(presented.Elements,
+                element => element.Id == "source-excerpt-line-80");
+            Assert.True(finalExcerptLine.Bounds.Bottom > excerptViewport.Bounds.Bottom,
+                $"Expected an independently overflowing excerpt; line={finalExcerptLine.Bounds}, viewport={excerptViewport.Bounds}.");
+            ArrangedElement firstExcerptLine = Assert.Single(presented.Elements,
+                element => element.Id == "source-excerpt-line-0");
+            Assert.True(firstExcerptLine.Bounds.Right > excerptViewport.Bounds.Right,
+                $"Expected horizontal overflow; line={firstExcerptLine.Bounds}, viewport={excerptViewport.Bounds}, " +
+                $"body={excerptBody.Bounds}.");
+            Assert.Contains(presented.Commands.OfType<PushClipCommand>(),
+                command => command.Bounds == scrollViewport.Bounds);
+            Assert.Contains(presented.Commands.OfType<PushClipCommand>(),
+                command => command.Bounds == excerptViewport.Bounds);
+            Assert.All(presented.Elements.Where(element =>
+                    element.Path.StartsWith(scrollBody.Path + "/", StringComparison.Ordinal) &&
+                    element.Options.Interaction is not null),
+                element => Assert.True(element.Bounds.X >= scrollViewport.Bounds.X &&
+                                       element.Bounds.Right <= scrollViewport.Bounds.Right &&
+                                       element.Bounds.Y >= scrollViewport.Bounds.Y &&
+                                       element.Bounds.Bottom <= scrollViewport.Bounds.Bottom));
+
+            Assert.True(scene.HandleInput(new(WindowsUiInputKind.PointerWheel, presented, scrollViewport.Path, null,
+                (int)scrollViewport.Bounds.X + 8, (int)scrollViewport.Bounds.Y + 8, 96, .1,
+                WheelDelta: -120)));
+            ElementFrame scrolled = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
+            Assert.Equal(scrollBody.Bounds.Y - 44,
+                Assert.Single(scrolled.Elements, element => element.Id == "details-scroll-body").Bounds.Y);
+
+            ArrangedElement innerViewport = Assert.Single(scrolled.Elements,
+                element => element.Id == "source-excerpt-viewport");
+            ArrangedElement innerBody = Assert.Single(scrolled.Elements,
+                element => element.Id == "source-excerpt-body");
+            Assert.True(scene.HandleInput(new(WindowsUiInputKind.PointerWheel, scrolled, innerViewport.Path, null,
+                (int)innerViewport.Bounds.X + 8, (int)innerViewport.Bounds.Y + 8, 96, .2,
+                WheelDelta: -120)));
+            ElementFrame innerScrolled = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
+            Assert.Equal(innerBody.Bounds.Y - 44,
+                Assert.Single(innerScrolled.Elements, element => element.Id == "source-excerpt-body").Bounds.Y);
+
+            ArrangedElement horizontalViewport = Assert.Single(innerScrolled.Elements,
+                element => element.Id == "source-excerpt-viewport");
+            ArrangedElement sourceLine = Assert.Single(innerScrolled.Elements,
+                element => element.Id == "source-excerpt-line-0");
+            Assert.True(scene.HandleInput(new(WindowsUiInputKind.PointerWheel, innerScrolled,
+                horizontalViewport.Path, null, (int)horizontalViewport.Bounds.X + 8,
+                (int)horizontalViewport.Bounds.Y + 8, 96, .3, HorizontalWheel: true, WheelDelta: 120)));
+            ElementFrame horizontallyScrolled = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
+            Assert.Equal(sourceLine.Bounds.X - 44,
+                Assert.Single(horizontallyScrolled.Elements, element => element.Id == "source-excerpt-line-0")
+                    .Bounds.X);
+
+            ArrangedElement handoffViewport = Assert.Single(horizontallyScrolled.Elements,
+                element => element.Id == "source-excerpt-viewport");
+            float outerBodyBeforeHandoff = Assert.Single(horizontallyScrolled.Elements,
+                element => element.Id == "details-scroll-body").Bounds.Y;
+            Assert.True(scene.HandleInput(new(WindowsUiInputKind.PointerWheel, horizontallyScrolled,
+                handoffViewport.Path, null, (int)handoffViewport.Bounds.X + 8,
+                (int)handoffViewport.Bounds.Y + 8, 96, .4, WheelDelta: -12000)));
+            ElementFrame handedOff = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
+            Assert.True(Assert.Single(handedOff.Elements, element => element.Id == "details-scroll-body").Bounds.Y <
+                        outerBodyBeforeHandoff);
+            ArrangedElement finalDetailsButton =
+                Assert.Single(handedOff.Elements, element => element.Id == "callback-scenario-0");
+            Assert.NotNull(finalDetailsButton.Options.Interaction);
+            Assert.Equal(scrollViewport.Bounds.Bottom, finalDetailsButton.Bounds.Bottom, 2);
+
+            Assert.True(scene.Activate("toggle-source-excerpt"));
+            scene.AdvanceAnimations(.26);
+            ElementFrame collapsedExcerpt = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
+            Assert.DoesNotContain(collapsedExcerpt.Commands.OfType<TextBoxCommand>(), command =>
+                command.Text == "public void SourceRoot() => SourceCallee();");
+            Assert.True(scene.Activate("toggle-source-excerpt"));
+            scene.AdvanceAnimations(.42);
+            ElementFrame expandedExcerpt = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
+            Assert.Contains(expandedExcerpt.Commands.OfType<TextBoxCommand>(), command =>
+                command.Text == "public void SourceRoot() => SourceCallee();");
+
+            ElementFrame reachable = expandedExcerpt;
+            DrawRect detailsBounds =
+                Assert.Single(reachable.Elements, element => element.Id == "details-scroll-content").Bounds;
+            scene.HandleInput(new(WindowsUiInputKind.PointerWheel, reachable, scrollViewport.Path, null,
+                (int)detailsBounds.X + 2, (int)detailsBounds.Y + 2, 96, .43, WheelDelta: 12000));
+            reachable = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
+            for (int attempt = 0;
+                 attempt < 30 && !reachable.Elements.Any(element =>
+                     element.Options.Interaction?.Action?.StartsWith("walk-callback:", StringComparison.Ordinal) ==
+                     true);
+                 attempt++)
+            {
+                Assert.True(scene.HandleInput(new(WindowsUiInputKind.PointerWheel, reachable, scrollViewport.Path, null,
+                    (int)detailsBounds.X + 2, (int)detailsBounds.Y + 2, 96, .43, WheelDelta: -120)));
+                reachable = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
+            }
+
+            ArrangedElement callbackButton = Assert.Single(reachable.Elements, element =>
                 element.Options.Interaction?.Action?.StartsWith("walk-callback:", StringComparison.Ordinal) == true);
             Assert.True(scene.Activate(callbackButton.Options.Interaction?.Action));
             ElementFrame callbackScenario = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
-            string[] callbackLabels = scene.PresentFrame(callbackScenario).Commands.OfType<TextBoxCommand>()
+            ElementFrame callbackPresented = scene.PresentFrame(callbackScenario);
+            string[] callbackLabels = callbackPresented.Commands.OfType<TextBoxCommand>()
                 .Select(command => command.Text).ToArray();
             Assert.Contains(callbackLabels, label => label.Contains("Separate event entry", StringComparison.Ordinal));
             Assert.Contains("Hypothetical stack (assumed)", callbackLabels);
+
+            foreach (int height in new[] { 480, 720, 1040 })
+            {
+                ElementFrame bounded = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, height));
+                Assert.Equal(bounded.Viewport, Assert.Single(bounded.Elements, element => element.Id == "root").Bounds);
+                foreach (string id in new[] { "content", "details-panel", "graph-viewport", "details-scroll-content" })
+                {
+                    DrawRect bounds = Assert.Single(bounded.Elements, element => element.Id == id).Bounds;
+                    Assert.True(bounds.Bottom <= height - 14, $"{id} overflows a {height}-DIP window: {bounds}");
+                }
+
+                Assert.Equal(bounded.Commands.Count, bounded.CommandSources.Count);
+                Assert.Equal(bounded.Commands.OfType<PushClipCommand>().Count(),
+                    bounded.Commands.OfType<PopClipCommand>().Count());
+            }
+
+            DrawRect initialViewportBounds = Assert.Single(callbackPresented.Elements,
+                element => element.Id == "graph-viewport").Bounds;
+            Assert.True(scene.Activate("toggle-project-options"));
+            scene.AdvanceAnimations(.6);
+            ElementFrame projectOptions = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
+            Assert.Contains(projectOptions.Elements, element =>
+                element.Options.Interaction?.Action == "select-project:other");
+            DrawRect projectAnchor = Assert.Single(projectOptions.Elements, element => element.Id == "project-dropdown")
+                .Bounds;
+            DrawRect projectPopup = Assert.Single(projectOptions.Commands.OfType<RoundedBorderCommand>(),
+                command => command.Radius == 8).Bounds;
+            Assert.True(projectPopup.Width > projectAnchor.Width);
+            Assert.Equal(new Measuring().Measure(index.Projects[1].Name, new("Segoe UI", 13, 600)).Width + 20,
+                projectPopup.Width);
+            Assert.Equal(initialViewportBounds,
+                Assert.Single(projectOptions.Elements, element => element.Id == "graph-viewport").Bounds);
+
+            Assert.True(scene.Activate("toggle-configuration-options"));
+            scene.AdvanceAnimations(.8);
+            scene.AdvanceAnimations(.98);
+            ElementFrame configurationOptions = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
+            Assert.Contains(configurationOptions.Elements, element =>
+                element.Options.Interaction?.Action == "select-configuration:Release");
+            Assert.Equal(
+                Assert.Single(configurationOptions.Elements, element => element.Id == "configuration-dropdown").Bounds
+                    .Width,
+                Assert.Single(configurationOptions.Commands.OfType<RoundedBorderCommand>(),
+                    command => command.Radius == 8).Bounds.Width);
+            Assert.Equal(initialViewportBounds,
+                Assert.Single(configurationOptions.Elements, element => element.Id == "graph-viewport").Bounds);
+
+            Assert.True(scene.Activate("toggle-target-framework-options"));
+            scene.AdvanceAnimations(1.16);
+            scene.AdvanceAnimations(1.34);
+            ElementFrame frameworkOptions = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
+            Assert.Contains(frameworkOptions.Elements, element =>
+                element.Options.Interaction?.Action == "select-target-framework:net11.0");
+            Assert.Equal(initialViewportBounds,
+                Assert.Single(frameworkOptions.Elements, element => element.Id == "graph-viewport").Bounds);
 
             Assert.True(scene.Activate("select-project:other"));
             ElementFrame selectedProject = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
@@ -176,10 +360,26 @@ public sealed class VisualiserSourceLoadingTests
             Assert.Contains("OtherRoot", selectedLabels);
         }
 
+        scene.Dispose();
         Assert.True(scene.Activate("select-configuration:Release"));
         await WaitUntilAsync(() => session.HasPendingCompletion);
         scene.Describe(maximized: false);
         Assert.Equal("Release", backend.LastRequest?.Configuration);
+    }
+
+    [Fact]
+    public void DetailsViewportUsesRemainingPanelHeightAtCompactWindowSizes()
+    {
+        using var scene = new VisualiserScene(textMeasurer: new Measuring());
+        using var adapter = new ClayLayoutAdapter(new Measuring());
+
+        ElementFrame frame = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 480));
+        ArrangedElement panel = Assert.Single(frame.Elements, element => element.Id == "details-panel");
+        ArrangedElement viewport = Assert.Single(frame.Elements, element => element.Id == "details-scroll-content");
+
+        Assert.True(viewport.Bounds.Height < 340);
+        Assert.True(viewport.Bounds.Bottom <= panel.Bounds.Bottom - 8,
+            $"Details viewport {viewport.Bounds} should fit inside panel {panel.Bounds}.");
     }
 
     [Fact]
@@ -188,7 +388,7 @@ public sealed class VisualiserSourceLoadingTests
         var index = new CodeIndex("fixture.slnx", [], [], [], []);
         var backend = new ImmediateBackend(index);
         using var session = new AnalysisSession(backend);
-        var scene = new VisualiserScene(session);
+        using var scene = new VisualiserScene(session, textMeasurer: new Measuring());
         string folder = FixtureFolder(".");
 
         Assert.True(scene.AcceptPickerSelection(folder, isFolder: true));
@@ -200,11 +400,12 @@ public sealed class VisualiserSourceLoadingTests
     [Fact]
     public void FolderWithMultipleSolutionsRequiresAnExplicitWorkspaceChoice()
     {
-        var scene = new VisualiserScene();
+        using var scene = new VisualiserScene(textMeasurer: new Measuring());
         using var adapter = new ClayLayoutAdapter(new Measuring());
 
         Assert.True(scene.AcceptPickerSelection(FixtureFolder("WorkspaceSpike"), isFolder: true));
-        ElementFrame frame = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
+        scene.AdvanceAnimations(.18);
+        ElementFrame frame = scene.PresentFrame(adapter.Arrange(scene.Describe(maximized: false), 1120, 720));
         int candidates = frame.Elements.Count(element =>
             element.Options.Interaction?.Action?.StartsWith("choose-workspace:", StringComparison.Ordinal) == true);
 
@@ -213,7 +414,9 @@ public sealed class VisualiserSourceLoadingTests
 
     private sealed class PendingBackend : IAnalysisBackend
     {
-        internal TaskCompletionSource<CodeIndex> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<CodeIndex> Result { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         internal TaskCompletionSource<IProgress<AnalysisProgress>> Started { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 

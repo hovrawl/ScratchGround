@@ -17,9 +17,17 @@ internal static class Program
         ScreenPixelRect initialBounds = WindowsUiGeometry.CenteredWithin(monitor.WorkArea, initialSize);
         var windowState = new WindowState(initialBounds, monitor.Dpi);
         using var uiHost = new WindowsUiHost(new WindowsUiHostOptions(
-            "ScratchGround Visualiser", initialBounds, topmost: false, showInTaskbar: true));
+            "CodeVis", initialBounds, topmost: false, showInTaskbar: true));
         using var analysisSession = new AnalysisSession(new RoslynAnalysisBackend());
-        var scene = new VisualiserScene(analysisSession, new WindowsTextClipboard());
+        using var scene = new VisualiserScene(analysisSession, new WindowsTextClipboard(), (deltaX, deltaY) =>
+        {
+            if (windowState.IsMaximized)
+            {
+                return false;
+            }
+
+            return windowState.MoveByPixels(deltaX, deltaY, uiHost.SetBounds);
+        });
         WindowsUiFileDialogFilter[] sourceFilters =
         [
             new("C# projects and solutions", "*.csproj;*.sln;*.slnx"),

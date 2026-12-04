@@ -39,7 +39,7 @@ internal static class SourceLoadProbe
 
         using var host = new WindowsUiHost(new WindowsUiHostOptions(
             "Bounded source-load probe", new(80, 80, 1120, 720), topmost: false));
-        var scene = new VisualiserScene(session);
+        using var scene = new VisualiserScene(session);
         var timer = Stopwatch.StartNew();
         bool started = false;
         bool finished = false;

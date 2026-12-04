@@ -13,6 +13,25 @@ internal sealed class WindowState(ScreenPixelRect initialBounds, uint initialDpi
 
     public bool IsMaximized { get; private set; }
 
+    public bool MoveByPixels(int deltaX, int deltaY, Action<ScreenPixelRect, uint> setBounds)
+    {
+        ArgumentNullException.ThrowIfNull(setBounds);
+        if (IsMaximized || (deltaX == 0 && deltaY == 0))
+        {
+            return false;
+        }
+
+        var moved = currentBounds with
+        {
+            X = checked(currentBounds.X + deltaX),
+            Y = checked(currentBounds.Y + deltaY)
+        };
+        setBounds(moved, currentDpi);
+        currentBounds = moved;
+        restoredBounds = moved;
+        return true;
+    }
+
     public void ToggleMaximize(WindowsMonitorInfo monitor, Action<ScreenPixelRect, uint> setBounds)
     {
         ArgumentNullException.ThrowIfNull(setBounds);
