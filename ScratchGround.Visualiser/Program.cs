@@ -1,5 +1,6 @@
 ﻿using ScratchGround;
 using ScratchGround.Visualiser.Analysis;
+using ScratchGround.Visualiser.Runtime;
 
 namespace ScratchGround.Visualiser;
 
@@ -19,6 +20,7 @@ internal static class Program
         using var uiHost = new WindowsUiHost(new WindowsUiHostOptions(
             "CodeVis", initialBounds, topmost: false, showInTaskbar: true));
         using var analysisSession = new AnalysisSession(new RoslynAnalysisBackend());
+        using var runtimeSession = new RuntimeSession();
         using var scene = new VisualiserScene(analysisSession, new WindowsTextClipboard(), (deltaX, deltaY) =>
         {
             if (windowState.IsMaximized)
@@ -27,12 +29,19 @@ internal static class Program
             }
 
             return windowState.MoveByPixels(deltaX, deltaY, uiHost.SetBounds);
-        });
+        }, runtimeSession: runtimeSession);
         WindowsUiFileDialogFilter[] sourceFilters =
         [
             new("C# projects and solutions", "*.csproj;*.sln;*.slnx"),
             new("C# project files", "*.csproj"),
             new("Solution files", "*.sln;*.slnx")
+        ];
+        WindowsUiFileDialogFilter[] adapterFilters = [new("Debugger executable", "*.exe")];
+        WindowsUiFileDialogFilter[] targetFilters =
+        [
+            new("Prebuilt .NET application", "*.dll;*.exe"),
+            new("Managed assemblies", "*.dll"),
+            new("Application executables", "*.exe")
         ];
         var callbacks = new WindowsUiHostCallbacks
         {
@@ -71,6 +80,16 @@ internal static class Program
                 case "pick-source-folder":
                     scene.AcceptPickerSelection(uiHost.ShowFolderDialog("Choose a source workspace folder"),
                         isFolder: true);
+                    break;
+
+                case "pick-debugger-adapter":
+                    scene.SetDebuggerAdapterPath(uiHost.ShowOpenFileDialog(
+                        "Select the external netcoredbg executable", adapterFilters));
+                    break;
+
+                case "pick-runtime-target":
+                    scene.SetRuntimeTargetPath(uiHost.ShowOpenFileDialog(
+                        "Select an already-built .NET target", targetFilters));
                     break;
 
                 default:

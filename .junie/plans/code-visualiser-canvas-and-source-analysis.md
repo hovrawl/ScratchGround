@@ -225,7 +225,7 @@ Simulate follows an assumed source path from entry or a chosen method, with sepa
 - Preserve camera and interaction independently of analysis; reject stale results and test entry/branch/callback navigation, identities, cycles, and partial results alongside caller/callee accuracy.
 - Run build/tests and consumer regressions; update checkpoint documentation with actual coverage and the source/walkthrough desktop checklist. Stop for handoff before runtime work.
 
-### * Step 5: Implement bounded debugger launch and stop capture
+### ✓ Step 5: Implement bounded debugger launch and stop capture
 An approved existing adapter can launch one consented target and return plain paused-stack snapshots.
 - Prove Windows/.NET 11/PDB compatibility, source breakpoints, stepping, and shutdown with a terminating sample; both `netcoredbg 3.1.3-1` and the updated Scoop `3.2.0-1092` passed the opt-in spike. The user approved `3.2.0-1092` as the external runtime target; deployment packaging remains separate, and the app must use an explicitly configured adapter path.
 - Implement `RuntimeContracts`, `DebugAdapterClient`, and `RuntimeSession` for explicit prebuilt-target configuration, consent, capability negotiation, startup breakpoints, thread/stack retrieval, and bounded asynchronous transport.
@@ -233,10 +233,10 @@ An approved existing adapter can launch one consented target and return plain pa
 - Add owned-session termination/disconnect, failure diagnostics, output draining, and timeout handling without touching unrelated processes or auto-building target projects.
 - Test lifecycle, protocol ordering, bounds, stale responses, rejected breakpoints, and failure cleanup with a fake adapter and the approved terminating runtime sample; build/test and document compatibility limits.
 
-###   Step 6: Deliver checkpoint 3: observed startup and handler stacks
+### ✓ Step 6: Deliver checkpoint 3: bounded observed startup and handler stacks
 Real lets users break and step through a launched application's startup or selected handler while keeping observations distinct from assumed source paths.
 - Add launch configuration/consent, breakpoint status, thread selection, step/continue/end controls, and an observed stack panel to `VisualiserScene`.
-- Implement `RuntimeSymbolMapper` using module/build/PDB/source identity; map verified frames onto static nodes and keep unmatched frames and mismatch diagnostics visible.
+- Implement a conservative `RuntimeSymbolMapper`: exact current-workspace identity plus source-path/line matches may be displayed as static candidates only. Keep all frames and mismatch diagnostics visible; verified target module/build/PDB mapping is outside this bounded first Real slice.
 - Keep hypothetical walkthrough state separate from stop snapshots; clearly label origin, stop, thread, physical-stack limits, and target-paused behavior. Do not infer the invocation history between stops.
-- Cover mapping, mismatch, resume invalidation, and observation labels with automated tests; run solution build/tests and consumer regressions.
-- Update checkpoint documentation and provide the user-run dock launch/click/breakpoint/step/continue/shutdown checklist. Stop at handoff; recorded flow, attach, profiling, and instrumentation remain a separately approved second pass.
+- Cover candidate matching, mismatch/ambiguity, resume invalidation, and observation labels with automated tests; run solution build/tests and consumer regressions.
+- Update checkpoint documentation and provide the user-run Visualiser launch/consent/breakpoint/thread/step/continue/shutdown checklist. Stop at handoff; verified build mapping, recorded flow, attach, profiling, and instrumentation remain separate scope decisions.

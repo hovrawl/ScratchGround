@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using ScratchGround.Visualiser.Runtime;
 
 namespace ScratchGround.Tests;
 
@@ -152,6 +153,7 @@ public sealed class NetCoreDbgCompatibilityTests
             {
                 await client.RequestAsync("disconnect", new { terminateDebuggee = true, restart = false },
                     timeout.Token);
+                process.StandardInput.Close();
                 await process.WaitForExitAsync(timeout.Token);
             }
 
@@ -184,6 +186,76 @@ public sealed class NetCoreDbgCompatibilityTests
                 await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
             }
         }
+    }
+
+    [NetCoreDbgCompatibilityFact]
+    public async Task ProductionRuntimeSessionCapturesVerifiedConsumerBreakpointAndCleansUp()
+    {
+        string adapterPath = Environment.GetEnvironmentVariable("SCRATCHGROUND_NETCOREDBG")!;
+        string repositoryRoot = RepositoryRoot();
+        string configuration = Directory.GetParent(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))?.Name
+                               ?? "Debug";
+        string output = Path.Combine(repositoryRoot, "ScratchGround.Consumer", "bin", configuration,
+            "net11.0-windows");
+        string program = Path.Combine(output, "ScratchGround.Consumer.dll");
+        string source = Path.Combine(repositoryRoot, "ScratchGround.Consumer", "Program.cs");
+        var request = new RuntimeLaunchRequest(adapterPath, program, output, source, 21,
+            "ScratchGround.Consumer/" + configuration + "/net11.0-windows");
+        await using var session = new RuntimeSession();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+
+        await session.LaunchAsync(request, userConsented: true, cancellationToken: timeout.Token);
+        await WaitUntilAsync(() => session.Snapshot.State == RuntimeState.Failed ||
+                                   session.Snapshot.State == RuntimeState.Paused &&
+                                   session.Snapshot.Breakpoints.Any(breakpoint => breakpoint.Verified),
+            timeout.Token);
+
+        Assert.Equal(RuntimeState.Paused, session.Snapshot.State);
+        Assert.Null(session.Snapshot.Error);
+        RuntimeBreakpointSnapshot breakpoint = Assert.Single(session.Snapshot.Breakpoints);
+        Assert.True(breakpoint.Verified,
+            $"requested={breakpoint.RequestedLine}, actual={breakpoint.ActualLine}, message={breakpoint.Message}");
+        RuntimeStopSnapshot stop = Assert.IsType<RuntimeStopSnapshot>(session.Snapshot.Stop);
+        Assert.True(stop.ThreadId > 0);
+        Assert.Contains(stop.Frames, frame =>
+            frame.SourcePath is not null &&
+            string.Equals(Path.GetFullPath(frame.SourcePath), Path.GetFullPath(source),
+                StringComparison.OrdinalIgnoreCase) && frame.Line == 21);
+        Assert.Contains("has not been verified", stop.SourceMatchDiagnostic, StringComparison.Ordinal);
+
+        await session.ControlAsync("stepIn", stop.StopId, timeout.Token);
+        await WaitUntilAsync(() => session.Snapshot.State == RuntimeState.Failed ||
+                                   session.Snapshot.State == RuntimeState.Paused &&
+                                   session.Snapshot.Stop?.StopId > stop.StopId,
+            timeout.Token);
+        Assert.Equal(RuntimeState.Paused, session.Snapshot.State);
+        RuntimeStopSnapshot entered = Assert.IsType<RuntimeStopSnapshot>(session.Snapshot.Stop);
+        Assert.Contains(entered.Frames, frame => frame.Name.Contains("AddItemGroup", StringComparison.Ordinal));
+
+        await session.ControlAsync("next", entered.StopId, timeout.Token);
+        await WaitUntilAsync(() => session.Snapshot.State == RuntimeState.Failed ||
+                                   session.Snapshot.State == RuntimeState.Paused &&
+                                   session.Snapshot.Stop?.StopId > entered.StopId,
+            timeout.Token);
+        Assert.Equal(RuntimeState.Paused, session.Snapshot.State);
+        RuntimeStopSnapshot stepped = Assert.IsType<RuntimeStopSnapshot>(session.Snapshot.Stop);
+        Assert.Contains(stepped.Frames, frame => frame.Name.Contains("AddItemGroup", StringComparison.Ordinal));
+
+        await session.ControlAsync("stepOut", stepped.StopId, timeout.Token);
+        await WaitUntilAsync(() => session.Snapshot.State == RuntimeState.Failed ||
+                                   session.Snapshot.State == RuntimeState.Paused &&
+                                   session.Snapshot.Stop?.StopId > stepped.StopId,
+            timeout.Token);
+        Assert.Equal(RuntimeState.Paused, session.Snapshot.State);
+        RuntimeStopSnapshot returned = Assert.IsType<RuntimeStopSnapshot>(session.Snapshot.Stop);
+        Assert.Contains(returned.Frames, frame => frame.Name.Contains("Main", StringComparison.Ordinal));
+
+        await session.ControlAsync("continue", returned.StopId, timeout.Token);
+        await WaitUntilAsync(() => session.Snapshot.State is RuntimeState.Ended or RuntimeState.Failed,
+            timeout.Token);
+        Assert.Equal(RuntimeState.Ended, session.Snapshot.State);
+        await session.StopAsync();
+        Assert.Equal(RuntimeState.Ended, session.Snapshot.State);
     }
 
     private static async Task<int> GetThreadIdAsync(DapTestClient client, CancellationToken cancellationToken)
@@ -222,6 +294,14 @@ public sealed class NetCoreDbgCompatibilityTests
         }
 
         throw new DirectoryNotFoundException("Could not find the ScratchGround solution root.");
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, CancellationToken cancellationToken)
+    {
+        while (!condition())
+        {
+            await Task.Delay(10, cancellationToken);
+        }
     }
 
     private sealed class DapTestClient(Process process) : IDisposable

@@ -3,6 +3,7 @@ using ScratchGround.Visualiser.Analysis;
 using ScratchGround.Visualiser.Canvas;
 using ScratchGround.Visualiser.Flow;
 using ScratchGround.Visualiser.Graph;
+using ScratchGround.Visualiser.Runtime;
 
 namespace ScratchGround.Visualiser;
 
@@ -34,6 +35,7 @@ internal sealed class VisualiserScene : IDisposable
     private readonly CanvasInteraction interaction = new();
     private readonly GraphPresenter presenter = new();
     private readonly Func<int, int, bool>? moveWindowByPixels;
+    private readonly RuntimePanel runtimePanel;
     private readonly HashSet<GraphExpansion> graphExpansions = [];
     private GraphModel graph;
     private CodeIndex? codeIndex;
@@ -95,12 +97,14 @@ internal sealed class VisualiserScene : IDisposable
     private int lastDragY;
 
     internal VisualiserScene(AnalysisSession? analysisSession = null, ITextClipboard? clipboard = null,
-        Func<int, int, bool>? moveWindowByPixels = null, ITextMeasurer? textMeasurer = null)
+        Func<int, int, bool>? moveWindowByPixels = null, ITextMeasurer? textMeasurer = null,
+        RuntimeSession? runtimeSession = null)
     {
         this.analysisSession = analysisSession;
         editing = new VisualiserEditing(clipboard);
         this.moveWindowByPixels = moveWindowByPixels;
         this.textMeasurer = textMeasurer;
+        runtimePanel = new(runtimeSession);
         graph = FixtureGraphs.CreateProgramFlow();
     }
 
@@ -110,6 +114,10 @@ internal sealed class VisualiserScene : IDisposable
         detailsLayout = null;
     }
 
+    internal void SetDebuggerAdapterPath(string? path) => runtimePanel.SetAdapterPath(path);
+
+    internal void SetRuntimeTargetPath(string? path) => runtimePanel.SetTargetPath(path);
+
     internal bool HasActiveAnimations => true;
 
     internal bool HasFocusedTextEditor => editing.HasFocusedEditor;
@@ -117,6 +125,7 @@ internal sealed class VisualiserScene : IDisposable
     internal IReadOnlyList<ElementDescription> Describe(bool maximized, ITextEditorLayout? editorLayout = null)
     {
         ProcessAnalysisCompletions();
+        ProcessRuntimeCompletions();
         if (editorLayout is not null)
         {
             editing.SetLayout(editorLayout);
@@ -275,7 +284,22 @@ internal sealed class VisualiserScene : IDisposable
                            Border = new(PanelBorder, 1, 10)
                        }))
                 {
-                    Label(ui, "details-heading", "Selection", HeadingStyle, Foreground);
+                    using (ui.OpenElement("details-heading-row", new()
+                           {
+                               Layout = new(ElementDirection.Row, Gap: 4)
+                               {
+                                   Width = ElementSize.Grow,
+                                   Height = ElementSize.Fixed(34)
+                               }
+                           }))
+                    {
+                        Label(ui, "details-heading", "Selection", HeadingStyle, Foreground, growWidth: true);
+                        string realLabel = runtimePanel.State == RuntimeState.Idle
+                            ? "Real"
+                            : $"Real · {runtimePanel.State}";
+                        Button(ui, "real-panel-toggle", realLabel, "toggle-real-panel", new(.20f, .30f, .43f), 30);
+                    }
+
                     using (ui.OpenElement("details-scroll-content", new()
                            {
                                Layout = new(ElementDirection.Column)
@@ -295,6 +319,10 @@ internal sealed class VisualiserScene : IDisposable
                                    }
                                }))
                         {
+                            AnalysisNode? selectedSourceNode = GetSelectedSourceNode();
+                            runtimePanel.Render(ui, selectedSourceNode, codeIndex,
+                                CurrentRuntimeSourceIdentity(selectedSourceNode));
+
                             if (graph.FindNode(selectedNodeId) is { } selected)
                             {
                                 Label(ui, "selected-title", selected.Title, BodyStyle, Foreground, growWidth: true,
@@ -1343,6 +1371,14 @@ internal sealed class VisualiserScene : IDisposable
 
     internal bool Activate(string? action)
     {
+        ProcessRuntimeCompletions();
+        AnalysisNode? selectedSourceNode = GetSelectedSourceNode();
+        if (runtimePanel.HandleAction(action, selectedSourceNode,
+                CurrentRuntimeSourceIdentity(selectedSourceNode)))
+        {
+            return true;
+        }
+
         switch (action)
         {
             case "cancel-load":
@@ -1581,6 +1617,7 @@ internal sealed class VisualiserScene : IDisposable
     internal bool LoadSource(LoadRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        runtimePanel.StopForSourceChange();
         if (analysisSession is null)
         {
             status = "Source analysis is not available in this scene.";
@@ -2039,6 +2076,18 @@ internal sealed class VisualiserScene : IDisposable
         double elapsed = Math.Max(0, animationTimeSeconds - loadingStartedSeconds);
         return $"Loading · {stage}{item}{counts} · {elapsed:F0}s elapsed (overall progress indeterminate)";
     }
+
+    private AnalysisNode? GetSelectedSourceNode() =>
+        codeIndex is not null && selectedNodeId is not null
+            ? codeIndex.FindNode(new(selectedNodeId))
+            : null;
+
+    private string? CurrentRuntimeSourceIdentity(AnalysisNode? selectedMethod) => codeIndex is null
+        ? null
+        : RuntimeSymbolMapper.CreateSourceIdentity(codeIndex,
+            selectedMethod?.SourceProjectId ?? selectedProjectId, selectedConfiguration, selectedTargetFramework);
+
+    private void ProcessRuntimeCompletions() => runtimePanel.ProcessPendingSnapshots();
 
     private void ProcessAnalysisCompletions()
     {
