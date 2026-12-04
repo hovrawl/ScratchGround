@@ -15,7 +15,7 @@ The library currently targets `net11.0-windows` and uses CsWin32, Direct2D/Direc
 
 ## What the application owns
 
-Applications keep domain state, which descriptions to build, focus and tab-stop policy, input meaning, item identity/lifetime, animation timing and choreography, window placement, and decisions about how surfaces are composed. Use plain application methods to compose repeated structures; the library does not require library-defined buttons, lists, or other widgets.
+Applications keep domain state, which descriptions to build, focus and tab-stop policy, input meaning, item identity/lifetime, animation durations and choreography, window placement, and decisions about how surfaces are composed. The managed host supplies the animation clock and active-only scheduling. Use plain application methods to compose repeated structures; the library does not require library-defined buttons, lists, or other widgets.
 
 `UiBuilder` creates a fresh description for a layout pass. It is not a persistent reconciled widget tree: keep durable state in the application and rebuild descriptions when that state changes. Named element IDs are unique among siblings, not global. Use `ElementAddress.Root(...).Child(...)` when resolving a named route across repeated subtrees. Anonymous elements have positional paths and should not be used as persistent application identity.
 
@@ -80,7 +80,28 @@ For whole-surface effects, `WindowsUiHostCallbacks` can provide `WindowsUiSurfac
 
 ## Managed Windows host
 
-For the ordinary standalone path, create a `WindowsUiHost` on the UI thread and call `Run` once. The host owns the window, blocking message loop, Direct2D/DirectWrite/DirectComposition resources, and disposal. `Run` asks the application to describe the initial frame and subsequent activated frames, and delivers input through `WindowsUiHostCallbacks`; callbacks run on the owning UI thread. The application owns the meaning of input, scene state, focus traversal, and placement.
+For the ordinary standalone path, derive an application-owned window from `WindowsUiWindow`, supply `WindowsUiHostOptions` to its base constructor, and override `Describe`. Optional hooks include `OnStarted`, `OnInput`, `OnActivate`, focus/animation queries, and frame/surface presentation. `DockWindow` and `VisualiserWindow` are worked examples; their STA entry points only construct, run, and dispose the window. The base owns one sealed `WindowsUiHost` and builds one lifetime callback bundle internally, not a subscription list. It never invokes application overrides from its constructor. `Run` is single-use; `DisposeApplicationResources` releases derived resources before host disposal, with both cleanup paths attempted on failure.
+
+Construct, run, and dispose on the same UI thread. Hooks run synchronously there: slow handlers block message processing just as callbacks do. The protected `Host` exposes native operations without giving scenes ownership of the window. `OnStarted` runs after the first frame and native/rendering initialization, before message pumping. The lower-level `WindowsUiHost.Run`/`WindowsUiHostCallbacks` API remains available for composition-based callers.
+
+`AdvanceAnimations(double elapsedSeconds, double deltaSeconds)` receives host-monotonic seconds since `Run` and the interval since the preceding active animation tick. The first delta is measured from timer activation; restarting after idle excludes that idle interval. Delayed ticks are not clamped. Existing scenes use elapsed time for absolute-time transitions; incremental animation can use delta. The host's content timer still runs only while `HasActiveAnimations` reports work, not as a continuous update loop. Native DirectComposition playback remains separate and uses its completion wakeup. Low-level callers may supply either legacy `AdvanceAnimations` or `AdvanceAnimationFrame`, not both.
+
+### Runtime global hotkeys
+
+Call `Host.RegisterGlobalHotKey(chord)` from `OnStarted` or a later UI-thread hook and handle presses in `OnGlobalHotKeyPressed`. Call `Host.UnregisterGlobalHotKey()` to remove it; unregister first to change the chord. There is at most one active binding per host: registering another without removal throws rather than accumulating handlers. Removal with no binding is harmless; shutdown removes any remaining registration automatically.
+
+```csharp
+protected override void OnStarted() =>
+    Host.RegisterGlobalHotKey(new WindowsUiHotKey(WindowsUiKey.Space, control: true, alt: true));
+
+private void ChangeBinding(WindowsUiHotKey chord)
+{
+    Host.UnregisterGlobalHotKey();
+    Host.RegisterGlobalHotKey(chord);
+}
+```
+
+Registration requires a live native window and can fail with `Win32Exception` if another application owns the chord. After a failed replacement the previous binding is no longer registered; callers can catch the failure and choose recovery. Re-registration uses a fresh ID so queued presses for a removed binding cannot invoke its replacement. IDs are bounded to the Windows application range; exhaustion throws rather than reusing a stale ID. Low-level callers provide `GlobalHotKeyPressed` before running and may register from `Started`. Constructor-option `HotKey` remains supported for compatibility, but Dock no longer uses it. No multicast subscriptions or per-binding native callback delegates are introduced.
 
 `WindowsUiHost.CursorMonitor` and `WindowsUiGeometry` can be used to choose signed physical-pixel window bounds for a monitor. The current host is fixed-size unless the application explicitly calls `SetBounds`. It does not expose an application-owned-HWND/message-loop attachment API yet. Do not run `WindowsUiHost.Run` on a worker thread or from a terminal session that cannot host an interactive GUI.
 

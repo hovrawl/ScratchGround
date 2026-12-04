@@ -5,6 +5,9 @@
   <Folder Name="/archive/">
     <Project Path="archive/ScratchGround/ScratchGround.csproj" />
   </Folder>
+  <Folder Name="/Hand/">
+    <Project Path="Scratch.Library/Scratch.Library.csproj" />
+  </Folder>
   <Project Path="ScratchGround.Consumer/ScratchGround.Consumer.csproj" />
   <Project Path="ScratchGround.Visualiser/ScratchGround.Visualiser.csproj" />
 </Solution>

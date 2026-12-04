@@ -98,9 +98,9 @@ public sealed class RoslynAnalysisBackendTests
     }
 
     [Fact]
-    public async Task DockInputRegistrationAndHostDispatchRemainSeparateFlowLinks()
+    public async Task WindowHookRegistrationAndHostDispatchRemainSeparateFlowLinks()
     {
-        string projectPath = Path.Combine(RepositoryRoot(), "ScratchGround.Dock", "ScratchGround.Dock.csproj");
+        string projectPath = Path.Combine(RepositoryRoot(), "ScratchGround.Ui", "ScratchGround.Ui.csproj");
         CodeIndex index = await backend.LoadAsync(new(projectPath), CancellationToken.None);
         FlowLink registration = Assert.Single(index.FlowLinks, link =>
             link.Kind == FlowLinkKind.Registration && link.CallbackName == "Input");
@@ -110,15 +110,21 @@ public sealed class RoslynAnalysisBackendTests
         AnalysisNode callback = RequireNode(index, registration.Target);
         AnalysisNode dispatchSource = RequireNode(index, dispatch.Source);
 
-        Assert.Equal("Main", registrationSource.Title);
+        Assert.Equal("Run", registrationSource.Title);
         Assert.Equal("Input callback", callback.Title);
         Assert.Equal("DispatchInput", dispatchSource.Title);
         Assert.Equal(registration.Target, dispatch.Target);
-        Assert.Contains(index.Calls, call => call.Caller == callback.Id &&
-                                             index.FindNode(call.Target)?.Title == "HandleInput");
-        AnalysisNode handleInput = Assert.Single(index.SearchMethods("DockScene.HandleInput", 10));
-        Assert.Contains(index.Branches, branch => branch.Method == handleInput.Id);
-        Assert.Contains(index.Calls, call => call.Caller == handleInput.Id && call.BranchId is not null);
+        Assert.Contains("WindowsUiWindow", callback.Id.Value);
+        Assert.Contains("OnInput", callback.Id.Value);
+        Assert.Equal(CallResolution.CandidateTarget, registration.Resolution);
+
+        string dockPath = Path.Combine(RepositoryRoot(), "ScratchGround.Dock", "ScratchGround.Dock.csproj");
+        CodeIndex dock = await backend.LoadAsync(new(dockPath), CancellationToken.None);
+        AnalysisNode inputOverride = Assert.Single(dock.SearchMethods("DockWindow.OnInput", 10));
+        AnalysisNode handleInput = Assert.Single(dock.SearchMethods("DockScene.HandleInput", 10));
+        Assert.Contains(dock.Calls, call => call.Caller == inputOverride.Id && call.Target == handleInput.Id);
+        Assert.Contains(dock.Branches, branch => branch.Method == handleInput.Id);
+        Assert.Contains(dock.Calls, call => call.Caller == handleInput.Id && call.BranchId is not null);
     }
 
     [Fact]

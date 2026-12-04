@@ -538,6 +538,36 @@ internal sealed class RoslynAnalysisBackend : IAnalysisBackend
                         }
 
                         if (syntax.SemanticModel.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is
+                                IMethodSymbol factory && factory.ReturnType.Name == "WindowsUiHostCallbacks")
+                        {
+                            foreach (SyntaxReference reference in factory.DeclaringSyntaxReferences)
+                            {
+                                if (reference.GetSyntax(cancellationToken) is not MethodDeclarationSyntax
+                                    {
+                                        ExpressionBody.Expression: BaseObjectCreationExpressionSyntax
+                                        factoryCreation
+                                    } ||
+                                    factoryCreation.Initializer is null)
+                                {
+                                    continue;
+                                }
+
+                                foreach (AssignmentExpressionSyntax assignment in factoryCreation.Initializer
+                                             .Expressions
+                                             .OfType<AssignmentExpressionSyntax>())
+                                {
+                                    if (GetSimpleName(assignment.Left) is { } callbackName)
+                                    {
+                                        AddCallbackRegistration(context, ownerNode.Id, callbackName, assignment.Right,
+                                            assignment, projects, nodes, nodesById, registrations, cancellationToken);
+                                    }
+                                }
+                            }
+
+                            continue;
+                        }
+
+                        if (syntax.SemanticModel.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is
                             not ILocalSymbol local)
                         {
                             continue;

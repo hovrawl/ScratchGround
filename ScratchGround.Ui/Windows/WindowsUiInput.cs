@@ -66,6 +66,9 @@ public readonly record struct WindowsUiInputEvent(
 /// <summary>Application-owned input, frame advancement, and presentation policy for a managed host.</summary>
 public sealed record WindowsUiHostCallbacks
 {
+    /// <summary>Runs once after native and rendering initialization, before message pumping begins.</summary>
+    public Action? Started { get; init; }
+
     /// <summary>Receives native input on the UI thread; return true when the visible frame changed.</summary>
     public Func<WindowsUiInputEvent, bool>? Input { get; init; }
 
@@ -77,6 +80,9 @@ public sealed record WindowsUiHostCallbacks
 
     /// <summary>Advances application-owned animation state at monotonic elapsed seconds.</summary>
     public Action<double>? AdvanceAnimations { get; init; }
+
+    /// <summary>Advances application-owned animation state with monotonic elapsed and frame delta seconds.</summary>
+    public Action<double, double>? AdvanceAnimationFrame { get; init; }
 
     /// <summary>Transforms an arranged frame for drawing and hit-testing.</summary>
     public Func<ElementFrame, ElementFrame>? PresentFrame { get; init; }

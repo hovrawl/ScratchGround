@@ -26,7 +26,8 @@ namespace ScratchGround;
 public sealed unsafe class WindowsUiHost : IDisposable
 {
     private const uint AnimationTimerId = 1;
-    private const int GlobalHotKeyId = 2;
+    private int nextGlobalHotKeyId = 2;
+    private int activeGlobalHotKeyId;
     private const uint AnimationIntervalMilliseconds = 16;
     private const uint CaretBlinkTimerId = uint.MaxValue;
     private const uint CaretBlinkIntervalMilliseconds = 530;
@@ -78,6 +79,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private Exception? callbackFailure;
     private WindowsUiHostCallbacks? callbacks;
     private readonly Stopwatch clock = new();
+    private readonly WindowsUiAnimationTiming animationTiming = new();
 
     public WindowsUiHost(WindowsUiHostOptions options)
     {
@@ -191,13 +193,22 @@ public sealed unsafe class WindowsUiHost : IDisposable
         ArgumentNullException.ThrowIfNull(describe);
         ThrowIfDisposed();
         EnsureOwnerThread();
-        if (callbacks?.HasActiveAnimations is not null != callbacks?.AdvanceAnimations is not null)
+        bool hasElapsedOnlyAdvancement = callbacks?.AdvanceAnimations is not null;
+        bool hasFrameAdvancement = callbacks?.AdvanceAnimationFrame is not null;
+        if (hasElapsedOnlyAdvancement && hasFrameAdvancement)
+        {
+            throw new ArgumentException(
+                "Only one animation advancement callback may be supplied.", nameof(callbacks));
+        }
+
+        bool hasAdvancement = hasElapsedOnlyAdvancement || hasFrameAdvancement;
+        if ((callbacks?.HasActiveAnimations is not null) != hasAdvancement)
         {
             throw new ArgumentException(
                 "Animation activity and advancement callbacks must be supplied together.", nameof(callbacks));
         }
 
-        if ((options.HotKey is null) != (callbacks?.GlobalHotKeyPressed is null))
+        if (options.HotKey is not null && callbacks?.GlobalHotKeyPressed is null)
         {
             throw new ArgumentException(
                 "A configured global hotkey and its callback must be supplied together.", nameof(callbacks));
@@ -225,7 +236,11 @@ public sealed unsafe class WindowsUiHost : IDisposable
         try
         {
             CreateWindow();
-            RegisterGlobalHotKey();
+            if (options.HotKey is { } initialHotKey)
+            {
+                RegisterGlobalHotKey(initialHotKey);
+            }
+
             dpi = PInvoke.GetDpiForWindow(window);
             if (dpi == 0)
             {
@@ -240,6 +255,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             layout = new ClayLayoutAdapter(text);
             BuildCompositionTree();
             BuildAndDraw(describe);
+            callbacks?.Started?.Invoke();
             SynchronizeAnimationTimer();
 
             MSG message = default;
@@ -736,11 +752,31 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private LRESULT PresentationWindowProcedure(HWND hwnd, uint message, WPARAM wParam, LPARAM lParam) =>
         message == PInvoke.WM_CLOSE ? default : PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
 
-    private void RegisterGlobalHotKey()
+    /// <summary>Registers one global binding on the owning UI thread after the window is created.
+    /// Remove the current binding before registering another. Native registration failures are reported to the caller.</summary>
+    public void RegisterGlobalHotKey(WindowsUiHotKey hotKey)
     {
-        if (options.HotKey is not { } hotKey)
+        ArgumentNullException.ThrowIfNull(hotKey);
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        if (!running || window.IsNull)
         {
-            return;
+            throw new InvalidOperationException("Global hotkeys require a running native window.");
+        }
+
+        if (callbacks?.GlobalHotKeyPressed is null)
+        {
+            throw new InvalidOperationException("A global hotkey handler is required before registration.");
+        }
+
+        if (hotKeyRegistered)
+        {
+            throw new InvalidOperationException("Remove the current global hotkey before registering another.");
+        }
+
+        if (nextGlobalHotKeyId > 0xBFFF)
+        {
+            throw new InvalidOperationException("The window has exhausted its global hotkey registration IDs.");
         }
 
         HOT_KEY_MODIFIERS modifiers = 0;
@@ -769,13 +805,34 @@ public sealed unsafe class WindowsUiHost : IDisposable
             modifiers |= HOT_KEY_MODIFIERS.MOD_NOREPEAT;
         }
 
-        if (!PInvoke.RegisterHotKey(window, GlobalHotKeyId, modifiers, (uint)ToVirtualKey(hotKey.Key)))
+        uint virtualKey = (uint)ToVirtualKey(hotKey.Key);
+        int registrationId = nextGlobalHotKeyId++;
+        if (!PInvoke.RegisterHotKey(window, registrationId, modifiers, virtualKey))
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError(),
                 "Registering the configured global hotkey failed; another application may already own it.");
         }
 
+        activeGlobalHotKeyId = registrationId;
         hotKeyRegistered = true;
+    }
+
+    /// <summary>Removes the active global binding on the owning UI thread; does nothing when none is registered.</summary>
+    public void UnregisterGlobalHotKey()
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        if (!hotKeyRegistered)
+        {
+            return;
+        }
+
+        if (!PInvoke.UnregisterHotKey(window, activeGlobalHotKeyId))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Unregistering the global hotkey failed.");
+        }
+
+        hotKeyRegistered = false;
     }
 
     private static VIRTUAL_KEY ToVirtualKey(WindowsUiKey key) => key switch
@@ -808,7 +865,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
 
         hotKeyRegistered = false;
-        if (!PInvoke.UnregisterHotKey(hwnd, GlobalHotKeyId))
+        if (!PInvoke.UnregisterHotKey(hwnd, activeGlobalHotKeyId))
         {
             callbackFailure ??= new Win32Exception(
                 Marshal.GetLastPInvokeError(), "Unregistering the configured global hotkey failed.");
@@ -866,7 +923,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
             }
 
-            if (message == PInvoke.WM_HOTKEY && (int)wParam.Value == GlobalHotKeyId)
+            if (message == PInvoke.WM_HOTKEY && hotKeyRegistered && (int)wParam.Value == activeGlobalHotKeyId)
             {
                 if (callbacks?.GlobalHotKeyPressed?.Invoke(clock.Elapsed.TotalSeconds) == true)
                 {
@@ -1014,9 +1071,24 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
                 if (timerId == AnimationTimerId)
                 {
+                    if (!animationTimerActive)
+                    {
+                        return default;
+                    }
+
                     if (callbacks?.HasActiveAnimations?.Invoke() == true)
                     {
-                        callbacks.AdvanceAnimations!(clock.Elapsed.TotalSeconds);
+                        (double elapsedSeconds, double deltaSeconds) =
+                            animationTiming.Sample(clock.Elapsed.TotalSeconds);
+                        if (callbacks.AdvanceAnimationFrame is not null)
+                        {
+                            callbacks.AdvanceAnimationFrame(elapsedSeconds, deltaSeconds);
+                        }
+                        else
+                        {
+                            callbacks!.AdvanceAnimations!(elapsedSeconds);
+                        }
+
                         Invalidate();
                     }
 
@@ -1366,6 +1438,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "Starting the UI animation timer failed.");
             }
 
+            animationTiming.Start(clock.Elapsed.TotalSeconds);
             animationTimerActive = true;
         }
         else
