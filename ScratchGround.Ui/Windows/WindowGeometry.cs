@@ -16,6 +16,9 @@ public readonly record struct ScreenPixelRect(int X, int Y, int Width, int Heigh
 /// <summary>Monitor geometry returned by the Windows host without exposing generated Win32 types.</summary>
 public readonly record struct WindowsMonitorInfo(ScreenPixelRect Bounds, ScreenPixelRect WorkArea, uint Dpi);
 
+/// <summary>A native file-picker filter with a display name and semicolon-separated patterns.</summary>
+public sealed record WindowsUiFileDialogFilter(string Name, string Pattern);
+
 /// <summary>A point in logical units (DIPs).</summary>
 public readonly record struct LogicalPoint(float X, float Y);
 

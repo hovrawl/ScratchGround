@@ -1,4 +1,5 @@
 ﻿using ScratchGround;
+using ScratchGround.Visualiser.Analysis;
 
 namespace ScratchGround.Visualiser;
 
@@ -15,18 +16,26 @@ internal static class Program
             InitialWindowWidthDips, InitialWindowHeightDips, monitor.Dpi);
         ScreenPixelRect initialBounds = WindowsUiGeometry.CenteredWithin(monitor.WorkArea, initialSize);
         var windowState = new WindowState(initialBounds, monitor.Dpi);
-        var scene = new VisualiserScene();
         using var uiHost = new WindowsUiHost(new WindowsUiHostOptions(
             "ScratchGround Visualiser", initialBounds, topmost: false, showInTaskbar: true));
+        using var analysisSession = new AnalysisSession(new RoslynAnalysisBackend());
+        var scene = new VisualiserScene(analysisSession, new WindowsTextClipboard());
+        WindowsUiFileDialogFilter[] sourceFilters =
+        [
+            new("C# projects and solutions", "*.csproj;*.sln;*.slnx"),
+            new("C# project files", "*.csproj"),
+            new("Solution files", "*.sln;*.slnx")
+        ];
         var callbacks = new WindowsUiHostCallbacks
         {
+            HasFocusedTextEditor = () => scene.HasFocusedTextEditor,
             Input = scene.HandleInput,
             HasActiveAnimations = () => scene.HasActiveAnimations,
             AdvanceAnimations = scene.AdvanceAnimations,
             PresentFrame = scene.PresentFrame
         };
 
-        return uiHost.Run(_ => scene.Describe(windowState.IsMaximized), element =>
+        return uiHost.Run(layout => scene.Describe(windowState.IsMaximized, (ITextEditorLayout)layout), element =>
         {
             string? action = element.Options.Interaction?.Action;
             switch (action)
@@ -44,6 +53,16 @@ internal static class Program
                     WindowsMonitorInfo target = WindowsUiHost.MonitorAt(
                         bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
                     windowState.ToggleMaximize(target, uiHost.SetBounds);
+                    break;
+
+                case "pick-source-file":
+                    scene.AcceptPickerSelection(
+                        uiHost.ShowOpenFileDialog("Open C# project or solution", sourceFilters), isFolder: false);
+                    break;
+
+                case "pick-source-folder":
+                    scene.AcceptPickerSelection(uiHost.ShowFolderDialog("Choose a source workspace folder"),
+                        isFolder: true);
                     break;
 
                 default:

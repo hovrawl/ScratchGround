@@ -6,7 +6,10 @@ using System.Runtime.InteropServices;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.DirectComposition;
+using Windows.Win32.System.Com;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
+using Windows.Win32.UI.Shell;
+using Windows.Win32.UI.Shell.Common;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace ScratchGround;
@@ -28,6 +31,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private const uint CaretBlinkTimerId = uint.MaxValue;
     private const uint CaretBlinkIntervalMilliseconds = 530;
     private const uint FirstSurfaceAnimationTimerId = 2;
+    private const int CancelledDialogHResult = unchecked((int)0x800704C7);
 
     private readonly WindowsUiHostOptions options;
     private readonly int ownerThreadId;
@@ -371,6 +375,32 @@ public sealed unsafe class WindowsUiHost : IDisposable
         PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_MINIMIZE);
     }
 
+    /// <summary>Shows an owner-bound Windows file picker and returns a selected filesystem path, or null on cancel.</summary>
+    public string? ShowOpenFileDialog(string title, IReadOnlyList<WindowsUiFileDialogFilter> filters)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        ArgumentNullException.ThrowIfNull(filters);
+        if (filters.Count == 0)
+        {
+            throw new ArgumentException("At least one file type filter is required.", nameof(filters));
+        }
+
+        foreach (WindowsUiFileDialogFilter filter in filters)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(filter.Name);
+            ArgumentException.ThrowIfNullOrWhiteSpace(filter.Pattern);
+        }
+
+        return ShowFileDialog(title, filters, pickFolder: false);
+    }
+
+    /// <summary>Shows an owner-bound Windows folder picker and returns a selected filesystem path, or null on cancel.</summary>
+    public string? ShowFolderDialog(string title)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        return ShowFileDialog(title, [], pickFolder: true);
+    }
+
     public void Dispose()
     {
         if (disposed)
@@ -387,6 +417,98 @@ public sealed unsafe class WindowsUiHost : IDisposable
         suppressQuit = true;
         DisposeResources();
         disposed = true;
+    }
+
+    private string? ShowFileDialog(string title, IReadOnlyList<WindowsUiFileDialogFilter> filters, bool pickFolder)
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        if (window.IsNull)
+        {
+            throw new InvalidOperationException("A Windows file dialog requires a created host window.");
+        }
+
+        PInvoke.CoInitializeEx(null, COINIT.COINIT_APARTMENTTHREADED).ThrowOnFailure();
+        try
+        {
+            using var owner = new WindowsComOwner();
+            IFileOpenDialog nativeDialog = new FileOpenDialog() as IFileOpenDialog ??
+                                           throw new InvalidOperationException(
+                                               "The Windows file dialog does not support IFileOpenDialog.");
+            IFileOpenDialog dialog = owner.Add(nativeDialog);
+            dialog.GetOptions(out FILEOPENDIALOGOPTIONS dialogOptions);
+            dialogOptions |= FILEOPENDIALOGOPTIONS.FOS_FORCEFILESYSTEM |
+                             FILEOPENDIALOGOPTIONS.FOS_PATHMUSTEXIST;
+            dialogOptions |= pickFolder
+                ? FILEOPENDIALOGOPTIONS.FOS_PICKFOLDERS
+                : FILEOPENDIALOGOPTIONS.FOS_FILEMUSTEXIST;
+            dialog.SetOptions(dialogOptions);
+
+            var allocatedStrings = new List<IntPtr>(1 + filters.Count * 2);
+            try
+            {
+                PCWSTR titlePointer = AllocateString(title, allocatedStrings);
+                dialog.SetTitle(titlePointer);
+
+                if (!pickFolder)
+                {
+                    var nativeFilters = new COMDLG_FILTERSPEC[filters.Count];
+                    for (int index = 0; index < filters.Count; index++)
+                    {
+                        nativeFilters[index] = new COMDLG_FILTERSPEC
+                        {
+                            pszName = AllocateString(filters[index].Name, allocatedStrings),
+                            pszSpec = AllocateString(filters[index].Pattern, allocatedStrings)
+                        };
+                    }
+
+                    fixed (COMDLG_FILTERSPEC* filterPointer = nativeFilters)
+                    {
+                        dialog.SetFileTypes((uint)nativeFilters.Length, filterPointer);
+                    }
+                }
+
+                try
+                {
+                    dialog.Show(window);
+                }
+                catch (COMException exception) when (exception.HResult == CancelledDialogHResult)
+                {
+                    return null;
+                }
+
+                dialog.GetResult(out IShellItem selectedItem);
+                owner.Add(selectedItem);
+                selectedItem.GetDisplayName(SIGDN.SIGDN_FILESYSPATH, out var selectedPath);
+                try
+                {
+                    string? path = selectedPath.ToString();
+                    return string.IsNullOrWhiteSpace(path) ? null : path;
+                }
+                finally
+                {
+                    PInvoke.CoTaskMemFree(selectedPath);
+                }
+            }
+            finally
+            {
+                foreach (IntPtr allocatedString in allocatedStrings)
+                {
+                    Marshal.FreeCoTaskMem(allocatedString);
+                }
+            }
+        }
+        finally
+        {
+            PInvoke.CoUninitialize();
+        }
+    }
+
+    private static PCWSTR AllocateString(string value, ICollection<IntPtr> allocations)
+    {
+        IntPtr pointer = Marshal.StringToCoTaskMemUni(value);
+        allocations.Add(pointer);
+        return new PCWSTR((char*)pointer);
     }
 
     private void CreateWindow()

@@ -18,6 +18,9 @@ GetModuleHandle
 GetMonitorInfo
 OpenClipboard
 CloseClipboard
+CoInitializeEx
+CoTaskMemFree
+CoUninitialize
 EmptyClipboard
 GetClipboardData
 GlobalAlloc
@@ -71,6 +74,14 @@ DWRITE_TEXT_METRICS
 DWRITE_TRIMMING
 DWRITE_TRIMMING_GRANULARITY
 DWRITE_WORD_WRAPPING
+COMDLG_FILTERSPEC
+COINIT
+FILEOPENDIALOGOPTIONS
+FileOpenDialog
+IFileDialog
+IFileOpenDialog
+IShellItem
+SIGDN
 DXGI_FORMAT
 DXGI_ALPHA_MODE
 ID2D1Device

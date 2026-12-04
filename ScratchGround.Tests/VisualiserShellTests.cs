@@ -6,16 +6,15 @@ namespace ScratchGround.Tests;
 public sealed class VisualiserShellTests
 {
     [Fact]
-    public void LoadEntryExplainsTheShellDoesNotLoadSourceYet()
+    public void SourceLoaderDoesNotReplaceFixturesBeforeExplicitLoad()
     {
         var scene = new VisualiserScene();
-        Assert.True(scene.Activate("load-source"));
         using var adapter = new ClayLayoutAdapter(new Measuring());
 
         ElementFrame frame = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
 
         Assert.Contains(frame.Commands.OfType<TextBoxCommand>(), command =>
-            command.Text.Contains("no code has been loaded", StringComparison.Ordinal));
+            command.Text.Contains("FIXTURE DATA", StringComparison.Ordinal));
         Assert.Contains(frame.Elements, element => element.Options.Interaction?.Action == "load-source");
         Assert.Contains(frame.Elements, element => element.Options.Interaction?.Action == "minimize");
         Assert.Contains(frame.Elements, element => element.Options.Interaction?.Action == "maximize");

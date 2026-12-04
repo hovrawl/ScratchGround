@@ -84,6 +84,8 @@ For the ordinary standalone path, create a `WindowsUiHost` on the UI thread and 
 
 `WindowsUiHost.CursorMonitor` and `WindowsUiGeometry` can be used to choose signed physical-pixel window bounds for a monitor. The current host is fixed-size unless the application explicitly calls `SetBounds`. It does not expose an application-owned-HWND/message-loop attachment API yet. Do not run `WindowsUiHost.Run` on a worker thread or from a terminal session that cannot host an interactive GUI.
 
+After the host window has been created, `ShowOpenFileDialog` and `ShowFolderDialog` can show owner-bound Windows Common Item Dialogs on the owning UI thread. File filters use `WindowsUiFileDialogFilter` with semicolon-separated patterns; both methods return a managed filesystem path or `null` on cancellation, and the host keeps its HWND private. File and folder selection are separate dialog modes, and the calls are synchronous/modal rather than background operations.
+
 `WindowsUiInputEvent` reports wheel input through `WheelDelta` in signed native 120-unit detents (including partial detents), along with the current `Shift` and `Control` states. `HorizontalWheel` distinguishes horizontal wheel input; wheel coordinates are client pixels at the event's DPI, like other pointer coordinates. Applications choose whether those gestures scroll, pan, or zoom.
 
 ## Runnable examples and validation

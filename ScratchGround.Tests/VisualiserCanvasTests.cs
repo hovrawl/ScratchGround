@@ -26,10 +26,6 @@ public sealed class VisualiserCanvasTests
         Assert.Contains(presented.Commands.OfType<TextBoxCommand>(), command => command.Text.Contains("FIXTURE"));
         Assert.Equal(presented.Commands.Count, presented.CommandSources.Count);
         Assert.True(scene.HasActiveAnimations);
-
-        Assert.True(scene.Activate("load-source"));
-        ElementFrame loading = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
-        Assert.Contains(loading.Commands.OfType<TextBoxCommand>(), command => command.Text.Contains("next checkpoint"));
     }
 
     [Fact]

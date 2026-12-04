@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="TopLevelSpike/TopLevelSpike.csproj" />
+  <Project Path="TopLevelSpike/SecondExecutable/SecondExecutable.csproj" />
+</Solution>
