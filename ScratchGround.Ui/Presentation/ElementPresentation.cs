@@ -158,6 +158,10 @@ public static class ElementPresentation
             Bounds = MapBounds(clip.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
         },
         PopClipCommand => command,
+        ImageCommand image => image with
+        {
+            Bounds = MapBounds(image.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
+        },
         TextBoxCommand text => text with
         {
             Bounds = MapBounds(text.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
@@ -237,6 +241,7 @@ public static class ElementPresentation
             },
             PushClipCommand clip => clip with { Bounds = Translate(clip.Bounds, offsetX, offsetY) },
             PopClipCommand => command,
+            ImageCommand image => image with { Bounds = Translate(image.Bounds, offsetX, offsetY) },
             TextBoxCommand text => text with { Bounds = Translate(text.Bounds, offsetX, offsetY) },
             TextEditorCommand editor => editor with { Bounds = Translate(editor.Bounds, offsetX, offsetY) },
             _ => throw new NotSupportedException("Unsupported drawing command in a layout frame.")

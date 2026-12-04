@@ -78,6 +78,8 @@ COMDLG_FILTERSPEC
 COINIT
 FILEOPENDIALOGOPTIONS
 FileOpenDialog
+FileSaveDialog
+IFileSaveDialog
 IFileDialog
 IFileOpenDialog
 IShellItem
@@ -146,3 +148,13 @@ CLIPBOARD_FORMAT
 GLOBAL_ALLOC_FLAGS
 HANDLE
 HGLOBAL
+CLSID_WICImagingFactory
+IWICImagingFactory
+IWICStream
+IWICBitmapDecoder
+IWICBitmapFrameDecode
+IWICFormatConverter
+GUID_WICPixelFormat32bppPBGRA
+WICDecodeOptions
+WICBitmapDitherType
+WICBitmapPaletteType

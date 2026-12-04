@@ -17,6 +17,9 @@ public readonly record struct DrawCommandSource(string ElementPath);
 
 public sealed record RoundedRectangleCommand(DrawRect Bounds, float Radius, DrawColor Color) : DrawCommand;
 
+/// <summary>Stretches premultiplied BGRA pixels into logical destination bounds, using linear interpolation.</summary>
+public sealed record ImageCommand(DrawRect Bounds, PixelImage Image) : DrawCommand;
+
 /// <summary>A uniform border entirely inside Bounds; Radius is the outer corner radius, all in DIPs.</summary>
 public sealed record RoundedBorderCommand(DrawRect Bounds, float Radius, float Width, DrawColor Color) : DrawCommand;
 

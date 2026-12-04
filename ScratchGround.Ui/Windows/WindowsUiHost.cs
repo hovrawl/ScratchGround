@@ -435,6 +435,99 @@ public sealed unsafe class WindowsUiHost : IDisposable
         disposed = true;
     }
 
+    /// <summary>Shows an owner-bound Save As picker with overwrite confirmation; returns null on cancellation.</summary>
+    /// <param name="defaultExtension">Extension without a leading dot, for example "epub".</param>
+    public string? ShowSaveFileDialog(string title, IReadOnlyList<WindowsUiFileDialogFilter> filters,
+        string suggestedFileName, string defaultExtension)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        ArgumentNullException.ThrowIfNull(filters);
+        ArgumentException.ThrowIfNullOrWhiteSpace(suggestedFileName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(defaultExtension);
+        if (filters.Count == 0)
+        {
+            throw new ArgumentException("At least one file filter is required.", nameof(filters));
+        }
+
+        foreach (WindowsUiFileDialogFilter filter in filters)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(filter.Name);
+            ArgumentException.ThrowIfNullOrWhiteSpace(filter.Pattern);
+        }
+
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        if (window.IsNull)
+        {
+            throw new InvalidOperationException("A Windows file dialog requires a created host window.");
+        }
+
+        PInvoke.CoInitializeEx(null, COINIT.COINIT_APARTMENTTHREADED).ThrowOnFailure();
+        try
+        {
+            using var owner = new WindowsComOwner();
+            IFileSaveDialog dialog = owner.Add(new FileSaveDialog() as IFileSaveDialog ??
+                throw new InvalidOperationException("The Windows file dialog does not support IFileSaveDialog."));
+            dialog.GetOptions(out FILEOPENDIALOGOPTIONS dialogOptions);
+            dialog.SetOptions(dialogOptions | FILEOPENDIALOGOPTIONS.FOS_FORCEFILESYSTEM |
+                FILEOPENDIALOGOPTIONS.FOS_PATHMUSTEXIST | FILEOPENDIALOGOPTIONS.FOS_OVERWRITEPROMPT);
+            var allocatedStrings = new List<IntPtr>(3 + filters.Count * 2);
+            try
+            {
+                dialog.SetTitle(AllocateString(title, allocatedStrings));
+                dialog.SetFileName(AllocateString(suggestedFileName, allocatedStrings));
+                dialog.SetDefaultExtension(AllocateString(defaultExtension, allocatedStrings));
+                var nativeFilters = new COMDLG_FILTERSPEC[filters.Count];
+                for (int index = 0; index < filters.Count; index++)
+                {
+                    nativeFilters[index] = new COMDLG_FILTERSPEC
+                    {
+                        pszName = AllocateString(filters[index].Name, allocatedStrings),
+                        pszSpec = AllocateString(filters[index].Pattern, allocatedStrings)
+                    };
+                }
+
+                fixed (COMDLG_FILTERSPEC* filterPointer = nativeFilters)
+                {
+                    dialog.SetFileTypes((uint)nativeFilters.Length, filterPointer);
+                }
+
+                try
+                {
+                    dialog.Show(window);
+                }
+                catch (COMException exception) when (exception.HResult == CancelledDialogHResult)
+                {
+                    return null;
+                }
+
+                dialog.GetResult(out IShellItem selectedItem);
+                owner.Add(selectedItem);
+                selectedItem.GetDisplayName(SIGDN.SIGDN_FILESYSPATH, out var selectedPath);
+                try
+                {
+                    string? path = selectedPath.ToString();
+                    return string.IsNullOrWhiteSpace(path) ? null : path;
+                }
+                finally
+                {
+                    PInvoke.CoTaskMemFree(selectedPath);
+                }
+            }
+            finally
+            {
+                foreach (IntPtr allocatedString in allocatedStrings)
+                {
+                    Marshal.FreeCoTaskMem(allocatedString);
+                }
+            }
+        }
+        finally
+        {
+            PInvoke.CoUninitialize();
+        }
+    }
+
     private string? ShowFileDialog(string title, IReadOnlyList<WindowsUiFileDialogFilter> filters, bool pickFolder)
     {
         ThrowIfDisposed();

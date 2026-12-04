@@ -38,6 +38,9 @@ public sealed record ElementBorder(DrawColor Color, float Width = 1, float Radiu
 
 public sealed record ElementText(string Content, TextStyle Style, DrawColor Color, bool Wrap = false);
 
+/// <summary>Paint-only image stretched to the element bounds; does not supply an intrinsic layout size.</summary>
+public sealed record ElementImage(PixelImage Image);
+
 /// <summary>Opt in to pointer targeting; application code owns the action and its state.</summary>
 public sealed record ElementInteraction(string Action, float Radius = 0);
 
@@ -57,6 +60,7 @@ public sealed record ElementOptions
     public ElementLayout Layout { get; init; } = new();
     public ElementBackground? Background { get; init; }
     public ElementBorder? Border { get; init; }
+    public ElementImage? Image { get; init; }
     public ElementText? Text { get; init; }
     public TextEditorSnapshot? EditableText { get; init; }
     public ElementInteraction? Interaction { get; init; }

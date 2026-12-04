@@ -16,7 +16,9 @@ public class ElementAspectRenderer
     public virtual IReadOnlyList<DrawCommand> CreateUnderlayCommands(ArrangedElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        return Array.Empty<DrawCommand>();
+        return element.Options.Image is { } image
+            ? [new ImageCommand(element.Bounds, image.Image)]
+            : Array.Empty<DrawCommand>();
     }
 
     /// <summary>Creates commands painted after the background and before children.</summary>
