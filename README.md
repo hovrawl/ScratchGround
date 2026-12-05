@@ -7,6 +7,7 @@ ScratchGround is a Windows-only .NET GUI library experiment: build custom interf
 - [`ScratchGround.Ui/README.md`](ScratchGround.Ui/README.md) — library responsibilities, API usage, text editing, animations, hosting, and current limits.
 - [`ScratchGround.Dock/`](ScratchGround.Dock/) — the runnable graphical consumer and current worked example.
 - [`ScratchGround.Visualiser/`](ScratchGround.Visualiser/) — the fixture- and source-backed program-flow visualiser and its navigable graph canvas.
+- [`ScratchGround.Designer/`](ScratchGround.Designer/) — the standalone visual scene designer with live Clay preview, state/overlay simulation, animation testing, JSON persistence, and C# scene code generation.
 - [`Scratch.Library/`](Scratch.Library/) — LCPL-backed library import, download progress/cancel, metadata/cover, and passphrase-based EPUB export.
 - [`ScratchGround.Consumer/`](ScratchGround.Consumer/) — terminating library-only checks that do not open a window.
 - [`ScratchGround.Tests/`](ScratchGround.Tests/) — automated layout, editor, presentation, animation, and application regressions.
@@ -25,12 +26,15 @@ dotnet test ScratchGround.slnx
 dotnet run --project ScratchGround.Consumer
 dotnet run --project ScratchGround.Dock
 dotnet run --project ScratchGround.Visualiser
+dotnet run --project ScratchGround.Designer
 dotnet run --project Scratch.Library
 ```
 
 The dock and visualiser are interactive GUIs; launch them from a desktop session rather than a terminal runner that cannot host an interactive window.
 
 ## Current checkpoint
+
+`ScratchGround.Designer` (Stages 1–5) is now implemented in `ScratchGround.slnx` as a standalone `WindowsUiWindow` visual scene designer consuming only `ScratchGround.Ui`. It renders a pure `SceneDocument` live through an isolated `ClayLayoutAdapter` spliced into `preview-viewport`, supports Design-mode click-to-select with bounds/padding guides and Preview-mode interactive state rules + anchored overlays, drives `ScalarTransition` / `ElementPresentation` animations with Play/Pause/Reset/Loop/Scrub transport and active-only scheduling, persists versioned `.sgscene.json` files, and generates deterministic C# `*Scene` (plus optional `WindowsUiWindow`) code. Solution build passed with 0 warnings/errors and `dotnet test ScratchGround.slnx` passed 1,221 tests (0 failed, 3 existing opt-in skipped), including 25 new designer tests. Interactive desktop checks remain pending in `PLAN.md`.
 
 `Scratch.Library` now has `All`, manual, author, and publisher group navigation, plus two book-detail cards per page. Adding an LCPL shows its publication-link title (or filename fallback) immediately while a cancellable loader checks only explicitly typed OPDS/Readium JSON metadata links; it never downloads the publication for this lookup. Download/progress/Cancel and decrypt/export remain explicit card actions. Manual groups persist in the LCPL catalog. Licenses and encrypted publications remain under `%LOCALAPPDATA%\ScratchGround\Library`; temporary decrypted EPUBs are removed after export, cancellation, failure, and orderly shutdown. Background operations never invalidate or render from worker threads; the host polls only while work is pending. Publisher, author, and cover metadata can still be extracted from the downloaded EPUB when available; missing details have an honest fallback. The existing managed LCP helper supports a bounded subset, not every license/profile or publication format. Native interaction and successful decryption of the user's passkey-protected sample remain desktop checks; see `PLAN.md`.
 

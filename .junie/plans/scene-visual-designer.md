@@ -242,7 +242,7 @@ graph LR
 
 # Delivery Steps
 
-### * Step 1: Stage 1: Project scaffold, scene document model, and isolated preview canvas
+### ✓ Step 1: Stage 1: Project scaffold, scene document model, and isolated preview canvas
 `ScratchGround.Designer` builds, launches a live `WindowsUiWindow`, and renders a starter scene document inside an isolated preview artboard.
 
 - Create `ScratchGround.Designer/ScratchGround.Designer.csproj` (`net11.0-windows`, `WinExe`, `app.manifest`, `InternalsVisibleTo("ScratchGround.Tests")`, referencing only `ScratchGround.Ui`) and add it to `ScratchGround.slnx` and `ScratchGround.Tests/ScratchGround.Tests.csproj`.
@@ -251,7 +251,7 @@ graph LR
 - Implement `ScratchGround.Designer/DesignerWindow.cs` (deriving from `WindowsUiWindow` with custom draggable title bar, minimize/maximize/close controls, and `WindowState`) and `ScratchGround.Designer/DesignerScene.cs` with the three-pane shell layout (Hierarchy, Preview Canvas, Inspector).
 - Add automated unit tests in `ScratchGround.Tests/DesignerDocumentTests.cs` covering document-to-`UiBuilder` translation, isolated `ClayLayoutAdapter` arrangement, and `PresentFrame` command splicing.
 
-###   Step 2: Stage 2: Node hierarchy tree, property inspector, and Design-mode canvas selection
+### ✓ Step 2: Stage 2: Node hierarchy tree, property inspector, and Design-mode canvas selection
 Users can build and edit any `ScratchGround.Ui` element hierarchy via the tree panel, property inspector, and Design-mode canvas selection.
 
 - Implement `ScratchGround.Designer/Model/SceneDocumentMutations.cs` for immutable/validated tree operations: add child, add sibling, delete node, duplicate subtree, move up/down, reparent, and sibling-unique ID validation.
@@ -260,7 +260,7 @@ Users can build and edit any `ScratchGround.Ui` element hierarchy via the tree p
 - Implement Design-mode canvas hit-testing (`PreviewComposer.HitTest`) so clicking inside the preview artboard selects the deepest `ArrangedElement` and draws selection bounds/padding guide overlays via `RoundedBorderCommand`.
 - Add automated tests in `ScratchGround.Tests/DesignerEditingTests.cs` covering tree mutations, duplicate sibling ID rejection, inspector property parsing/clamping, and artboard-to-viewport hit-testing.
 
-###   Step 3: Stage 3: Scene states, anchored overlays, and Preview-mode interaction rules
+### ✓ Step 3: Stage 3: Scene states, anchored overlays, and Preview-mode interaction rules
 Users can define scene state variables, anchored dropdown/popup overlays, and click rules, then test them interactively in Preview mode.
 
 - Extend `SceneDocument` with `SceneStateVariable` (boolean or string-enum with initial value), `SceneOverlay` (named overlay root tree with `OverlayAnchor` targeting a node ID + edge/offset or fixed artboard coordinates, plus a `VisibleWhen` condition), `NodeStateOverride` (conditional visibility or background/border/text overrides), and `InteractionRule` (triggering on `ElementInteraction.Action` to `Toggle`, `Set`, or `Cycle` a state variable).
@@ -269,7 +269,7 @@ Users can define scene state variables, anchored dropdown/popup overlays, and cl
 - Add the Design / Preview mode toggle to the toolbar, a State & Rules section to the side panel (create/edit state variables, toggle live values, attach click rules, add/configure anchored overlays), and route Preview-mode canvas clicks to `PreviewRuntimeState.Activate`.
 - Add automated tests in `ScratchGround.Tests/DesignerStateTests.cs` covering boolean/enum rule transitions, conditional visibility/style overrides, anchored overlay positioning, and overlay-first hit-testing.
 
-###   Step 4: Stage 4: Animation testing and presentation playback
+### ✓ Step 4: Stage 4: Animation testing and presentation playback
 Users can attach `ScratchGround.Ui` presentation animations to nodes or overlays and test them with live playback and timeline scrubbing.
 
 - Extend `SceneDocument` with `AnimationTrackSpec` targeting a node or overlay path, bound to a state condition or manual trigger, supporting `TranslateSubtree` (X/Y `ScalarTransition` offsets) and `MapSubtreeToBounds` (scale/bud-from-anchor `BoundsTransition`), with configurable duration and `ScratchGround.Easing` curve (`Linear`, `OutCubic`, `InCubic`, `OutBack`, `OutBounce`).
@@ -278,7 +278,7 @@ Users can attach `ScratchGround.Ui` presentation animations to nodes or overlays
 - Apply active track transforms via `ElementPresentation.TranslateSubtree` and `ElementPresentation.MapSubtreeToBounds` inside `PreviewComposer` before command splicing, and add an Animation inspector + bottom transport bar (Play/Pause, Reset, Loop, Scrub slider/time readout).
 - Add automated tests in `ScratchGround.Tests/DesignerAnimationTests.cs` covering easing curve mapping, live transition retargeting, deterministic scrubbing, active-only scheduling flags, and `ElementPresentation` frame output.
 
-###   Step 5: Stage 5: JSON scene persistence and C# code generation
+### ✓ Step 5: Stage 5: JSON scene persistence and C# code generation
 Users can save and open `.sgscene.json` scene files and generate clean, idiomatic C# `ScratchGround.Ui` scene code ready to drop into an application.
 
 - Implement `ScratchGround.Designer/Persistence/SceneJsonSerializer.cs` using `System.Text.Json` with versioned schema (`schemaVersion: 1`), strict validation, and clean error messages for malformed files; wire Open/Save/Save As toolbar actions through `WindowsUiHost.ShowOpenFileDialog` and `ShowSaveFileDialog` with dirty-state tracking.

@@ -1,0 +1,140 @@
+using ScratchGround;
+
+namespace ScratchGround.Designer;
+
+internal sealed class DesignerWindow : WindowsUiWindow
+{
+    private const float InitialWindowWidthDips = 1280;
+    private const float InitialWindowHeightDips = 780;
+
+    private static readonly WindowsUiFileDialogFilter[] SceneFilters =
+    [
+        new("ScratchGround Scene (*.sgscene.json)", "*.sgscene.json"),
+        new("JSON files (*.json)", "*.json")
+    ];
+
+    private static readonly WindowsUiFileDialogFilter[] CSharpFilters =
+    [
+        new("C# source files (*.cs)", "*.cs")
+    ];
+
+    private readonly WindowState windowState;
+    private readonly DesignerScene scene;
+
+    internal DesignerWindow() : this(CreateInitialConfiguration())
+    {
+    }
+
+    private DesignerWindow(InitialConfiguration configuration) : base(configuration.Options)
+    {
+        windowState = new WindowState(configuration.Bounds, configuration.Dpi);
+        scene = new DesignerScene(MoveWindowByPixels, clipboard: new WindowsTextClipboard());
+    }
+
+    protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout) =>
+        scene.Describe(windowState.IsMaximized, layout);
+
+    protected override void OnActivate(ArrangedElement element)
+    {
+        string? action = element.Options.Interaction?.Action;
+        switch (action)
+        {
+            case "close":
+                Host.Close();
+                break;
+
+            case "minimize":
+                Host.Minimize();
+                break;
+
+            case "maximize":
+                ToggleMaximize();
+                break;
+
+            case "file-open":
+                scene.LoadFromFile(Host.ShowOpenFileDialog("Open ScratchGround Scene", SceneFilters));
+                break;
+
+            case "file-save":
+                if (!string.IsNullOrWhiteSpace(scene.CurrentFilePath))
+                {
+                    scene.SaveToFile(scene.CurrentFilePath);
+                }
+                else
+                {
+                    scene.SaveToFile(Host.ShowSaveFileDialog(
+                        "Save ScratchGround Scene",
+                        SceneFilters,
+                        $"{scene.Document.Name}.sgscene.json",
+                        "json"));
+                }
+                break;
+
+            case "file-save-as":
+                scene.SaveToFile(Host.ShowSaveFileDialog(
+                    "Save ScratchGround Scene As",
+                    SceneFilters,
+                    $"{scene.Document.Name}.sgscene.json",
+                    "json"));
+                break;
+
+            case "export-cs":
+                scene.ExportCSharpToFile(Host.ShowSaveFileDialog(
+                    "Export C# Scene",
+                    CSharpFilters,
+                    $"{scene.Document.Name}Scene.cs",
+                    "cs"));
+                break;
+
+            default:
+                scene.Activate(action);
+                break;
+        }
+    }
+
+    protected override bool IsTextEditorFocused() => scene.HasFocusedTextEditor;
+
+    protected override bool HasActiveAnimations() => scene.HasActiveAnimations;
+
+    protected override bool OnInput(WindowsUiInputEvent input) => scene.HandleInput(input);
+
+    protected override void AdvanceAnimations(double elapsedSeconds, double deltaSeconds) =>
+        scene.AdvanceAnimations(elapsedSeconds, deltaSeconds);
+
+    protected override ElementFrame PresentFrame(ElementFrame arrangedFrame) =>
+        scene.PresentFrame(arrangedFrame);
+
+    protected override void DisposeApplicationResources() => scene.Dispose();
+
+    private bool MoveWindowByPixels(int deltaX, int deltaY)
+    {
+        if (windowState.IsMaximized)
+        {
+            return false;
+        }
+
+        return windowState.MoveByPixels(deltaX, deltaY, Host.SetBounds);
+    }
+
+    private void ToggleMaximize()
+    {
+        ScreenPixelRect bounds = windowState.CurrentBounds;
+        WindowsMonitorInfo target = WindowsUiHost.MonitorAt(
+            bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        windowState.ToggleMaximize(target, Host.SetBounds);
+    }
+
+    private static InitialConfiguration CreateInitialConfiguration()
+    {
+        WindowsMonitorInfo monitor = WindowsUiHost.CursorMonitor;
+        PixelSize initialSize = WindowsUiGeometry.ToPixels(
+            InitialWindowWidthDips, InitialWindowHeightDips, monitor.Dpi);
+        ScreenPixelRect initialBounds = WindowsUiGeometry.CenteredWithin(monitor.WorkArea, initialSize);
+        return new InitialConfiguration(
+            new WindowsUiHostOptions("ScratchGround Designer", initialBounds, topmost: false, showInTaskbar: true),
+            initialBounds,
+            monitor.Dpi);
+    }
+
+    private readonly record struct InitialConfiguration(WindowsUiHostOptions Options, ScreenPixelRect Bounds, uint Dpi);
+}

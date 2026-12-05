@@ -1,0 +1,1406 @@
+using System.Globalization;
+using ScratchGround;
+using ScratchGround.Designer.CodeGen;
+using ScratchGround.Designer.Model;
+using ScratchGround.Designer.Persistence;
+using ScratchGround.Designer.Preview;
+using ScratchGround.Designer.Runtime;
+
+namespace ScratchGround.Designer;
+
+internal enum DesignerMode
+{
+    Design,
+    Preview
+}
+
+internal sealed class DesignerScene : IDisposable
+{
+    private static readonly DrawColor WindowSurface = new(0.055f, 0.070f, 0.105f);
+    private static readonly DrawColor ChromeSurface = new(0.080f, 0.100f, 0.150f);
+    private static readonly DrawColor PanelSurface = new(0.072f, 0.090f, 0.135f);
+    private static readonly DrawColor ViewportSurface = new(0.038f, 0.048f, 0.075f);
+    private static readonly DrawColor PanelBorder = new(0.19f, 0.24f, 0.35f);
+    private static readonly DrawColor AccentFill = new(0.18f, 0.34f, 0.62f);
+    private static readonly DrawColor AccentBorder = new(0.36f, 0.56f, 0.90f);
+    private static readonly DrawColor ButtonSurface = new(0.12f, 0.15f, 0.22f);
+    private static readonly DrawColor InputSurface = new(0.05f, 0.065f, 0.10f);
+    private static readonly DrawColor DangerSurface = new(0.34f, 0.13f, 0.16f);
+    private static readonly DrawColor Foreground = new(0.93f, 0.95f, 0.99f);
+    private static readonly DrawColor Muted = new(0.64f, 0.71f, 0.82f);
+
+    private static readonly TextStyle TitleStyle = new("Segoe UI", 14, 600);
+    private static readonly TextStyle HeadingStyle = new("Segoe UI", 11, 700);
+    private static readonly TextStyle BodyStyle = new("Segoe UI", 12);
+    private static readonly TextStyle SmallStyle = new("Segoe UI", 11, 600);
+    private static readonly TextStyle MonoStyle = new("Consolas", 11);
+
+    private readonly Func<int, int, bool>? moveWindowByPixels;
+    private readonly ITextClipboard? clipboard;
+    private readonly DesignerEditing editing;
+    private readonly PreviewComposer previewComposer = new();
+    private readonly PreviewRuntimeState runtimeState = new();
+    private readonly PreviewAnimationEngine animationEngine = new();
+    private readonly HashSet<string> collapsedPaths = new(StringComparer.Ordinal);
+
+    private SceneDocument document;
+    private DesignerMode mode = DesignerMode.Design;
+    private ITextLayoutMeasurer? currentMeasurer;
+    private string? selectedNodePath;
+    private string? selectedOverlayId;
+    private string? currentFilePath;
+    private bool isDirty;
+    private bool showCodePanel;
+    private string codeNamespace = "MyApp";
+    private string codeClassName = "";
+    private bool includeWindowWrapper;
+    private string? statusMessage;
+    private double lastInputTimeSeconds;
+    private string? headerDragPath;
+    private string? viewportPath;
+    private bool draggingWindow;
+    private int lastDragX;
+    private int lastDragY;
+
+    internal DesignerScene(
+        Func<int, int, bool>? moveWindowByPixels = null,
+        SceneDocument? initialDocument = null,
+        ITextClipboard? clipboard = null)
+    {
+        this.moveWindowByPixels = moveWindowByPixels;
+        this.clipboard = clipboard;
+        editing = new DesignerEditing(clipboard);
+        document = initialDocument ?? SampleScenes.CreateStarterScene();
+        codeClassName = document.Name;
+        runtimeState.ResetToInitial(document);
+        animationEngine.Reset(document, runtimeState);
+        selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
+    }
+
+    internal SceneDocument Document => document;
+
+    internal string? CurrentFilePath => currentFilePath;
+
+    internal bool IsDirty => isDirty;
+
+    internal DesignerMode Mode => mode;
+
+    internal PreviewRuntimeState RuntimeState => runtimeState;
+
+    internal PreviewAnimationEngine AnimationEngine => animationEngine;
+
+    internal string? SelectedNodePath => selectedNodePath;
+
+    internal string? StatusMessage => statusMessage;
+
+    internal PreviewComposer PreviewComposer => previewComposer;
+
+    public bool HasFocusedTextEditor => editing.HasFocusedEditor;
+
+    public bool HasActiveAnimations => animationEngine.HasActiveAnimations;
+
+    public IReadOnlyList<ElementDescription> Describe(bool isMaximized, ITextLayoutMeasurer measurer)
+    {
+        currentMeasurer = measurer ?? throw new ArgumentNullException(nameof(measurer));
+        if (measurer is ITextEditorLayout editorLayout)
+        {
+            editing.SetLayout(editorLayout);
+        }
+
+        SyncInspectorFields();
+
+        var ui = new UiBuilder();
+        using (ui.OpenElement("designer-shell", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Column, Padding: 8, Gap: 8)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Grow
+            },
+            Background = new ElementBackground(WindowSurface)
+        }))
+        {
+            DescribeTopBar(ui, isMaximized);
+            DescribeWorkspace(ui);
+            DescribeStatusBar(ui);
+        }
+
+        return ui.Complete();
+    }
+
+    public ElementFrame PresentFrame(ElementFrame arrangedFrame)
+    {
+        ArgumentNullException.ThrowIfNull(arrangedFrame);
+        headerDragPath = arrangedFrame.Elements.SingleOrDefault(element => element.Id == "header-drag")?.Path;
+        viewportPath = arrangedFrame.Elements.SingleOrDefault(element => element.Id == PreviewComposer.ViewportElementId)?.Path;
+
+        ElementFrame withEditors = editing.UpdateFrame(arrangedFrame);
+        if (currentMeasurer is null)
+        {
+            return withEditors;
+        }
+
+        runtimeState.SyncWithDocument(document);
+        return previewComposer.PresentFrame(
+            withEditors,
+            document,
+            currentMeasurer,
+            selectedElementPath: selectedNodePath,
+            showDesignGuides: mode == DesignerMode.Design,
+            runtimeState: runtimeState,
+            forceVisibleOverlayId: mode == DesignerMode.Design ? selectedOverlayId : null,
+            animationEngine: animationEngine);
+    }
+
+    public bool HandleInput(WindowsUiInputEvent input)
+    {
+        if (double.IsFinite(input.TimeSeconds) && input.TimeSeconds >= lastInputTimeSeconds)
+        {
+            lastInputTimeSeconds = input.TimeSeconds;
+        }
+
+        if (input.Kind == WindowsUiInputKind.PointerDown)
+        {
+            if (editing.TryFocus(input))
+            {
+                return true;
+            }
+
+            bool blurred = editing.Blur();
+
+            if (headerDragPath is not null && input.ElementPath == headerDragPath)
+            {
+                draggingWindow = true;
+                lastDragX = input.ClientX;
+                lastDragY = input.ClientY;
+                return blurred;
+            }
+
+            if (viewportPath is not null && input.ElementPath == viewportPath)
+            {
+                float xDips = ToDips(input.ClientX, input.Dpi);
+                float yDips = ToDips(input.ClientY, input.Dpi);
+                PreviewHitResult? hit = previewComposer.HitTest(xDips, yDips);
+                if (hit is not null)
+                {
+                    if (mode == DesignerMode.Preview)
+                    {
+                        if (!string.IsNullOrWhiteSpace(hit.Action) &&
+                            runtimeState.Activate(document, hit.Action))
+                        {
+                            animationEngine.SyncWithState(document, runtimeState, lastInputTimeSeconds);
+                            statusMessage = $"Triggered '{hit.Action}'.";
+                            return true;
+                        }
+                    }
+                    else
+                    {
+                        selectedNodePath = hit.IsOverlay ? selectedNodePath : hit.ElementPath;
+                        selectedOverlayId = hit.IsOverlay ? hit.OverlayId : null;
+                        statusMessage = hit.IsOverlay
+                            ? $"Selected overlay '{hit.OverlayId}'."
+                            : $"Selected '{hit.ElementPath}'.";
+                        return true;
+                    }
+                }
+            }
+
+            return blurred;
+        }
+
+        if (editing.HasFocusedEditor &&
+            input.Kind is WindowsUiInputKind.Character or WindowsUiInputKind.KeyDown or
+            WindowsUiInputKind.CaretBlink or WindowsUiInputKind.PointerMoved or
+            WindowsUiInputKind.PointerUp or WindowsUiInputKind.PointerCaptureLost)
+        {
+            bool handled = editing.HandleFocusedInput(input, out string? committedId);
+            if (committedId is not null)
+            {
+                ApplyInspectorField(committedId, editing.Text(committedId));
+            }
+
+            return handled;
+        }
+
+        switch (input.Kind)
+        {
+            case WindowsUiInputKind.PointerMoved:
+                if (draggingWindow)
+                {
+                    int deltaX = input.ClientX - lastDragX;
+                    int deltaY = input.ClientY - lastDragY;
+                    if (moveWindowByPixels?.Invoke(deltaX, deltaY) == true)
+                    {
+                        return false;
+                    }
+
+                    lastDragX = input.ClientX;
+                    lastDragY = input.ClientY;
+                    return false;
+                }
+                break;
+
+            case WindowsUiInputKind.PointerUp:
+            case WindowsUiInputKind.PointerCaptureLost:
+            case WindowsUiInputKind.FocusLost:
+                draggingWindow = false;
+                break;
+        }
+
+        return false;
+    }
+
+    public void Activate(string? action)
+    {
+        if (string.IsNullOrWhiteSpace(action))
+        {
+            return;
+        }
+
+        if (action.StartsWith("select-node:", StringComparison.Ordinal))
+        {
+            selectedNodePath = action["select-node:".Length..];
+            selectedOverlayId = null;
+            statusMessage = null;
+            return;
+        }
+
+        if (action.StartsWith("select-overlay:", StringComparison.Ordinal))
+        {
+            string overlayId = action["select-overlay:".Length..];
+            selectedOverlayId = string.Equals(selectedOverlayId, overlayId, StringComparison.Ordinal) ? null : overlayId;
+            statusMessage = selectedOverlayId is not null ? $"Previewing overlay '{selectedOverlayId}'." : null;
+            return;
+        }
+
+        if (action.StartsWith("toggle-state:", StringComparison.Ordinal))
+        {
+            string stateName = action["toggle-state:".Length..];
+            SceneStateVariable? state = document.States.FirstOrDefault(s => string.Equals(s.Name, stateName, StringComparison.Ordinal));
+            if (state is not null)
+            {
+                runtimeState.Activate(
+                    document with { Rules = [new InteractionRule("__ui_cycle", state.Name, StateMutationKind.Cycle)] },
+                    "__ui_cycle");
+                animationEngine.SyncWithState(document, runtimeState, lastInputTimeSeconds);
+                statusMessage = $"{state.Name} = {runtimeState.GetValue(state.Name)}";
+            }
+            return;
+        }
+
+        if (action.StartsWith("toggle-collapse:", StringComparison.Ordinal))
+        {
+            string path = action["toggle-collapse:".Length..];
+            if (!collapsedPaths.Remove(path))
+            {
+                collapsedPaths.Add(path);
+            }
+            return;
+        }
+
+        if (action.StartsWith("preset:", StringComparison.Ordinal))
+        {
+            string[] parts = action["preset:".Length..].Split('x');
+            if (parts.Length == 2 &&
+                InspectorValueParser.TryParseFloat(parts[0], 120, 3840, out float w) &&
+                InspectorValueParser.TryParseFloat(parts[1], 80, 2160, out float h))
+            {
+                document = SceneDocumentMutations.UpdateArtboard(document, w, h);
+                statusMessage = $"Artboard resized to {w:0}x{h:0}.";
+            }
+            return;
+        }
+
+        switch (action)
+        {
+            case "mode-design":
+                mode = DesignerMode.Design;
+                statusMessage = "Design mode: click canvas elements to select.";
+                break;
+            case "mode-preview":
+                mode = DesignerMode.Preview;
+                selectedOverlayId = null;
+                statusMessage = "Preview mode: click interactive elements to run state rules.";
+                break;
+            case "state-reset":
+                runtimeState.ResetToInitial(document);
+                animationEngine.Reset(document, runtimeState);
+                statusMessage = "Preview states and animations reset.";
+                break;
+            case "anim-play-pause":
+                animationEngine.TogglePlayPause(document);
+                break;
+            case "anim-reset":
+                animationEngine.Reset(document, runtimeState);
+                break;
+            case "anim-loop":
+                animationEngine.Loop = !animationEngine.Loop;
+                break;
+            case "anim-scrub-0":
+                animationEngine.SetScrubTime(0.0, document);
+                break;
+            case "anim-scrub-50":
+                animationEngine.SetScrubTime(PreviewAnimationEngine.GetMaxDurationSeconds(document) * 0.5, document);
+                break;
+            case "anim-scrub-100":
+                animationEngine.SetScrubTime(PreviewAnimationEngine.GetMaxDurationSeconds(document), document);
+                break;
+            case "anim-scrub-back":
+                animationEngine.SetScrubTime(animationEngine.ScrubTimeSeconds - 0.05, document);
+                break;
+            case "anim-scrub-fwd":
+                animationEngine.SetScrubTime(animationEngine.ScrubTimeSeconds + 0.05, document);
+                break;
+            case "anim-add":
+                AddSampleAnimationTrack();
+                break;
+            case "code-toggle":
+                showCodePanel = !showCodePanel;
+                break;
+            case "code-toggle-wrapper":
+                includeWindowWrapper = !includeWindowWrapper;
+                break;
+            case "code-copy":
+                CopyGeneratedCode();
+                break;
+            case "state-add-bool":
+                AddBoolState();
+                break;
+            case "overlay-add":
+                AddAnchoredOverlay();
+                break;
+            case "node-add-child":
+                ApplyMutation(SceneDocumentMutations.AddChild(document, selectedNodePath));
+                break;
+            case "node-add-sibling":
+                if (selectedNodePath is not null)
+                {
+                    ApplyMutation(SceneDocumentMutations.AddSibling(document, selectedNodePath));
+                }
+                else
+                {
+                    ApplyMutation(SceneDocumentMutations.AddChild(document, null));
+                }
+                break;
+            case "node-duplicate":
+                if (selectedNodePath is not null)
+                {
+                    ApplyMutation(SceneDocumentMutations.DuplicateSubtree(document, selectedNodePath));
+                }
+                break;
+            case "node-move-up":
+                if (selectedNodePath is not null)
+                {
+                    ApplyMutation(SceneDocumentMutations.MoveUp(document, selectedNodePath));
+                }
+                break;
+            case "node-move-down":
+                if (selectedNodePath is not null)
+                {
+                    ApplyMutation(SceneDocumentMutations.MoveDown(document, selectedNodePath));
+                }
+                break;
+            case "node-delete":
+                if (selectedNodePath is not null)
+                {
+                    ApplyMutation(SceneDocumentMutations.DeleteNode(document, selectedNodePath));
+                }
+                break;
+            case "prop-toggle-dir":
+                MutateSelected(n => n with
+                {
+                    Layout = n.Layout with
+                    {
+                        Direction = n.Layout.Direction == ElementDirection.Column
+                            ? ElementDirection.Row
+                            : ElementDirection.Column
+                    }
+                });
+                break;
+            case "prop-cycle-w":
+                MutateSelected(n => n with
+                {
+                    Layout = n.Layout with { Width = CycleSizeMode(n.Layout.Width, 120f) }
+                });
+                break;
+            case "prop-cycle-h":
+                MutateSelected(n => n with
+                {
+                    Layout = n.Layout with { Height = CycleSizeMode(n.Layout.Height, 40f) }
+                });
+                break;
+            case "prop-toggle-bg":
+                MutateSelected(n => n with
+                {
+                    Background = n.Background is null
+                        ? new BackgroundSpec(new DrawColorSpec(0.14f, 0.18f, 0.27f), 6f)
+                        : null
+                });
+                break;
+            case "prop-toggle-border":
+                MutateSelected(n => n with
+                {
+                    Border = n.Border is null
+                        ? new BorderSpec(new DrawColorSpec(0.30f, 0.38f, 0.54f), 1f, 6f)
+                        : null
+                });
+                break;
+            case "prop-toggle-text":
+                MutateSelected(n => n with
+                {
+                    Text = n.Text is null
+                        ? new TextSpec("Label", "Segoe UI", 13f, 400, new DrawColorSpec(0.93f, 0.95f, 0.99f))
+                        : null
+                });
+                break;
+            case "prop-toggle-wrap":
+                MutateSelected(n => n.Text is null
+                    ? n
+                    : n with { Text = n.Text with { Wrap = !n.Text.Wrap } });
+                break;
+            case "prop-toggle-interaction":
+                MutateSelected(n => n with
+                {
+                    Interaction = n.Interaction is null
+                        ? new InteractionSpec("click-action", 6f)
+                        : null
+                });
+                break;
+        }
+    }
+
+    public void AdvanceAnimations(double elapsedSeconds, double deltaSeconds = 0.0)
+    {
+        if (double.IsFinite(elapsedSeconds) && elapsedSeconds >= lastInputTimeSeconds)
+        {
+            lastInputTimeSeconds = elapsedSeconds;
+        }
+
+        animationEngine.Advance(document, elapsedSeconds, deltaSeconds);
+    }
+
+    public void Dispose() => previewComposer.Dispose();
+
+    private void ApplyMutation(MutationResult result)
+    {
+        if (!result.Succeeded)
+        {
+            statusMessage = result.Error;
+            return;
+        }
+
+        document = result.Document;
+        isDirty = true;
+        selectedNodePath = result.SelectedPath;
+        statusMessage = null;
+    }
+
+    internal void LoadFromFile(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return;
+        }
+
+        SceneLoadResult result = SceneJsonSerializer.LoadFromFile(filePath);
+        if (!result.Succeeded || result.Document is null)
+        {
+            statusMessage = result.Error ?? "Failed to open scene.";
+            return;
+        }
+
+        document = result.Document;
+        currentFilePath = filePath;
+        codeClassName = document.Name;
+        isDirty = false;
+        selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
+        selectedOverlayId = null;
+        runtimeState.ResetToInitial(document);
+        animationEngine.Reset(document, runtimeState);
+        statusMessage = $"Opened '{Path.GetFileName(filePath)}'.";
+    }
+
+    internal void SaveToFile(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return;
+        }
+
+        try
+        {
+            SceneJsonSerializer.SaveToFile(filePath, document);
+            currentFilePath = filePath;
+            isDirty = false;
+            statusMessage = $"Saved '{Path.GetFileName(filePath)}'.";
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"Save failed: {ex.Message}";
+        }
+    }
+
+    internal string GenerateCSharpCode() =>
+        CSharpSceneGenerator.Generate(
+            document,
+            new CodeGenOptions(codeNamespace, string.IsNullOrWhiteSpace(codeClassName) ? document.Name : codeClassName, includeWindowWrapper));
+
+    internal void ExportCSharpToFile(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return;
+        }
+
+        try
+        {
+            File.WriteAllText(filePath, GenerateCSharpCode());
+            statusMessage = $"Exported C# to '{Path.GetFileName(filePath)}'.";
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"Export failed: {ex.Message}";
+        }
+    }
+
+    private void CopyGeneratedCode()
+    {
+        string code = GenerateCSharpCode();
+        if (clipboard is not null && clipboard.TryWriteText(code))
+        {
+            statusMessage = "Copied generated C# scene code to clipboard.";
+        }
+        else
+        {
+            statusMessage = "Clipboard unavailable.";
+        }
+    }
+
+    private void MutateSelected(Func<SceneNode, SceneNode> transform)
+    {
+        if (selectedNodePath is null)
+        {
+            return;
+        }
+
+        ApplyMutation(SceneDocumentMutations.UpdateNode(document, selectedNodePath, transform));
+    }
+
+    private void SyncInspectorFields()
+    {
+        editing.SyncValue("code-ns", codeNamespace);
+        editing.SyncValue("code-class", codeClassName);
+        editing.SyncValue("artboard-w", document.Artboard.Width.ToString("0", CultureInfo.InvariantCulture));
+        editing.SyncValue("artboard-h", document.Artboard.Height.ToString("0", CultureInfo.InvariantCulture));
+        editing.SyncValue("artboard-bg", InspectorValueParser.FormatHexColor(document.Artboard.BackgroundColor));
+
+        SceneNode? selected = SceneDocumentMutations.FindNodeByPath(document, selectedNodePath);
+        if (selected is null)
+        {
+            return;
+        }
+
+        editing.SyncValue("node-id", selected.Id ?? string.Empty);
+        editing.SyncValue("width-val", selected.Layout.Width.Value.ToString("0.##", CultureInfo.InvariantCulture));
+        editing.SyncValue("height-val", selected.Layout.Height.Value.ToString("0.##", CultureInfo.InvariantCulture));
+        editing.SyncValue("padding", selected.Layout.Padding.ToString("0.##", CultureInfo.InvariantCulture));
+        editing.SyncValue("gap", selected.Layout.Gap.ToString("0.##", CultureInfo.InvariantCulture));
+
+        if (selected.Background is { } bg)
+        {
+            editing.SyncValue("bg-color", InspectorValueParser.FormatHexColor(bg.Color));
+            editing.SyncValue("bg-radius", bg.Radius.ToString("0.##", CultureInfo.InvariantCulture));
+        }
+
+        if (selected.Border is { } border)
+        {
+            editing.SyncValue("border-color", InspectorValueParser.FormatHexColor(border.Color));
+            editing.SyncValue("border-width", border.Width.ToString("0.##", CultureInfo.InvariantCulture));
+            editing.SyncValue("border-radius", border.Radius.ToString("0.##", CultureInfo.InvariantCulture));
+        }
+
+        if (selected.Text is { } text)
+        {
+            editing.SyncValue("text-content", text.Content);
+            editing.SyncValue("text-font", text.FontFamily);
+            editing.SyncValue("text-size", text.FontSize.ToString("0.##", CultureInfo.InvariantCulture));
+            editing.SyncValue("text-weight", text.FontWeight.ToString(CultureInfo.InvariantCulture));
+            editing.SyncValue("text-color", InspectorValueParser.FormatHexColor(text.Color));
+        }
+
+        if (selected.Interaction is { } interaction)
+        {
+            editing.SyncValue("action", interaction.Action);
+            editing.SyncValue("action-radius", interaction.Radius.ToString("0.##", CultureInfo.InvariantCulture));
+        }
+    }
+
+    internal void ApplyInspectorField(string fieldId, string rawValue)
+    {
+        switch (fieldId)
+        {
+            case "code-ns":
+                codeNamespace = rawValue;
+                return;
+            case "code-class":
+                codeClassName = rawValue;
+                return;
+            case "artboard-w":
+                if (InspectorValueParser.TryParseFloat(rawValue, 120f, 3840f, out float aw))
+                {
+                    document = SceneDocumentMutations.UpdateArtboard(document, aw, document.Artboard.Height);
+                }
+                return;
+            case "artboard-h":
+                if (InspectorValueParser.TryParseFloat(rawValue, 80f, 2160f, out float ah))
+                {
+                    document = SceneDocumentMutations.UpdateArtboard(document, document.Artboard.Width, ah);
+                }
+                return;
+            case "artboard-bg":
+                if (InspectorValueParser.TryParseHexColor(rawValue, out DrawColorSpec abg))
+                {
+                    document = SceneDocumentMutations.UpdateArtboard(document, document.Artboard.Width, document.Artboard.Height, abg);
+                }
+                return;
+            case "node-id":
+                MutateSelected(n => n with { Id = rawValue });
+                return;
+            case "width-val":
+                if (InspectorValueParser.TryParseFloat(rawValue, 0f, 4096f, out float wv))
+                {
+                    MutateSelected(n => n with { Layout = n.Layout with { Width = SizeSpec.Fixed(wv) } });
+                }
+                return;
+            case "height-val":
+                if (InspectorValueParser.TryParseFloat(rawValue, 0f, 4096f, out float hv))
+                {
+                    MutateSelected(n => n with { Layout = n.Layout with { Height = SizeSpec.Fixed(hv) } });
+                }
+                return;
+            case "padding":
+                if (InspectorValueParser.TryParseFloat(rawValue, 0f, 512f, out float pad))
+                {
+                    MutateSelected(n => n with { Layout = n.Layout with { Padding = pad } });
+                }
+                return;
+            case "gap":
+                if (InspectorValueParser.TryParseFloat(rawValue, 0f, 512f, out float gap))
+                {
+                    MutateSelected(n => n with { Layout = n.Layout with { Gap = gap } });
+                }
+                return;
+            case "bg-color":
+                if (InspectorValueParser.TryParseHexColor(rawValue, out DrawColorSpec bgColor))
+                {
+                    MutateSelected(n => n.Background is null ? n : n with { Background = n.Background with { Color = bgColor } });
+                }
+                return;
+            case "bg-radius":
+                if (InspectorValueParser.TryParseFloat(rawValue, 0f, 256f, out float bgR))
+                {
+                    MutateSelected(n => n.Background is null ? n : n with { Background = n.Background with { Radius = bgR } });
+                }
+                return;
+            case "border-color":
+                if (InspectorValueParser.TryParseHexColor(rawValue, out DrawColorSpec bColor))
+                {
+                    MutateSelected(n => n.Border is null ? n : n with { Border = n.Border with { Color = bColor } });
+                }
+                return;
+            case "border-width":
+                if (InspectorValueParser.TryParseFloat(rawValue, 0f, 32f, out float bw))
+                {
+                    MutateSelected(n => n.Border is null ? n : n with { Border = n.Border with { Width = bw } });
+                }
+                return;
+            case "border-radius":
+                if (InspectorValueParser.TryParseFloat(rawValue, 0f, 256f, out float br))
+                {
+                    MutateSelected(n => n.Border is null ? n : n with { Border = n.Border with { Radius = br } });
+                }
+                return;
+            case "text-content":
+                MutateSelected(n => n.Text is null ? n : n with { Text = n.Text with { Content = rawValue } });
+                return;
+            case "text-font":
+                if (!string.IsNullOrWhiteSpace(rawValue))
+                {
+                    MutateSelected(n => n.Text is null ? n : n with { Text = n.Text with { FontFamily = rawValue.Trim() } });
+                }
+                return;
+            case "text-size":
+                if (InspectorValueParser.TryParseFloat(rawValue, 6f, 144f, out float fs))
+                {
+                    MutateSelected(n => n.Text is null ? n : n with { Text = n.Text with { FontSize = fs } });
+                }
+                return;
+            case "text-weight":
+                if (InspectorValueParser.TryParseInt(rawValue, 100, 900, out int fw))
+                {
+                    MutateSelected(n => n.Text is null ? n : n with { Text = n.Text with { FontWeight = fw } });
+                }
+                return;
+            case "text-color":
+                if (InspectorValueParser.TryParseHexColor(rawValue, out DrawColorSpec tc))
+                {
+                    MutateSelected(n => n.Text is null ? n : n with { Text = n.Text with { Color = tc } });
+                }
+                return;
+            case "action":
+                MutateSelected(n => n.Interaction is null ? n : n with { Interaction = n.Interaction with { Action = rawValue } });
+                return;
+            case "action-radius":
+                if (InspectorValueParser.TryParseFloat(rawValue, 0f, 256f, out float ar))
+                {
+                    MutateSelected(n => n.Interaction is null ? n : n with { Interaction = n.Interaction with { Radius = ar } });
+                }
+                return;
+        }
+    }
+
+    private void DescribeTopBar(UiBuilder ui, bool isMaximized)
+    {
+        using (ui.OpenElement("top-bar", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Padding: 8, Gap: 8)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(42)
+            },
+            Background = new ElementBackground(ChromeSurface, 8),
+            Border = new ElementBorder(PanelBorder, 1, 8)
+        }))
+        {
+            using (ui.OpenElement("header-drag", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 10)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Grow
+                },
+                Interaction = new ElementInteraction("header-drag")
+            }))
+            {
+                using (ui.OpenElement("app-name", new ElementOptions
+                {
+                    Layout = new ElementLayout { Width = ElementSize.Fit, Height = ElementSize.Grow },
+                    Text = new ElementText("ScratchGround Designer", TitleStyle, Foreground)
+                })) { }
+
+                using (ui.OpenElement("scene-badge", new ElementOptions
+                {
+                    Layout = new ElementLayout { Width = ElementSize.Fit, Height = ElementSize.Grow },
+                    Text = new ElementText(
+                        $"{document.Name}{(isDirty ? "*" : string.Empty)} ({document.Artboard.Width:0}x{document.Artboard.Height:0})",
+                        BodyStyle,
+                        Muted)
+                })) { }
+            }
+
+            DescribeSmallButton(ui, "btn-open", "Open", "file-open", 48);
+            DescribeSmallButton(ui, "btn-save", "Save", "file-save", 48);
+            DescribeToggleButton(ui, "btn-code", "Code", "code-toggle", showCodePanel, 50);
+            DescribeToggleButton(ui, "btn-design", "Design", "mode-design", mode == DesignerMode.Design, 62);
+            DescribeToggleButton(ui, "btn-preview", "Preview", "mode-preview", mode == DesignerMode.Preview, 66);
+            DescribeSmallButton(ui, "preset-640", "640x420", "preset:640x420", 66);
+            DescribeSmallButton(ui, "preset-800", "800x600", "preset:800x600", 66);
+            DescribeChromeButton(ui, "minimize", "_", "minimize");
+            DescribeChromeButton(ui, "maximize", isMaximized ? "[]" : "[ ]", "maximize");
+            DescribeChromeButton(ui, "close", "X", "close");
+        }
+    }
+
+    private void DescribeWorkspace(UiBuilder ui)
+    {
+        using (ui.OpenElement("workspace", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 8)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Grow
+            }
+        }))
+        {
+            DescribeHierarchyPanel(ui);
+            DescribePreviewPanel(ui);
+            DescribeInspectorPanel(ui);
+        }
+    }
+
+    private void DescribeHierarchyPanel(UiBuilder ui)
+    {
+        using (ui.OpenElement("hierarchy-panel", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Column, Padding: 10, Gap: 6)
+            {
+                Width = ElementSize.Fixed(250),
+                Height = ElementSize.Grow
+            },
+            Background = new ElementBackground(PanelSurface, 8),
+            Border = new ElementBorder(PanelBorder, 1, 8)
+        }))
+        {
+            using (ui.OpenElement("hierarchy-header", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+                Text = new ElementText("HIERARCHY", HeadingStyle, Muted)
+            })) { }
+
+            using (ui.OpenElement("hierarchy-actions", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(26)
+                }
+            }))
+            {
+                DescribeSmallButton(ui, "btn-add-child", "+Ch", "node-add-child", 36);
+                DescribeSmallButton(ui, "btn-add-sib", "+Sb", "node-add-sibling", 36);
+                DescribeSmallButton(ui, "btn-dup", "Dup", "node-duplicate", 36);
+                DescribeSmallButton(ui, "btn-up", "Up", "node-move-up", 30);
+                DescribeSmallButton(ui, "btn-dn", "Dn", "node-move-down", 30);
+                DescribeSmallButton(ui, "btn-del", "Del", "node-delete", 36, DangerSurface);
+            }
+
+            int rowCounter = 0;
+            for (int i = 0; i < document.RootNodes.Count; i++)
+            {
+                DescribeHierarchyNode(ui, document.RootNodes[i], string.Empty, i, depth: 0, ref rowCounter);
+            }
+
+            DescribeStatesAndOverlaysSection(ui);
+        }
+    }
+
+    private void DescribeStatesAndOverlaysSection(UiBuilder ui)
+    {
+        using (ui.OpenElement("states-header-row", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            using (ui.OpenElement("states-title", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                Text = new ElementText("STATES", HeadingStyle, Muted)
+            })) { }
+
+            DescribeSmallButton(ui, "btn-add-state", "+Bool", "state-add-bool", 44);
+            DescribeSmallButton(ui, "btn-reset-state", "Rst", "state-reset", 34);
+        }
+
+        for (int i = 0; i < document.States.Count; i++)
+        {
+            SceneStateVariable state = document.States[i];
+            string val = runtimeState.GetValue(state.Name) ?? state.InitialValue;
+            using (ui.OpenElement($"state-row-{i}", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Padding: 5)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(24)
+                },
+                Background = new ElementBackground(ButtonSurface, 5),
+                Text = new ElementText($"{state.Name} = {val}", MonoStyle, Foreground),
+                Interaction = new ElementInteraction($"toggle-state:{state.Name}", 5)
+            })) { }
+        }
+
+        using (ui.OpenElement("overlays-header-row", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            using (ui.OpenElement("overlays-title", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                Text = new ElementText("OVERLAYS", HeadingStyle, Muted)
+            })) { }
+
+            DescribeSmallButton(ui, "btn-add-overlay", "+Pop", "overlay-add", 44);
+        }
+
+        for (int i = 0; i < document.Overlays.Count; i++)
+        {
+            SceneOverlay overlay = document.Overlays[i];
+            bool active = string.Equals(selectedOverlayId, overlay.Id, StringComparison.Ordinal) ||
+                          runtimeState.IsOverlayVisible(overlay);
+            using (ui.OpenElement($"overlay-row-{i}", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Padding: 5)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(24)
+                },
+                Background = new ElementBackground(active ? AccentFill : ButtonSurface, 5),
+                Border = active ? new ElementBorder(AccentBorder, 1, 5) : null,
+                Text = new ElementText($"{overlay.Id} -> {overlay.Anchor.TargetNodeId ?? "fixed"}", MonoStyle, Foreground),
+                Interaction = new ElementInteraction($"select-overlay:{overlay.Id}", 5)
+            })) { }
+        }
+    }
+
+    private void AddBoolState()
+    {
+        int index = document.States.Count + 1;
+        string name = $"flag{index}";
+        while (document.States.Any(s => string.Equals(s.Name, name, StringComparison.Ordinal)))
+        {
+            index++;
+            name = $"flag{index}";
+        }
+
+        document = document with
+        {
+            States = [.. document.States, new SceneStateVariable(name, StateValueKind.Bool, "false", ["false", "true"])]
+        };
+        runtimeState.SyncWithDocument(document);
+        statusMessage = $"Added boolean state '{name}'.";
+    }
+
+    private void AddAnchoredOverlay()
+    {
+        int index = document.Overlays.Count + 1;
+        string id = $"popup-{index}";
+        SceneNode? selected = SceneDocumentMutations.FindNodeByPath(document, selectedNodePath);
+        string? anchorId = selected?.Id;
+        SceneOverlay overlay = new(
+            id,
+            new OverlayAnchor(anchorId, OverlayEdge.BottomLeft, 0f, 6f),
+            VisibleWhen: null,
+            new SceneNode
+            {
+                Id = $"{id}-root",
+                Layout = new LayoutSpec
+                {
+                    Direction = ElementDirection.Column,
+                    Width = SizeSpec.Fixed(150),
+                    Height = SizeSpec.Fixed(48),
+                    Padding = 8
+                },
+                Background = new BackgroundSpec(new DrawColorSpec(0.12f, 0.16f, 0.25f, 0.98f), 8),
+                Border = new BorderSpec(new DrawColorSpec(0.35f, 0.52f, 0.82f), 1, 8),
+                Text = new TextSpec("Anchored Popup", "Segoe UI", 12, 600, new DrawColorSpec(0.95f, 0.97f, 1f))
+            });
+
+        document = document with { Overlays = [.. document.Overlays, overlay] };
+        selectedOverlayId = id;
+        statusMessage = $"Added overlay '{id}'.";
+    }
+
+    private void DescribeHierarchyNode(
+        UiBuilder ui,
+        SceneNode node,
+        string parentPath,
+        int siblingIndex,
+        int depth,
+        ref int rowCounter)
+    {
+        string segment = SceneDocumentMutations.GetSegment(node, siblingIndex);
+        string path = SceneDocumentMutations.CombinePath(parentPath, segment);
+        bool isSelected = string.Equals(path, selectedNodePath, StringComparison.Ordinal);
+        bool hasChildren = node.Children.Count > 0;
+        bool isCollapsed = collapsedPaths.Contains(path);
+        string indent = new(' ', depth * 2);
+        string label = $"{indent}{(string.IsNullOrWhiteSpace(node.Id) ? $"<node {siblingIndex}>" : node.Id)}";
+
+        using (ui.OpenElement($"tree-row-{rowCounter++}", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            if (hasChildren)
+            {
+                DescribeSmallButton(ui, "fold", isCollapsed ? ">" : "v", $"toggle-collapse:{path}", 22);
+            }
+
+            using (ui.OpenElement("row-btn", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Padding: 5)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Grow
+                },
+                Background = new ElementBackground(isSelected ? AccentFill : ButtonSurface, 5),
+                Border = isSelected ? new ElementBorder(AccentBorder, 1, 5) : null,
+                Text = new ElementText(label, MonoStyle, Foreground),
+                Interaction = new ElementInteraction($"select-node:{path}", 5)
+            })) { }
+        }
+
+        if (!isCollapsed)
+        {
+            for (int i = 0; i < node.Children.Count; i++)
+            {
+                DescribeHierarchyNode(ui, node.Children[i], path, i, depth + 1, ref rowCounter);
+            }
+        }
+    }
+
+    private void DescribePreviewPanel(UiBuilder ui)
+    {
+        using (ui.OpenElement("center-column", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Column, Gap: 6)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Grow
+            }
+        }))
+        {
+            using (ui.OpenElement(PreviewComposer.ViewportElementId, new ElementOptions
+            {
+                Layout = new ElementLayout
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Grow
+                },
+                Background = new ElementBackground(ViewportSurface, 8),
+                Border = new ElementBorder(PanelBorder, 1, 8),
+                Interaction = new ElementInteraction(PreviewComposer.ViewportElementId, 8)
+            })) { }
+
+            DescribeAnimationTransportBar(ui);
+        }
+    }
+
+    private void DescribeAnimationTransportBar(UiBuilder ui)
+    {
+        double maxDur = PreviewAnimationEngine.GetMaxDurationSeconds(document);
+        using (ui.OpenElement("anim-transport", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Padding: 6, Gap: 6)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(38)
+            },
+            Background = new ElementBackground(ChromeSurface, 8),
+            Border = new ElementBorder(PanelBorder, 1, 8)
+        }))
+        {
+            DescribeToggleButton(ui, "anim-play", animationEngine.IsPlaying ? "Pause" : "Play", "anim-play-pause", animationEngine.IsPlaying, 56);
+            DescribeSmallButton(ui, "anim-rst", "Reset", "anim-reset", 50);
+            DescribeToggleButton(ui, "anim-lp", "Loop", "anim-loop", animationEngine.Loop, 48);
+            DescribeSmallButton(ui, "anim-b", "-50ms", "anim-scrub-back", 50);
+            DescribeSmallButton(ui, "anim-0", "0%", "anim-scrub-0", 36);
+            DescribeSmallButton(ui, "anim-50", "50%", "anim-scrub-50", 40);
+            DescribeSmallButton(ui, "anim-100", "100%", "anim-scrub-100", 46);
+            DescribeSmallButton(ui, "anim-f", "+50ms", "anim-scrub-fwd", 52);
+            DescribeSmallButton(ui, "anim-new", "+Anim", "anim-add", 50);
+
+            using (ui.OpenElement("anim-readout", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Grow
+                },
+                Text = new ElementText(
+                    $"t = {animationEngine.ScrubTimeSeconds:0.00}s / {maxDur:0.00}s  ({document.Animations.Count} tracks)",
+                    MonoStyle,
+                    Muted)
+            })) { }
+        }
+    }
+
+    private void AddSampleAnimationTrack()
+    {
+        string target = selectedOverlayId ?? selectedNodePath ?? "root";
+        int index = document.Animations.Count + 1;
+        AnimationTrackSpec track = new(
+            Id: $"track-{index}",
+            TargetPath: target,
+            Kind: AnimationKind.Translate,
+            ActiveWhen: null,
+            DurationSeconds: 0.30,
+            Easing: EasingKind.OutCubic,
+            FromX: 0f,
+            FromY: 16f,
+            ToX: 0f,
+            ToY: 0f);
+        document = document with { Animations = [.. document.Animations, track] };
+        statusMessage = $"Added animation '{track.Id}' on '{target}'.";
+    }
+
+    private void DescribeInspectorPanel(UiBuilder ui)
+    {
+        SceneNode? selected = SceneDocumentMutations.FindNodeByPath(document, selectedNodePath);
+        using (ui.OpenElement("inspector-panel", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Column, Padding: 10, Gap: 6)
+            {
+                Width = ElementSize.Fixed(300),
+                Height = ElementSize.Grow
+            },
+            Background = new ElementBackground(PanelSurface, 8),
+            Border = new ElementBorder(PanelBorder, 1, 8)
+        }))
+        {
+            using (ui.OpenElement("inspector-header", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+                Text = new ElementText(showCodePanel ? "C# CODE EXPORT" : "INSPECTOR", HeadingStyle, Muted)
+            })) { }
+
+            if (showCodePanel)
+            {
+                DescribeCodeExportPanel(ui);
+                return;
+            }
+
+            if (selected is null)
+            {
+                DescribeEditorRow(ui, "row-aw", "Artboard W", "artboard-w");
+                DescribeEditorRow(ui, "row-ah", "Artboard H", "artboard-h");
+                DescribeEditorRow(ui, "row-abg", "Artboard BG", "artboard-bg");
+                return;
+            }
+
+            DescribeEditorRow(ui, "row-id", "ID", "node-id");
+
+            using (ui.OpenElement("row-layout-toggles", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(26)
+                }
+            }))
+            {
+                DescribeSmallButton(ui, "btn-dir", $"Dir: {selected.Layout.Direction}", "prop-toggle-dir", 90);
+                DescribeSmallButton(ui, "btn-w", $"W: {selected.Layout.Width.Mode}", "prop-cycle-w", 90);
+                DescribeSmallButton(ui, "btn-h", $"H: {selected.Layout.Height.Mode}", "prop-cycle-h", 90);
+            }
+
+            if (selected.Layout.Width.Mode == ElementSizeMode.Fixed)
+            {
+                DescribeEditorRow(ui, "row-wval", "Width px", "width-val");
+            }
+
+            if (selected.Layout.Height.Mode == ElementSizeMode.Fixed)
+            {
+                DescribeEditorRow(ui, "row-hval", "Height px", "height-val");
+            }
+
+            DescribeEditorRow(ui, "row-pad", "Padding", "padding");
+            DescribeEditorRow(ui, "row-gap", "Gap", "gap");
+
+            using (ui.OpenElement("row-aspect-toggles", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(26)
+                }
+            }))
+            {
+                DescribeToggleButton(ui, "tog-bg", "BG", "prop-toggle-bg", selected.Background is not null, 64);
+                DescribeToggleButton(ui, "tog-bd", "Border", "prop-toggle-border", selected.Border is not null, 68);
+                DescribeToggleButton(ui, "tog-tx", "Text", "prop-toggle-text", selected.Text is not null, 64);
+                DescribeToggleButton(ui, "tog-in", "Click", "prop-toggle-interaction", selected.Interaction is not null, 68);
+            }
+
+            if (selected.Background is not null)
+            {
+                DescribeEditorRow(ui, "row-bgc", "BG Hex", "bg-color");
+                DescribeEditorRow(ui, "row-bgr", "BG Radius", "bg-radius");
+            }
+
+            if (selected.Border is not null)
+            {
+                DescribeEditorRow(ui, "row-bdc", "Border Hex", "border-color");
+                DescribeEditorRow(ui, "row-bdw", "Border W", "border-width");
+                DescribeEditorRow(ui, "row-bdr", "Border Rad", "border-radius");
+            }
+
+            if (selected.Text is not null)
+            {
+                DescribeEditorRow(ui, "row-tx", "Text", "text-content");
+                DescribeEditorRow(ui, "row-tf", "Font", "text-font");
+                DescribeEditorRow(ui, "row-ts", "Size", "text-size");
+                DescribeEditorRow(ui, "row-tw", "Weight", "text-weight");
+                DescribeEditorRow(ui, "row-tc", "Color Hex", "text-color");
+                DescribeToggleButton(ui, "tog-wrap", selected.Text.Wrap ? "Wrap: ON" : "Wrap: OFF", "prop-toggle-wrap", selected.Text.Wrap, 96);
+            }
+
+            if (selected.Interaction is not null)
+            {
+                DescribeEditorRow(ui, "row-act", "Action", "action");
+                DescribeEditorRow(ui, "row-ar", "Hit Radius", "action-radius");
+            }
+        }
+    }
+
+    private void DescribeCodeExportPanel(UiBuilder ui)
+    {
+        DescribeEditorRow(ui, "row-cns", "Namespace", "code-ns");
+        DescribeEditorRow(ui, "row-ccls", "Class", "code-class");
+        DescribeToggleButton(
+            ui,
+            "tog-win",
+            includeWindowWrapper ? "WindowsUiWindow: ON" : "WindowsUiWindow: OFF",
+            "code-toggle-wrapper",
+            includeWindowWrapper,
+            180);
+
+        using (ui.OpenElement("code-actions", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            DescribeSmallButton(ui, "btn-copy-cs", "Copy C#", "code-copy", 80, AccentFill);
+            DescribeSmallButton(ui, "btn-exp-cs", "Export .cs", "export-cs", 88);
+        }
+
+        string[] previewLines = GenerateCSharpCode()
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Split('\n')
+            .Take(18)
+            .ToArray();
+
+        for (int i = 0; i < previewLines.Length; i++)
+        {
+            using (ui.OpenElement($"code-line-{i}", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
+                Text = new ElementText(previewLines[i], MonoStyle, Muted)
+            })) { }
+        }
+    }
+
+    private void DescribeEditorRow(UiBuilder ui, string id, string label, string editorId)
+    {
+        using (ui.OpenElement(id, new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(24)
+            }
+        }))
+        {
+            using (ui.OpenElement("lbl", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Fixed(82), Height = ElementSize.Grow },
+                Text = new ElementText(label, MonoStyle, Muted)
+            })) { }
+
+            using (ui.OpenElement("inp", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Grow
+                },
+                Background = new ElementBackground(InputSurface, 4),
+                Border = new ElementBorder(editing.FocusedEditorId == editorId ? AccentBorder : PanelBorder, 1, 4),
+                EditableText = editing.Snapshot(editorId),
+                Interaction = new ElementInteraction($"{DesignerEditing.ActionPrefix}{editorId}", 4)
+            })) { }
+        }
+    }
+
+    private void DescribeStatusBar(UiBuilder ui)
+    {
+        int nodeCount = CountNodes(document.RootNodes);
+        string statusText = previewComposer.LastError is not null
+            ? $"Layout error: {previewComposer.LastError}"
+            : statusMessage ?? $"Nodes: {nodeCount}  |  Artboard: {document.Artboard.Width:0}x{document.Artboard.Height:0}  |  Selected: {selectedNodePath ?? "none"}";
+
+        using (ui.OpenElement("status-bar", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Padding: 6)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(28)
+            },
+            Background = new ElementBackground(ChromeSurface, 6),
+            Border = new ElementBorder(PanelBorder, 1, 6),
+            Text = new ElementText(statusText, BodyStyle, Muted)
+        })) { }
+    }
+
+    private static void DescribeChromeButton(UiBuilder ui, string id, string label, string action) =>
+        DescribeSmallButton(ui, id, label, action, 32);
+
+    private static void DescribeSmallButton(
+        UiBuilder ui,
+        string id,
+        string label,
+        string action,
+        float width,
+        DrawColor? fill = null)
+    {
+        using (ui.OpenElement(id, new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+            {
+                Width = ElementSize.Fixed(width),
+                Height = ElementSize.Fixed(26)
+            },
+            Background = new ElementBackground(fill ?? ButtonSurface, 5),
+            Border = new ElementBorder(PanelBorder, 1, 5),
+            Text = new ElementText(label, SmallStyle, Foreground),
+            Interaction = new ElementInteraction(action, 5)
+        })) { }
+    }
+
+    private static void DescribeToggleButton(
+        UiBuilder ui,
+        string id,
+        string label,
+        string action,
+        bool active,
+        float width)
+    {
+        using (ui.OpenElement(id, new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+            {
+                Width = ElementSize.Fixed(width),
+                Height = ElementSize.Fixed(26)
+            },
+            Background = new ElementBackground(active ? AccentFill : ButtonSurface, 5),
+            Border = new ElementBorder(active ? AccentBorder : PanelBorder, 1, 5),
+            Text = new ElementText(label, SmallStyle, Foreground),
+            Interaction = new ElementInteraction(action, 5)
+        })) { }
+    }
+
+    private static SizeSpec CycleSizeMode(SizeSpec current, float defaultFixed) => current.Mode switch
+    {
+        ElementSizeMode.Fit => SizeSpec.Grow,
+        ElementSizeMode.Grow => SizeSpec.Fixed(current.Value > 0 ? current.Value : defaultFixed),
+        _ => SizeSpec.Fit
+    };
+
+    private static float ToDips(int pixels, uint dpi) => dpi == 0 ? pixels : pixels * 96f / dpi;
+
+    private static int CountNodes(IReadOnlyList<SceneNode> nodes)
+    {
+        int total = 0;
+        foreach (SceneNode node in nodes)
+        {
+            total += 1 + CountNodes(node.Children);
+        }
+        return total;
+    }
+}
