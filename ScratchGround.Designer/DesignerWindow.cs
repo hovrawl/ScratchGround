@@ -18,6 +18,12 @@ internal sealed class DesignerWindow : WindowsUiWindow
         new("C# source files (*.cs)", "*.cs")
     ];
 
+    private static readonly WindowsUiFileDialogFilter[] ProjectFilters =
+    [
+        new("C# project or source (*.csproj;*.cs)", "*.csproj;*.cs"),
+        new("All files (*.*)", "*.*")
+    ];
+
     private readonly WindowState windowState;
     private readonly DesignerScene scene;
 
@@ -84,6 +90,12 @@ internal sealed class DesignerWindow : WindowsUiWindow
                     CSharpFilters,
                     $"{scene.Document.Name}Scene.cs",
                     "cs"));
+                break;
+
+            case "widgets-scan-project":
+                scene.ScanWidgetsFromPath(Host.ShowOpenFileDialog(
+                    "Select Project (.csproj) or Source File to Scan [UiWidget] Methods",
+                    ProjectFilters));
                 break;
 
             default:

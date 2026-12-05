@@ -7,6 +7,7 @@ using ScratchGround.Designer.Persistence;
 using ScratchGround.Designer.Preview;
 using ScratchGround.Designer.Runtime;
 using ScratchGround.Designer.Shapes;
+using ScratchGround.Designer.Widgets;
 
 namespace ScratchGround.Designer;
 
@@ -57,7 +58,10 @@ internal sealed class DesignerScene : IDisposable
     private bool showCodePanel;
     private bool showAnimationStudio;
     private bool showShapeStudio;
+    private bool showToolbox;
     private string? selectedShapeId;
+    private IReadOnlyList<WidgetDescriptor> discoveredWidgets = Array.Empty<WidgetDescriptor>();
+    private string? lastScannedWidgetSource;
     private string? selectedAnimationTrackId;
     private string? selectedSurfaceAnimId;
     private string codeNamespace = "MyApp";
@@ -116,6 +120,10 @@ internal sealed class DesignerScene : IDisposable
     internal ShapeStudioCanvas ShapeStudio => shapeStudio;
 
     internal bool ShowShapeStudio => showShapeStudio;
+
+    internal bool ShowToolbox => showToolbox;
+
+    internal IReadOnlyList<WidgetDescriptor> DiscoveredWidgets => discoveredWidgets;
 
     public bool HasFocusedTextEditor => editing.HasFocusedEditor;
 
@@ -438,6 +446,13 @@ internal sealed class DesignerScene : IDisposable
             return;
         }
 
+        if (action.StartsWith("widget-insert:", StringComparison.Ordinal))
+        {
+            string widgetId = action["widget-insert:".Length..];
+            InsertDiscoveredWidget(widgetId);
+            return;
+        }
+
         if (action.StartsWith("shape-select:", StringComparison.Ordinal))
         {
             selectedShapeId = action["shape-select:".Length..];
@@ -544,6 +559,7 @@ internal sealed class DesignerScene : IDisposable
                 {
                     showAnimationStudio = false;
                     showShapeStudio = false;
+                    showToolbox = false;
                 }
                 break;
             case "studio-toggle":
@@ -552,6 +568,7 @@ internal sealed class DesignerScene : IDisposable
                 {
                     showCodePanel = false;
                     showShapeStudio = false;
+                    showToolbox = false;
                 }
                 break;
             case "shape-toggle":
@@ -560,7 +577,17 @@ internal sealed class DesignerScene : IDisposable
                 {
                     showCodePanel = false;
                     showAnimationStudio = false;
+                    showToolbox = false;
                     EnsureSelectedShape();
+                }
+                break;
+            case "toolbox-toggle":
+                showToolbox = !showToolbox;
+                if (showToolbox)
+                {
+                    showCodePanel = false;
+                    showAnimationStudio = false;
+                    showShapeStudio = false;
                 }
                 break;
             case "shape-add-star":
@@ -1274,6 +1301,7 @@ internal sealed class DesignerScene : IDisposable
             DescribeSmallButton(ui, "btn-save", "Save", "file-save", 46);
             DescribeToggleButton(ui, "btn-studio", "Anim", "studio-toggle", showAnimationStudio, 48);
             DescribeToggleButton(ui, "btn-shape", "Shape", "shape-toggle", showShapeStudio, 52);
+            DescribeToggleButton(ui, "btn-toolbox", "Widgets", "toolbox-toggle", showToolbox, 62);
             DescribeToggleButton(ui, "btn-code", "Code", "code-toggle", showCodePanel, 48);
             DescribeToggleButton(ui, "btn-design", "Design", "mode-design", mode == DesignerMode.Design, 62);
             DescribeToggleButton(ui, "btn-preview", "Preview", "mode-preview", mode == DesignerMode.Preview, 66);
@@ -1686,7 +1714,11 @@ internal sealed class DesignerScene : IDisposable
             {
                 Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
                 Text = new ElementText(
-                    showCodePanel ? "C# CODE EXPORT" : (showAnimationStudio ? "ANIMATION STUDIO" : (showShapeStudio ? "SHAPE STUDIO" : "INSPECTOR")),
+                    showCodePanel ? "C# CODE EXPORT"
+                        : showAnimationStudio ? "ANIMATION STUDIO"
+                        : showShapeStudio ? "SHAPE STUDIO"
+                        : showToolbox ? "WIDGET TOOLBOX"
+                        : "INSPECTOR",
                     HeadingStyle,
                     Muted)
             })) { }
@@ -1706,6 +1738,12 @@ internal sealed class DesignerScene : IDisposable
             if (showShapeStudio)
             {
                 DescribeShapeStudioPanel(ui);
+                return;
+            }
+
+            if (showToolbox)
+            {
+                DescribeToolboxPanel(ui);
                 return;
             }
 
@@ -2363,6 +2401,134 @@ internal sealed class DesignerScene : IDisposable
                     Interaction = new ElementInteraction($"shape-layer-select:{i}", 4)
                 })) { }
             }
+        }
+    }
+
+    public int ScanWidgetsFromPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return 0;
+        }
+
+        IReadOnlyList<WidgetDescriptor> found = WidgetCatalogScanner.ScanDirectory(path);
+        discoveredWidgets = found;
+        lastScannedWidgetSource = path;
+        statusMessage = found.Count > 0
+            ? $"Discovered {found.Count} [UiWidget] method(s) in '{Path.GetFileName(path)}'."
+            : $"No [UiWidget] methods found in '{Path.GetFileName(path)}'.";
+        return found.Count;
+    }
+
+    public bool InsertDiscoveredWidget(string widgetId)
+    {
+        WidgetDescriptor? descriptor = discoveredWidgets.FirstOrDefault(w =>
+            string.Equals(w.Id, widgetId, StringComparison.Ordinal));
+        if (descriptor is null)
+        {
+            statusMessage = $"Widget '{widgetId}' not found in toolbox.";
+            return false;
+        }
+
+        SceneNode widgetNode = descriptor.CreateSceneNode();
+        MutationResult res = SceneDocumentMutations.AddChild(document, selectedNodePath, widgetNode);
+        if (!res.Succeeded)
+        {
+            statusMessage = res.Error ?? "Failed to insert widget.";
+            return false;
+        }
+
+        document = res.Document;
+        selectedNodePath = res.SelectedPath;
+        isDirty = true;
+        history.Record(document, selectedNodePath);
+        statusMessage = $"Inserted widget '{descriptor.DisplayName}' at '{selectedNodePath}'.";
+        return true;
+    }
+
+    private void DescribeToolboxPanel(UiBuilder ui)
+    {
+        using (ui.OpenElement("tb-scan-row", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            DescribeSmallButton(ui, "tb-scan", "Scan Project [UiWidget]...", "widgets-scan-project", 276, AccentFill);
+        }
+
+        using (ui.OpenElement("tb-builtins-hdr", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Text = new ElementText("BUILT-IN TEMPLATES", HeadingStyle, Muted)
+        })) { }
+
+        using (ui.OpenElement("tb-tpl-row1", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            DescribeSmallButton(ui, "tb-btn", "+Button", "tpl:Button", 88);
+            DescribeSmallButton(ui, "tb-card", "+Card", "tpl:Card", 88);
+            DescribeSmallButton(ui, "tb-bar", "+Toolbar", "tpl:Toolbar", 88);
+        }
+
+        using (ui.OpenElement("tb-tpl-row2", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            DescribeSmallButton(ui, "tb-inp", "+Input", "tpl:InputField", 88);
+            DescribeSmallButton(ui, "tb-dd", "+Drop", "tpl:DropdownOverlay", 88);
+            DescribeSmallButton(ui, "tb-mod", "+Modal", "tpl:ModalOverlay", 88);
+        }
+
+        string appHeader = lastScannedWidgetSource is null
+            ? "APP WIDGETS (0 scanned)"
+            : $"APP WIDGETS ({discoveredWidgets.Count} from {Path.GetFileName(lastScannedWidgetSource)})";
+        using (ui.OpenElement("tb-app-hdr", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Text = new ElementText(appHeader, HeadingStyle, Muted)
+        })) { }
+
+        if (discoveredWidgets.Count == 0)
+        {
+            using (ui.OpenElement("tb-empty", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(36) },
+                Text = new ElementText("Decorate reusable UiBuilder methods with [UiWidget] and click Scan Project.", BodyStyle, Muted, Wrap: true)
+            })) { }
+            return;
+        }
+
+        for (int i = 0; i < discoveredWidgets.Count && i < 10; i++)
+        {
+            WidgetDescriptor w = discoveredWidgets[i];
+            string label = $"[{w.Category}] {w.DisplayName}";
+            using (ui.OpenElement($"tb-w-{i}", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(26)
+                },
+                Background = new ElementBackground(ButtonSurface, 4),
+                Border = new ElementBorder(PanelBorder, 1, 4),
+                Text = new ElementText(label, SmallStyle, Foreground),
+                Interaction = new ElementInteraction($"widget-insert:{w.Id}", 4)
+            })) { }
         }
     }
 

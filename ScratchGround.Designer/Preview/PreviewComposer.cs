@@ -536,6 +536,19 @@ internal sealed class PreviewComposer : IDisposable
                     ImagePlaceholderText));
             }
 
+            if (node.Widget is { } widget && rect.Width >= 12f && rect.Height >= 12f)
+            {
+                string label = string.IsNullOrWhiteSpace(widget.DisplayName)
+                    ? $"[Widget] {widget.DeclaringType}.{widget.MethodName}"
+                    : $"[Widget] {widget.DisplayName}";
+                commands.Add(new TextBoxCommand(
+                    label,
+                    PlaceholderStyle,
+                    new DrawRect(rect.X + 6f, rect.Y + 4f, Math.Max(0f, rect.Width - 12f), Math.Max(0f, rect.Height - 8f)),
+                    Wrap: false,
+                    new DrawColor(0.76f, 0.89f, 1.00f)));
+            }
+
             if (node.EditableText is { } editable && rect.Height >= 12f)
             {
                 float pad = Math.Max(4f, node.Layout.Padding) * scaleX;

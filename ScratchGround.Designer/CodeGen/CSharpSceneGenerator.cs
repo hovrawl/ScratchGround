@@ -82,6 +82,10 @@ public static class CSharpSceneGenerator
         }
 
         sb.AppendLine("using ScratchGround;");
+        foreach (string widgetNs in CollectWidgetNamespaces(document, ns))
+        {
+            sb.AppendLine($"using {widgetNs};");
+        }
         sb.AppendLine();
         sb.AppendLine($"namespace {ns};");
         sb.AppendLine();
@@ -417,6 +421,40 @@ public static class CSharpSceneGenerator
         }
 
         string idExpr = string.IsNullOrWhiteSpace(node.Id) ? "null" : Quote(node.Id.Trim());
+        if (node.Widget is { } widget)
+        {
+            var callArgs = new List<string>();
+            if (widget.AcceptsUiBuilder)
+            {
+                callArgs.Add("ui");
+            }
+
+            if (widget.AcceptsId)
+            {
+                callArgs.Add(idExpr);
+            }
+
+            if (widget.Arguments is not null)
+            {
+                foreach (KeyValuePair<string, string> kvp in widget.Arguments)
+                {
+                    if (!string.IsNullOrWhiteSpace(kvp.Key) && !string.IsNullOrWhiteSpace(kvp.Value))
+                    {
+                        callArgs.Add($"{kvp.Key}: {kvp.Value}");
+                    }
+                }
+            }
+
+            sb.AppendLine($"{pad}{widget.DeclaringType}.{widget.MethodName}({string.Join(", ", callArgs)});");
+            if (node.VisibleWhen is not null)
+            {
+                string outerPad = new(' ', indent - 4);
+                sb.AppendLine($"{outerPad}}}");
+            }
+
+            return;
+        }
+
         sb.AppendLine($"{pad}using (ui.OpenElement({idExpr}, new ElementOptions");
         sb.AppendLine($"{pad}{{");
         sb.AppendLine($"{pad}    Layout = {FormatLayout(node.Layout)},");
@@ -682,6 +720,33 @@ public static class CSharpSceneGenerator
             .Replace("\r", "\\r", StringComparison.Ordinal)
             .Replace("\n", "\\n", StringComparison.Ordinal);
         return $"\"{escaped}\"";
+    }
+
+    private static IReadOnlyList<string> CollectWidgetNamespaces(SceneDocument document, string currentNamespace)
+    {
+        var set = new SortedSet<string>(StringComparer.Ordinal);
+        void Visit(IReadOnlyList<SceneNode> nodes)
+        {
+            foreach (SceneNode n in nodes)
+            {
+                if (n.Widget is { } w &&
+                    !string.IsNullOrWhiteSpace(w.Namespace) &&
+                    !string.Equals(w.Namespace, "ScratchGround", StringComparison.Ordinal) &&
+                    !string.Equals(w.Namespace, currentNamespace, StringComparison.Ordinal))
+                {
+                    set.Add(w.Namespace);
+                }
+                Visit(n.Children);
+            }
+        }
+
+        Visit(document.RootNodes);
+        foreach (SceneOverlay overlay in document.Overlays)
+        {
+            Visit([overlay.Root]);
+        }
+
+        return set.ToArray();
     }
 
     public static string SanitizeNamespace(string? raw)

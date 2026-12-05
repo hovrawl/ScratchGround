@@ -101,6 +101,15 @@ public sealed record ImageSpec(
     float Radius = 6f,
     string PlaceholderLabel = "Image");
 
+public sealed record WidgetInvocationSpec(
+    string DeclaringType,
+    string MethodName,
+    string? Namespace = null,
+    string DisplayName = "",
+    bool AcceptsUiBuilder = true,
+    bool AcceptsId = true,
+    IReadOnlyDictionary<string, string>? Arguments = null);
+
 public enum StateValueKind
 {
     Bool,
@@ -218,6 +227,7 @@ public sealed record SceneNode
     public EditableTextSpec? EditableText { get; init; }
     public ImageSpec? Image { get; init; }
     public string? ShapeId { get; init; }
+    public WidgetInvocationSpec? Widget { get; init; }
     public InteractionSpec? Interaction { get; init; }
     public StateCondition? VisibleWhen { get; init; }
     public IReadOnlyList<NodeStateOverride> Overrides { get; init; } = Array.Empty<NodeStateOverride>();
