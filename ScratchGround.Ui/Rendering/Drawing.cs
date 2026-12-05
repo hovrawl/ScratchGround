@@ -10,6 +10,36 @@ public readonly record struct DrawRect(float X, float Y, float Width, float Heig
     public float Bottom => Y + Height;
 }
 
+/// <summary>A 2D point in logical units (DIPs).</summary>
+public readonly record struct DrawPoint(float X, float Y);
+
+public enum PathFillRule
+{
+    EvenOdd,
+    NonZero
+}
+
+public abstract record PathSegment;
+
+public sealed record LineToSegment(float X, float Y) : PathSegment;
+
+public sealed record QuadraticBezierToSegment(float ControlX, float ControlY, float EndX, float EndY) : PathSegment;
+
+public sealed record CubicBezierToSegment(
+    float Control1X, float Control1Y, float Control2X, float Control2Y, float EndX, float EndY) : PathSegment;
+
+public sealed record ArcToSegment(
+    float EndX,
+    float EndY,
+    float RadiusX,
+    float RadiusY,
+    float RotationDegrees = 0,
+    bool IsLargeArc = false,
+    bool SweepClockwise = true) : PathSegment;
+
+/// <summary>A single connected figure within a vector path.</summary>
+public sealed record PathFigure(DrawPoint Start, IReadOnlyList<PathSegment> Segments, bool IsClosed = true);
+
 public abstract record DrawCommand;
 
 /// <summary>Stable arranged-element identity associated with a layout-produced draw command.</summary>
@@ -26,6 +56,18 @@ public sealed record RoundedBorderCommand(DrawRect Bounds, float Radius, float W
 /// <summary>A straight line segment in logical units (DIPs).</summary>
 public sealed record LineSegmentCommand(
     float StartX, float StartY, float EndX, float EndY, float Width, DrawColor Color) : DrawCommand;
+
+/// <summary>A filled and/or stroked ellipse inscribed in Bounds in logical units (DIPs).</summary>
+public sealed record EllipseCommand(
+    DrawRect Bounds, DrawColor? Fill = null, DrawColor? Stroke = null, float StrokeWidth = 0) : DrawCommand;
+
+/// <summary>A filled and/or stroked vector path composed of line, Bezier, and arc segments in logical units (DIPs).</summary>
+public sealed record PathCommand(
+    IReadOnlyList<PathFigure> Figures,
+    DrawColor? Fill = null,
+    DrawColor? Stroke = null,
+    float StrokeWidth = 0,
+    PathFillRule FillRule = PathFillRule.EvenOdd) : DrawCommand;
 
 /// <summary>Begins a scoped axis-aligned drawing clip in logical units (DIPs).</summary>
 public sealed record PushClipCommand(DrawRect Bounds) : DrawCommand;

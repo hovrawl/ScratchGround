@@ -153,6 +153,18 @@ public static class ElementPresentation
             EndY = MapCoordinate(line.EndY, sourceBounds.Y, targetBounds.Y, scaleY),
             Width = ScaleMetric(line.Width, metricScale)
         },
+        EllipseCommand ellipse => ellipse with
+        {
+            Bounds = MapBounds(ellipse.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot),
+            StrokeWidth = ScaleMetric(ellipse.StrokeWidth, metricScale)
+        },
+        PathCommand path => path with
+        {
+            Figures = path.Figures
+                .Select(figure => MapFigure(figure, sourceBounds, targetBounds, scaleX, scaleY))
+                .ToArray(),
+            StrokeWidth = ScaleMetric(path.StrokeWidth, metricScale)
+        },
         PushClipCommand clip => clip with
         {
             Bounds = MapBounds(clip.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
@@ -239,6 +251,14 @@ public static class ElementPresentation
                 EndX = TranslateCoordinate(line.EndX, offsetX),
                 EndY = TranslateCoordinate(line.EndY, offsetY)
             },
+            EllipseCommand ellipse => ellipse with
+            {
+                Bounds = Translate(ellipse.Bounds, offsetX, offsetY)
+            },
+            PathCommand path => path with
+            {
+                Figures = path.Figures.Select(figure => TranslateFigure(figure, offsetX, offsetY)).ToArray()
+            },
             PushClipCommand clip => clip with { Bounds = Translate(clip.Bounds, offsetX, offsetY) },
             PopClipCommand => command,
             ImageCommand image => image with { Bounds = Translate(image.Bounds, offsetX, offsetY) },
@@ -270,4 +290,70 @@ public static class ElementPresentation
 
         return translated;
     }
+
+    private static PathFigure TranslateFigure(PathFigure figure, float offsetX, float offsetY) => new(
+        new DrawPoint(TranslateCoordinate(figure.Start.X, offsetX), TranslateCoordinate(figure.Start.Y, offsetY)),
+        figure.Segments.Select(segment => TranslateSegment(segment, offsetX, offsetY)).ToArray(),
+        figure.IsClosed);
+
+    private static PathSegment TranslateSegment(PathSegment segment, float offsetX, float offsetY) => segment switch
+    {
+        LineToSegment line => new LineToSegment(
+            TranslateCoordinate(line.X, offsetX),
+            TranslateCoordinate(line.Y, offsetY)),
+        QuadraticBezierToSegment quad => new QuadraticBezierToSegment(
+            TranslateCoordinate(quad.ControlX, offsetX),
+            TranslateCoordinate(quad.ControlY, offsetY),
+            TranslateCoordinate(quad.EndX, offsetX),
+            TranslateCoordinate(quad.EndY, offsetY)),
+        CubicBezierToSegment cubic => new CubicBezierToSegment(
+            TranslateCoordinate(cubic.Control1X, offsetX),
+            TranslateCoordinate(cubic.Control1Y, offsetY),
+            TranslateCoordinate(cubic.Control2X, offsetX),
+            TranslateCoordinate(cubic.Control2Y, offsetY),
+            TranslateCoordinate(cubic.EndX, offsetX),
+            TranslateCoordinate(cubic.EndY, offsetY)),
+        ArcToSegment arc => arc with
+        {
+            EndX = TranslateCoordinate(arc.EndX, offsetX),
+            EndY = TranslateCoordinate(arc.EndY, offsetY)
+        },
+        _ => throw new NotSupportedException($"Unsupported path segment '{segment.GetType().Name}'.")
+    };
+
+    private static PathFigure MapFigure(
+        PathFigure figure, DrawRect sourceBounds, DrawRect targetBounds, float scaleX, float scaleY) => new(
+        new DrawPoint(
+            MapCoordinate(figure.Start.X, sourceBounds.X, targetBounds.X, scaleX),
+            MapCoordinate(figure.Start.Y, sourceBounds.Y, targetBounds.Y, scaleY)),
+        figure.Segments.Select(segment => MapSegment(segment, sourceBounds, targetBounds, scaleX, scaleY)).ToArray(),
+        figure.IsClosed);
+
+    private static PathSegment MapSegment(
+        PathSegment segment, DrawRect sourceBounds, DrawRect targetBounds, float scaleX, float scaleY) => segment switch
+    {
+        LineToSegment line => new LineToSegment(
+            MapCoordinate(line.X, sourceBounds.X, targetBounds.X, scaleX),
+            MapCoordinate(line.Y, sourceBounds.Y, targetBounds.Y, scaleY)),
+        QuadraticBezierToSegment quad => new QuadraticBezierToSegment(
+            MapCoordinate(quad.ControlX, sourceBounds.X, targetBounds.X, scaleX),
+            MapCoordinate(quad.ControlY, sourceBounds.Y, targetBounds.Y, scaleY),
+            MapCoordinate(quad.EndX, sourceBounds.X, targetBounds.X, scaleX),
+            MapCoordinate(quad.EndY, sourceBounds.Y, targetBounds.Y, scaleY)),
+        CubicBezierToSegment cubic => new CubicBezierToSegment(
+            MapCoordinate(cubic.Control1X, sourceBounds.X, targetBounds.X, scaleX),
+            MapCoordinate(cubic.Control1Y, sourceBounds.Y, targetBounds.Y, scaleY),
+            MapCoordinate(cubic.Control2X, sourceBounds.X, targetBounds.X, scaleX),
+            MapCoordinate(cubic.Control2Y, sourceBounds.Y, targetBounds.Y, scaleY),
+            MapCoordinate(cubic.EndX, sourceBounds.X, targetBounds.X, scaleX),
+            MapCoordinate(cubic.EndY, sourceBounds.Y, targetBounds.Y, scaleY)),
+        ArcToSegment arc => arc with
+        {
+            EndX = MapCoordinate(arc.EndX, sourceBounds.X, targetBounds.X, scaleX),
+            EndY = MapCoordinate(arc.EndY, sourceBounds.Y, targetBounds.Y, scaleY),
+            RadiusX = ScaleMetric(arc.RadiusX, scaleX),
+            RadiusY = ScaleMetric(arc.RadiusY, scaleY)
+        },
+        _ => throw new NotSupportedException($"Unsupported path segment '{segment.GetType().Name}'.")
+    };
 }

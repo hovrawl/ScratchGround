@@ -630,9 +630,49 @@ internal sealed class PreviewComposer : IDisposable
                 EndX = originX + line.EndX * scaleX,
                 EndY = originY + line.EndY * scaleY
             },
+            EllipseCommand ellipse => ellipse with
+            {
+                Bounds = TransformRect(ellipse.Bounds, originX, originY, scaleX, scaleY),
+                StrokeWidth = ellipse.StrokeWidth > 0f ? Math.Max(0.5f, ellipse.StrokeWidth * radiusScale) : 0f
+            },
+            PathCommand path => path with
+            {
+                Figures = path.Figures
+                    .Select(figure => new PathFigure(
+                        new DrawPoint(originX + figure.Start.X * scaleX, originY + figure.Start.Y * scaleY),
+                        figure.Segments.Select(seg => TransformSegment(seg, originX, originY, scaleX, scaleY)).ToArray(),
+                        figure.IsClosed))
+                    .ToArray(),
+                StrokeWidth = path.StrokeWidth > 0f ? Math.Max(0.5f, path.StrokeWidth * radiusScale) : 0f
+            },
             _ => command
         };
     }
+
+    private static PathSegment TransformSegment(PathSegment segment, float originX, float originY, float scaleX, float scaleY) => segment switch
+    {
+        LineToSegment line => new LineToSegment(originX + line.X * scaleX, originY + line.Y * scaleY),
+        QuadraticBezierToSegment quad => new QuadraticBezierToSegment(
+            originX + quad.ControlX * scaleX,
+            originY + quad.ControlY * scaleY,
+            originX + quad.EndX * scaleX,
+            originY + quad.EndY * scaleY),
+        CubicBezierToSegment cubic => new CubicBezierToSegment(
+            originX + cubic.Control1X * scaleX,
+            originY + cubic.Control1Y * scaleY,
+            originX + cubic.Control2X * scaleX,
+            originY + cubic.Control2Y * scaleY,
+            originX + cubic.EndX * scaleX,
+            originY + cubic.EndY * scaleY),
+        ArcToSegment arc => arc with
+        {
+            EndX = originX + arc.EndX * scaleX,
+            EndY = originY + arc.EndY * scaleY,
+            RadiusX = arc.RadiusX * scaleX,
+            RadiusY = arc.RadiusY * scaleY
+        },
+        _ => segment
+    };
 
     private static DrawRect TransformRect(DrawRect rect, float originX, float originY, float scaleX, float scaleY) =>
         new(

@@ -193,6 +193,206 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         }
     }
 
+    public void DrawEllipse(
+        ID2D1DeviceContext context, DrawRect bounds, D2D1_COLOR_F? fill, D2D1_COLOR_F? stroke, float strokeWidth)
+    {
+        if (!float.IsFinite(bounds.X) || !float.IsFinite(bounds.Y) ||
+            !float.IsFinite(bounds.Width) || !float.IsFinite(bounds.Height) ||
+            bounds.Width < 0 || bounds.Height < 0 ||
+            !float.IsFinite(bounds.Right) || !float.IsFinite(bounds.Bottom))
+        {
+            throw new ArgumentOutOfRangeException(nameof(bounds), "Ellipse bounds must be finite and non-negative.");
+        }
+
+        if (bounds.Width == 0 || bounds.Height == 0)
+        {
+            return;
+        }
+
+        if (stroke is not null && (!float.IsFinite(strokeWidth) || strokeWidth < 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(strokeWidth), "Stroke width must be finite and non-negative.");
+        }
+
+        var ellipse = new D2D1_ELLIPSE
+        {
+            point = new D2D_POINT_2F { x = bounds.X + bounds.Width * 0.5f, y = bounds.Y + bounds.Height * 0.5f },
+            radiusX = bounds.Width * 0.5f,
+            radiusY = bounds.Height * 0.5f
+        };
+
+        if (fill is { } fillColor)
+        {
+            context.CreateSolidColorBrush(&fillColor, null, out ID2D1SolidColorBrush fillBrush);
+            try
+            {
+                context.FillEllipse(&ellipse, fillBrush);
+            }
+            finally
+            {
+                ReleaseCom(fillBrush);
+            }
+        }
+
+        if (stroke is { } strokeColor && strokeWidth > 0)
+        {
+            context.CreateSolidColorBrush(&strokeColor, null, out ID2D1SolidColorBrush strokeBrush);
+            try
+            {
+                context.DrawEllipse(&ellipse, strokeBrush, strokeWidth, null);
+            }
+            finally
+            {
+                ReleaseCom(strokeBrush);
+            }
+        }
+    }
+
+    public void DrawPath(
+        ID2D1DeviceContext context, PathCommand path, D2D1_COLOR_F? fill, D2D1_COLOR_F? stroke)
+    {
+        ArgumentNullException.ThrowIfNull(path.Figures);
+        if (path.Figures.Count == 0)
+        {
+            return;
+        }
+
+        bool hasFill = fill is not null;
+        bool hasStroke = stroke is not null && path.StrokeWidth > 0;
+        if (!hasFill && !hasStroke)
+        {
+            return;
+        }
+
+        if (stroke is not null && (!float.IsFinite(path.StrokeWidth) || path.StrokeWidth < 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(path), "Stroke width must be finite and non-negative.");
+        }
+
+        ID2D1Factory? factory = null;
+        ID2D1PathGeometry? geometry = null;
+        ID2D1GeometrySink? sink = null;
+        ID2D1SolidColorBrush? fillBrush = null;
+        ID2D1SolidColorBrush? strokeBrush = null;
+        try
+        {
+            context.GetFactory(out factory);
+            factory.CreatePathGeometry(out geometry);
+            geometry.Open(out sink);
+            sink.SetFillMode(path.FillRule == PathFillRule.NonZero
+                ? D2D1_FILL_MODE.D2D1_FILL_MODE_WINDING
+                : D2D1_FILL_MODE.D2D1_FILL_MODE_ALTERNATE);
+
+            foreach (PathFigure figure in path.Figures)
+            {
+                ValidatePoint(figure.Start);
+                sink.BeginFigure(
+                    new D2D_POINT_2F { x = figure.Start.X, y = figure.Start.Y },
+                    hasFill ? D2D1_FIGURE_BEGIN.D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN.D2D1_FIGURE_BEGIN_HOLLOW);
+
+                foreach (PathSegment segment in figure.Segments)
+                {
+                    switch (segment)
+                    {
+                        case LineToSegment line:
+                            ValidateFinite(line.X, line.Y);
+                            sink.AddLine(new D2D_POINT_2F { x = line.X, y = line.Y });
+                            break;
+
+                        case QuadraticBezierToSegment quad:
+                            ValidateFinite(quad.ControlX, quad.ControlY);
+                            ValidateFinite(quad.EndX, quad.EndY);
+                            var quadSeg = new D2D1_QUADRATIC_BEZIER_SEGMENT
+                            {
+                                point1 = new D2D_POINT_2F { x = quad.ControlX, y = quad.ControlY },
+                                point2 = new D2D_POINT_2F { x = quad.EndX, y = quad.EndY }
+                            };
+                            sink.AddQuadraticBezier(&quadSeg);
+                            break;
+
+                        case CubicBezierToSegment cubic:
+                            ValidateFinite(cubic.Control1X, cubic.Control1Y);
+                            ValidateFinite(cubic.Control2X, cubic.Control2Y);
+                            ValidateFinite(cubic.EndX, cubic.EndY);
+                            var cubicSeg = new D2D1_BEZIER_SEGMENT
+                            {
+                                point1 = new D2D_POINT_2F { x = cubic.Control1X, y = cubic.Control1Y },
+                                point2 = new D2D_POINT_2F { x = cubic.Control2X, y = cubic.Control2Y },
+                                point3 = new D2D_POINT_2F { x = cubic.EndX, y = cubic.EndY }
+                            };
+                            sink.AddBezier(&cubicSeg);
+                            break;
+
+                        case ArcToSegment arc:
+                            ValidateFinite(arc.EndX, arc.EndY);
+                            ValidateFinite(arc.RadiusX, arc.RadiusY);
+                            if (!float.IsFinite(arc.RotationDegrees) || arc.RadiusX < 0 || arc.RadiusY < 0)
+                            {
+                                throw new ArgumentOutOfRangeException(nameof(path), "Arc radii must be finite and non-negative.");
+                            }
+
+                            var arcSeg = new D2D1_ARC_SEGMENT
+                            {
+                                point = new D2D_POINT_2F { x = arc.EndX, y = arc.EndY },
+                                size = new D2D_SIZE_F { width = arc.RadiusX, height = arc.RadiusY },
+                                rotationAngle = arc.RotationDegrees,
+                                sweepDirection = arc.SweepClockwise
+                                    ? D2D1_SWEEP_DIRECTION.D2D1_SWEEP_DIRECTION_CLOCKWISE
+                                    : D2D1_SWEEP_DIRECTION.D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+                                arcSize = arc.IsLargeArc
+                                    ? D2D1_ARC_SIZE.D2D1_ARC_SIZE_LARGE
+                                    : D2D1_ARC_SIZE.D2D1_ARC_SIZE_SMALL
+                            };
+                            sink.AddArc(&arcSeg);
+                            break;
+
+                        default:
+                            throw new NotSupportedException($"Unsupported path segment '{segment.GetType().Name}'.");
+                    }
+                }
+
+                sink.EndFigure(figure.IsClosed
+                    ? D2D1_FIGURE_END.D2D1_FIGURE_END_CLOSED
+                    : D2D1_FIGURE_END.D2D1_FIGURE_END_OPEN);
+            }
+
+            sink.Close();
+
+            if (fill is { } fillColor)
+            {
+                context.CreateSolidColorBrush(&fillColor, null, out fillBrush);
+                context.FillGeometry(geometry, fillBrush, null);
+            }
+
+            if (stroke is { } strokeColor && path.StrokeWidth > 0)
+            {
+                context.CreateSolidColorBrush(&strokeColor, null, out strokeBrush);
+                context.DrawGeometry(geometry, strokeBrush, path.StrokeWidth, null);
+            }
+        }
+        finally
+        {
+            ReleaseCom(strokeBrush);
+            ReleaseCom(fillBrush);
+            ReleaseCom(sink);
+            ReleaseCom(geometry);
+            if (factory is not null)
+            {
+                Marshal.ReleaseComObject(factory);
+            }
+        }
+    }
+
+    private static void ValidatePoint(DrawPoint point) => ValidateFinite(point.X, point.Y);
+
+    private static void ValidateFinite(float x, float y)
+    {
+        if (!float.IsFinite(x) || !float.IsFinite(y))
+        {
+            throw new ArgumentOutOfRangeException(nameof(x), "Path coordinates must be finite.");
+        }
+    }
+
     public void FillRoundedBorder(ID2D1DeviceContext context, InsideBorderGeometry geometry, D2D1_COLOR_F color)
     {
         ID2D1Factory? factory = null;

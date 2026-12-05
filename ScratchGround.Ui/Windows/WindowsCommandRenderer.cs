@@ -33,6 +33,19 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
                             line.Width, NativeColor(line.Color));
                         break;
 
+                    case EllipseCommand ellipse:
+                        devices.DrawEllipse(context, ellipse.Bounds,
+                            ellipse.Fill is { } eFill ? NativeColor(eFill) : null,
+                            ellipse.Stroke is { } eStroke ? NativeColor(eStroke) : null,
+                            ellipse.StrokeWidth);
+                        break;
+
+                    case PathCommand path:
+                        devices.DrawPath(context, path,
+                            path.Fill is { } pFill ? NativeColor(pFill) : null,
+                            path.Stroke is { } pStroke ? NativeColor(pStroke) : null);
+                        break;
+
                     case PushClipCommand clip:
                         var nativeClip = new D2D_RECT_F
                         {
