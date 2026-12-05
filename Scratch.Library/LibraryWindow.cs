@@ -42,15 +42,20 @@ public class LibraryWindow : WindowsUiWindow
     private string? groupingBookKey;
     private readonly StringBuilder groupName = new();
     private string status = "Loading library…";
-    private PixelImage? coverImage;
+    private const int MaxCachedCovers = 24;
+    private readonly Dictionary<string, CachedCover> coverCache = new(StringComparer.Ordinal);
+    private Task<IReadOnlyDictionary<string, CachedCover>>? pendingCovers;
+    private CancellationTokenSource? coverCancellation;
     private Book? SelectedBook => books.FirstOrDefault(book => book.Key == selectedKey);
+
+    private sealed record CachedCover(string FileName, PixelImage? Image);
 
     private sealed record WorkResult(
         IReadOnlyList<Book>? Books = null,
         string? SelectedKey = null,
         TemporaryPublication? Plaintext = null,
         string Message = "Ready.",
-        PixelImage? Cover = null,
+        IReadOnlyDictionary<string, CachedCover>? Covers = null,
         string? MetadataLookupKey = null);
 
     public LibraryWindow() : base(CreateHostOptions())
@@ -285,6 +290,7 @@ public class LibraryWindow : WindowsUiWindow
                                        .FindIndex(group => group.Key == selectedGroupKey)) /
                                PageSize;
                         bookPage = 0;
+                        EnsureVisibleCoversLoaded();
                     }
                     else if (action?.StartsWith("select:", StringComparison.Ordinal) == true)
                         SelectBook(action[7..]);
@@ -297,10 +303,16 @@ public class LibraryWindow : WindowsUiWindow
                     else if (action?.StartsWith("clear-group:", StringComparison.Ordinal) == true)
                         SaveManualGroup(action[12..], null);
                     else if (action == "previous-books")
+                    {
                         bookPage = Math.Max(0, bookPage - 1);
+                        EnsureVisibleCoversLoaded();
+                    }
                     else if (action == "next-books")
+                    {
                         bookPage = Math.Min((BookGrouping.Filter(books, selectedGroupKey).Count - 1) / CardsPerPage,
                             bookPage + 1);
+                        EnsureVisibleCoversLoaded();
+                    }
 
                     break;
             }
@@ -583,7 +595,11 @@ public class LibraryWindow : WindowsUiWindow
 
     private void DescribeCardCover(UiBuilder ui, Book book)
     {
-        PixelImage? image = book.Key == selectedKey ? coverImage : null;
+        PixelImage? image = book.CoverFileName is { } fileName &&
+                            coverCache.TryGetValue(book.Key, out CachedCover? cached) &&
+                            string.Equals(cached.FileName, fileName, StringComparison.Ordinal)
+            ? cached.Image
+            : null;
         using (ui.OpenElement("cover-" + book.Key, new()
                {
                    Layout = new() { Width = ElementSize.Fixed(78), Height = ElementSize.Fixed(106) },
@@ -700,20 +716,65 @@ public class LibraryWindow : WindowsUiWindow
         }
     }
 
+    private IReadOnlyList<Book> VisibleBooks()
+    {
+        IReadOnlyList<BookGroup> groups = BookGrouping.GetGroups(books);
+        string visibleGroupKey = groups.Any(group => group.Key == selectedGroupKey) ? selectedGroupKey : "all";
+        IReadOnlyList<Book> filtered = BookGrouping.Filter(books, visibleGroupKey);
+        return filtered.Skip(bookPage * CardsPerPage).Take(CardsPerPage).ToArray();
+    }
+
+    private IReadOnlyDictionary<string, CachedCover> ReadCovers(IEnumerable<Book> targets,
+        CancellationToken token = default)
+    {
+        var loaded = new Dictionary<string, CachedCover>(StringComparer.Ordinal);
+        foreach (Book book in targets)
+        {
+            token.ThrowIfCancellationRequested();
+            if (book.CoverFileName is { } fileName)
+                loaded[book.Key] = new(fileName, ReadCover(book));
+        }
+
+        return loaded;
+    }
+
+    private void ApplyCovers(IReadOnlyDictionary<string, CachedCover>? loaded)
+    {
+        if (loaded is null || loaded.Count == 0) return;
+        foreach ((string key, CachedCover cover) in loaded) coverCache[key] = cover;
+        if (coverCache.Count <= MaxCachedCovers) return;
+        HashSet<string> visibleKeys = VisibleBooks().Select(book => book.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (string key in coverCache.Keys.Where(key => !visibleKeys.Contains(key)).ToArray())
+        {
+            coverCache.Remove(key);
+            if (coverCache.Count <= MaxCachedCovers) break;
+        }
+    }
+
+    private void EnsureVisibleCoversLoaded()
+    {
+        Book[] missing = VisibleBooks()
+            .Where(book => book.CoverFileName is { } fileName &&
+                           (!coverCache.TryGetValue(book.Key, out CachedCover? cached) ||
+                            !string.Equals(cached.FileName, fileName, StringComparison.Ordinal)))
+            .ToArray();
+        if (missing.Length == 0 || pendingCovers is not null) return;
+        coverCancellation = new();
+        CancellationToken token = coverCancellation.Token;
+        pendingCovers = Task.Run(() => ReadCovers(missing, token));
+        Host.Invalidate();
+    }
+
     private void SelectBook(string key)
     {
         if (selectedKey == key) return;
         selectedKey = key;
-        coverImage = null;
-        if (SelectedBook is { CoverFileName: not null } book)
-            StartOperation(_ => Task.FromResult(new WorkResult(SelectedKey: book.Key, Cover: ReadCover(book))),
-                "Loading cover…");
+        EnsureVisibleCoversLoaded();
     }
 
     private void BeginPassphrasePrompt(string key)
     {
         selectedKey = key;
-        coverImage = null;
         prompting = true;
         passphrase.Clear();
     }
@@ -726,7 +787,7 @@ public class LibraryWindow : WindowsUiWindow
         {
             IReadOnlyList<Book> loaded = await store.LoadBooksAsync(token);
             return new(Books: loaded, SelectedKey: loaded.FirstOrDefault()?.Key, Message: "Library loaded.",
-                Cover: ReadCover(loaded.FirstOrDefault()));
+                Covers: ReadCovers(loaded.Take(CardsPerPage), token));
         }, "Loading library…");
     }
 
@@ -736,7 +797,6 @@ public class LibraryWindow : WindowsUiWindow
         string? path = Host.ShowOpenFileDialog("Add LCPL license", [new("LCPL license", "*.lcpl")]);
         if (path is null) return;
         IReadOnlyList<Book> snapshot = books;
-        coverImage = null;
         selectedGroupKey = "all";
         page = 0;
         bookPage = 0;
@@ -746,7 +806,7 @@ public class LibraryWindow : WindowsUiWindow
             IReadOnlyList<Book> updated = snapshot.Any(item => item.Key == book.Key) ? snapshot : [.. snapshot, book];
             await store.SaveBooksAsync(updated, token);
             return new(Books: updated, SelectedKey: book.Key, Message: "Item added. Loading its available information.",
-                Cover: ReadCover(book), MetadataLookupKey: book.Key);
+                Covers: ReadCovers([book], token), MetadataLookupKey: book.Key);
         }, "Importing license…");
     }
 
@@ -755,7 +815,6 @@ public class LibraryWindow : WindowsUiWindow
         Book? book = books.FirstOrDefault(item => item.Key == key) ?? SelectedBook;
         if (book is null) return;
         selectedKey = book.Key;
-        coverImage = null;
         IReadOnlyList<Book> snapshot = books;
         StartOperation(async token =>
         {
@@ -765,7 +824,8 @@ public class LibraryWindow : WindowsUiWindow
                 snapshot.Select(item => item.Key == downloaded.Key ? downloaded : item).ToArray();
             await store.SaveBooksAsync(updated, token);
             return new(Books: updated, SelectedKey: book.Key,
-                Message: "Download complete. Decrypt and export when ready.", Cover: ReadCover(downloaded));
+                Message: "Download complete. Decrypt and export when ready.",
+                Covers: ReadCovers([downloaded], token));
         }, "Downloading publication…", isDownload: true);
     }
 
@@ -804,7 +864,7 @@ public class LibraryWindow : WindowsUiWindow
             IReadOnlyList<Book> updated =
                 snapshot.Select(item => item.Key == updatedBook.Key ? updatedBook : item).ToArray();
             await store.SaveBooksAsync(updated, token);
-            return new(Books: updated, SelectedKey: updatedBook.Key, Message: message, Cover: ReadCover(updatedBook));
+            return new(Books: updated, SelectedKey: updatedBook.Key, Message: message);
         }, "Loading item information…", metadataKey: key);
     }
 
@@ -812,7 +872,6 @@ public class LibraryWindow : WindowsUiWindow
     {
         if (key is null || books.All(book => book.Key != key)) return;
         selectedKey = key;
-        coverImage = null;
         groupingBookKey = key;
         groupName.Clear();
         if (books.First(book => book.Key == key).ManualGroup is { } currentGroup) groupName.Append(currentGroup);
@@ -850,8 +909,7 @@ public class LibraryWindow : WindowsUiWindow
         {
             await store.SaveBooksAsync(updated, token);
             return new(Books: updated, SelectedKey: key,
-                Message: normalized is null ? "Manual group removed." : $"Added to {normalized}.",
-                Cover: ReadCover(target));
+                Message: normalized is null ? "Manual group removed." : $"Added to {normalized}.");
         }, "Saving group…");
     }
 
@@ -880,12 +938,34 @@ public class LibraryWindow : WindowsUiWindow
         Host.Invalidate();
     }
 
-    protected override bool HasActiveAnimations() => pending is not null;
+    protected override bool HasActiveAnimations() => pending is not null || pendingCovers is not null;
 
     protected override void AdvanceAnimations(double elapsedSeconds, double deltaSeconds)
     {
         progressTime = elapsedSeconds;
         displayedProgress = Volatile.Read(ref workerProgress);
+        if (pendingCovers is { IsCompleted: true } completedCovers)
+        {
+            pendingCovers = null;
+            bool coversCanceled = coverCancellation?.IsCancellationRequested == true;
+            coverCancellation?.Dispose();
+            coverCancellation = null;
+            try
+            {
+                IReadOnlyDictionary<string, CachedCover> loadedCovers = completedCovers.GetAwaiter().GetResult();
+                if (!coversCanceled) ApplyCovers(loadedCovers);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception)
+            {
+                /* Best-effort cover decode; missing covers fall back to the EPUB placeholder. */
+            }
+
+            EnsureVisibleCoversLoaded();
+        }
+
         if (pending is not { IsCompleted: true } completed) return;
         pending = null;
         downloading = false;
@@ -904,7 +984,8 @@ public class LibraryWindow : WindowsUiWindow
                 SyncPagesForSelection();
             }
 
-            if (result.Books is not null || result.SelectedKey is not null) coverImage = result.Cover;
+            ApplyCovers(result.Covers);
+            EnsureVisibleCoversLoaded();
             status = result.Message;
             if (result.MetadataLookupKey is { } metadataKey) StartMetadataLookup(metadataKey);
             if (result.Plaintext is { } plaintext)
@@ -978,8 +1059,23 @@ public class LibraryWindow : WindowsUiWindow
     {
         passphrase.Clear();
         cancellation?.Cancel();
+        coverCancellation?.Cancel();
         try
         {
+            if (pendingCovers is not null)
+            {
+                try
+                {
+                    pendingCovers.GetAwaiter().GetResult();
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (Exception)
+                {
+                }
+            }
+
             if (pending is not null)
             {
                 TemporaryPublication? plaintext = null;
@@ -1000,6 +1096,7 @@ public class LibraryWindow : WindowsUiWindow
         }
         finally
         {
+            coverCancellation?.Dispose();
             cancellation?.Dispose();
             workflow.Dispose();
         }
