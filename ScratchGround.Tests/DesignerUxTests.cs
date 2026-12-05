@@ -326,6 +326,77 @@ public sealed class DesignerUxTests
         Assert.Equal(["a", "b", "c"], scene.Document.RootNodes[0].Children.Select(n => n.Id ?? string.Empty).ToArray());
     }
 
+    [Fact]
+    public void HierarchyLevelsIndentAndRenderTreeConnectorLines()
+    {
+        SceneDocument doc = new()
+        {
+            Name = "NestedTreeScene",
+            RootNodes =
+            [
+                new SceneNode
+                {
+                    Id = "root",
+                    Children =
+                    [
+                        new SceneNode
+                        {
+                            Id = "branch",
+                            Children =
+                            [
+                                new SceneNode { Id = "leaf-1" },
+                                new SceneNode { Id = "leaf-2" }
+                            ]
+                        },
+                        new SceneNode { Id = "sibling" }
+                    ]
+                }
+            ]
+        };
+
+        var measurer = new StubMeasurer();
+        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var scene = new DesignerScene(initialDocument: doc);
+
+        ElementFrame frame = ArrangeAndPresent(scene, shellAdapter, measurer);
+        ArrangedElement hierarchyPanel = Assert.Single(frame.Elements, e => e.Id == "hierarchy-panel");
+        float RowContentStartX(string nodePath)
+        {
+            ArrangedElement rowBtn = FindHierarchyRow(frame, nodePath);
+            ArrangedElement? fold = frame.Elements.FirstOrDefault(
+                e => e.Options.Interaction?.Action == $"toggle-collapse:{nodePath}");
+            return fold is not null ? MathF.Min(fold.Bounds.X, rowBtn.Bounds.X) : rowBtn.Bounds.X;
+        }
+
+        float rootStartX = RowContentStartX("root");
+        float branchStartX = RowContentStartX("root/branch");
+        float siblingStartX = RowContentStartX("root/sibling");
+        float leaf1StartX = RowContentStartX("root/branch/leaf-1");
+
+        // Each nesting depth indents further to the right, and siblings at the same depth align identically
+        Assert.True(branchStartX > rootStartX);
+        Assert.Equal(branchStartX, siblingStartX, precision: 2);
+        Assert.True(leaf1StartX > branchStartX);
+
+        // Tree guide lines (vertical down + horizontal right) are emitted for the hierarchy panel
+        List<LineSegmentCommand> hierarchyLines = [];
+        for (int i = 0; i < frame.Commands.Count; i++)
+        {
+            if (frame.Commands[i] is LineSegmentCommand line &&
+                frame.CommandSources[i].ElementPath == hierarchyPanel.Path)
+            {
+                hierarchyLines.Add(line);
+            }
+        }
+
+        // Expect vertical down segments and horizontal right segments
+        Assert.Contains(hierarchyLines, l => MathF.Abs(l.StartX - l.EndX) < 0.01f && l.EndY > l.StartY);
+        Assert.Contains(hierarchyLines, l => MathF.Abs(l.StartY - l.EndY) < 0.01f && l.EndX > l.StartX);
+        // 4 non-root rows => 4 horizontal right ticks, plus vertical branches & ancestor continuation lines
+        Assert.Equal(4, hierarchyLines.Count(l => MathF.Abs(l.StartY - l.EndY) < 0.01f && l.EndX > l.StartX));
+        Assert.True(hierarchyLines.Count(l => MathF.Abs(l.StartX - l.EndX) < 0.01f && l.EndY > l.StartY) >= 6);
+    }
+
     private static SceneDocument CreateDragTestDocument() =>
         new()
         {

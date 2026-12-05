@@ -82,10 +82,15 @@ internal sealed class DesignerScene : IDisposable
     private bool usePartialSplit;
     private string? statusMessage;
     private double lastInputTimeSeconds;
+    private const float HierarchyIndentStep = 14f;
+    private const float MaxHierarchyIndentWidth = 112f;
+    private static readonly DrawColor TreeGuideColor = new(0.42f, 0.48f, 0.58f, 0.78f);
+
     private string? headerDragPath;
     private string? viewportPath;
     private string? hierarchyPanelPath;
     private DrawRect? hierarchyPanelBounds;
+    private readonly List<VisibleHierarchyRowInfo> visibleHierarchyRowInfos = [];
     private readonly List<RenderedHierarchyRow> renderedHierarchyRows = [];
     private int hierarchyScrollRow;
     private int lastVisibleTreeRowCount;
@@ -219,27 +224,63 @@ internal sealed class DesignerScene : IDisposable
         hierarchyPanelPath = hierarchyPanel?.Path;
         hierarchyPanelBounds = hierarchyPanel?.Bounds;
         renderedHierarchyRows.Clear();
+        Dictionary<string, ArrangedElement> byId = new(StringComparer.Ordinal);
+        Dictionary<string, ArrangedElement> bySelectAction = new(StringComparer.Ordinal);
+        Dictionary<string, ArrangedElement> byCollapseAction = new(StringComparer.Ordinal);
         foreach (ArrangedElement element in arrangedFrame.Elements)
         {
+            if (element.Id is not null && element.Id.StartsWith("tree-row-", StringComparison.Ordinal))
+            {
+                byId[element.Id] = element;
+            }
             string? action = element.Options.Interaction?.Action;
             if (action is not null && action.StartsWith("select-node:", StringComparison.Ordinal))
             {
-                string nodePath = action["select-node:".Length..];
-                string label = element.Options.Text?.Content.Trim() ?? nodePath;
-                renderedHierarchyRows.Add(new RenderedHierarchyRow(nodePath, element.Path, element.Bounds, label));
+                bySelectAction[action["select-node:".Length..]] = element;
             }
+            else if (action is not null && action.StartsWith("toggle-collapse:", StringComparison.Ordinal))
+            {
+                byCollapseAction[action["toggle-collapse:".Length..]] = element;
+            }
+        }
+
+        foreach (VisibleHierarchyRowInfo info in visibleHierarchyRowInfos)
+        {
+            if (!bySelectAction.TryGetValue(info.NodePath, out ArrangedElement? rowBtn))
+            {
+                continue;
+            }
+
+            DrawRect treeRowBounds = byId.TryGetValue(info.RowContainerId, out ArrangedElement? rowContainer)
+                ? rowContainer.Bounds
+                : rowBtn.Bounds;
+            float contentStartX = byCollapseAction.TryGetValue(info.NodePath, out ArrangedElement? fold)
+                ? MathF.Min(rowBtn.Bounds.X, fold.Bounds.X)
+                : rowBtn.Bounds.X;
+
+            string label = rowBtn.Options.Text?.Content.Trim() ?? info.NodePath;
+            renderedHierarchyRows.Add(new RenderedHierarchyRow(
+                info.NodePath,
+                rowBtn.Path,
+                rowBtn.Bounds,
+                treeRowBounds,
+                contentStartX,
+                info.Depth,
+                info.IsLastSibling,
+                info.AncestorHasNextSibling,
+                label));
         }
 
         ElementFrame withEditors = editing.UpdateFrame(arrangedFrame);
         if (currentMeasurer is null)
         {
-            return AppendHierarchyDragOverlay(withEditors);
+            return AppendHierarchyOverlays(withEditors);
         }
 
         runtimeState.SyncWithDocument(document);
         if (showShapeStudio)
         {
-            return AppendHierarchyDragOverlay(
+            return AppendHierarchyOverlays(
                 shapeStudio.ComposeIntoViewport(withEditors, PreviewComposer.ViewportElementId, GetSelectedShape()));
         }
 
@@ -267,7 +308,7 @@ internal sealed class DesignerScene : IDisposable
                 PreviewAnimationEngine.GetMaxDurationSeconds(document));
         }
 
-        return AppendHierarchyDragOverlay(presented);
+        return AppendHierarchyOverlays(presented);
     }
 
     public bool HandleInput(WindowsUiInputEvent input)
@@ -1727,18 +1768,26 @@ internal sealed class DesignerScene : IDisposable
                 DescribeSmallButton(ui, "tpl-mod", "+Mod", "tpl:ModalOverlay", 44);
             }
 
-            List<(SceneNode Node, string Path, int SiblingIndex, int Depth)> visibleRows = [];
-            CollectVisibleHierarchyRows(document.RootNodes, string.Empty, 0, visibleRows);
+            List<HierarchyTreeEntry> visibleRows = [];
+            CollectVisibleHierarchyRows(document.RootNodes, string.Empty, 0, [], visibleRows);
             lastVisibleTreeRowCount = visibleRows.Count;
             const int maxVisibleRows = 10;
             hierarchyScrollRow = Math.Clamp(hierarchyScrollRow, 0, Math.Max(0, visibleRows.Count - maxVisibleRows));
 
             int endRow = Math.Min(visibleRows.Count, hierarchyScrollRow + maxVisibleRows);
+            visibleHierarchyRowInfos.Clear();
             int rowCounter = 0;
             for (int r = hierarchyScrollRow; r < endRow; r++)
             {
-                var row = visibleRows[r];
-                DescribeHierarchyRow(ui, row.Node, row.Path, row.SiblingIndex, row.Depth, ref rowCounter);
+                HierarchyTreeEntry row = visibleRows[r];
+                string rowContainerId = $"tree-row-{rowCounter++}";
+                visibleHierarchyRowInfos.Add(new VisibleHierarchyRowInfo(
+                    row.Path,
+                    rowContainerId,
+                    row.Depth,
+                    row.IsLastSibling,
+                    row.AncestorHasNextSibling));
+                DescribeHierarchyRow(ui, row.Node, row.Path, row.SiblingIndex, row.Depth, rowContainerId);
             }
 
             if (visibleRows.Count > maxVisibleRows)
@@ -1882,17 +1931,22 @@ internal sealed class DesignerScene : IDisposable
         IReadOnlyList<SceneNode> nodes,
         string parentPath,
         int depth,
-        List<(SceneNode Node, string Path, int SiblingIndex, int Depth)> rows)
+        bool[] ancestorHasNextSibling,
+        List<HierarchyTreeEntry> rows)
     {
         for (int i = 0; i < nodes.Count; i++)
         {
             SceneNode node = nodes[i];
             string segment = SceneDocumentMutations.GetSegment(node, i);
             string path = SceneDocumentMutations.CombinePath(parentPath, segment);
-            rows.Add((node, path, i, depth));
+            bool isLastSibling = i == nodes.Count - 1;
+            rows.Add(new HierarchyTreeEntry(node, path, i, depth, isLastSibling, ancestorHasNextSibling));
             if (node.Children.Count > 0 && !collapsedPaths.Contains(path))
             {
-                CollectVisibleHierarchyRows(node.Children, path, depth + 1, rows);
+                bool[] nextAncestors = new bool[depth + 1];
+                Array.Copy(ancestorHasNextSibling, nextAncestors, ancestorHasNextSibling.Length);
+                nextAncestors[depth] = !isLastSibling;
+                CollectVisibleHierarchyRows(node.Children, path, depth + 1, nextAncestors, rows);
             }
         }
     }
@@ -1903,16 +1957,16 @@ internal sealed class DesignerScene : IDisposable
         string path,
         int siblingIndex,
         int depth,
-        ref int rowCounter)
+        string rowContainerId)
     {
         bool isSelected = string.Equals(path, selectedNodePath, StringComparison.Ordinal);
         bool isDragged = isDraggingHierarchyNode && string.Equals(path, dragCurrentPath, StringComparison.Ordinal);
         bool hasChildren = node.Children.Count > 0;
         bool isCollapsed = collapsedPaths.Contains(path);
-        string indent = new(' ', depth * 2);
-        string label = $"{indent}{(string.IsNullOrWhiteSpace(node.Id) ? $"<node {siblingIndex}>" : node.Id)}";
+        string label = string.IsNullOrWhiteSpace(node.Id) ? $"<node {siblingIndex}>" : node.Id;
+        float indentWidth = depth > 0 ? MathF.Min(depth * HierarchyIndentStep, MaxHierarchyIndentWidth) : 0f;
 
-        using (ui.OpenElement($"tree-row-{rowCounter++}", new ElementOptions
+        using (ui.OpenElement(rowContainerId, new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
@@ -1921,6 +1975,18 @@ internal sealed class DesignerScene : IDisposable
             }
         }))
         {
+            if (indentWidth > 0f)
+            {
+                using (ui.OpenElement("indent", new ElementOptions
+                {
+                    Layout = new ElementLayout
+                    {
+                        Width = ElementSize.Fixed(indentWidth),
+                        Height = ElementSize.Grow
+                    }
+                })) { }
+            }
+
             if (hasChildren)
             {
                 DescribeSmallButton(ui, "fold", isCollapsed ? ">" : "v", $"toggle-collapse:{path}", 22);
@@ -4027,40 +4093,88 @@ internal sealed class DesignerScene : IDisposable
         return false;
     }
 
-    private ElementFrame AppendHierarchyDragOverlay(ElementFrame frame)
+    private ElementFrame AppendHierarchyOverlays(ElementFrame frame)
     {
-        if (!isDraggingHierarchyNode || hierarchyPanelPath is null)
+        if (hierarchyPanelPath is null)
         {
             return frame;
         }
 
-        string pillText = isDragOutsideHierarchy ? $"Cancel: {dragLabel}" : dragLabel;
-        float pillWidth = Math.Clamp(pillText.Length * 7.2f + 24f, 96f, 220f);
-        const float pillHeight = 24f;
-        DrawRect pillRect = new(dragPointerX + 12f, dragPointerY - pillHeight * 0.5f, pillWidth, pillHeight);
-        DrawRect textRect = new(pillRect.X + 8f, pillRect.Y + 4f, pillRect.Width - 16f, pillRect.Height - 8f);
+        List<DrawCommand> extra = [];
 
-        DrawColor fill = isDragOutsideHierarchy
-            ? new DrawColor(0.36f, 0.14f, 0.16f, 0.94f)
-            : new DrawColor(0.14f, 0.26f, 0.44f, 0.94f);
-        DrawColor border = isDragOutsideHierarchy
-            ? new DrawColor(0.92f, 0.42f, 0.45f, 1f)
-            : new DrawColor(0.55f, 0.80f, 1.0f, 1f);
+        for (int i = 0; i < renderedHierarchyRows.Count; i++)
+        {
+            RenderedHierarchyRow row = renderedHierarchyRows[i];
+            if (row.Depth <= 0)
+            {
+                continue;
+            }
 
-        DrawCommand[] extra =
-        [
-            new RoundedRectangleCommand(pillRect, 5f, fill),
-            new RoundedBorderCommand(pillRect, 5f, 1.5f, border),
-            new TextBoxCommand(pillText, MonoStyle, textRect, false, Foreground)
-        ];
+            float topY = i == 0 ? row.TreeRowBounds.Y : renderedHierarchyRows[i - 1].TreeRowBounds.Bottom;
+            float midY = row.TreeRowBounds.Y + row.TreeRowBounds.Height * 0.5f;
+            float bottomY = row.TreeRowBounds.Bottom;
+            float rightX = row.ContentStartX - 2f;
 
-        List<DrawCommand> commands = new(frame.Commands.Count + extra.Length);
+            // Vertical continuation lines for ancestor levels that still have following siblings.
+            // Guide column `level` belongs to depth `level + 1` nodes.
+            for (int level = 0; level < row.Depth - 1; level++)
+            {
+                int ancestorDepth = level + 1;
+                if (ancestorDepth >= row.AncestorHasNextSibling.Length || !row.AncestorHasNextSibling[ancestorDepth])
+                {
+                    continue;
+                }
+
+                float guideX = row.TreeRowBounds.X + level * HierarchyIndentStep + HierarchyIndentStep * 0.5f;
+                if (guideX < rightX)
+                {
+                    extra.Add(new LineSegmentCommand(guideX, topY, guideX, bottomY, 1.25f, TreeGuideColor));
+                }
+            }
+
+            // Current level branch: line going down (to midY for last sibling, or full height otherwise) and to the right.
+            int branchLevel = row.Depth - 1;
+            float branchX = row.TreeRowBounds.X + branchLevel * HierarchyIndentStep + HierarchyIndentStep * 0.5f;
+            if (branchX < rightX)
+            {
+                float branchBottomY = row.IsLastSibling ? midY : bottomY;
+                extra.Add(new LineSegmentCommand(branchX, topY, branchX, branchBottomY, 1.25f, TreeGuideColor));
+                extra.Add(new LineSegmentCommand(branchX, midY, rightX, midY, 1.25f, TreeGuideColor));
+            }
+        }
+
+        if (isDraggingHierarchyNode)
+        {
+            string pillText = isDragOutsideHierarchy ? $"Cancel: {dragLabel}" : dragLabel;
+            float pillWidth = Math.Clamp(pillText.Length * 7.2f + 24f, 96f, 220f);
+            const float pillHeight = 24f;
+            DrawRect pillRect = new(dragPointerX + 12f, dragPointerY - pillHeight * 0.5f, pillWidth, pillHeight);
+            DrawRect textRect = new(pillRect.X + 8f, pillRect.Y + 4f, pillRect.Width - 16f, pillRect.Height - 8f);
+
+            DrawColor fill = isDragOutsideHierarchy
+                ? new DrawColor(0.36f, 0.14f, 0.16f, 0.94f)
+                : new DrawColor(0.14f, 0.26f, 0.44f, 0.94f);
+            DrawColor border = isDragOutsideHierarchy
+                ? new DrawColor(0.92f, 0.42f, 0.45f, 1f)
+                : new DrawColor(0.55f, 0.80f, 1.0f, 1f);
+
+            extra.Add(new RoundedRectangleCommand(pillRect, 5f, fill));
+            extra.Add(new RoundedBorderCommand(pillRect, 5f, 1.5f, border));
+            extra.Add(new TextBoxCommand(pillText, MonoStyle, textRect, false, Foreground));
+        }
+
+        if (extra.Count == 0)
+        {
+            return frame;
+        }
+
+        List<DrawCommand> commands = new(frame.Commands.Count + extra.Count);
         commands.AddRange(frame.Commands);
         commands.AddRange(extra);
 
-        List<DrawCommandSource> sources = new(frame.CommandSources.Count + extra.Length);
+        List<DrawCommandSource> sources = new(frame.CommandSources.Count + extra.Count);
         sources.AddRange(frame.CommandSources);
-        for (int i = 0; i < extra.Length; i++)
+        for (int i = 0; i < extra.Count; i++)
         {
             sources.Add(new DrawCommandSource(hierarchyPanelPath));
         }
@@ -4072,10 +4186,30 @@ internal sealed class DesignerScene : IDisposable
         };
     }
 
+    private readonly record struct HierarchyTreeEntry(
+        SceneNode Node,
+        string Path,
+        int SiblingIndex,
+        int Depth,
+        bool IsLastSibling,
+        bool[] AncestorHasNextSibling);
+
+    private readonly record struct VisibleHierarchyRowInfo(
+        string NodePath,
+        string RowContainerId,
+        int Depth,
+        bool IsLastSibling,
+        bool[] AncestorHasNextSibling);
+
     private readonly record struct RenderedHierarchyRow(
         string NodePath,
         string RowElementPath,
         DrawRect Bounds,
+        DrawRect TreeRowBounds,
+        float ContentStartX,
+        int Depth,
+        bool IsLastSibling,
+        bool[] AncestorHasNextSibling,
         string Label);
 
     private static int CountNodes(IReadOnlyList<SceneNode> nodes)
