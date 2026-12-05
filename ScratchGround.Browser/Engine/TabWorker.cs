@@ -16,7 +16,8 @@ public sealed record TabRenderSnapshot(
     IReadOnlyList<string> History,
     int HistoryIndex,
     string? ErrorMessage,
-    PixelImage? Frame)
+    PixelImage? Frame,
+    string? NavigationStatus = null)
 {
     public static TabRenderSnapshot Empty { get; } = new(
         Generation: 0,
@@ -30,39 +31,48 @@ public sealed record TabRenderSnapshot(
         History: [],
         HistoryIndex: -1,
         ErrorMessage: null,
-        Frame: null);
+        Frame: null,
+        NavigationStatus: null);
 }
 
 public sealed class TabWorker : IAsyncDisposable
 {
     public static readonly TimeSpan DefaultActiveTickInterval = TimeSpan.FromMilliseconds(33);
     public static readonly TimeSpan DefaultBackgroundTickInterval = TimeSpan.FromMilliseconds(300);
+    public static readonly TimeSpan DefaultClickNavigationFeedbackDelay = TimeSpan.FromMilliseconds(60);
 
     private readonly IBrowserPageSession session;
     private readonly TimeSpan activeTickInterval;
     private readonly TimeSpan backgroundTickInterval;
+    private readonly TimeSpan clickNavigationFeedbackDelay;
     private readonly Channel<Func<CancellationToken, Task>> commands = Channel.CreateUnbounded<Func<CancellationToken, Task>>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private readonly CancellationTokenSource workerCts = new();
     private readonly Task loopTask;
+    private readonly object moveLock = new();
 
     private TabLifecycleState lifecycleState;
     private bool hasLoadedPage;
     private bool forceRenderOnVisible;
     private long generation;
     private TabRenderSnapshot latestSnapshot = TabRenderSnapshot.Empty;
+    private double pendingMoveX;
+    private double pendingMoveY;
+    private bool moveQueued;
     private int disposed;
 
     public TabWorker(
         IBrowserPageSession session,
         TabLifecycleState initialState = TabLifecycleState.Active,
         TimeSpan? activeTickInterval = null,
-        TimeSpan? backgroundTickInterval = null)
+        TimeSpan? backgroundTickInterval = null,
+        TimeSpan? clickNavigationFeedbackDelay = null)
     {
         this.session = session ?? throw new ArgumentNullException(nameof(session));
         lifecycleState = initialState;
         this.activeTickInterval = activeTickInterval ?? DefaultActiveTickInterval;
         this.backgroundTickInterval = backgroundTickInterval ?? DefaultBackgroundTickInterval;
+        this.clickNavigationFeedbackDelay = clickNavigationFeedbackDelay ?? DefaultClickNavigationFeedbackDelay;
         loopTask = Task.Run(RunLoopAsync);
     }
 
@@ -101,7 +111,7 @@ public sealed class TabWorker : IAsyncDisposable
 
         Enqueue(async ct =>
         {
-            PublishLoading(normalizedUrl);
+            PublishLoading(normalizedUrl, $"Navigating to {normalizedUrl}…");
             BrowserPageResult result = await session.NavigateAsync(normalizedUrl, ct).ConfigureAwait(false);
             if (!result.IsOk || result.State is null)
             {
@@ -129,7 +139,7 @@ public sealed class TabWorker : IAsyncDisposable
     {
         Enqueue(async ct =>
         {
-            PublishLoading(LatestSnapshot.Url);
+            PublishLoading(LatestSnapshot.Url, "Going back…");
             BrowserPageResult result = await session.BackAsync(ct).ConfigureAwait(false);
             if (!result.IsOk || result.State is null)
             {
@@ -146,7 +156,7 @@ public sealed class TabWorker : IAsyncDisposable
     {
         Enqueue(async ct =>
         {
-            PublishLoading(LatestSnapshot.Url);
+            PublishLoading(LatestSnapshot.Url, "Going forward…");
             BrowserPageResult result = await session.ForwardAsync(ct).ConfigureAwait(false);
             if (!result.IsOk || result.State is null)
             {
@@ -163,7 +173,8 @@ public sealed class TabWorker : IAsyncDisposable
     {
         Enqueue(async ct =>
         {
-            PublishLoading(LatestSnapshot.Url);
+            string currentUrl = LatestSnapshot.Url;
+            PublishLoading(currentUrl, string.IsNullOrWhiteSpace(currentUrl) ? "Reloading…" : $"Reloading {currentUrl}…");
             BrowserPageResult result = await session.ReloadAsync(ct).ConfigureAwait(false);
             if (!result.IsOk || result.State is null)
             {
@@ -212,10 +223,33 @@ public sealed class TabWorker : IAsyncDisposable
 
     public void MovePointer(double x, double y)
     {
+        bool shouldEnqueue;
+        lock (moveLock)
+        {
+            pendingMoveX = x;
+            pendingMoveY = y;
+            shouldEnqueue = !moveQueued;
+            moveQueued = true;
+        }
+
+        if (!shouldEnqueue)
+        {
+            return;
+        }
+
         Enqueue(async ct =>
         {
+            double targetX;
+            double targetY;
+            lock (moveLock)
+            {
+                targetX = pendingMoveX;
+                targetY = pendingMoveY;
+                moveQueued = false;
+            }
+
             if (!hasLoadedPage) return;
-            BrowserPageState state = await session.MoveAsync(x, y, ct).ConfigureAwait(false);
+            BrowserPageState state = await session.MoveAsync(targetX, targetY, ct).ConfigureAwait(false);
             await PublishStateAndMaybeRenderAsync(state, forceRender: false, ct).ConfigureAwait(false);
         });
     }
@@ -235,14 +269,41 @@ public sealed class TabWorker : IAsyncDisposable
         Enqueue(async ct =>
         {
             if (!hasLoadedPage) return;
-            BrowserPageResult result = await session.MouseUpAsync(x, y, button, shift, ctrl, alt, ct).ConfigureAwait(false);
+
+            string previousUrl = LatestSnapshot.Url;
+            Task<BrowserPageResult> mouseUpTask = session.MouseUpAsync(x, y, button, shift, ctrl, alt, ct);
+
+            if (!mouseUpTask.IsCompleted && clickNavigationFeedbackDelay >= TimeSpan.Zero)
+            {
+                if (clickNavigationFeedbackDelay == TimeSpan.Zero)
+                {
+                    PublishLoading(previousUrl, "Navigating…");
+                }
+                else
+                {
+                    using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    Task delayTask = Task.Delay(clickNavigationFeedbackDelay, delayCts.Token);
+                    Task completed = await Task.WhenAny(mouseUpTask, delayTask).ConfigureAwait(false);
+                    if (completed == delayTask && !mouseUpTask.IsCompleted)
+                    {
+                        PublishLoading(previousUrl, "Navigating…");
+                    }
+                    else
+                    {
+                        delayCts.Cancel();
+                    }
+                }
+            }
+
+            BrowserPageResult result = await mouseUpTask.ConfigureAwait(false);
             if (!result.IsOk || result.State is null)
             {
-                PublishError(LatestSnapshot.Url, result.ErrorMessage ?? "Click navigation failed.");
+                PublishError(previousUrl, result.ErrorMessage ?? "Click navigation failed.");
                 return;
             }
 
-            await PublishStateAndMaybeRenderAsync(result.State, forceRender: false, ct).ConfigureAwait(false);
+            bool urlChanged = !string.Equals(result.State.Url, previousUrl, StringComparison.Ordinal);
+            await PublishStateAndMaybeRenderAsync(result.State, forceRender: urlChanged, ct).ConfigureAwait(false);
         });
     }
 
@@ -529,7 +590,7 @@ public sealed class TabWorker : IAsyncDisposable
         await PublishStateAndMaybeRenderAsync(state, forceRender: force, ct).ConfigureAwait(false);
     }
 
-    private void PublishLoading(string url)
+    private void PublishLoading(string url, string? navigationStatus = null)
     {
         TabRenderSnapshot current = LatestSnapshot;
         var next = current with
@@ -537,7 +598,8 @@ public sealed class TabWorker : IAsyncDisposable
             Generation = Interlocked.Increment(ref generation),
             Url = url,
             IsLoading = true,
-            ErrorMessage = null
+            ErrorMessage = null,
+            NavigationStatus = navigationStatus ?? (string.IsNullOrWhiteSpace(url) ? "Navigating…" : $"Navigating to {url}…")
         };
         Volatile.Write(ref latestSnapshot, next);
     }
@@ -550,7 +612,8 @@ public sealed class TabWorker : IAsyncDisposable
             Generation = Interlocked.Increment(ref generation),
             Url = string.IsNullOrEmpty(url) ? current.Url : url,
             IsLoading = false,
-            ErrorMessage = message
+            ErrorMessage = message,
+            NavigationStatus = null
         };
         Volatile.Write(ref latestSnapshot, next);
     }
@@ -589,7 +652,8 @@ public sealed class TabWorker : IAsyncDisposable
             History: state.History,
             HistoryIndex: state.HistoryIndex,
             ErrorMessage: errorMessage,
-            Frame: frame);
+            Frame: frame,
+            NavigationStatus: isLoading ? LatestSnapshot.NavigationStatus : null);
         Volatile.Write(ref latestSnapshot, next);
     }
 

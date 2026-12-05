@@ -98,6 +98,101 @@ public sealed class TabWorkerTests
 
         Assert.True(fake.Disposed);
     }
+
+    [Fact]
+    public async Task SlowMouseUpPublishesLoadingStateUntilNavigationCompletes()
+    {
+        var fake = new FakeBrowserPageSession();
+        await using var worker = new TabWorker(
+            fake,
+            TabLifecycleState.Active,
+            activeTickInterval: TimeSpan.FromMilliseconds(500),
+            backgroundTickInterval: TimeSpan.FromMilliseconds(500),
+            clickNavigationFeedbackDelay: TimeSpan.FromMilliseconds(15));
+
+        worker.Navigate("https://example.com/");
+        await worker.FlushAsync();
+        int rendersBeforeClick = fake.RenderCount;
+
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fake.MouseUpGate = gate;
+        fake.MouseUpNavigatesToUrl = "https://example.com/next";
+
+        worker.MouseUp(120, 80, button: 0, shift: false, ctrl: false, alt: false);
+
+        // Wait until the click-navigation delay publishes IsLoading = true.
+        bool sawLoading = false;
+        for (int attempt = 0; attempt < 40; attempt++)
+        {
+            if (worker.LatestSnapshot.IsLoading)
+            {
+                sawLoading = true;
+                break;
+            }
+            await Task.Delay(10);
+        }
+
+        Assert.True(sawLoading, "Pending MouseUp navigation should publish IsLoading = true.");
+        Assert.Equal("Navigating…", worker.LatestSnapshot.NavigationStatus);
+
+        gate.SetResult();
+        await worker.FlushAsync();
+
+        TabRenderSnapshot completed = worker.LatestSnapshot;
+        Assert.False(completed.IsLoading);
+        Assert.Null(completed.NavigationStatus);
+        Assert.Equal("https://example.com/next", completed.Url);
+        Assert.True(fake.RenderCount > rendersBeforeClick, "URL change from MouseUp should force a fresh render.");
+    }
+
+    [Fact]
+    public async Task FastMouseUpDoesNotFlashLoadingState()
+    {
+        var fake = new FakeBrowserPageSession();
+        await using var worker = new TabWorker(
+            fake,
+            TabLifecycleState.Active,
+            activeTickInterval: TimeSpan.FromMilliseconds(500),
+            backgroundTickInterval: TimeSpan.FromMilliseconds(500),
+            clickNavigationFeedbackDelay: TimeSpan.FromMilliseconds(200));
+
+        worker.Navigate("https://example.com/");
+        await worker.FlushAsync();
+
+        worker.MouseUp(50, 50, button: 0, shift: false, ctrl: false, alt: false);
+        await worker.FlushAsync();
+
+        Assert.False(worker.LatestSnapshot.IsLoading);
+        Assert.Null(worker.LatestSnapshot.NavigationStatus);
+    }
+
+    [Fact]
+    public async Task MovePointerCoalescesRapidMovesSoClicksAreNotBacklogged()
+    {
+        var fake = new FakeBrowserPageSession();
+        await using var worker = new TabWorker(
+            fake,
+            TabLifecycleState.Active,
+            activeTickInterval: TimeSpan.FromMilliseconds(500),
+            backgroundTickInterval: TimeSpan.FromMilliseconds(500));
+
+        var navGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fake.NavigateGate = navGate;
+        worker.Navigate("https://example.com/");
+
+        // Enqueue 50 rapid moves while the worker is busy on Navigate.
+        for (int i = 1; i <= 50; i++)
+        {
+            worker.MovePointer(i, i * 2);
+        }
+
+        navGate.SetResult();
+        await worker.FlushAsync();
+
+        int moveCount = fake.Operations.Count(op => op.StartsWith("Move:", StringComparison.Ordinal));
+        Assert.Equal(1, moveCount);
+        Assert.Contains("Move:50,100", fake.Operations);
+    }
 }
 
 internal sealed class FakeBrowserPageSession : IBrowserPageSession
@@ -113,6 +208,9 @@ internal sealed class FakeBrowserPageSession : IBrowserPageSession
 
     public bool Dirty { get; set; }
     public bool FailNextNavigation { get; set; }
+    public TaskCompletionSource? NavigateGate { get; set; }
+    public TaskCompletionSource? MouseUpGate { get; set; }
+    public string? MouseUpNavigatesToUrl { get; set; }
     public bool Disposed { get; private set; }
     public int AdvanceCount => Volatile.Read(ref advanceCount);
     public int RenderCount => Volatile.Read(ref renderCount);
@@ -121,13 +219,19 @@ internal sealed class FakeBrowserPageSession : IBrowserPageSession
     private int advanceCount;
     private int renderCount;
 
-    public Task<BrowserPageResult> NavigateAsync(string url, CancellationToken ct)
+    public async Task<BrowserPageResult> NavigateAsync(string url, CancellationToken ct)
     {
         Operations.Add($"Navigate:{url}");
+        if (NavigateGate is { } gate)
+        {
+            NavigateGate = null;
+            await gate.Task.WaitAsync(ct).ConfigureAwait(false);
+        }
+
         if (FailNextNavigation)
         {
             FailNextNavigation = false;
-            return Task.FromResult(BrowserPageResult.Fail("Simulated network failure"));
+            return BrowserPageResult.Fail("Simulated network failure");
         }
 
         currentUrl = url;
@@ -141,7 +245,7 @@ internal sealed class FakeBrowserPageSession : IBrowserPageSession
         scrollX = 0;
         scrollY = 0;
         Dirty = true;
-        return Task.FromResult(BrowserPageResult.Ok(BuildState()));
+        return BrowserPageResult.Ok(BuildState());
     }
 
     public Task<BrowserPageResult> BackAsync(CancellationToken ct)
@@ -223,10 +327,30 @@ internal sealed class FakeBrowserPageSession : IBrowserPageSession
         return Task.FromResult(BuildState());
     }
 
-    public Task<BrowserPageResult> MouseUpAsync(double x, double y, int button, bool shift, bool ctrl, bool alt, CancellationToken ct)
+    public async Task<BrowserPageResult> MouseUpAsync(double x, double y, int button, bool shift, bool ctrl, bool alt, CancellationToken ct)
     {
         Operations.Add($"MouseUp:{x:0.##},{y:0.##}:{button}");
-        return Task.FromResult(BrowserPageResult.Ok(BuildState()));
+        if (MouseUpGate is { } gate)
+        {
+            MouseUpGate = null;
+            await gate.Task.WaitAsync(ct).ConfigureAwait(false);
+        }
+
+        if (MouseUpNavigatesToUrl is { } nextUrl)
+        {
+            MouseUpNavigatesToUrl = null;
+            currentUrl = nextUrl;
+            currentTitle = $"Page {nextUrl}";
+            if (historyIndex < history.Count - 1)
+            {
+                history.RemoveRange(historyIndex + 1, history.Count - historyIndex - 1);
+            }
+            history.Add(nextUrl);
+            historyIndex = history.Count - 1;
+            Dirty = true;
+        }
+
+        return BrowserPageResult.Ok(BuildState());
     }
 
     public Task<BrowserPageState> TypeTextAsync(string text, CancellationToken ct)

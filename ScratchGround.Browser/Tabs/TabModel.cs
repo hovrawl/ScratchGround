@@ -57,6 +57,8 @@ public sealed class TabModel : IAsyncDisposable
 
     public bool IsLoading => LifecycleState != TabLifecycleState.Hibernated && currentSnapshot.IsLoading;
 
+    public string? NavigationStatus => LifecycleState == TabLifecycleState.Hibernated ? null : currentSnapshot.NavigationStatus;
+
     public bool CanGoBack => LifecycleState != TabLifecycleState.Hibernated && currentSnapshot.CanGoBack;
 
     public bool CanGoForward => LifecycleState != TabLifecycleState.Hibernated && currentSnapshot.CanGoForward;

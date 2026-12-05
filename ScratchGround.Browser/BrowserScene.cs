@@ -26,8 +26,13 @@ public sealed class BrowserScene : IDisposable
     private static readonly DrawColor RailPausedDot = new(0.95f, 0.72f, 0.25f);
     private static readonly DrawColor RailHibernatedDot = new(0.50f, 0.56f, 0.68f);
     private static readonly DrawColor RailLiveDot = new(0.32f, 0.78f, 0.55f);
+    private static readonly DrawColor RailLoadingAccent = new(0.30f, 0.68f, 1.00f);
+    private static readonly DrawColor RailLoadingTrack = new(0.18f, 0.25f, 0.36f);
+    private static readonly DrawColor StatusErrorForeground = new(0.98f, 0.52f, 0.52f);
     private static readonly DrawColor Foreground = new(0.92f, 0.94f, 0.97f);
     private static readonly DrawColor MutedForeground = new(0.66f, 0.70f, 0.78f);
+
+    private static readonly string[] LoadingSpinnerFrames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
     private static readonly TextStyle TitleStyle = new("Segoe UI", 13f);
     private static readonly TextStyle ControlStyle = new("Segoe UI", 12f);
@@ -302,6 +307,11 @@ public sealed class BrowserScene : IDisposable
 
                 DescribeViewport(ui);
             }
+
+            if (options.Mode == BrowserSessionMode.Browser)
+            {
+                DescribeStatusBar(ui);
+            }
         }
 
         return ui.Complete();
@@ -325,6 +335,8 @@ public sealed class BrowserScene : IDisposable
 
         if (options.Mode == BrowserSessionMode.Browser)
         {
+            frame = AddTabLoadingIndicators(frame);
+            frame = AddStatusBarLoadingIndicator(frame);
             frame = AddTabRailOverlay(frame);
         }
 
@@ -653,9 +665,15 @@ public sealed class BrowserScene : IDisposable
         {
             TabModel tab = tabs[i];
             bool isActive = i == activeTabIndex;
+            bool isLoading = tab.IsLoading;
             DrawColor bg = isActive ? RailActiveTabBg : RailTabBg;
-            DrawColor textColor = tab.LifecycleState == TabLifecycleState.Hibernated ? MutedForeground : Foreground;
-            DrawColor badgeBorder = StatusDotColor(tab.LifecycleState);
+            DrawColor textColor = isLoading
+                ? RailLoadingAccent
+                : tab.LifecycleState == TabLifecycleState.Hibernated
+                    ? MutedForeground
+                    : Foreground;
+            DrawColor badgeBorder = StatusDotColor(tab);
+            string glyph = isLoading ? GetSpinnerGlyph(lastTimeSeconds) : tab.Monogram;
 
             using (ui.OpenElement($"rail-tab-{tab.Id}", new()
             {
@@ -665,14 +683,14 @@ public sealed class BrowserScene : IDisposable
                     Height = ElementSize.Fixed(32)
                 },
                 Background = new(bg, 6),
-                Border = new(badgeBorder, isActive ? 2 : 1, 6),
+                Border = new(badgeBorder, isActive || isLoading ? 2 : 1, 6),
                 Interaction = new($"tab-select:{i}", 6)
             }))
             {
                 using (ui.OpenElement($"rail-tab-glyph-{tab.Id}", new()
                 {
                     Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fit },
-                    Text = new(tab.Monogram, ControlStyle, textColor)
+                    Text = new(glyph, ControlStyle, textColor)
                 }))
                 {
                 }
@@ -756,14 +774,14 @@ public sealed class BrowserScene : IDisposable
         {
             TabModel tab = tabs[i];
             bool isActive = i == activeTabIndex;
+            bool isLoading = tab.IsLoading;
             DrawColor bg = isActive ? RailActiveTabBg : RailTabBg;
-            DrawColor textColor = tab.LifecycleState == TabLifecycleState.Hibernated ? MutedForeground : Foreground;
-            string suffix = tab.LifecycleState switch
-            {
-                TabLifecycleState.Paused => " [Paused]",
-                TabLifecycleState.Hibernated => " [Sleep]",
-                _ => string.Empty
-            };
+            DrawColor textColor = isLoading
+                ? RailLoadingAccent
+                : tab.LifecycleState == TabLifecycleState.Hibernated
+                    ? MutedForeground
+                    : Foreground;
+            string tabLabel = FormatExpandedTabLabel(tab, lastTimeSeconds);
 
             using (ui.OpenElement($"rail-row-{tab.Id}", new()
             {
@@ -773,7 +791,7 @@ public sealed class BrowserScene : IDisposable
                     Height = ElementSize.Fixed(34)
                 },
                 Background = new(bg, 6),
-                Border = new(StatusDotColor(tab.LifecycleState), isActive ? 1.5f : 0.75f, 6)
+                Border = new(StatusDotColor(tab), isActive || isLoading ? 1.5f : 0.75f, 6)
             }))
             {
                 using (ui.OpenElement($"rail-row-select-{tab.Id}", new()
@@ -789,7 +807,7 @@ public sealed class BrowserScene : IDisposable
                     using (ui.OpenElement($"rail-row-title-{tab.Id}", new()
                     {
                         Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fit },
-                        Text = new(tab.Title + suffix, ControlStyle, textColor)
+                        Text = new(tabLabel, ControlStyle, textColor)
                     }))
                     {
                     }
@@ -885,29 +903,34 @@ public sealed class BrowserScene : IDisposable
             }
 
             bool isActive = i == activeTabIndex;
+            bool isLoading = tab.IsLoading;
             var rowRect = new DrawRect(overlayRect.X + pad, y, contentWidth, 34f);
             string rowPath = $"{overlayPath}/tab-{tab.Id}";
             DrawColor rowBg = isActive ? RailActiveTabBg : RailTabBg;
-            DrawColor textColor = tab.LifecycleState == TabLifecycleState.Hibernated ? MutedForeground : Foreground;
+            DrawColor textColor = isLoading
+                ? RailLoadingAccent
+                : tab.LifecycleState == TabLifecycleState.Hibernated
+                    ? MutedForeground
+                    : Foreground;
 
             commands.Add(new RoundedRectangleCommand(rowRect, 6f, rowBg));
             sources.Add(new DrawCommandSource(rowPath));
-            commands.Add(new RoundedBorderCommand(rowRect, 6f, isActive ? 1.5f : 0.75f, StatusDotColor(tab.LifecycleState)));
+            commands.Add(new RoundedBorderCommand(rowRect, 6f, isActive || isLoading ? 1.5f : 0.75f, StatusDotColor(tab)));
             sources.Add(new DrawCommandSource(rowPath));
+
+            if (isLoading)
+            {
+                AppendIndeterminateBar(commands, sources, rowPath + "/loading", rowRect, lastTimeSeconds, barHeight: 2.5f, atBottom: true, horizontalInset: 4f);
+            }
 
             var closeRect = new DrawRect(rowRect.Right - 28f, rowRect.Y + 5f, 24f, 24f);
             var hibRect = new DrawRect(closeRect.X - 28f, rowRect.Y + 5f, 24f, 24f);
             var selectRect = new DrawRect(rowRect.X + 4f, rowRect.Y + 2f, Math.Max(20f, hibRect.X - rowRect.X - 8f), 30f);
 
-            string suffix = tab.LifecycleState switch
-            {
-                TabLifecycleState.Paused => " [Paused]",
-                TabLifecycleState.Hibernated => " [Sleep]",
-                _ => string.Empty
-            };
+            string tabLabel = FormatExpandedTabLabel(tab, lastTimeSeconds);
 
             commands.Add(new TextBoxCommand(
-                tab.Title + suffix,
+                tabLabel,
                 ControlStyle,
                 new DrawRect(selectRect.X + 6f, selectRect.Y + 7f, Math.Max(10f, selectRect.Width - 10f), 18f),
                 false,
@@ -952,12 +975,254 @@ public sealed class BrowserScene : IDisposable
         }
     }
 
-    private static DrawColor StatusDotColor(TabLifecycleState state) => state switch
+    private static DrawColor StatusDotColor(TabModel tab)
     {
-        TabLifecycleState.Paused => RailPausedDot,
-        TabLifecycleState.Hibernated => RailHibernatedDot,
-        _ => RailLiveDot
-    };
+        if (tab.IsLoading)
+        {
+            return RailLoadingAccent;
+        }
+
+        return tab.LifecycleState switch
+        {
+            TabLifecycleState.Paused => RailPausedDot,
+            TabLifecycleState.Hibernated => RailHibernatedDot,
+            _ => RailLiveDot
+        };
+    }
+
+    internal static string GetSpinnerGlyph(double timeSeconds)
+    {
+        int index = (int)Math.Floor(Math.Max(0.0, timeSeconds) * 10.0) % LoadingSpinnerFrames.Length;
+        return LoadingSpinnerFrames[index];
+    }
+
+    internal static string FormatExpandedTabLabel(TabModel tab, double timeSeconds)
+    {
+        if (tab.IsLoading)
+        {
+            string title = string.IsNullOrWhiteSpace(tab.Title) || tab.Title == "New Tab"
+                ? "Navigating…"
+                : tab.Title;
+            return $"{GetSpinnerGlyph(timeSeconds)} {title}";
+        }
+
+        string suffix = tab.LifecycleState switch
+        {
+            TabLifecycleState.Paused => " [Paused]",
+            TabLifecycleState.Hibernated => " [Sleep]",
+            _ => string.Empty
+        };
+
+        return tab.Title + suffix;
+    }
+
+    internal static string FormatStatusBarText(TabModel? tab, double timeSeconds)
+    {
+        if (tab is null)
+        {
+            return "Ready";
+        }
+
+        if (tab.IsLoading)
+        {
+            string status = !string.IsNullOrWhiteSpace(tab.NavigationStatus)
+                ? tab.NavigationStatus!
+                : string.IsNullOrWhiteSpace(tab.Url)
+                    ? "Navigating…"
+                    : $"Navigating to {tab.Url}…";
+            return $"{GetSpinnerGlyph(timeSeconds)} {status}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(tab.ErrorMessage))
+        {
+            return $"⚠ Load error: {tab.ErrorMessage}";
+        }
+
+        if (tab.LifecycleState == TabLifecycleState.Paused)
+        {
+            return "⏸ Tab paused in memory — Ctrl+P to Resume";
+        }
+
+        if (tab.LifecycleState == TabLifecycleState.Hibernated)
+        {
+            return "☾ Tab hibernated — select or reload to wake";
+        }
+
+        return string.IsNullOrWhiteSpace(tab.Url) ? "Ready" : tab.Url;
+    }
+
+    internal static DrawRect ComputeIndeterminateBarSegment(
+        DrawRect container,
+        double timeSeconds,
+        float barHeight = 2.5f,
+        bool atBottom = true,
+        float horizontalInset = 0f)
+    {
+        float trackX = container.X + horizontalInset;
+        float trackWidth = Math.Max(4f, container.Width - horizontalInset * 2f);
+        float segmentWidth = Math.Clamp(trackWidth * 0.34f, 8f, trackWidth);
+        double phase = (Math.Max(0.0, timeSeconds) * 1.15) % 1.0;
+        // Sweep cleanly back and forth across the track using a smooth ping-pong wave.
+        double pingPong = phase < 0.5 ? phase * 2.0 : (1.0 - phase) * 2.0;
+        float travel = Math.Max(0f, trackWidth - segmentWidth);
+        float segX = trackX + (float)(travel * pingPong);
+        float segY = atBottom ? container.Bottom - barHeight : container.Y;
+        return new DrawRect(segX, segY, segmentWidth, barHeight);
+    }
+
+    private static void AppendIndeterminateBar(
+        List<DrawCommand> commands,
+        List<DrawCommandSource> sources,
+        string path,
+        DrawRect container,
+        double timeSeconds,
+        float barHeight,
+        bool atBottom,
+        float horizontalInset = 0f)
+    {
+        if (container.Width <= horizontalInset * 2f + 4f || container.Height < barHeight)
+        {
+            return;
+        }
+
+        float trackX = container.X + horizontalInset;
+        float trackWidth = container.Width - horizontalInset * 2f;
+        float y = atBottom ? container.Bottom - barHeight : container.Y;
+        var trackRect = new DrawRect(trackX, y, trackWidth, barHeight);
+        DrawRect segmentRect = ComputeIndeterminateBarSegment(container, timeSeconds, barHeight, atBottom, horizontalInset);
+
+        commands.Add(new RoundedRectangleCommand(trackRect, barHeight * 0.5f, RailLoadingTrack));
+        sources.Add(new DrawCommandSource(path + "/track"));
+        commands.Add(new RoundedRectangleCommand(segmentRect, barHeight * 0.5f, RailLoadingAccent));
+        sources.Add(new DrawCommandSource(path + "/segment"));
+    }
+
+    private void DescribeStatusBar(UiBuilder ui)
+    {
+        TabModel? active = ActiveTab;
+        string statusText = FormatStatusBarText(active, lastTimeSeconds);
+        DrawColor statusColor = active switch
+        {
+            { IsLoading: true } => RailLoadingAccent,
+            { ErrorMessage: not null } => StatusErrorForeground,
+            { LifecycleState: TabLifecycleState.Paused } => RailPausedDot,
+            _ => MutedForeground
+        };
+
+        string metaText = active?.IsLoading == true
+            ? "Navigating…"
+            : $"{tabs.Count} {(tabs.Count == 1 ? "tab" : "tabs")}  •  Ctrl+P";
+        DrawColor metaColor = active?.IsLoading == true ? RailLoadingAccent : MutedForeground;
+
+        using (ui.OpenElement("status-bar", new()
+        {
+            Layout = new(ElementDirection.Row, Padding: 4, Gap: 8)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(24)
+            },
+            Background = new(ChromeBg),
+            Border = new(ChromeBorder, 1)
+        }))
+        {
+            using (ui.OpenElement("status-bar-text", new()
+            {
+                Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fit },
+                Text = new(statusText, StatusStyle, statusColor)
+            }))
+            {
+            }
+
+            using (ui.OpenElement("status-bar-meta", new()
+            {
+                Layout = new() { Width = ElementSize.Fit, Height = ElementSize.Fit },
+                Text = new(metaText, StatusStyle, metaColor)
+            }))
+            {
+            }
+        }
+    }
+
+    private ElementFrame AddTabLoadingIndicators(ElementFrame frame)
+    {
+        if (!tabs.Any(t => t.IsLoading))
+        {
+            return frame;
+        }
+
+        List<DrawCommand>? commands = null;
+        List<DrawCommandSource>? sources = null;
+
+        foreach (TabModel tab in tabs)
+        {
+            if (!tab.IsLoading)
+            {
+                continue;
+            }
+
+            string targetId = tabRail.IsPinned ? $"rail-row-{tab.Id}" : $"rail-tab-{tab.Id}";
+            ArrangedElement? element = frame.Elements.FirstOrDefault(e => e.Id == targetId);
+            if (element is null)
+            {
+                continue;
+            }
+
+            commands ??= frame.Commands.ToList();
+            sources ??= frame.CommandSources.ToList();
+            AppendIndeterminateBar(
+                commands,
+                sources,
+                element.Path + "/loading",
+                element.Bounds,
+                lastTimeSeconds,
+                barHeight: 2.5f,
+                atBottom: true,
+                horizontalInset: 3f);
+        }
+
+        if (commands is null || sources is null)
+        {
+            return frame;
+        }
+
+        return frame with
+        {
+            Commands = Array.AsReadOnly(commands.ToArray()),
+            CommandSources = Array.AsReadOnly(sources.ToArray())
+        };
+    }
+
+    private ElementFrame AddStatusBarLoadingIndicator(ElementFrame frame)
+    {
+        if (ActiveTab?.IsLoading != true)
+        {
+            return frame;
+        }
+
+        ArrangedElement? statusBar = frame.Elements.FirstOrDefault(e => e.Id == "status-bar");
+        if (statusBar is null)
+        {
+            return frame;
+        }
+
+        var commands = frame.Commands.ToList();
+        var sources = frame.CommandSources.ToList();
+        AppendIndeterminateBar(
+            commands,
+            sources,
+            statusBar.Path + "/loading",
+            statusBar.Bounds,
+            lastTimeSeconds,
+            barHeight: 2f,
+            atBottom: false,
+            horizontalInset: 0f);
+
+        return frame with
+        {
+            Commands = Array.AsReadOnly(commands.ToArray()),
+            CommandSources = Array.AsReadOnly(sources.ToArray())
+        };
+    }
 
     private void DescribeViewport(UiBuilder ui)
     {
@@ -986,51 +1251,78 @@ public sealed class BrowserScene : IDisposable
             return frame;
         }
 
+        bool showTopProgressBar = active.IsLoading && viewportElement.Bounds.Width >= 40 && viewportElement.Bounds.Height >= 8;
+
         string? bannerText = null;
         DrawColor bannerColor = BannerBg;
+        DrawColor bannerForeground = MutedForeground;
 
         if (!string.IsNullOrWhiteSpace(active.ErrorMessage))
         {
-            bannerText = $"Load error: {active.ErrorMessage}";
+            bannerText = $"⚠ Load error: {active.ErrorMessage}";
             bannerColor = ErrorBannerBg;
+            bannerForeground = Foreground;
         }
-        else if (active.LifecycleState == TabLifecycleState.Paused)
+        else if (options.Mode == BrowserSessionMode.Minimal)
         {
-            bannerText = "Tab paused in memory — open Command Palette (Ctrl+P) to Resume";
-        }
-        else if (active.LifecycleState == TabLifecycleState.Hibernated)
-        {
-            bannerText = "Tab hibernated — select or reload to wake";
-        }
-        else if (active.IsLoading)
-        {
-            bannerText = $"Loading {active.Url}…";
+            // Minimal mode has no permanent status bar, so show a floating pill when navigating, paused, or hibernated.
+            if (active.IsLoading)
+            {
+                bannerText = FormatStatusBarText(active, lastTimeSeconds);
+                bannerForeground = RailLoadingAccent;
+            }
+            else if (active.LifecycleState == TabLifecycleState.Paused)
+            {
+                bannerText = "⏸ Tab paused in memory — open Command Palette (Ctrl+P) to Resume";
+            }
+            else if (active.LifecycleState == TabLifecycleState.Hibernated)
+            {
+                bannerText = "☾ Tab hibernated — select or reload to wake";
+            }
         }
 
-        if (bannerText is null || viewportElement.Bounds.Width < 120 || viewportElement.Bounds.Height < 40)
+        bool showBanner = bannerText is not null && viewportElement.Bounds.Width >= 120 && viewportElement.Bounds.Height >= 40;
+        if (!showTopProgressBar && !showBanner)
         {
             return frame;
         }
 
         var commands = frame.Commands.ToList();
         var sources = frame.CommandSources.ToList();
-        string path = viewportElement.Path + "/status-banner";
-        float bannerHeight = 28f;
-        var rect = new DrawRect(
-            viewportElement.Bounds.X + 12f,
-            viewportElement.Bounds.Bottom - bannerHeight - 12f,
-            Math.Min(viewportElement.Bounds.Width - 24f, 640f),
-            bannerHeight);
 
-        commands.Add(new RoundedRectangleCommand(rect, 6f, bannerColor));
-        sources.Add(new DrawCommandSource(path));
-        commands.Add(new TextBoxCommand(
-            bannerText,
-            StatusStyle,
-            new DrawRect(rect.X + 10f, rect.Y + 6f, rect.Width - 20f, rect.Height - 10f),
-            false,
-            active.ErrorMessage is not null ? Foreground : MutedForeground));
-        sources.Add(new DrawCommandSource(path));
+        if (showTopProgressBar)
+        {
+            AppendIndeterminateBar(
+                commands,
+                sources,
+                viewportElement.Path + "/loading-bar",
+                viewportElement.Bounds,
+                lastTimeSeconds,
+                barHeight: 3f,
+                atBottom: false,
+                horizontalInset: 0f);
+        }
+
+        if (showBanner && bannerText is not null)
+        {
+            string path = viewportElement.Path + "/status-banner";
+            float bannerHeight = 28f;
+            var rect = new DrawRect(
+                viewportElement.Bounds.X + 12f,
+                viewportElement.Bounds.Bottom - bannerHeight - 12f,
+                Math.Min(viewportElement.Bounds.Width - 24f, 640f),
+                bannerHeight);
+
+            commands.Add(new RoundedRectangleCommand(rect, 6f, bannerColor));
+            sources.Add(new DrawCommandSource(path));
+            commands.Add(new TextBoxCommand(
+                bannerText,
+                StatusStyle,
+                new DrawRect(rect.X + 10f, rect.Y + 6f, rect.Width - 20f, rect.Height - 10f),
+                false,
+                bannerForeground));
+            sources.Add(new DrawCommandSource(path));
+        }
 
         return frame with
         {
