@@ -12,4 +12,5 @@
   <Project Path="ScratchGround.Consumer/ScratchGround.Consumer.csproj" />
   <Project Path="ScratchGround.Visualiser/ScratchGround.Visualiser.csproj" />
   <Project Path="ScratchGround.Designer/ScratchGround.Designer.csproj" />
+  <Project Path="ScratchGround.Browser/ScratchGround.Browser.csproj" />
 </Solution>

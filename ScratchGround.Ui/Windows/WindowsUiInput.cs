@@ -27,7 +27,9 @@ public enum WindowsUiKey
     Escape,
     A,
     B,
+    F,
     G,
+    K,
     L,
     O,
     P,
@@ -41,6 +43,8 @@ public enum WindowsUiKey
     Z,
     Home,
     End,
+    PageUp,
+    PageDown,
     Backspace,
     Delete
 }

@@ -8,6 +8,7 @@ ScratchGround is a Windows-only .NET GUI library experiment: build custom interf
 - [`ScratchGround.Dock/`](ScratchGround.Dock/) — the runnable graphical consumer and current worked example.
 - [`ScratchGround.Visualiser/`](ScratchGround.Visualiser/) — the fixture- and source-backed program-flow visualiser and its navigable graph canvas.
 - [`ScratchGround.Designer/`](ScratchGround.Designer/) — the standalone visual scene designer with live Clay preview, state/overlay simulation, animation testing, JSON persistence, and C# scene code generation.
+- [`ScratchGround.Browser/`](ScratchGround.Browser/) — the Starling-backed browser UI (`Starling.Engine` 0.5.0) supporting a default multi-tab vertical-rail session and an isolated chromeless single-page mode (`--minimal` / `--mode=minimal`), with command palette, tab pausing, and tab hibernation.
 - [`Scratch.Library/`](Scratch.Library/) — LCPL-backed library import, download progress/cancel, metadata/cover, and passphrase-based EPUB export.
 - [`ScratchGround.Consumer/`](ScratchGround.Consumer/) — terminating library-only checks that do not open a window.
 - [`ScratchGround.Tests/`](ScratchGround.Tests/) — automated layout, editor, presentation, animation, and application regressions.
@@ -27,12 +28,16 @@ dotnet run --project ScratchGround.Consumer
 dotnet run --project ScratchGround.Dock
 dotnet run --project ScratchGround.Visualiser
 dotnet run --project ScratchGround.Designer
+dotnet run --project ScratchGround.Browser
+dotnet run --project ScratchGround.Browser -- --minimal --url=https://example.com/
 dotnet run --project Scratch.Library
 ```
 
 The dock and visualiser are interactive GUIs; launch them from a desktop session rather than a terminal runner that cannot host an interactive window.
 
 ## Current checkpoint
+
+`ScratchGround.Browser` (Checkpoint 1) is implemented in `ScratchGround.slnx` on top of `ScratchGround.Ui` and `Starling.Engine` `0.5.0`. Launching with no arguments opens the default multi-tab browser session with a collapsible vertical tab rail (44-DIP icon rail that auto-expands as a 240-DIP floating overlay on mouse-over without reflowing Starling, or pins open in layout on click), a keyboard-driven command palette (`Ctrl+P` / `Ctrl+K` / `Ctrl+L`) backed by `ScratchGround.TextEditor` with URL navigation, and a 4-state tab lifecycle (`Active`, `BackgroundLive` with throttled `AdvanceAsync` and skipped rendering, bespoke palette-driven `Paused`, and `Hibernated` with URL/title/scroll snapshot + `PageSession.DisposeAsync()` + wake/scroll restore). Launching with `--minimal` (or `--mode=minimal --url=...`) opens an isolated chromeless single-page process. `ScratchGround.Ui` gained general-purpose `K`, `F`, `PageUp`, and `PageDown` `WindowsUiKey` mappings. Solution build passed with 0 warnings/errors and `dotnet test ScratchGround.slnx --no-build` passed 1,328 tests (0 failed, 3 existing opt-in skipped), including 23 new browser tests. Interactive desktop validation awaits the user; see `PLAN.md`.
 
 `ScratchGround.Designer` (Stages 1–8 + Vector Shape Studio, Widget Toolbox, Live `.csproj` Project Workspace, Interactive Animation Designer Studio, Roslyn Compile-and-Execute Verification, Live Compiled Preview/Watcher, Collection Repeaters & Project Shape Round-Trip) is implemented in `ScratchGround.slnx` as a standalone `WindowsUiWindow` visual scene designer built on `ScratchGround.Ui`. `ScratchGround.Ui` supports renderer-neutral `EllipseCommand` and `PathCommand` (lines, quadratic/cubic Beziers, arcs) with Direct2D rendering, `ElementPresentation` transforms, and optional designer attributes (`[UiWidget]`, `[UiScene]`, `[UiModel]`, `[UiShape]`, `[UiAnimation]`). `ScratchGround.Designer` can open a real `.csproj` (`Proj` toggle), auto-refresh on external edits via a debounced `FileSystemWatcher`, load shadow-copied target DLLs in a collectible `AssemblyLoadContext` to render `[UiWidget]` methods and `ElementAspectRenderer` shapes live without locking files, import `.sgscene.json` sidecars or hand-written `Describe(...)` / generated shape files via Roslyn AST, bind nodes to real C# model properties (including `foreach` collection repeaters and dotted string interpolation templates), author interactive keyframe curves and attach project `[UiAnimation]`/`[UiShape]` symbols, and write changes back using **Partial `.Designer.cs` + `.sgscene.json`** or optional **Direct C# AST Rewrite**. Solution build passed with 0 warnings/errors and `dotnet test ScratchGround.slnx` passed 1,282 tests (0 failed, 3 existing opt-in skipped), including in-memory Roslyn compile-and-execute verification against `ScratchGround.Ui`. Interactive desktop checks are documented in `PLAN.md`.
 
@@ -51,6 +56,10 @@ Source loading now shows an animated indeterminate bar, the current Roslyn opera
 This repository is an evolving Windows-specific learning project, not a released package or production-complete UI framework. Review `PLAN.md` for the precise current limitations and manual checks that remain pending.
 
 ## Next checkpoint
+
+Validate `ScratchGround.Browser` interactively in a Windows desktop session:
+- Launch `dotnet run --project ScratchGround.Browser` (default tabbed browser mode): verify live Starling rendering, vertical 44-DIP icon rail, mouse-over auto-expand overlay without page reflow, click-to-pin viewport resize, opening/switching/closing tabs, `Ctrl+P`/`Ctrl+K`/`Ctrl+L` command palette navigation and `Pause Tab`/`Resume Tab`, hibernating a tab and waking it back to the saved URL and scroll position, and clean shutdown.
+- Launch `dotnet run --project ScratchGround.Browser -- --minimal --url=https://example.com/`: verify the isolated chromeless single-tab window, link clicking, wheel scrolling, Alt+drag window movement, and `Ctrl+P` palette actions.
 
 Review the updated library UI from a desktop session: run `dotnet run --project Scratch.Library`, check All/manual/author/publisher navigation and card paging, assign/remove a manual group, then add an LCPL and confirm its title appears before the metadata loader. Cancel the lookup and confirm the item remains usable; test a license with a typed metadata link and one without. Download and cancel/retry while observing progress, verify metadata/cover and catalog persistence after restart, then try wrong/correct passphrases, Save As cancellation, and close during work. Confirm temporary-file cleanup; no passphrase is saved. Review these checks before adding reader UI or broader LCP support.
 
