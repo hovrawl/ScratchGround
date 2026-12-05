@@ -3,6 +3,13 @@ using ScratchGround;
 
 namespace ScratchGround.Designer.Model;
 
+public enum NodeDropPosition
+{
+    Before,
+    Inside,
+    After
+}
+
 public sealed record MutationResult(
     bool Succeeded,
     SceneDocument Document,
@@ -243,6 +250,117 @@ public static class SceneDocumentMutations
             newPath = resolved ?? sourcePath;
         }
 
+        return MutationResult.Ok(document with { RootNodes = withTarget }, newPath);
+    }
+
+    public static MutationResult MoveNode(
+        SceneDocument document,
+        string sourcePath,
+        string targetPath,
+        NodeDropPosition position)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (string.Equals(sourcePath, targetPath, StringComparison.Ordinal))
+        {
+            return MutationResult.Ok(document, sourcePath);
+        }
+
+        if (!TryLocateParentAndIndex(document.RootNodes, sourcePath, out NodeLocation sourceLoc))
+        {
+            return MutationResult.Fail(document, sourcePath, $"Source node '{sourcePath}' was not found.");
+        }
+
+        if (!TryLocateParentAndIndex(document.RootNodes, targetPath, out NodeLocation targetLoc))
+        {
+            return MutationResult.Fail(document, sourcePath, $"Target node '{targetPath}' was not found.");
+        }
+
+        string destinationParent = position == NodeDropPosition.Inside ? targetPath : targetLoc.ParentPath;
+        if (!string.IsNullOrEmpty(destinationParent) &&
+            (string.Equals(destinationParent, sourcePath, StringComparison.Ordinal) ||
+             destinationParent.StartsWith(sourcePath + "/", StringComparison.Ordinal)))
+        {
+            return MutationResult.Fail(document, sourcePath, "Cannot move a node into itself or its descendant.");
+        }
+
+        SceneNode movingNode = sourceLoc.Siblings[sourceLoc.Index];
+
+        if (string.Equals(destinationParent, sourceLoc.ParentPath, StringComparison.Ordinal))
+        {
+            int adjustedTarget = targetLoc.Index > sourceLoc.Index ? targetLoc.Index - 1 : targetLoc.Index;
+            int insertIndex = position == NodeDropPosition.Before ? adjustedTarget : adjustedTarget + 1;
+            insertIndex = Math.Clamp(insertIndex, 0, sourceLoc.Siblings.Count - 1);
+            if (insertIndex == sourceLoc.Index)
+            {
+                return MutationResult.Ok(document, sourcePath);
+            }
+
+            IReadOnlyList<SceneNode> reordered = ReplaceSiblingList(
+                document.RootNodes,
+                sourceLoc.ParentPath,
+                siblings =>
+                {
+                    List<SceneNode> list = [.. siblings];
+                    list.RemoveAt(sourceLoc.Index);
+                    list.Insert(insertIndex, movingNode);
+                    return list;
+                });
+
+            string reorderedPath = CombinePath(sourceLoc.ParentPath, GetSegment(movingNode, insertIndex));
+            return MutationResult.Ok(document with { RootNodes = reordered }, reorderedPath);
+        }
+
+        IReadOnlyList<SceneNode> targetSiblings;
+        if (string.IsNullOrEmpty(destinationParent))
+        {
+            targetSiblings = document.RootNodes;
+        }
+        else if (FindNodeByPath(document, destinationParent) is { } parentNode)
+        {
+            targetSiblings = parentNode.Children;
+        }
+        else
+        {
+            return MutationResult.Fail(document, sourcePath, $"Target parent '{destinationParent}' was not found.");
+        }
+
+        string? normalizedId = string.IsNullOrWhiteSpace(movingNode.Id) ? null : movingNode.Id.Trim();
+        if (normalizedId is not null &&
+            targetSiblings.Any(sibling => string.Equals(sibling.Id?.Trim(), normalizedId, StringComparison.Ordinal)))
+        {
+            return MutationResult.Fail(document, sourcePath,
+                $"Duplicate sibling ID '{normalizedId}' under '{(string.IsNullOrEmpty(destinationParent) ? "root" : destinationParent)}'.");
+        }
+
+        IReadOnlyList<SceneNode> withoutSource = ReplaceSiblingList(
+            document.RootNodes,
+            sourceLoc.ParentPath,
+            siblings =>
+            {
+                List<SceneNode> list = [.. siblings];
+                list.RemoveAt(sourceLoc.Index);
+                return list;
+            });
+
+        int insertedIndex = 0;
+        IReadOnlyList<SceneNode> withTarget = ReplaceSiblingList(
+            withoutSource,
+            destinationParent,
+            siblings =>
+            {
+                List<SceneNode> list = [.. siblings];
+                insertedIndex = position switch
+                {
+                    NodeDropPosition.Inside => list.Count,
+                    NodeDropPosition.Before => Math.Clamp(targetLoc.Index, 0, list.Count),
+                    NodeDropPosition.After => Math.Clamp(targetLoc.Index + 1, 0, list.Count),
+                    _ => list.Count
+                };
+                list.Insert(insertedIndex, movingNode);
+                return list;
+            });
+
+        string newPath = CombinePath(destinationParent, GetSegment(movingNode, insertedIndex));
         return MutationResult.Ok(document with { RootNodes = withTarget }, newPath);
     }
 

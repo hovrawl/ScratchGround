@@ -153,6 +153,207 @@ public sealed class DesignerUxTests
         Assert.Equal(1, scene.HierarchyScrollRow);
     }
 
+    [Fact]
+    public void MoveNodeSupportsBeforeInsideAfterAndRejectsInvalidMoves()
+    {
+        SceneDocument doc = new()
+        {
+            Name = "DragTree",
+            RootNodes =
+            [
+                new SceneNode
+                {
+                    Id = "root",
+                    Children =
+                    [
+                        new SceneNode { Id = "a" },
+                        new SceneNode { Id = "b", Children = [new SceneNode { Id = "b1" }] },
+                        new SceneNode { Id = "c" }
+                    ]
+                }
+            ]
+        };
+
+        // Reorder sibling 'a' after 'c' -> [b, c, a]
+        MutationResult afterC = SceneDocumentMutations.MoveNode(doc, "root/a", "root/c", NodeDropPosition.After);
+        Assert.True(afterC.Succeeded);
+        Assert.Equal("root/a", afterC.SelectedPath);
+        Assert.Equal(["b", "c", "a"], afterC.Document.RootNodes[0].Children.Select(n => n.Id ?? string.Empty).ToArray());
+
+        // Move 'a' inside 'b' -> root/b/a
+        MutationResult insideB = SceneDocumentMutations.MoveNode(afterC.Document, "root/a", "root/b", NodeDropPosition.Inside);
+        Assert.True(insideB.Succeeded);
+        Assert.Equal("root/b/a", insideB.SelectedPath);
+        Assert.Equal(["b1", "a"], insideB.Document.RootNodes[0].Children[0].Children.Select(n => n.Id ?? string.Empty).ToArray());
+
+        // Move 'root/b/a' before 'root/b' -> [a, b, c]
+        MutationResult beforeB = SceneDocumentMutations.MoveNode(insideB.Document, "root/b/a", "root/b", NodeDropPosition.Before);
+        Assert.True(beforeB.Succeeded);
+        Assert.Equal("root/a", beforeB.SelectedPath);
+        Assert.Equal(["a", "b", "c"], beforeB.Document.RootNodes[0].Children.Select(n => n.Id ?? string.Empty).ToArray());
+
+        // Reject moving parent 'root/b' into its own descendant 'root/b/b1'
+        MutationResult cycle = SceneDocumentMutations.MoveNode(doc, "root/b", "root/b/b1", NodeDropPosition.Inside);
+        Assert.False(cycle.Succeeded);
+        Assert.Same(doc, cycle.Document);
+
+        // Reject duplicate sibling ID on reparent
+        SceneDocument dupDoc = new()
+        {
+            Name = "DupTree",
+            RootNodes =
+            [
+                new SceneNode { Id = "p1", Children = [new SceneNode { Id = "x" }] },
+                new SceneNode { Id = "p2", Children = [new SceneNode { Id = "x" }] }
+            ]
+        };
+        MutationResult dupMove = SceneDocumentMutations.MoveNode(dupDoc, "p1/x", "p2", NodeDropPosition.Inside);
+        Assert.False(dupMove.Succeeded);
+    }
+
+    [Fact]
+    public void HierarchyDragMovesNodeLiveAndCommitsOnDropInsidePanel()
+    {
+        SceneDocument doc = CreateDragTestDocument();
+        var measurer = new StubMeasurer();
+        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var scene = new DesignerScene(initialDocument: doc);
+
+        ElementFrame frame = ArrangeAndPresent(scene, shellAdapter, measurer);
+        ArrangedElement rowA = FindHierarchyRow(frame, "root/a");
+        ArrangedElement rowC = FindHierarchyRow(frame, "root/c");
+
+        int startX = (int)(rowA.Bounds.X + 20f);
+        int startY = (int)(rowA.Bounds.Y + rowA.Bounds.Height * 0.5f);
+        int dropX = (int)(rowC.Bounds.X + 20f);
+        int dropY = (int)(rowC.Bounds.Bottom - 2f); // bottom 28% -> After 'c'
+
+        // PointerDown on 'a' starts candidate without mutating yet
+        scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerDown, frame, rowA.Path, null, startX, startY, 96, 1.0));
+        Assert.False(scene.IsDraggingHierarchyNode);
+
+        // PointerMoved over bottom of 'c' activates drag and moves 'a' live
+        bool moved = scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerMoved, frame, rowC.Path, null, dropX, dropY, 96, 1.1));
+        Assert.True(moved);
+        Assert.True(scene.IsDraggingHierarchyNode);
+        Assert.Equal("root/a", scene.DraggingNodePath);
+        Assert.Equal(["b", "c", "a"], scene.Document.RootNodes[0].Children.Select(n => n.Id ?? string.Empty).ToArray());
+
+        // PresentFrame renders floating drag ghost pill while dragging
+        ElementFrame draggingFrame = ArrangeAndPresent(scene, shellAdapter, measurer);
+        Assert.Contains(draggingFrame.Commands, c => c is TextBoxCommand tb && tb.Text == "a");
+
+        // PointerUp inside hierarchy panel commits the move and records undo
+        bool committed = scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerUp, draggingFrame, rowC.Path, null, dropX, dropY, 96, 1.2));
+        Assert.True(committed);
+        Assert.False(scene.IsDraggingHierarchyNode);
+        Assert.True(scene.IsDirty);
+        Assert.Equal(["b", "c", "a"], scene.Document.RootNodes[0].Children.Select(n => n.Id ?? string.Empty).ToArray());
+
+        // Single Ctrl+Z restores original order
+        Assert.True(scene.HandleInput(MakeKey(WindowsUiKey.Z, control: true)));
+        Assert.Equal(["a", "b", "c"], scene.Document.RootNodes[0].Children.Select(n => n.Id ?? string.Empty).ToArray());
+    }
+
+    [Fact]
+    public void HierarchyDragCancelsOnEscapeKey()
+    {
+        SceneDocument doc = CreateDragTestDocument();
+        var measurer = new StubMeasurer();
+        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var scene = new DesignerScene(initialDocument: doc);
+
+        ElementFrame frame = ArrangeAndPresent(scene, shellAdapter, measurer);
+        ArrangedElement rowA = FindHierarchyRow(frame, "root/a");
+        ArrangedElement rowC = FindHierarchyRow(frame, "root/c");
+
+        scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerDown, frame, rowA.Path, null,
+            (int)(rowA.Bounds.X + 20f), (int)(rowA.Bounds.Y + 10f), 96, 1.0));
+        scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerMoved, frame, rowC.Path, null,
+            (int)(rowC.Bounds.X + 20f), (int)(rowC.Bounds.Bottom - 2f), 96, 1.1));
+
+        Assert.True(scene.IsDraggingHierarchyNode);
+        Assert.Equal(["b", "c", "a"], scene.Document.RootNodes[0].Children.Select(n => n.Id ?? string.Empty).ToArray());
+
+        // Press Escape to cancel
+        bool cancelled = scene.HandleInput(MakeKey(WindowsUiKey.Escape));
+        Assert.True(cancelled);
+        Assert.False(scene.IsDraggingHierarchyNode);
+        Assert.False(scene.IsDirty);
+        Assert.Equal(["a", "b", "c"], scene.Document.RootNodes[0].Children.Select(n => n.Id ?? string.Empty).ToArray());
+    }
+
+    [Fact]
+    public void HierarchyDragCancelsWhenDroppedOutsideHierarchyPanel()
+    {
+        SceneDocument doc = CreateDragTestDocument();
+        var measurer = new StubMeasurer();
+        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var scene = new DesignerScene(initialDocument: doc);
+
+        ElementFrame frame = ArrangeAndPresent(scene, shellAdapter, measurer);
+        ArrangedElement rowA = FindHierarchyRow(frame, "root/a");
+        ArrangedElement rowC = FindHierarchyRow(frame, "root/c");
+        ArrangedElement hierarchyPanel = Assert.Single(frame.Elements, e => e.Id == "hierarchy-panel");
+
+        scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerDown, frame, rowA.Path, null,
+            (int)(rowA.Bounds.X + 20f), (int)(rowA.Bounds.Y + 10f), 96, 1.0));
+        scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerMoved, frame, rowC.Path, null,
+            (int)(rowC.Bounds.X + 20f), (int)(rowC.Bounds.Bottom - 2f), 96, 1.1));
+
+        Assert.True(scene.IsDraggingHierarchyNode);
+        Assert.Equal(["b", "c", "a"], scene.Document.RootNodes[0].Children.Select(n => n.Id ?? string.Empty).ToArray());
+
+        int outsideX = (int)(hierarchyPanel.Bounds.Right + 120f);
+        int outsideY = (int)(rowC.Bounds.Y + 10f);
+
+        // Drag outside shows cancel state, release restores original document
+        scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerMoved, frame, null, null, outsideX, outsideY, 96, 1.15));
+        bool droppedOutside = scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerUp, frame, null, null, outsideX, outsideY, 96, 1.2));
+
+        Assert.True(droppedOutside);
+        Assert.False(scene.IsDraggingHierarchyNode);
+        Assert.False(scene.IsDirty);
+        Assert.Equal(["a", "b", "c"], scene.Document.RootNodes[0].Children.Select(n => n.Id ?? string.Empty).ToArray());
+    }
+
+    private static SceneDocument CreateDragTestDocument() =>
+        new()
+        {
+            Name = "DragScene",
+            RootNodes =
+            [
+                new SceneNode
+                {
+                    Id = "root",
+                    Children =
+                    [
+                        new SceneNode { Id = "a" },
+                        new SceneNode { Id = "b" },
+                        new SceneNode { Id = "c" }
+                    ]
+                }
+            ]
+        };
+
+    private static ElementFrame ArrangeAndPresent(DesignerScene scene, ClayLayoutAdapter adapter, StubMeasurer measurer)
+    {
+        ElementFrame arranged = adapter.Arrange(scene.Describe(false, measurer), 1280, 780);
+        return scene.PresentFrame(arranged);
+    }
+
+    private static ArrangedElement FindHierarchyRow(ElementFrame frame, string nodePath) =>
+        Assert.Single(frame.Elements, e => e.Options.Interaction?.Action == $"select-node:{nodePath}");
+
     private static WindowsUiInputEvent MakeKey(WindowsUiKey key, bool control = false, bool shift = false) =>
         new(WindowsUiInputKind.KeyDown, null, null, key, 0, 0, 96, 1.0, Shift: shift, Control: control);
 

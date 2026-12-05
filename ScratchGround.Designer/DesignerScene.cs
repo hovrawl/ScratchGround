@@ -85,8 +85,23 @@ internal sealed class DesignerScene : IDisposable
     private string? headerDragPath;
     private string? viewportPath;
     private string? hierarchyPanelPath;
+    private DrawRect? hierarchyPanelBounds;
+    private readonly List<RenderedHierarchyRow> renderedHierarchyRows = [];
     private int hierarchyScrollRow;
     private int lastVisibleTreeRowCount;
+    private string? dragCandidatePath;
+    private string? dragCurrentPath;
+    private string dragLabel = string.Empty;
+    private float dragStartX;
+    private float dragStartY;
+    private float dragPointerX;
+    private float dragPointerY;
+    private bool isDraggingHierarchyNode;
+    private bool isDragOutsideHierarchy;
+    private SceneDocument? dragOriginalDocument;
+    private string? dragOriginalSelectedPath;
+    private HashSet<string>? dragOriginalCollapsedPaths;
+    private bool suppressNextSelectNode;
     private bool draggingWindow;
     private int lastDragX;
     private int lastDragY;
@@ -112,6 +127,10 @@ internal sealed class DesignerScene : IDisposable
     internal DocumentHistory History => history;
 
     internal int HierarchyScrollRow => hierarchyScrollRow;
+
+    internal bool IsDraggingHierarchyNode => isDraggingHierarchyNode;
+
+    internal string? DraggingNodePath => isDraggingHierarchyNode ? dragCurrentPath : null;
 
     internal string? CurrentFilePath => currentFilePath;
 
@@ -196,18 +215,32 @@ internal sealed class DesignerScene : IDisposable
         ArgumentNullException.ThrowIfNull(arrangedFrame);
         headerDragPath = arrangedFrame.Elements.SingleOrDefault(element => element.Id == "header-drag")?.Path;
         viewportPath = arrangedFrame.Elements.SingleOrDefault(element => element.Id == PreviewComposer.ViewportElementId)?.Path;
-        hierarchyPanelPath = arrangedFrame.Elements.SingleOrDefault(element => element.Id == "hierarchy-panel")?.Path;
+        ArrangedElement? hierarchyPanel = arrangedFrame.Elements.SingleOrDefault(element => element.Id == "hierarchy-panel");
+        hierarchyPanelPath = hierarchyPanel?.Path;
+        hierarchyPanelBounds = hierarchyPanel?.Bounds;
+        renderedHierarchyRows.Clear();
+        foreach (ArrangedElement element in arrangedFrame.Elements)
+        {
+            string? action = element.Options.Interaction?.Action;
+            if (action is not null && action.StartsWith("select-node:", StringComparison.Ordinal))
+            {
+                string nodePath = action["select-node:".Length..];
+                string label = element.Options.Text?.Content.Trim() ?? nodePath;
+                renderedHierarchyRows.Add(new RenderedHierarchyRow(nodePath, element.Path, element.Bounds, label));
+            }
+        }
 
         ElementFrame withEditors = editing.UpdateFrame(arrangedFrame);
         if (currentMeasurer is null)
         {
-            return withEditors;
+            return AppendHierarchyDragOverlay(withEditors);
         }
 
         runtimeState.SyncWithDocument(document);
         if (showShapeStudio)
         {
-            return shapeStudio.ComposeIntoViewport(withEditors, PreviewComposer.ViewportElementId, GetSelectedShape());
+            return AppendHierarchyDragOverlay(
+                shapeStudio.ComposeIntoViewport(withEditors, PreviewComposer.ViewportElementId, GetSelectedShape()));
         }
 
         ElementFrame presented = previewComposer.PresentFrame(
@@ -234,7 +267,7 @@ internal sealed class DesignerScene : IDisposable
                 PreviewAnimationEngine.GetMaxDurationSeconds(document));
         }
 
-        return presented;
+        return AppendHierarchyDragOverlay(presented);
     }
 
     public bool HandleInput(WindowsUiInputEvent input)
@@ -259,6 +292,11 @@ internal sealed class DesignerScene : IDisposable
                 draggingWindow = true;
                 lastDragX = input.ClientX;
                 lastDragY = input.ClientY;
+                return blurred;
+            }
+
+            if (TryBeginHierarchyDrag(input))
+            {
                 return blurred;
             }
 
@@ -351,6 +389,11 @@ internal sealed class DesignerScene : IDisposable
         switch (input.Kind)
         {
             case WindowsUiInputKind.PointerMoved:
+                if (dragCandidatePath is not null)
+                {
+                    return HandleHierarchyDragMove(input);
+                }
+
                 if (showAnimationStudio && animationStudio.IsDragging)
                 {
                     float xDips = ToDips(input.ClientX, input.Dpi);
@@ -455,6 +498,11 @@ internal sealed class DesignerScene : IDisposable
                 break;
 
             case WindowsUiInputKind.KeyDown:
+                if (input.Key == WindowsUiKey.Escape && dragCandidatePath is not null)
+                {
+                    CancelHierarchyDrag("Drag cancelled.");
+                    return true;
+                }
                 if (HandleShortcutKey(input))
                 {
                     return true;
@@ -462,9 +510,43 @@ internal sealed class DesignerScene : IDisposable
                 break;
 
             case WindowsUiInputKind.PointerUp:
+                draggingWindow = false;
+                if (dragCandidatePath is not null)
+                {
+                    return CompleteHierarchyDrag(input);
+                }
+                if (animationStudio.IsDragging)
+                {
+                    bool wasKeyframeDrag = animationStudio.DraggingKeyframeIndex >= 0;
+                    animationStudio.EndPointer();
+                    if (wasKeyframeDrag)
+                    {
+                        history.Record(document, selectedNodePath);
+                    }
+                    return true;
+                }
+                if (shapeStudio.ActiveDragHandle is not null)
+                {
+                    shapeStudio.EndPointer();
+                    history.Record(document, selectedNodePath);
+                    return true;
+                }
+                if (runtimeState.PressedElementPath is not null)
+                {
+                    runtimeState.PressedElementPath = null;
+                    return true;
+                }
+                break;
+
             case WindowsUiInputKind.PointerCaptureLost:
             case WindowsUiInputKind.FocusLost:
                 draggingWindow = false;
+                if (dragCandidatePath is not null)
+                {
+                    bool wasDragging = isDraggingHierarchyNode;
+                    CancelHierarchyDrag("Drag cancelled.");
+                    return wasDragging;
+                }
                 if (animationStudio.IsDragging)
                 {
                     bool wasKeyframeDrag = animationStudio.DraggingKeyframeIndex >= 0;
@@ -524,6 +606,12 @@ internal sealed class DesignerScene : IDisposable
 
         if (action.StartsWith("select-node:", StringComparison.Ordinal))
         {
+            if (suppressNextSelectNode)
+            {
+                suppressNextSelectNode = false;
+                return;
+            }
+
             selectedNodePath = action["select-node:".Length..];
             selectedOverlayId = null;
             statusMessage = null;
@@ -1818,6 +1906,7 @@ internal sealed class DesignerScene : IDisposable
         ref int rowCounter)
     {
         bool isSelected = string.Equals(path, selectedNodePath, StringComparison.Ordinal);
+        bool isDragged = isDraggingHierarchyNode && string.Equals(path, dragCurrentPath, StringComparison.Ordinal);
         bool hasChildren = node.Children.Count > 0;
         bool isCollapsed = collapsedPaths.Contains(path);
         string indent = new(' ', depth * 2);
@@ -1837,6 +1926,13 @@ internal sealed class DesignerScene : IDisposable
                 DescribeSmallButton(ui, "fold", isCollapsed ? ">" : "v", $"toggle-collapse:{path}", 22);
             }
 
+            DrawColor rowBg = isDragged
+                ? (isDragOutsideHierarchy ? DangerSurface : AccentFill)
+                : (isSelected ? AccentFill : ButtonSurface);
+            ElementBorder? rowBorder = isDragged
+                ? new ElementBorder(isDragOutsideHierarchy ? new DrawColor(0.92f, 0.42f, 0.45f) : new DrawColor(0.55f, 0.80f, 1.0f), 1.5f, 5)
+                : (isSelected ? new ElementBorder(AccentBorder, 1, 5) : null);
+
             using (ui.OpenElement("row-btn", new ElementOptions
             {
                 Layout = new ElementLayout(ElementDirection.Row, Padding: 5)
@@ -1844,8 +1940,8 @@ internal sealed class DesignerScene : IDisposable
                     Width = ElementSize.Grow,
                     Height = ElementSize.Grow
                 },
-                Background = new ElementBackground(isSelected ? AccentFill : ButtonSurface, 5),
-                Border = isSelected ? new ElementBorder(AccentBorder, 1, 5) : null,
+                Background = new ElementBackground(rowBg, 5),
+                Border = rowBorder,
                 Text = new ElementText(label, MonoStyle, Foreground),
                 Interaction = new ElementInteraction($"select-node:{path}", 5)
             })) { }
@@ -3710,6 +3806,277 @@ internal sealed class DesignerScene : IDisposable
             }
         }
     }
+
+    private bool TryBeginHierarchyDrag(WindowsUiInputEvent input)
+    {
+        if (input.ElementPath is null)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < renderedHierarchyRows.Count; i++)
+        {
+            RenderedHierarchyRow row = renderedHierarchyRows[i];
+            if (string.Equals(row.RowElementPath, input.ElementPath, StringComparison.Ordinal))
+            {
+                float xDips = ToDips(input.ClientX, input.Dpi);
+                float yDips = ToDips(input.ClientY, input.Dpi);
+                dragCandidatePath = row.NodePath;
+                dragCurrentPath = row.NodePath;
+                dragLabel = row.Label;
+                dragStartX = xDips;
+                dragStartY = yDips;
+                dragPointerX = xDips;
+                dragPointerY = yDips;
+                isDraggingHierarchyNode = false;
+                isDragOutsideHierarchy = false;
+                dragOriginalDocument = document;
+                dragOriginalSelectedPath = selectedNodePath;
+                dragOriginalCollapsedPaths = [.. collapsedPaths];
+                suppressNextSelectNode = false;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool HandleHierarchyDragMove(WindowsUiInputEvent input)
+    {
+        float xDips = ToDips(input.ClientX, input.Dpi);
+        float yDips = ToDips(input.ClientY, input.Dpi);
+        dragPointerX = xDips;
+        dragPointerY = yDips;
+
+        if (!isDraggingHierarchyNode)
+        {
+            float dx = xDips - dragStartX;
+            float dy = yDips - dragStartY;
+            if (MathF.Sqrt(dx * dx + dy * dy) < 4f)
+            {
+                return false;
+            }
+
+            isDraggingHierarchyNode = true;
+            selectedNodePath = dragCurrentPath;
+            selectedOverlayId = null;
+        }
+
+        bool insideHierarchy = IsPointInsideHierarchyPanel(xDips, yDips);
+        isDragOutsideHierarchy = !insideHierarchy;
+
+        if (!insideHierarchy)
+        {
+            statusMessage = "Drop outside hierarchy or press Esc to cancel drag.";
+            return true;
+        }
+
+        if (dragCurrentPath is not null &&
+            TryResolveHierarchyDropTarget(yDips, out string targetPath, out NodeDropPosition position) &&
+            !string.Equals(targetPath, dragCurrentPath, StringComparison.Ordinal))
+        {
+            MutationResult moved = SceneDocumentMutations.MoveNode(document, dragCurrentPath, targetPath, position);
+            if (moved.Succeeded && !ReferenceEquals(moved.Document, document))
+            {
+                document = moved.Document;
+                dragCurrentPath = moved.SelectedPath;
+                selectedNodePath = moved.SelectedPath;
+                if (position == NodeDropPosition.Inside)
+                {
+                    collapsedPaths.Remove(targetPath);
+                }
+                runtimeState.SyncWithDocument(document);
+                statusMessage = $"Moving '{dragCurrentPath}' (release to drop, Esc or outside to cancel).";
+            }
+        }
+
+        return true;
+    }
+
+    private bool CompleteHierarchyDrag(WindowsUiInputEvent input)
+    {
+        if (!isDraggingHierarchyNode)
+        {
+            ClearHierarchyDragState();
+            return false;
+        }
+
+        float xDips = ToDips(input.ClientX, input.Dpi);
+        float yDips = ToDips(input.ClientY, input.Dpi);
+        bool insideHierarchy = IsPointInsideHierarchyPanel(xDips, yDips);
+
+        if (!insideHierarchy)
+        {
+            CancelHierarchyDrag("Drag cancelled (dropped outside hierarchy).");
+            return true;
+        }
+
+        SceneDocument? original = dragOriginalDocument;
+        string? movedPath = dragCurrentPath;
+        ClearHierarchyDragState();
+        suppressNextSelectNode = true;
+
+        if (original is not null && !ReferenceEquals(document, original))
+        {
+            history.Record(document, selectedNodePath);
+            isDirty = true;
+            runtimeState.SyncWithDocument(document);
+            statusMessage = $"Moved '{movedPath}'.";
+        }
+        else
+        {
+            statusMessage = null;
+        }
+
+        return true;
+    }
+
+    private void CancelHierarchyDrag(string message)
+    {
+        bool wasDragging = isDraggingHierarchyNode;
+        if (dragOriginalDocument is not null)
+        {
+            document = dragOriginalDocument;
+            selectedNodePath = dragOriginalSelectedPath;
+            collapsedPaths.Clear();
+            if (dragOriginalCollapsedPaths is not null)
+            {
+                foreach (string path in dragOriginalCollapsedPaths)
+                {
+                    collapsedPaths.Add(path);
+                }
+            }
+            runtimeState.SyncWithDocument(document);
+        }
+
+        ClearHierarchyDragState();
+        suppressNextSelectNode = true;
+        if (wasDragging)
+        {
+            statusMessage = message;
+        }
+    }
+
+    private void ClearHierarchyDragState()
+    {
+        dragCandidatePath = null;
+        dragCurrentPath = null;
+        dragLabel = string.Empty;
+        isDraggingHierarchyNode = false;
+        isDragOutsideHierarchy = false;
+        dragOriginalDocument = null;
+        dragOriginalSelectedPath = null;
+        dragOriginalCollapsedPaths = null;
+    }
+
+    private bool IsPointInsideHierarchyPanel(float xDips, float yDips) =>
+        hierarchyPanelBounds is { } bounds &&
+        xDips >= bounds.X &&
+        xDips <= bounds.Right &&
+        yDips >= bounds.Y &&
+        yDips <= bounds.Bottom;
+
+    private bool TryResolveHierarchyDropTarget(float yDips, out string targetPath, out NodeDropPosition position)
+    {
+        targetPath = string.Empty;
+        position = NodeDropPosition.After;
+        if (renderedHierarchyRows.Count == 0)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < renderedHierarchyRows.Count; i++)
+        {
+            RenderedHierarchyRow row = renderedHierarchyRows[i];
+            if (yDips >= row.Bounds.Y && yDips <= row.Bounds.Bottom)
+            {
+                float relY = (yDips - row.Bounds.Y) / MathF.Max(1f, row.Bounds.Height);
+                targetPath = row.NodePath;
+                position = relY < 0.28f
+                    ? NodeDropPosition.Before
+                    : (relY > 0.72f ? NodeDropPosition.After : NodeDropPosition.Inside);
+                return true;
+            }
+
+            if (i + 1 < renderedHierarchyRows.Count &&
+                yDips > row.Bounds.Bottom &&
+                yDips < renderedHierarchyRows[i + 1].Bounds.Y)
+            {
+                targetPath = row.NodePath;
+                position = NodeDropPosition.After;
+                return true;
+            }
+        }
+
+        RenderedHierarchyRow first = renderedHierarchyRows[0];
+        if (yDips < first.Bounds.Y)
+        {
+            targetPath = first.NodePath;
+            position = NodeDropPosition.Before;
+            return true;
+        }
+
+        RenderedHierarchyRow last = renderedHierarchyRows[^1];
+        if (yDips > last.Bounds.Bottom)
+        {
+            targetPath = last.NodePath;
+            position = NodeDropPosition.After;
+            return true;
+        }
+
+        return false;
+    }
+
+    private ElementFrame AppendHierarchyDragOverlay(ElementFrame frame)
+    {
+        if (!isDraggingHierarchyNode || hierarchyPanelPath is null)
+        {
+            return frame;
+        }
+
+        string pillText = isDragOutsideHierarchy ? $"Cancel: {dragLabel}" : dragLabel;
+        float pillWidth = Math.Clamp(pillText.Length * 7.2f + 24f, 96f, 220f);
+        const float pillHeight = 24f;
+        DrawRect pillRect = new(dragPointerX + 12f, dragPointerY - pillHeight * 0.5f, pillWidth, pillHeight);
+        DrawRect textRect = new(pillRect.X + 8f, pillRect.Y + 4f, pillRect.Width - 16f, pillRect.Height - 8f);
+
+        DrawColor fill = isDragOutsideHierarchy
+            ? new DrawColor(0.36f, 0.14f, 0.16f, 0.94f)
+            : new DrawColor(0.14f, 0.26f, 0.44f, 0.94f);
+        DrawColor border = isDragOutsideHierarchy
+            ? new DrawColor(0.92f, 0.42f, 0.45f, 1f)
+            : new DrawColor(0.55f, 0.80f, 1.0f, 1f);
+
+        DrawCommand[] extra =
+        [
+            new RoundedRectangleCommand(pillRect, 5f, fill),
+            new RoundedBorderCommand(pillRect, 5f, 1.5f, border),
+            new TextBoxCommand(pillText, MonoStyle, textRect, false, Foreground)
+        ];
+
+        List<DrawCommand> commands = new(frame.Commands.Count + extra.Length);
+        commands.AddRange(frame.Commands);
+        commands.AddRange(extra);
+
+        List<DrawCommandSource> sources = new(frame.CommandSources.Count + extra.Length);
+        sources.AddRange(frame.CommandSources);
+        for (int i = 0; i < extra.Length; i++)
+        {
+            sources.Add(new DrawCommandSource(hierarchyPanelPath));
+        }
+
+        return frame with
+        {
+            Commands = Array.AsReadOnly(commands.ToArray()),
+            CommandSources = Array.AsReadOnly(sources.ToArray())
+        };
+    }
+
+    private readonly record struct RenderedHierarchyRow(
+        string NodePath,
+        string RowElementPath,
+        DrawRect Bounds,
+        string Label);
 
     private static int CountNodes(IReadOnlyList<SceneNode> nodes)
     {
