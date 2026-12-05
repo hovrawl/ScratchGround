@@ -54,6 +54,7 @@ internal sealed class DesignerScene : IDisposable
     private string codeNamespace = "MyApp";
     private string codeClassName = "";
     private bool includeWindowWrapper;
+    private bool usePartialSplit;
     private string? statusMessage;
     private double lastInputTimeSeconds;
     private string? headerDragPath;
@@ -298,6 +299,21 @@ internal sealed class DesignerScene : IDisposable
             return;
         }
 
+        if (action.StartsWith("tpl:", StringComparison.Ordinal))
+        {
+            string kindName = action["tpl:".Length..];
+            if (Enum.TryParse<ComponentTemplateKind>(kindName, ignoreCase: true, out ComponentTemplateKind kind))
+            {
+                MutationResult result = ComponentTemplates.InsertTemplate(document, kind, selectedNodePath);
+                ApplyMutation(result);
+                if (result.Succeeded)
+                {
+                    statusMessage = $"Inserted {kind} template.";
+                }
+            }
+            return;
+        }
+
         if (action.StartsWith("preset:", StringComparison.Ordinal))
         {
             string[] parts = action["preset:".Length..].Split('x');
@@ -359,6 +375,9 @@ internal sealed class DesignerScene : IDisposable
                 break;
             case "code-toggle-wrapper":
                 includeWindowWrapper = !includeWindowWrapper;
+                break;
+            case "code-toggle-partial":
+                usePartialSplit = !usePartialSplit;
                 break;
             case "code-copy":
                 CopyGeneratedCode();
@@ -540,10 +559,16 @@ internal sealed class DesignerScene : IDisposable
         }
     }
 
-    internal string GenerateCSharpCode() =>
-        CSharpSceneGenerator.Generate(
+    internal GeneratedCodeBundle GenerateCSharpBundle() =>
+        CSharpSceneGenerator.GenerateBundle(
             document,
-            new CodeGenOptions(codeNamespace, string.IsNullOrWhiteSpace(codeClassName) ? document.Name : codeClassName, includeWindowWrapper));
+            new CodeGenOptions(
+                codeNamespace,
+                string.IsNullOrWhiteSpace(codeClassName) ? document.Name : codeClassName,
+                includeWindowWrapper,
+                usePartialSplit));
+
+    internal string GenerateCSharpCode() => GenerateCSharpBundle().PrimaryCode;
 
     internal void ExportCSharpToFile(string? filePath)
     {
@@ -554,8 +579,35 @@ internal sealed class DesignerScene : IDisposable
 
         try
         {
-            File.WriteAllText(filePath, GenerateCSharpCode());
-            statusMessage = $"Exported C# to '{Path.GetFileName(filePath)}'.";
+            GeneratedCodeBundle bundle = GenerateCSharpBundle();
+            if (!usePartialSplit || bundle.CompanionCode is null || bundle.CompanionFileName is null)
+            {
+                File.WriteAllText(filePath, bundle.PrimaryCode);
+                statusMessage = $"Exported C# to '{Path.GetFileName(filePath)}'.";
+                return;
+            }
+
+            string dir = Path.GetDirectoryName(filePath) ?? ".";
+            string baseName = Path.GetFileNameWithoutExtension(filePath);
+            if (baseName.EndsWith(".Designer", StringComparison.OrdinalIgnoreCase))
+            {
+                baseName = baseName[..^".Designer".Length];
+            }
+
+            string designerPath = Path.Combine(dir, $"{baseName}.Designer.cs");
+            string companionPath = Path.Combine(dir, $"{baseName}.cs");
+
+            File.WriteAllText(designerPath, bundle.PrimaryCode);
+            bool createdCompanion = false;
+            if (!File.Exists(companionPath))
+            {
+                File.WriteAllText(companionPath, bundle.CompanionCode);
+                createdCompanion = true;
+            }
+
+            statusMessage = createdCompanion
+                ? $"Exported '{Path.GetFileName(designerPath)}' and created '{Path.GetFileName(companionPath)}'."
+                : $"Updated '{Path.GetFileName(designerPath)}' (preserved existing '{Path.GetFileName(companionPath)}').";
         }
         catch (Exception ex)
         {
@@ -862,6 +914,22 @@ internal sealed class DesignerScene : IDisposable
                 DescribeSmallButton(ui, "btn-up", "Up", "node-move-up", 30);
                 DescribeSmallButton(ui, "btn-dn", "Dn", "node-move-down", 30);
                 DescribeSmallButton(ui, "btn-del", "Del", "node-delete", 36, DangerSurface);
+            }
+
+            using (ui.OpenElement("template-actions", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(24)
+                }
+            }))
+            {
+                DescribeSmallButton(ui, "tpl-btn", "+Btn", "tpl:Button", 42);
+                DescribeSmallButton(ui, "tpl-card", "+Card", "tpl:Card", 46);
+                DescribeSmallButton(ui, "tpl-bar", "+Bar", "tpl:Toolbar", 42);
+                DescribeSmallButton(ui, "tpl-dd", "+Drop", "tpl:DropdownOverlay", 46);
+                DescribeSmallButton(ui, "tpl-mod", "+Mod", "tpl:ModalOverlay", 44);
             }
 
             int rowCounter = 0;
@@ -1256,6 +1324,13 @@ internal sealed class DesignerScene : IDisposable
             "code-toggle-wrapper",
             includeWindowWrapper,
             180);
+        DescribeToggleButton(
+            ui,
+            "tog-partial",
+            usePartialSplit ? "Partial Split (.Designer.cs): ON" : "Partial Split (.Designer.cs): OFF",
+            "code-toggle-partial",
+            usePartialSplit,
+            230);
 
         using (ui.OpenElement("code-actions", new ElementOptions
         {
