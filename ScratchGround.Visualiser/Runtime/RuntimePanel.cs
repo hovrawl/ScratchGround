@@ -546,12 +546,21 @@ internal sealed class RuntimePanel
         }
     }
 
+    private const float WrappedLabelWidth = 198;
+
     private static void Label(UiBuilder ui, string id, string text, TextStyle style, DrawColor color,
         bool growWidth = false, bool wrap = false)
     {
         using (ui.OpenElement(id, new()
                {
-                   Layout = new() { Width = growWidth ? ElementSize.Grow : ElementSize.Fit },
+                   Layout = new()
+                   {
+                       Width = wrap
+                           ? ElementSize.Fixed(WrappedLabelWidth)
+                           : growWidth
+                               ? ElementSize.Grow
+                               : ElementSize.Fit
+                   },
                    Text = new(text, style, color, wrap)
                }))
         {

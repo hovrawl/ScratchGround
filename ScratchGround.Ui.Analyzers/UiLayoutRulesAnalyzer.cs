@@ -181,17 +181,54 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
             // whose callers placed them inside a Row or Fit-width ancestor.
             foreach (MethodAnalysis m in methodAnalyses.Values)
             {
-                if (!brokenCallerReason.TryGetValue(m.Method, out string? callerReason))
+                if (brokenCallerReason.TryGetValue(m.Method, out string? callerReason))
                 {
-                    continue;
+                    foreach (WrappedTextSite site in m.GetDeferredWrappedTextSitesSnapshot())
+                    {
+                        endContext.ReportDiagnostic(Diagnostic.Create(
+                            WrappedTextAncestorRule,
+                            site.Location,
+                            callerReason));
+                    }
                 }
 
-                foreach (WrappedTextSite site in m.GetDeferredWrappedTextSitesSnapshot())
+                // Report SGUI001 for parameterized wrapped-text helpers (e.g., Label(..., wrap: true))
+                // called inside a broken ancestor chain without a Fixed width guard.
+                string? inheritedBroken = brokenCallerReason.TryGetValue(m.Method, out string? cr) ? cr : null;
+                foreach (HelperCall call in m.GetHelperCallsSnapshot())
                 {
-                    endContext.ReportDiagnostic(Diagnostic.Create(
-                        WrappedTextAncestorRule,
-                        site.Location,
-                        callerReason));
+                    if (!methodAnalyses.TryGetValue(call.Target, out MethodAnalysis? callee))
+                    {
+                        continue;
+                    }
+
+                    ParameterizedWrappedTextSite[] paramSites = callee.GetParameterizedWrappedTextSitesSnapshot();
+                    if (paramSites.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    foreach (ParameterizedWrappedTextSite site in paramSites)
+                    {
+                        if (!call.IsBoolParamTrue(site.WrapParamName))
+                        {
+                            continue;
+                        }
+
+                        if (site.FixedGuardParamName is not null && !call.IsParamKnownNull(site.FixedGuardParamName))
+                        {
+                            continue;
+                        }
+
+                        string? broken = site.LocalBrokenReason ?? call.BrokenAncestorReason ?? inheritedBroken;
+                        if (broken is not null)
+                        {
+                            endContext.ReportDiagnostic(Diagnostic.Create(
+                                WrappedTextAncestorRule,
+                                call.Location,
+                                broken));
+                        }
+                    }
                 }
             }
         });
@@ -244,9 +281,9 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
                          SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingAssembly, analysis.Method.ContainingAssembly))
                 {
                     // Record helper method call (even across types/static widget classes in the same compilation!)
-                    // along with whether the current ancestor chain is broken.
+                    // along with whether the current ancestor chain is broken and constant bool/null arguments.
                     string? broken = GetBrokenAncestorReason();
-                    analysis.AddHelperCall(new HelperCall(invocation.TargetMethod.OriginalDefinition, broken));
+                    analysis.AddHelperCall(CreateHelperCall(invocation, broken));
                 }
             }
 
@@ -433,7 +470,9 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
                         }
                     }
                 }
-                else if (parsed.WidthMode is SizeModeKind.Fit or SizeModeKind.Grow)
+                else if (parsed.WidthMode is SizeModeKind.Fit or SizeModeKind.Grow or SizeModeKind.FitOrGrow &&
+                         parsed.FixedGuardParamName is null &&
+                         parsed.FixedWhenBoolParamTrue is null)
                 {
                     Location reportLoc = parsed.TextLocation ?? openCall.Syntax.GetLocation();
                     string? broken = GetBrokenAncestorReason();
@@ -450,6 +489,18 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
                         analysis.AddDeferredWrappedTextSite(new WrappedTextSite(reportLoc));
                     }
                 }
+            }
+            else if (parsed.HasText &&
+                     parsed.TextWrapParamName is { } wrapParam &&
+                     parsed.WidthMode is SizeModeKind.Fit or SizeModeKind.Grow or SizeModeKind.FitOrGrow &&
+                     !string.Equals(parsed.FixedWhenBoolParamTrue, wrapParam, StringComparison.Ordinal))
+            {
+                Location reportLoc = parsed.TextLocation ?? openCall.Syntax.GetLocation();
+                analysis.AddParameterizedWrappedTextSite(new ParameterizedWrappedTextSite(
+                    reportLoc,
+                    wrapParam,
+                    parsed.FixedGuardParamName,
+                    GetBrokenAncestorReason()));
             }
 
             // Determine whether THIS element breaks the column-width chain for its descendants.
@@ -673,22 +724,83 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
                         }
                         break;
                     case "Width":
-                        ParseElementSize(val, symbols, out SizeModeKind mode, out float? fixedVal);
+                        ParseElementSize(val, symbols, out SizeModeKind mode, out float? fixedVal,
+                            out string? fixedGuardParam, out string? fixedWhenBoolParamTrue);
                         result.WidthMode = mode;
                         result.FixedWidthValue = fixedVal;
+                        result.FixedGuardParamName = fixedGuardParam;
+                        result.FixedWhenBoolParamTrue = fixedWhenBoolParamTrue;
                         break;
                 }
             }
         }
     }
 
-    private static void ParseElementSize(IOperation? sizeOp, UiSymbols symbols, out SizeModeKind mode, out float? fixedValue)
+    private static void ParseElementSize(
+        IOperation? sizeOp,
+        UiSymbols symbols,
+        out SizeModeKind mode,
+        out float? fixedValue,
+        out string? fixedGuardParam,
+        out string? fixedWhenBoolParamTrue)
     {
         mode = SizeModeKind.Unknown;
         fixedValue = null;
+        fixedGuardParam = null;
+        fixedWhenBoolParamTrue = null;
 
         if (sizeOp is null)
         {
+            return;
+        }
+
+        if (sizeOp is IConditionalOperation cond)
+        {
+            ParseElementSize(UnwrapConversion(cond.WhenTrue), symbols, out SizeModeKind trueMode, out _,
+                out string? trueGuard, out string? trueBoolGuard);
+            ParseElementSize(UnwrapConversion(cond.WhenFalse), symbols, out SizeModeKind falseMode, out _,
+                out string? falseGuard, out string? falseBoolGuard);
+
+            bool trueIsNonFixed = trueMode is SizeModeKind.Fit or SizeModeKind.Grow or SizeModeKind.FitOrGrow;
+            bool falseIsNonFixed = falseMode is SizeModeKind.Fit or SizeModeKind.Grow or SizeModeKind.FitOrGrow;
+
+            if (trueMode == SizeModeKind.Fit && falseMode == SizeModeKind.Fit)
+            {
+                mode = SizeModeKind.Fit;
+            }
+            else if (trueMode == SizeModeKind.Grow && falseMode == SizeModeKind.Grow)
+            {
+                mode = SizeModeKind.Grow;
+            }
+            else if (trueMode == SizeModeKind.Fixed && falseMode == SizeModeKind.Fixed)
+            {
+                mode = SizeModeKind.Fixed;
+            }
+            else if (trueIsNonFixed && falseIsNonFixed)
+            {
+                mode = SizeModeKind.FitOrGrow;
+            }
+            else if (trueMode == SizeModeKind.Fixed && falseIsNonFixed)
+            {
+                mode = SizeModeKind.FitOrGrow;
+                fixedWhenBoolParamTrue = falseBoolGuard;
+                fixedGuardParam = falseGuard;
+                if (TryGetNullGuardParameter(cond.Condition, out string? guardParam))
+                {
+                    fixedGuardParam = guardParam;
+                }
+                else if (UnwrapConversion(cond.Condition) is IParameterReferenceOperation boolParamRef)
+                {
+                    fixedWhenBoolParamTrue = boolParamRef.Parameter.Name;
+                }
+            }
+            else if (falseMode == SizeModeKind.Fixed && trueIsNonFixed)
+            {
+                mode = SizeModeKind.FitOrGrow;
+                fixedGuardParam = trueGuard;
+                fixedWhenBoolParamTrue = trueBoolGuard;
+            }
+
             return;
         }
 
@@ -767,9 +879,16 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
 
         foreach (IArgumentOperation arg in creation.Arguments)
         {
-            if (arg.Parameter?.Name == "Wrap" && arg.Value.ConstantValue.HasValue && arg.Value.ConstantValue.Value is bool wrap)
+            if (arg.Parameter?.Name == "Wrap")
             {
-                result.TextWrap = wrap;
+                if (arg.Value.ConstantValue.HasValue && arg.Value.ConstantValue.Value is bool wrap)
+                {
+                    result.TextWrap = wrap;
+                }
+                else if (UnwrapConversion(arg.Value) is IParameterReferenceOperation paramRef)
+                {
+                    result.TextWrapParamName = paramRef.Parameter.Name;
+                }
             }
         }
 
@@ -779,11 +898,16 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
             {
                 if (init is ISimpleAssignmentOperation assign &&
                     assign.Target is IPropertyReferenceOperation propRef &&
-                    propRef.Property.Name == "Wrap" &&
-                    assign.Value.ConstantValue.HasValue &&
-                    assign.Value.ConstantValue.Value is bool wrap)
+                    propRef.Property.Name == "Wrap")
                 {
-                    result.TextWrap = wrap;
+                    if (assign.Value.ConstantValue.HasValue && assign.Value.ConstantValue.Value is bool wrap)
+                    {
+                        result.TextWrap = wrap;
+                    }
+                    else if (UnwrapConversion(assign.Value) is IParameterReferenceOperation paramRef)
+                    {
+                        result.TextWrapParamName = paramRef.Parameter.Name;
+                    }
                 }
             }
         }
@@ -849,6 +973,97 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
+    private static HelperCall CreateHelperCall(IInvocationOperation invocation, string? brokenAncestorReason)
+    {
+        List<string>? trueBoolParams = null;
+        List<string>? nullParams = null;
+
+        foreach (IArgumentOperation arg in invocation.Arguments)
+        {
+            if (arg.Parameter is null)
+            {
+                continue;
+            }
+
+            if (arg.Value.ConstantValue.HasValue)
+            {
+                if (arg.Value.ConstantValue.Value is true)
+                {
+                    (trueBoolParams ??= []).Add(arg.Parameter.Name);
+                }
+                else if (arg.Value.ConstantValue.Value is null)
+                {
+                    (nullParams ??= []).Add(arg.Parameter.Name);
+                }
+            }
+            else if (arg.IsImplicit && arg.Parameter.HasExplicitDefaultValue)
+            {
+                if (arg.Parameter.ExplicitDefaultValue is true)
+                {
+                    (trueBoolParams ??= []).Add(arg.Parameter.Name);
+                }
+                else if (arg.Parameter.ExplicitDefaultValue is null)
+                {
+                    (nullParams ??= []).Add(arg.Parameter.Name);
+                }
+            }
+        }
+
+        return new HelperCall(
+            invocation.TargetMethod.OriginalDefinition,
+            brokenAncestorReason,
+            invocation.Syntax.GetLocation(),
+            trueBoolParams,
+            nullParams);
+    }
+
+    private static bool TryGetNullGuardParameter(IOperation? condition, out string? paramName)
+    {
+        paramName = null;
+        condition = UnwrapConversion(condition);
+        if (condition is null)
+        {
+            return false;
+        }
+
+        // `fixedWidth is { } width` or `fixedWidth is float width`
+        if (condition is IIsPatternOperation isPattern &&
+            UnwrapConversion(isPattern.Value) is IParameterReferenceOperation patParam)
+        {
+            paramName = patParam.Parameter.Name;
+            return true;
+        }
+
+        // `fixedWidth.HasValue`
+        if (condition is IPropertyReferenceOperation propRef &&
+            propRef.Property.Name == "HasValue" &&
+            UnwrapConversion(propRef.Instance) is IParameterReferenceOperation hasValParam)
+        {
+            paramName = hasValParam.Parameter.Name;
+            return true;
+        }
+
+        // `fixedWidth != null`
+        if (condition is IBinaryOperation bin && bin.OperatorKind == BinaryOperatorKind.NotEquals)
+        {
+            if (UnwrapConversion(bin.LeftOperand) is IParameterReferenceOperation lp &&
+                bin.RightOperand.ConstantValue.HasValue && bin.RightOperand.ConstantValue.Value is null)
+            {
+                paramName = lp.Parameter.Name;
+                return true;
+            }
+
+            if (UnwrapConversion(bin.RightOperand) is IParameterReferenceOperation rp &&
+                bin.LeftOperand.ConstantValue.HasValue && bin.LeftOperand.ConstantValue.Value is null)
+            {
+                paramName = rp.Parameter.Name;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private enum DirectionKind
     {
         Column,
@@ -860,6 +1075,7 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
     {
         Fit,
         Grow,
+        FitOrGrow,
         Fixed,
         Unknown
     }
@@ -869,12 +1085,15 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
         public DirectionKind Direction { get; set; } = DirectionKind.Column;
         public SizeModeKind WidthMode { get; set; } = SizeModeKind.Fit;
         public float? FixedWidthValue { get; set; }
+        public string? FixedGuardParamName { get; set; }
+        public string? FixedWhenBoolParamTrue { get; set; }
         public float? Padding { get; set; }
         public float? Gap { get; set; }
         public Location? LayoutLocation { get; set; }
 
         public bool HasText { get; set; }
         public bool? TextWrap { get; set; }
+        public string? TextWrapParamName { get; set; }
         public Location? TextLocation { get; set; }
 
         public bool HasInteraction { get; set; }
@@ -896,6 +1115,7 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
         private readonly object gate = new();
         private readonly List<HelperCall> helperCalls = [];
         private readonly List<WrappedTextSite> deferredWrappedTextSites = [];
+        private readonly List<ParameterizedWrappedTextSite> parameterizedWrappedTextSites = [];
 
         public IMethodSymbol Method { get; } = method;
 
@@ -915,6 +1135,14 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
             }
         }
 
+        public void AddParameterizedWrappedTextSite(ParameterizedWrappedTextSite site)
+        {
+            lock (gate)
+            {
+                parameterizedWrappedTextSites.Add(site);
+            }
+        }
+
         public HelperCall[] GetHelperCallsSnapshot()
         {
             lock (gate)
@@ -930,17 +1158,49 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
                 return deferredWrappedTextSites.ToArray();
             }
         }
+
+        public ParameterizedWrappedTextSite[] GetParameterizedWrappedTextSitesSnapshot()
+        {
+            lock (gate)
+            {
+                return parameterizedWrappedTextSites.ToArray();
+            }
+        }
     }
 
-    private readonly struct HelperCall(IMethodSymbol target, string? brokenAncestorReason)
+    private readonly struct HelperCall(
+        IMethodSymbol target,
+        string? brokenAncestorReason,
+        Location location,
+        List<string>? trueBoolParams,
+        List<string>? nullParams)
     {
         public IMethodSymbol Target { get; } = target;
         public string? BrokenAncestorReason { get; } = brokenAncestorReason;
+        public Location Location { get; } = location;
+
+        public bool IsBoolParamTrue(string paramName) =>
+            trueBoolParams is not null && trueBoolParams.Contains(paramName);
+
+        public bool IsParamKnownNull(string paramName) =>
+            nullParams is not null && nullParams.Contains(paramName);
     }
 
     private readonly struct WrappedTextSite(Location location)
     {
         public Location Location { get; } = location;
+    }
+
+    private readonly struct ParameterizedWrappedTextSite(
+        Location location,
+        string wrapParamName,
+        string? fixedGuardParamName,
+        string? localBrokenReason)
+    {
+        public Location Location { get; } = location;
+        public string WrapParamName { get; } = wrapParamName;
+        public string? FixedGuardParamName { get; } = fixedGuardParamName;
+        public string? LocalBrokenReason { get; } = localBrokenReason;
     }
 
     private sealed class UiSymbols(

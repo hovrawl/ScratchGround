@@ -234,6 +234,71 @@ public sealed class UiLayoutAnalyzerTests
         AssertArranges(adapter, freshScene, measurer, "ToolboxPanel/Empty");
     }
 
+    [Fact]
+    public async Task Analyzer_Flags_Parameterized_Wrapped_Label_Helper_And_Allows_Wrap_Fixed_Guard()
+    {
+        const string source = """
+            using ScratchGround;
+
+            public sealed class ParameterizedHelperScene
+            {
+                private static readonly TextStyle Body = new("Segoe UI", 12);
+                private static readonly DrawColor Ink = new(1, 1, 1);
+
+                public void Describe(UiBuilder ui)
+                {
+                    using (ui.OpenElement("content", new ElementOptions
+                    {
+                        Layout = new ElementLayout(ElementDirection.Row) { Width = ElementSize.Grow }
+                    }))
+                    {
+                        UnsafeLabel(ui, "bad", "wraps under row", growWidth: true, wrap: true);
+                        SafeLabel(ui, "good", "fixed when wrapped", growWidth: true, wrap: true);
+                        UnsafeLabel(ui, "not-wrapped", "single line", growWidth: true, wrap: false);
+                    }
+                }
+
+                private static void UnsafeLabel(UiBuilder ui, string id, string text, bool growWidth = false, bool wrap = false)
+                {
+                    using (ui.OpenElement(id, new ElementOptions
+                    {
+                        Layout = new ElementLayout { Width = growWidth ? ElementSize.Grow : ElementSize.Fit },
+                        Text = new ElementText(text, Body, Ink, wrap)
+                    })) { }
+                }
+
+                private static void SafeLabel(UiBuilder ui, string id, string text, bool growWidth = false, bool wrap = false)
+                {
+                    using (ui.OpenElement(id, new ElementOptions
+                    {
+                        Layout = new ElementLayout
+                        {
+                            Width = wrap ? ElementSize.Fixed(198) : growWidth ? ElementSize.Grow : ElementSize.Fit
+                        },
+                        Text = new ElementText(text, Body, Ink, wrap)
+                    })) { }
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> diagnostics = await RunAnalyzerAsync(source);
+        Diagnostic single = Assert.Single(diagnostics, d => d.Id == UiLayoutRulesAnalyzer.WrappedTextAncestorId);
+        Assert.Contains("content", single.GetMessage());
+    }
+
+    [Fact]
+    public void VisualiserScene_With_RuntimePanel_Open_Arranges_Without_Layout_Exceptions()
+    {
+        var measurer = new StubShapedTextMeasurer();
+        using var adapter = new ClayLayoutAdapter(measurer);
+        using var scene = new ScratchGround.Visualiser.VisualiserScene(textMeasurer: measurer);
+
+        scene.Activate("toggle-real-panel");
+        IReadOnlyList<ElementDescription> roots = scene.Describe(maximized: false);
+        ElementFrame frame = adapter.Arrange(roots, 1280f, 820f);
+        Assert.True(frame.Elements.Count > 0);
+    }
+
     private static void AssertArranges(ClayLayoutAdapter adapter, DesignerScene scene, ITextLayoutMeasurer measurer, string label)
     {
         IReadOnlyList<ElementDescription> roots = scene.Describe(isMaximized: false, measurer);
