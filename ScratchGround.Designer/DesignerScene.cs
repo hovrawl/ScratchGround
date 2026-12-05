@@ -3133,7 +3133,7 @@ internal sealed class DesignerScene : IDisposable
         {
             using (ui.OpenElement("tb-empty", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(36) },
+                Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(36) },
                 Text = new ElementText("Decorate reusable UiBuilder methods with [UiWidget] and click Scan Project.", BodyStyle, Muted, Wrap: true)
             })) { }
             return;
@@ -3553,7 +3553,7 @@ internal sealed class DesignerScene : IDisposable
         {
             using (ui.OpenElement("proj-empty", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(54) },
+                Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(54) },
                 Text = new ElementText("Open a ScratchGround.Ui .csproj to browse its Windows, Scenes, Models, Widgets, Shapes, and Animations, and save changes back to C#.", BodyStyle, Muted, Wrap: true)
             })) { }
             return;

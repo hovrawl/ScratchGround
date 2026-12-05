@@ -1,0 +1,11 @@
+<Project>
+  <!-- Automatically attach ScratchGround.Ui.Analyzers to every project that references ScratchGround.Ui
+       (except ScratchGround.Tests, which tests intentional negative layouts and runs the analyzer explicitly). -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'ScratchGround.Ui.Analyzers'
+                        And '$(MSBuildProjectName)' != 'ScratchGround.Tests'
+                        And @(ProjectReference->AnyHaveMetadataValue('Filename', 'ScratchGround.Ui'))">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)ScratchGround.Ui.Analyzers\ScratchGround.Ui.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

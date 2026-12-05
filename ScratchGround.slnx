@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="ScratchGround.Ui/ScratchGround.Ui.csproj" />
+  <Project Path="ScratchGround.Ui.Analyzers/ScratchGround.Ui.Analyzers.csproj" />
   <Project Path="ScratchGround.Dock/ScratchGround.Dock.csproj" />
   <Project Path="ScratchGround.Tests/ScratchGround.Tests.csproj" />
   <Folder Name="/archive/">
