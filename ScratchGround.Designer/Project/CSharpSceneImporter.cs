@@ -33,6 +33,10 @@ public static class CSharpSceneImporter
             if (loaded.Succeeded && loaded.Document is not null)
             {
                 SceneDocument doc = AttachModelSchemaIfMissing(loaded.Document, model);
+                if (scene.IsWindow && doc.TargetKind != ViewTargetKind.Window)
+                {
+                    doc = doc with { TargetKind = ViewTargetKind.Window };
+                }
                 notes.Add($"Loaded design sidecar '{Path.GetFileName(scene.SidecarJsonPath)}'.");
                 return new SceneImportResult(true, doc, model, LoadedFromSidecar: true, notes);
             }
@@ -111,17 +115,20 @@ public static class CSharpSceneImporter
 
         float artboardWidth = constants.Floats.TryGetValue("WindowWidth", out float w) && w > 100 ? w : 720f;
         float artboardHeight = constants.Floats.TryGetValue("WindowHeight", out float h) && h > 100 ? h : 480f;
+        bool isWindow = sceneType.BaseList?.Types.Any(bt =>
+            bt.Type.ToString().Trim().EndsWith("WindowsUiWindow", StringComparison.Ordinal)) == true;
 
         SceneDocument doc = new()
         {
             Name = sceneType.Identifier.Text,
             Artboard = new ArtboardSpec(artboardWidth, artboardHeight, new DrawColorSpec(0.08f, 0.10f, 0.15f)),
             RootNodes = rootNodes,
-            States = discoveredStates.Values.ToArray()
+            States = discoveredStates.Values.ToArray(),
+            TargetKind = isWindow ? ViewTargetKind.Window : ViewTargetKind.Scene
         };
 
         doc = AttachModelSchemaIfMissing(doc, model);
-        notes.Add($"Imported {CountNodes(rootNodes)} element(s) from {sceneType.Identifier.Text}.Describe(...) via Roslyn AST.");
+        notes.Add($"Imported {CountNodes(rootNodes)} element(s) from {sceneType.Identifier.Text}.Describe(...) via Roslyn AST{(isWindow ? " (WindowsUiWindow)" : string.Empty)}.");
         return new SceneImportResult(true, doc, model, LoadedFromSidecar: false, notes);
     }
 

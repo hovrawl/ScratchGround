@@ -67,6 +67,12 @@ internal sealed class DesignerScene : IDisposable
     private bool showShapeStudio;
     private bool showToolbox;
     private bool showProjectPanel;
+    private bool showActionsPanel;
+    private string? selectedActionKey;
+    private string actionSearchQuery = string.Empty;
+    private string newActionNameInput = string.Empty;
+    private string newActionArgNameInput = "item";
+    private string newActionArgTypeInput = "string";
     private ProjectWorkspace? projectWorkspace;
     private ProjectSceneDescriptor? activeProjectScene;
     private ProjectModelDescriptor? activeProjectModel;
@@ -162,6 +168,8 @@ internal sealed class DesignerScene : IDisposable
     internal bool ShowToolbox => showToolbox;
 
     internal bool ShowProjectPanel => showProjectPanel;
+
+    internal bool ShowActionsPanel => showActionsPanel;
 
     internal ProjectWorkspace? ProjectWorkspace => projectWorkspace;
 
@@ -753,6 +761,38 @@ internal sealed class DesignerScene : IDisposable
             return;
         }
 
+        if (action.StartsWith("assign-action:", StringComparison.Ordinal))
+        {
+            AssignActionToSelectedNode(action["assign-action:".Length..]);
+            return;
+        }
+
+        if (action.StartsWith("action-select:", StringComparison.Ordinal))
+        {
+            selectedActionKey = action["action-select:".Length..];
+            return;
+        }
+
+        if (action.StartsWith("action-delete:", StringComparison.Ordinal))
+        {
+            DeleteActionDefinition(action["action-delete:".Length..]);
+            return;
+        }
+
+        if (action.StartsWith("action-arg-type:", StringComparison.Ordinal))
+        {
+            newActionArgTypeInput = action["action-arg-type:".Length..];
+            editing.SyncValue("action-arg-type", newActionArgTypeInput);
+            return;
+        }
+
+        if (action.StartsWith("action-remove-arg:", StringComparison.Ordinal) &&
+            int.TryParse(action["action-remove-arg:".Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int removeArgIdx))
+        {
+            RemoveArgumentFromSelectedAction(removeArgIdx);
+            return;
+        }
+
         if (action.StartsWith("project-bind-model:", StringComparison.Ordinal))
         {
             BindProjectModel(action["project-bind-model:".Length..]);
@@ -841,6 +881,7 @@ internal sealed class DesignerScene : IDisposable
                     showShapeStudio = false;
                     showToolbox = false;
                     showProjectPanel = false;
+                    showActionsPanel = false;
                 }
                 break;
             case "studio-toggle":
@@ -851,6 +892,7 @@ internal sealed class DesignerScene : IDisposable
                     showShapeStudio = false;
                     showToolbox = false;
                     showProjectPanel = false;
+                    showActionsPanel = false;
                 }
                 break;
             case "shape-toggle":
@@ -861,6 +903,7 @@ internal sealed class DesignerScene : IDisposable
                     showAnimationStudio = false;
                     showToolbox = false;
                     showProjectPanel = false;
+                    showActionsPanel = false;
                     EnsureSelectedShape();
                 }
                 break;
@@ -872,6 +915,7 @@ internal sealed class DesignerScene : IDisposable
                     showAnimationStudio = false;
                     showShapeStudio = false;
                     showProjectPanel = false;
+                    showActionsPanel = false;
                 }
                 break;
             case "project-toggle":
@@ -882,7 +926,39 @@ internal sealed class DesignerScene : IDisposable
                     showAnimationStudio = false;
                     showShapeStudio = false;
                     showToolbox = false;
+                    showActionsPanel = false;
                 }
+                break;
+            case "actions-toggle":
+                showActionsPanel = !showActionsPanel;
+                if (showActionsPanel)
+                {
+                    showCodePanel = false;
+                    showAnimationStudio = false;
+                    showShapeStudio = false;
+                    showToolbox = false;
+                    showProjectPanel = false;
+                }
+                break;
+            case "action-create":
+                CreateActionDefinition(newActionNameInput, assignToSelected: false);
+                break;
+            case "action-quick-create":
+                CreateActionDefinition(actionSearchQuery, assignToSelected: true);
+                break;
+            case "action-add-arg":
+                AddArgumentToSelectedAction();
+                break;
+            case "code-toggle-target-kind":
+                document = document with
+                {
+                    TargetKind = document.TargetKind == ViewTargetKind.Window
+                        ? ViewTargetKind.Scene
+                        : ViewTargetKind.Window
+                };
+                isDirty = true;
+                history.Record(document, selectedNodePath);
+                statusMessage = $"Codegen target set to {(document.TargetKind == ViewTargetKind.Window ? "WindowsUiWindow" : "Scene class")}.";
                 break;
             case "project-refresh":
                 RefreshProject();
@@ -1363,7 +1439,9 @@ internal sealed class DesignerScene : IDisposable
                 codeNamespace,
                 string.IsNullOrWhiteSpace(codeClassName) ? document.Name : codeClassName,
                 includeWindowWrapper,
-                usePartialSplit));
+                usePartialSplit,
+                ModelSchema: activeProjectModel,
+                EmitAsWindowClass: document.TargetKind == ViewTargetKind.Window));
 
     internal string GenerateCSharpCode() => GenerateCSharpBundle().PrimaryCode;
 
@@ -1439,6 +1517,10 @@ internal sealed class DesignerScene : IDisposable
     {
         editing.SyncValue("code-ns", codeNamespace);
         editing.SyncValue("code-class", codeClassName);
+        editing.SyncValue("action-search", actionSearchQuery);
+        editing.SyncValue("new-action-name", newActionNameInput);
+        editing.SyncValue("action-arg-name", newActionArgNameInput);
+        editing.SyncValue("action-arg-type", newActionArgTypeInput);
         editing.SyncValue("artboard-w", document.Artboard.Width.ToString("0", CultureInfo.InvariantCulture));
         editing.SyncValue("artboard-h", document.Artboard.Height.ToString("0", CultureInfo.InvariantCulture));
         editing.SyncValue("artboard-bg", InspectorValueParser.FormatHexColor(document.Artboard.BackgroundColor));
@@ -1482,6 +1564,18 @@ internal sealed class DesignerScene : IDisposable
         {
             editing.SyncValue("action", interaction.Action);
             editing.SyncValue("action-radius", interaction.Radius.ToString("0.##", CultureInfo.InvariantCulture));
+            ActionDefinitionSpec? matchedAction = FindActionDefinition(interaction.Action);
+            if (matchedAction is not null)
+            {
+                foreach (ActionArgumentSpec arg in matchedAction.EffectiveArguments)
+                {
+                    string boundVal = interaction.ArgumentBindings is not null &&
+                                      interaction.ArgumentBindings.TryGetValue(arg.Name, out string? v)
+                        ? v
+                        : string.Empty;
+                    editing.SyncValue($"action-bind:{arg.Name}", boundVal);
+                }
+            }
         }
 
         editing.SyncValue("repeat-collection", selected.Repeat?.CollectionProperty ?? string.Empty);
@@ -1626,6 +1720,44 @@ internal sealed class DesignerScene : IDisposable
                     MutateSelected(n => n.Interaction is null ? n : n with { Interaction = n.Interaction with { Radius = ar } });
                 }
                 return;
+            case "action-search":
+                actionSearchQuery = rawValue;
+                return;
+            case "new-action-name":
+                newActionNameInput = rawValue;
+                return;
+            case "action-arg-name":
+                newActionArgNameInput = rawValue;
+                return;
+            case "action-arg-type":
+                newActionArgTypeInput = rawValue;
+                return;
+        }
+
+        if (fieldId.StartsWith("action-bind:", StringComparison.Ordinal))
+        {
+            string argName = fieldId["action-bind:".Length..];
+            MutateSelected(n =>
+            {
+                if (n.Interaction is null)
+                {
+                    return n;
+                }
+
+                var nextBindings = n.Interaction.ArgumentBindings is not null
+                    ? new Dictionary<string, string>(n.Interaction.ArgumentBindings, StringComparer.Ordinal)
+                    : new Dictionary<string, string>(StringComparer.Ordinal);
+                if (string.IsNullOrWhiteSpace(rawValue))
+                {
+                    nextBindings.Remove(argName);
+                }
+                else
+                {
+                    nextBindings[argName] = rawValue.Trim();
+                }
+
+                return n with { Interaction = n.Interaction with { ArgumentBindings = nextBindings } };
+            });
         }
     }
 
@@ -1672,11 +1804,12 @@ internal sealed class DesignerScene : IDisposable
             DescribeSmallButton(ui, "btn-redo", "Redo", "edit-redo", 46);
             DescribeSmallButton(ui, "btn-open", "Open", "file-open", 46);
             DescribeSmallButton(ui, "btn-save", "Save", "file-save", 46);
-            DescribeToggleButton(ui, "btn-project", "Proj", "project-toggle", showProjectPanel, 46);
-            DescribeToggleButton(ui, "btn-studio", "Anim", "studio-toggle", showAnimationStudio, 48);
-            DescribeToggleButton(ui, "btn-shape", "Shape", "shape-toggle", showShapeStudio, 52);
-            DescribeToggleButton(ui, "btn-toolbox", "Widgets", "toolbox-toggle", showToolbox, 62);
-            DescribeToggleButton(ui, "btn-code", "Code", "code-toggle", showCodePanel, 48);
+            DescribeToggleButton(ui, "btn-project", "Proj", "project-toggle", showProjectPanel, 44);
+            DescribeToggleButton(ui, "btn-actions", "Acts", "actions-toggle", showActionsPanel, 44);
+            DescribeToggleButton(ui, "btn-studio", "Anim", "studio-toggle", showAnimationStudio, 46);
+            DescribeToggleButton(ui, "btn-shape", "Shape", "shape-toggle", showShapeStudio, 50);
+            DescribeToggleButton(ui, "btn-toolbox", "Widgets", "toolbox-toggle", showToolbox, 60);
+            DescribeToggleButton(ui, "btn-code", "Code", "code-toggle", showCodePanel, 46);
             DescribeToggleButton(ui, "btn-design", "Design", "mode-design", mode == DesignerMode.Design, 62);
             DescribeToggleButton(ui, "btn-preview", "Preview", "mode-preview", mode == DesignerMode.Preview, 66);
             DescribeSmallButton(ui, "preset-640", "640x420", "preset:640x420", 66);
@@ -2126,6 +2259,7 @@ internal sealed class DesignerScene : IDisposable
                         : showShapeStudio ? "SHAPE STUDIO"
                         : showToolbox ? "WIDGET TOOLBOX"
                         : showProjectPanel ? "PROJECT WORKSPACE"
+                        : showActionsPanel ? "ACTIONS"
                         : "INSPECTOR",
                     HeadingStyle,
                     Muted)
@@ -2158,6 +2292,12 @@ internal sealed class DesignerScene : IDisposable
             if (showProjectPanel)
             {
                 DescribeProjectPanel(ui);
+                return;
+            }
+
+            if (showActionsPanel)
+            {
+                DescribeActionsPanel(ui);
                 return;
             }
 
@@ -2241,6 +2381,70 @@ internal sealed class DesignerScene : IDisposable
             {
                 DescribeEditorRow(ui, "row-act", "Action", "action");
                 DescribeEditorRow(ui, "row-ar", "Hit Radius", "action-radius");
+
+                using (ui.OpenElement("row-act-search", new ElementOptions
+                {
+                    Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Fixed(24)
+                    }
+                }))
+                {
+                    using (ui.OpenElement("lbl", new ElementOptions
+                    {
+                        Layout = new ElementLayout { Width = ElementSize.Fixed(62), Height = ElementSize.Grow },
+                        Text = new ElementText("Find Cmd", MonoStyle, Muted)
+                    })) { }
+
+                    using (ui.OpenElement("inp", new ElementOptions
+                    {
+                        Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                        {
+                            Width = ElementSize.Grow,
+                            Height = ElementSize.Grow
+                        },
+                        Background = new ElementBackground(InputSurface, 4),
+                        Border = new ElementBorder(editing.FocusedEditorId == "action-search" ? AccentBorder : PanelBorder, 1, 4),
+                        EditableText = editing.Snapshot("action-search"),
+                        Interaction = new ElementInteraction($"{DesignerEditing.ActionPrefix}action-search", 4)
+                    })) { }
+
+                    DescribeSmallButton(ui, "btn-act-quick", "+New", "action-quick-create", 44, AccentFill);
+                }
+
+                IReadOnlyList<ActionDefinitionSpec> filteredActions = SearchAvailableActions(actionSearchQuery);
+                int matchLimit = Math.Min(4, filteredActions.Count);
+                for (int i = 0; i < matchLimit; i++)
+                {
+                    ActionDefinitionSpec act = filteredActions[i];
+                    bool isCurrent = string.Equals(selected.Interaction.Action, act.ActionKey, StringComparison.Ordinal) ||
+                                     string.Equals(selected.Interaction.Action, act.Name, StringComparison.Ordinal);
+                    string argTag = act.EffectiveArguments.Count > 0 ? $" ({act.EffectiveArguments.Count}a)" : string.Empty;
+                    string srcTag = string.IsNullOrWhiteSpace(act.DeclaringType) ? string.Empty : $" [{act.DeclaringType}]";
+                    using (ui.OpenElement($"act-pick-{i}", new ElementOptions
+                    {
+                        Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                        {
+                            Width = ElementSize.Grow,
+                            Height = ElementSize.Fixed(22)
+                        },
+                        Background = new ElementBackground(isCurrent ? AccentFill : ButtonSurface, 4),
+                        Border = new ElementBorder(isCurrent ? AccentBorder : PanelBorder, 1, 4),
+                        Text = new ElementText($"{act.Name} -> {act.ActionKey}{argTag}{srcTag}", MonoStyle, Foreground),
+                        Interaction = new ElementInteraction($"assign-action:{act.ActionKey}", 4)
+                    })) { }
+                }
+
+                ActionDefinitionSpec? assignedDef = FindActionDefinition(selected.Interaction.Action);
+                if (assignedDef is not null && assignedDef.EffectiveArguments.Count > 0)
+                {
+                    for (int a = 0; a < assignedDef.EffectiveArguments.Count && a < 4; a++)
+                    {
+                        ActionArgumentSpec arg = assignedDef.EffectiveArguments[a];
+                        DescribeEditorRow(ui, $"row-abind-{a}", $"{arg.Name}:{arg.TypeName}", $"action-bind:{arg.Name}");
+                    }
+                }
             }
 
             DescribeEditorRow(ui, "row-rep-col", "Repeat Col", "repeat-collection");
@@ -2643,11 +2847,21 @@ internal sealed class DesignerScene : IDisposable
         DescribeEditorRow(ui, "row-ccls", "Class", "code-class");
         DescribeToggleButton(
             ui,
-            "tog-win",
-            includeWindowWrapper ? "WindowsUiWindow: ON" : "WindowsUiWindow: OFF",
-            "code-toggle-wrapper",
-            includeWindowWrapper,
-            180);
+            "tog-target",
+            document.TargetKind == ViewTargetKind.Window ? "Target: WindowsUiWindow" : "Target: Scene Class",
+            "code-toggle-target-kind",
+            document.TargetKind == ViewTargetKind.Window,
+            210);
+        if (document.TargetKind == ViewTargetKind.Scene)
+        {
+            DescribeToggleButton(
+                ui,
+                "tog-win",
+                includeWindowWrapper ? "WindowsUiWindow Wrapper: ON" : "WindowsUiWindow Wrapper: OFF",
+                "code-toggle-wrapper",
+                includeWindowWrapper,
+                220);
+        }
         DescribeToggleButton(
             ui,
             "tog-partial",
@@ -2683,6 +2897,367 @@ internal sealed class DesignerScene : IDisposable
                 Text = new ElementText(previewLines[i], MonoStyle, Muted)
             })) { }
         }
+    }
+
+    private void DescribeActionsPanel(UiBuilder ui)
+    {
+        DescribeEditorRow(ui, "row-new-act", "New Action", "new-action-name");
+        using (ui.OpenElement("act-create-row", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            DescribeSmallButton(ui, "btn-act-add", "+ Add Action", "action-create", 104, AccentFill);
+            using (ui.OpenElement("act-count", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                Text = new ElementText($"Scene: {document.Actions.Count} | Proj: {projectWorkspace?.EffectiveActions.Count ?? 0}", MonoStyle, Muted)
+            })) { }
+        }
+
+        IReadOnlyList<ActionDefinitionSpec> allActions = GetAllAvailableActions();
+        for (int i = 0; i < allActions.Count && i < 8; i++)
+        {
+            ActionDefinitionSpec act = allActions[i];
+            bool isSelected = string.Equals(selectedActionKey, act.ActionKey, StringComparison.Ordinal);
+            bool isSceneOwned = string.IsNullOrWhiteSpace(act.DeclaringType);
+            string badge = act.EffectiveArguments.Count > 0 ? $" ({act.EffectiveArguments.Count}a)" : string.Empty;
+            string src = isSceneOwned ? string.Empty : $" [{act.DeclaringType}]";
+
+            using (ui.OpenElement($"act-row-{i}", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(24)
+                }
+            }))
+            {
+                using (ui.OpenElement("sel", new ElementOptions
+                {
+                    Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Grow
+                    },
+                    Background = new ElementBackground(isSelected ? AccentFill : ButtonSurface, 4),
+                    Border = new ElementBorder(isSelected ? AccentBorder : PanelBorder, 1, 4),
+                    Text = new ElementText($"{act.Name}{badge}{src}", MonoStyle, Foreground),
+                    Interaction = new ElementInteraction($"action-select:{act.ActionKey}", 4)
+                })) { }
+
+                if (isSceneOwned)
+                {
+                    DescribeSmallButton(ui, "del", "X", $"action-delete:{act.ActionKey}", 26, DangerSurface);
+                }
+            }
+        }
+
+        ActionDefinitionSpec? selectedAct = document.Actions.FirstOrDefault(
+            a => string.Equals(a.ActionKey, selectedActionKey, StringComparison.Ordinal))
+            ?? document.Actions.FirstOrDefault();
+
+        if (selectedAct is null)
+        {
+            using (ui.OpenElement("act-empty", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(36) },
+                Text = new ElementText("Add an action above to generate [UiAction] constants and optional typed argument records.", BodyStyle, Muted, Wrap: true)
+            })) { }
+            return;
+        }
+
+        selectedActionKey = selectedAct.ActionKey;
+        string recordPreview = selectedAct.EffectiveArguments.Count > 0
+            ? $"record {selectedAct.PayloadRecordName}({string.Join(", ", selectedAct.EffectiveArguments.Select(a => $"{a.TypeName} {a.Name}"))})"
+            : $"const string {selectedAct.Name} = \"{selectedAct.ActionKey}\"";
+
+        using (ui.OpenElement("act-preview", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(30) },
+            Text = new ElementText(recordPreview, MonoStyle, AccentBorder, Wrap: true)
+        })) { }
+
+        DescribeEditorRow(ui, "row-arg-n", "Arg Name", "action-arg-name");
+        DescribeEditorRow(ui, "row-arg-t", "Arg Type", "action-arg-type");
+
+        using (ui.OpenElement("act-arg-types", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(24)
+            }
+        }))
+        {
+            DescribeSmallButton(ui, "at-str", "string", "action-arg-type:string", 48);
+            DescribeSmallButton(ui, "at-int", "int", "action-arg-type:int", 34);
+            DescribeSmallButton(ui, "at-bool", "bool", "action-arg-type:bool", 40);
+            if (activeProjectModel is not null)
+            {
+                DescribeSmallButton(ui, "at-mod", activeProjectModel.Name, $"action-arg-type:{activeProjectModel.Name}", 78);
+            }
+            DescribeSmallButton(ui, "at-add", "+Arg", "action-add-arg", 44, AccentFill);
+        }
+
+        for (int i = 0; i < selectedAct.EffectiveArguments.Count; i++)
+        {
+            ActionArgumentSpec arg = selectedAct.EffectiveArguments[i];
+            using (ui.OpenElement($"act-arg-row-{i}", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(22)
+                }
+            }))
+            {
+                using (ui.OpenElement("lbl", new ElementOptions
+                {
+                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                    Text = new ElementText($"{arg.TypeName} {arg.Name}", MonoStyle, Foreground)
+                })) { }
+
+                DescribeSmallButton(ui, "rm", "-", $"action-remove-arg:{i}", 24, DangerSurface);
+            }
+        }
+    }
+
+    internal IReadOnlyList<ActionDefinitionSpec> GetAllAvailableActions()
+    {
+        var result = new List<ActionDefinitionSpec>(document.Actions);
+        var seenKeys = new HashSet<string>(document.Actions.Select(a => a.ActionKey), StringComparer.OrdinalIgnoreCase);
+
+        if (projectWorkspace is not null)
+        {
+            foreach (ProjectActionDescriptor projAct in projectWorkspace.EffectiveActions)
+            {
+                if (!seenKeys.Add(projAct.ActionKey))
+                {
+                    continue;
+                }
+
+                ActionArgumentSpec[] args = projAct.PayloadArgs
+                    .Select(a => new ActionArgumentSpec(a.Name, a.TypeName))
+                    .ToArray();
+                result.Add(new ActionDefinitionSpec(
+                    projAct.Name,
+                    projAct.ActionKey,
+                    args.Length > 0 ? args : null,
+                    projAct.DeclaringTypeName,
+                    string.IsNullOrWhiteSpace(projAct.Namespace) ? null : projAct.Namespace,
+                    projAct.Category));
+            }
+        }
+
+        return result;
+    }
+
+    internal IReadOnlyList<ActionDefinitionSpec> SearchAvailableActions(string? query)
+    {
+        IReadOnlyList<ActionDefinitionSpec> all = GetAllAvailableActions();
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return all;
+        }
+
+        string q = query.Trim();
+        return all.Where(a =>
+            a.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+            a.ActionKey.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrWhiteSpace(a.DeclaringType) && a.DeclaringType.Contains(q, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+    }
+
+    private ActionDefinitionSpec? FindActionDefinition(string? actionKeyOrName)
+    {
+        if (string.IsNullOrWhiteSpace(actionKeyOrName))
+        {
+            return null;
+        }
+
+        string trimmed = actionKeyOrName.Trim();
+        return GetAllAvailableActions().FirstOrDefault(a =>
+            string.Equals(a.ActionKey, trimmed, StringComparison.Ordinal) ||
+            string.Equals(a.Name, trimmed, StringComparison.Ordinal));
+    }
+
+    internal ActionDefinitionSpec CreateActionDefinition(string? rawName, bool assignToSelected)
+    {
+        string baseName = string.IsNullOrWhiteSpace(rawName)
+            ? $"Action{document.Actions.Count + 1}"
+            : CSharpSceneGenerator.SanitizeTypeName(rawName.Trim());
+        string baseKey = ToKebabActionKey(string.IsNullOrWhiteSpace(rawName) ? baseName : rawName.Trim());
+
+        string uniqueName = baseName;
+        string uniqueKey = baseKey;
+        int suffix = 2;
+        while (document.Actions.Any(a =>
+            string.Equals(a.Name, uniqueName, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(a.ActionKey, uniqueKey, StringComparison.OrdinalIgnoreCase)))
+        {
+            uniqueName = $"{baseName}{suffix}";
+            uniqueKey = $"{baseKey}-{suffix}";
+            suffix++;
+        }
+
+        var created = new ActionDefinitionSpec(uniqueName, uniqueKey);
+        document = document with { Actions = [.. document.Actions, created] };
+        selectedActionKey = created.ActionKey;
+        newActionNameInput = string.Empty;
+        editing.SyncValue("new-action-name", string.Empty);
+
+        if (assignToSelected && selectedNodePath is not null)
+        {
+            MutateSelected(n => n with
+            {
+                Interaction = new InteractionSpec(created.ActionKey, n.Interaction?.Radius ?? 0f)
+            });
+            actionSearchQuery = string.Empty;
+            editing.SyncValue("action-search", string.Empty);
+        }
+        else
+        {
+            isDirty = true;
+            history.Record(document, selectedNodePath);
+        }
+
+        statusMessage = $"Created action '{created.Name}' ({created.ActionKey}).";
+        return created;
+    }
+
+    private void AssignActionToSelectedNode(string actionKey)
+    {
+        if (selectedNodePath is null || string.IsNullOrWhiteSpace(actionKey))
+        {
+            return;
+        }
+
+        ActionDefinitionSpec? def = FindActionDefinition(actionKey);
+        if (def is not null && !string.IsNullOrWhiteSpace(def.DeclaringType) &&
+            !document.Actions.Any(a => string.Equals(a.ActionKey, def.ActionKey, StringComparison.Ordinal)))
+        {
+            document = document with { Actions = [.. document.Actions, def] };
+        }
+
+        MutateSelected(n => n with
+        {
+            Interaction = new InteractionSpec(actionKey, n.Interaction?.Radius ?? 0f, n.Interaction?.ArgumentBindings)
+        });
+        statusMessage = $"Assigned action '{actionKey}' to '{selectedNodePath}'.";
+    }
+
+    private void DeleteActionDefinition(string actionKey)
+    {
+        ActionDefinitionSpec[] next = document.Actions
+            .Where(a => !string.Equals(a.ActionKey, actionKey, StringComparison.Ordinal))
+            .ToArray();
+        if (next.Length == document.Actions.Count)
+        {
+            return;
+        }
+
+        document = document with { Actions = next };
+        if (string.Equals(selectedActionKey, actionKey, StringComparison.Ordinal))
+        {
+            selectedActionKey = next.FirstOrDefault()?.ActionKey;
+        }
+
+        isDirty = true;
+        history.Record(document, selectedNodePath);
+        statusMessage = $"Deleted action '{actionKey}'.";
+    }
+
+    private void AddArgumentToSelectedAction()
+    {
+        ActionDefinitionSpec? target = document.Actions.FirstOrDefault(
+            a => string.Equals(a.ActionKey, selectedActionKey, StringComparison.Ordinal));
+        if (target is null)
+        {
+            return;
+        }
+
+        string argName = string.IsNullOrWhiteSpace(newActionArgNameInput)
+            ? $"Arg{target.EffectiveArguments.Count + 1}"
+            : CSharpSceneGenerator.SanitizeTypeName(newActionArgNameInput.Trim());
+        string argType = string.IsNullOrWhiteSpace(newActionArgTypeInput)
+            ? "string"
+            : newActionArgTypeInput.Trim();
+
+        List<ActionArgumentSpec> nextArgs = [.. target.EffectiveArguments];
+        if (nextArgs.Any(a => string.Equals(a.Name, argName, StringComparison.OrdinalIgnoreCase)))
+        {
+            argName = $"{argName}{nextArgs.Count + 1}";
+        }
+        nextArgs.Add(new ActionArgumentSpec(argName, argType));
+
+        document = document with
+        {
+            Actions = document.Actions.Select(a =>
+                string.Equals(a.ActionKey, target.ActionKey, StringComparison.Ordinal)
+                    ? a with { Arguments = nextArgs }
+                    : a).ToArray()
+        };
+        isDirty = true;
+        history.Record(document, selectedNodePath);
+        statusMessage = $"Added argument '{argType} {argName}' to '{target.Name}'.";
+    }
+
+    private void RemoveArgumentFromSelectedAction(int index)
+    {
+        ActionDefinitionSpec? target = document.Actions.FirstOrDefault(
+            a => string.Equals(a.ActionKey, selectedActionKey, StringComparison.Ordinal));
+        if (target is null || index < 0 || index >= target.EffectiveArguments.Count)
+        {
+            return;
+        }
+
+        List<ActionArgumentSpec> nextArgs = [.. target.EffectiveArguments];
+        ActionArgumentSpec removed = nextArgs[index];
+        nextArgs.RemoveAt(index);
+
+        document = document with
+        {
+            Actions = document.Actions.Select(a =>
+                string.Equals(a.ActionKey, target.ActionKey, StringComparison.Ordinal)
+                    ? a with { Arguments = nextArgs.Count > 0 ? nextArgs : null }
+                    : a).ToArray()
+        };
+        isDirty = true;
+        history.Record(document, selectedNodePath);
+        statusMessage = $"Removed argument '{removed.Name}' from '{target.Name}'.";
+    }
+
+    private static string ToKebabActionKey(string raw)
+    {
+        var chars = new List<char>(raw.Length + 4);
+        for (int i = 0; i < raw.Length; i++)
+        {
+            char c = raw[i];
+            if (char.IsUpper(c))
+            {
+                if (i > 0 && chars.Count > 0 && chars[^1] != '-')
+                {
+                    chars.Add('-');
+                }
+                chars.Add(char.ToLowerInvariant(c));
+            }
+            else if (char.IsLetterOrDigit(c))
+            {
+                chars.Add(c);
+            }
+            else if (chars.Count > 0 && chars[^1] != '-')
+            {
+                chars.Add('-');
+            }
+        }
+
+        string key = new string(chars.ToArray()).Trim('-');
+        return string.IsNullOrWhiteSpace(key) ? "action" : key;
     }
 
     private void DescribeEditorRow(UiBuilder ui, string id, string label, string editorId)
@@ -3725,7 +4300,7 @@ internal sealed class DesignerScene : IDisposable
         {
             Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
             Text = new ElementText(
-                $"{projectWorkspace.ProjectName} | W:{projectWorkspace.Windows.Count} S:{projectWorkspace.Scenes.Count} M:{projectWorkspace.Models.Count} Sh:{projectWorkspace.Shapes.Count} A:{projectWorkspace.Animations.Count}",
+                $"{projectWorkspace.ProjectName} | W:{projectWorkspace.Windows.Count} V:{projectWorkspace.Scenes.Count} M:{projectWorkspace.Models.Count} Act:{projectWorkspace.EffectiveActions.Count}",
                 MonoStyle,
                 Foreground)
         })) { }
@@ -3779,13 +4354,14 @@ internal sealed class DesignerScene : IDisposable
         using (ui.OpenElement("proj-scenes-hdr", new ElementOptions
         {
             Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
-            Text = new ElementText($"SCENES ({projectWorkspace.Scenes.Count})", HeadingStyle, Muted)
+            Text = new ElementText($"VIEWS / SCENES ({projectWorkspace.Scenes.Count})", HeadingStyle, Muted)
         })) { }
 
         for (int i = 0; i < projectWorkspace.Scenes.Count && i < 6; i++)
         {
             ProjectSceneDescriptor sc = projectWorkspace.Scenes[i];
             bool isActive = activeProjectScene is not null && string.Equals(activeProjectScene.Name, sc.Name, StringComparison.Ordinal);
+            string kindTag = sc.IsWindow ? "[Win]" : "[Scn]";
             string tag = sc.SidecarJsonPath is not null ? "[JSON]" : "[AST]";
             using (ui.OpenElement($"proj-sc-{i}", new ElementOptions
             {
@@ -3796,7 +4372,7 @@ internal sealed class DesignerScene : IDisposable
                 },
                 Background = new ElementBackground(isActive ? AccentFill : ButtonSurface, 4),
                 Border = new ElementBorder(isActive ? AccentBorder : PanelBorder, 1, 4),
-                Text = new ElementText($"{tag} {sc.Name}", SmallStyle, Foreground),
+                Text = new ElementText($"{kindTag}{tag} {sc.Name}", SmallStyle, Foreground),
                 Interaction = new ElementInteraction($"project-open-scene:{sc.Name}", 4)
             })) { }
         }

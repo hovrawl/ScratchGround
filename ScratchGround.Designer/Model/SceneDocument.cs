@@ -72,7 +72,30 @@ public sealed record TextSpec(
     }
 }
 
-public sealed record InteractionSpec(string Action, float Radius = 0f)
+public sealed record ActionArgumentSpec(string Name, string TypeName = "string");
+
+public sealed record ActionDefinitionSpec(
+    string Name,
+    string ActionKey,
+    IReadOnlyList<ActionArgumentSpec>? Arguments = null,
+    string? DeclaringType = null,
+    string? Namespace = null,
+    string? Category = null)
+{
+    public IReadOnlyList<ActionArgumentSpec> EffectiveArguments => Arguments ?? Array.Empty<ActionArgumentSpec>();
+    public string PayloadRecordName => $"{Name}Args";
+}
+
+public enum ViewTargetKind
+{
+    Scene,
+    Window
+}
+
+public sealed record InteractionSpec(
+    string Action,
+    float Radius = 0f,
+    IReadOnlyDictionary<string, string>? ArgumentBindings = null)
 {
     public ElementInteraction? ToElementInteraction() =>
         string.IsNullOrWhiteSpace(Action)
@@ -319,4 +342,6 @@ public sealed record SceneDocument
     public IReadOnlyList<CustomAnimationAttachmentSpec> CustomAnimations { get; init; } = Array.Empty<CustomAnimationAttachmentSpec>();
     public IReadOnlyList<CustomShapeSpec> Shapes { get; init; } = Array.Empty<CustomShapeSpec>();
     public SceneModelBindingSpec? ModelBinding { get; init; }
+    public ViewTargetKind TargetKind { get; init; } = ViewTargetKind.Scene;
+    public IReadOnlyList<ActionDefinitionSpec> Actions { get; init; } = Array.Empty<ActionDefinitionSpec>();
 }

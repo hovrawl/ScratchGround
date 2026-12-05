@@ -41,8 +41,28 @@ public sealed record ElementText(string Content, TextStyle Style, DrawColor Colo
 /// <summary>Paint-only image stretched to the element bounds; does not supply an intrinsic layout size.</summary>
 public sealed record ElementImage(PixelImage Image);
 
+/// <summary>Strongly-typed interaction command pairing an action name with an optional typed payload.</summary>
+public readonly record struct UiAction(string Name, object? Payload = null)
+{
+    public UiAction With(object? payload) => new(Name, payload);
+
+    public static UiAction For<TCommand>(TCommand command) where TCommand : notnull =>
+        new(typeof(TCommand).Name, command);
+
+    public static implicit operator UiAction(string name) => new(name);
+}
+
 /// <summary>Opt in to pointer targeting; application code owns the action and its state.</summary>
-public sealed record ElementInteraction(string Action, float Radius = 0);
+public sealed record ElementInteraction(string Action, float Radius = 0, object? Payload = null)
+{
+    public ElementInteraction(UiAction action, float radius = 0)
+        : this(action.Name, radius, action.Payload)
+    {
+    }
+
+    /// <summary>Structured view of the action name and optional payload for tuple/type pattern matching.</summary>
+    public UiAction Command => new(Action, Payload);
+}
 
 /// <summary>
 /// Marker for application-owned, paint-only element data. Implementations should be immutable;

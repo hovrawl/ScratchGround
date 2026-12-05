@@ -37,7 +37,8 @@ public sealed record ProjectSceneDescriptor(
     bool IsPartial,
     bool HasDescribeMethod,
     bool IsAttributeMarked,
-    IReadOnlyList<string> ReferencedModelTypeNames);
+    IReadOnlyList<string> ReferencedModelTypeNames,
+    bool IsWindow = false);
 
 public sealed record ProjectModelProperty(
     string Name,
@@ -76,6 +77,19 @@ public sealed record ProjectAnimationDescriptor(
     string Kind,
     bool IsAttributeMarked);
 
+public sealed record ProjectActionArgDescriptor(string Name, string TypeName);
+
+public sealed record ProjectActionDescriptor(
+    string Name,
+    string ActionKey,
+    string DeclaringTypeName,
+    string Namespace,
+    string FilePath,
+    string? PayloadTypeName,
+    IReadOnlyList<ProjectActionArgDescriptor> PayloadArgs,
+    string Category,
+    bool IsAttributeMarked);
+
 public sealed record ProjectWorkspace(
     string ProjectFilePath,
     string ProjectDirectory,
@@ -91,8 +105,10 @@ public sealed record ProjectWorkspace(
     IReadOnlyList<ProjectShapeDescriptor> Shapes,
     IReadOnlyList<ProjectAnimationDescriptor> Animations,
     IReadOnlyList<string> SidecarSceneFiles,
-    IReadOnlyList<string> Diagnostics)
+    IReadOnlyList<string> Diagnostics,
+    IReadOnlyList<ProjectActionDescriptor>? Actions = null)
 {
+    public IReadOnlyList<ProjectActionDescriptor> EffectiveActions => Actions ?? Array.Empty<ProjectActionDescriptor>();
     public ProjectModelDescriptor? FindModel(string? nameOrFullName)
     {
         if (string.IsNullOrWhiteSpace(nameOrFullName))
@@ -317,8 +333,9 @@ public static class ProjectWorkspaceLoader
             }
         }
 
-        // Pass 1: collect enums so model properties can resolve enum member lists.
+        // Pass 1: collect enums and record parameter lists so model properties and action payload records resolve cleanly.
         var enumLookup = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        var recordArgsLookup = new Dictionary<string, IReadOnlyList<ProjectActionArgDescriptor>>(StringComparer.Ordinal);
         var models = new List<ProjectModelDescriptor>();
         foreach ((string filePath, CompilationUnitSyntax unit) in parsedTrees)
         {
@@ -341,13 +358,33 @@ public static class ProjectWorkspaceLoader
                     Properties: Array.Empty<ProjectModelProperty>(),
                     EnumValues: values));
             }
+
+            foreach (RecordDeclarationSyntax recDecl in unit.DescendantNodes().OfType<RecordDeclarationSyntax>())
+            {
+                if (recDecl.ParameterList is { Parameters.Count: > 0 })
+                {
+                    var args = recDecl.ParameterList.Parameters
+                        .Select(p => new ProjectActionArgDescriptor(
+                            p.Identifier.Text,
+                            p.Type?.ToString().Trim() ?? "string"))
+                        .ToArray();
+                    string recName = recDecl.Identifier.Text;
+                    string ns = GetNamespace(recDecl);
+                    recordArgsLookup[recName] = args;
+                    if (!string.IsNullOrWhiteSpace(ns))
+                    {
+                        recordArgsLookup[$"{ns}.{recName}"] = args;
+                    }
+                }
+            }
         }
 
-        // Pass 2: collect windows, scenes, shapes, animations, widgets, and candidate models.
+        // Pass 2: collect windows, scenes/views, shapes, animations, widgets, actions, and candidate models.
         var windows = new List<ProjectWindowDescriptor>();
         var scenesByName = new Dictionary<string, ProjectSceneDescriptor>(StringComparer.Ordinal);
         var shapes = new List<ProjectShapeDescriptor>();
         var animations = new List<ProjectAnimationDescriptor>();
+        var actions = new List<ProjectActionDescriptor>();
         var widgets = new List<WidgetDescriptor>();
         var sceneAndInfraNames = new HashSet<string>(StringComparer.Ordinal);
 
@@ -388,15 +425,16 @@ public static class ProjectWorkspaceLoader
                         shapeAttr is not null));
                 }
 
-                // 3. Scenes ([UiScene] or Describe method returning ElementDescription)
-                AttributeSyntax? sceneAttr = FindAttribute(typeDecl.AttributeLists, "UiScene");
+                // 3. Scenes / Views ([UiView], [UiScene], or Describe method returning ElementDescription — including inline WindowsUiWindow views)
+                AttributeSyntax? viewAttr = FindViewOrSceneAttribute(typeDecl);
                 bool hasDescribe = HasDescribeMethod(typeDecl);
                 bool isWindow = DerivesFrom(typeDecl, "WindowsUiWindow");
-                if (sceneAttr is not null || (hasDescribe && !isWindow))
+                bool describesInlineUi = isWindow && HasInlineUiBuilderDescribe(typeDecl);
+                if (viewAttr is not null || (hasDescribe && (!isWindow || describesInlineUi)))
                 {
                     sceneAndInfraNames.Add(typeName);
                     ProjectSceneDescriptor sceneDesc = ExtractScene(
-                        typeDecl, ns, filePath, isPartial, hasDescribe, sceneAttr, projectDir, sidecarByStem);
+                        typeDecl, ns, filePath, isPartial, hasDescribe, viewAttr, projectDir, sidecarByStem, isWindow);
 
                     if (scenesByName.TryGetValue(typeName, out ProjectSceneDescriptor? existing))
                     {
@@ -410,6 +448,9 @@ public static class ProjectWorkspaceLoader
 
                 // 4. Animations ([UiAnimation] on type/member, or transition/curve/surface animation members)
                 ExtractAnimations(typeDecl, ns, filePath, animations);
+
+                // 5. Actions ([UiAction] constants/fields/methods or static readonly UiAction members)
+                ExtractActions(typeDecl, ns, filePath, actions, recordArgsLookup);
             }
         }
 
@@ -480,7 +521,9 @@ public static class ProjectWorkspaceLoader
             shapes.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToArray(),
             animations.OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray(),
             sidecarFiles.OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray(),
-            diagnostics);
+            diagnostics,
+            actions.OrderBy(a => a.DeclaringTypeName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToArray());
     }
 
     private static ProjectWindowDescriptor ExtractWindow(TypeDeclarationSyntax typeDecl, string ns, string filePath)
@@ -533,7 +576,8 @@ public static class ProjectWorkspaceLoader
         bool hasDescribe,
         AttributeSyntax? sceneAttr,
         string projectDir,
-        Dictionary<string, string> sidecarByStem)
+        Dictionary<string, string> sidecarByStem,
+        bool isWindow)
     {
         string typeName = typeDecl.Identifier.Text;
         string displayName = ExtractAttributePrimaryString(sceneAttr) ?? typeName;
@@ -587,11 +631,27 @@ public static class ProjectWorkspaceLoader
 
         foreach (FieldDeclarationSyntax field in typeDecl.Members.OfType<FieldDeclarationSyntax>())
         {
+            if (explicitModel is null && FindAttribute(field.AttributeLists, "UiModel") is not null)
+            {
+                string markedType = UnwrapTypeName(field.Declaration.Type.ToString());
+                if (!string.IsNullOrWhiteSpace(markedType))
+                {
+                    explicitModel = markedType;
+                }
+            }
             AddCandidateType(field.Declaration.Type);
         }
 
         foreach (PropertyDeclarationSyntax prop in typeDecl.Members.OfType<PropertyDeclarationSyntax>())
         {
+            if (explicitModel is null && FindAttribute(prop.AttributeLists, "UiModel") is not null)
+            {
+                string markedType = UnwrapTypeName(prop.Type.ToString());
+                if (!string.IsNullOrWhiteSpace(markedType))
+                {
+                    explicitModel = markedType;
+                }
+            }
             AddCandidateType(prop.Type);
         }
 
@@ -632,7 +692,8 @@ public static class ProjectWorkspaceLoader
             isPartial,
             hasDescribe,
             sceneAttr is not null,
-            referencedTypes);
+            referencedTypes,
+            isWindow);
     }
 
     private static ProjectSceneDescriptor MergePartialScenes(
@@ -656,8 +717,268 @@ public static class ProjectWorkspaceLoader
             IsPartial = existing.IsPartial || incoming.IsPartial,
             HasDescribeMethod = existing.HasDescribeMethod || incoming.HasDescribeMethod,
             IsAttributeMarked = existing.IsAttributeMarked || incoming.IsAttributeMarked,
-            ReferencedModelTypeNames = mergedRefs
+            ReferencedModelTypeNames = mergedRefs,
+            IsWindow = existing.IsWindow || incoming.IsWindow
         };
+    }
+
+    private static AttributeSyntax? FindViewOrSceneAttribute(TypeDeclarationSyntax typeDecl)
+    {
+        AttributeSyntax? onType = FindAttribute(typeDecl.AttributeLists, "UiView")
+                                  ?? FindAttribute(typeDecl.AttributeLists, "UiScene");
+        if (onType is not null)
+        {
+            return onType;
+        }
+
+        foreach (MethodDeclarationSyntax method in typeDecl.Members.OfType<MethodDeclarationSyntax>())
+        {
+            if (string.Equals(method.Identifier.Text, "Describe", StringComparison.Ordinal))
+            {
+                AttributeSyntax? onMethod = FindAttribute(method.AttributeLists, "UiView")
+                                            ?? FindAttribute(method.AttributeLists, "UiScene");
+                if (onMethod is not null)
+                {
+                    return onMethod;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool HasInlineUiBuilderDescribe(TypeDeclarationSyntax typeDecl)
+    {
+        foreach (MethodDeclarationSyntax method in typeDecl.Members.OfType<MethodDeclarationSyntax>())
+        {
+            if (!string.Equals(method.Identifier.Text, "Describe", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            SyntaxNode? body = (SyntaxNode?)method.Body ?? method.ExpressionBody;
+            if (body is null)
+            {
+                continue;
+            }
+
+            bool createsUiBuilder = body.DescendantNodes()
+                .OfType<ObjectCreationExpressionSyntax>()
+                .Any(c => c.Type.ToString().EndsWith("UiBuilder", StringComparison.Ordinal));
+            if (createsUiBuilder)
+            {
+                return true;
+            }
+
+            bool callsOpenElement = body.DescendantNodes()
+                .OfType<InvocationExpressionSyntax>()
+                .Any(inv => inv.Expression is MemberAccessExpressionSyntax ma &&
+                            string.Equals(ma.Name.Identifier.Text, "OpenElement", StringComparison.Ordinal));
+            if (callsOpenElement)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void ExtractActions(
+        TypeDeclarationSyntax typeDecl,
+        string ns,
+        string filePath,
+        List<ProjectActionDescriptor> actions,
+        Dictionary<string, IReadOnlyList<ProjectActionArgDescriptor>> recordArgsLookup)
+    {
+        string typeName = typeDecl.Identifier.Text;
+
+        foreach (FieldDeclarationSyntax field in typeDecl.Members.OfType<FieldDeclarationSyntax>())
+        {
+            AttributeSyntax? attr = FindAttribute(field.AttributeLists, "UiAction");
+            string fieldType = field.Declaration.Type.ToString().Trim();
+            bool isUiActionField = fieldType.EndsWith("UiAction", StringComparison.Ordinal);
+            if (attr is null && !isUiActionField)
+            {
+                continue;
+            }
+
+            string? payloadType = ExtractAttributeTypeOf(attr, "PayloadType")
+                                  ?? ExtractAttributePrimaryTypeOf(attr);
+            string category = ExtractAttributeNamedString(attr, "Category") ?? "Action";
+
+            foreach (VariableDeclaratorSyntax variable in field.Declaration.Variables)
+            {
+                string memberName = variable.Identifier.Text;
+                string actionKey = ExtractActionKeyFromInitializer(variable.Initializer?.Value)
+                                   ?? ExtractAttributePrimaryString(attr)
+                                   ?? ToKebabCase(memberName);
+                IReadOnlyList<ProjectActionArgDescriptor> payloadArgs = ResolvePayloadArgs(payloadType, recordArgsLookup);
+                actions.Add(new ProjectActionDescriptor(
+                    memberName,
+                    actionKey,
+                    typeName,
+                    ns,
+                    filePath,
+                    payloadType,
+                    payloadArgs,
+                    category,
+                    IsAttributeMarked: attr is not null));
+            }
+        }
+
+        foreach (PropertyDeclarationSyntax prop in typeDecl.Members.OfType<PropertyDeclarationSyntax>())
+        {
+            AttributeSyntax? attr = FindAttribute(prop.AttributeLists, "UiAction");
+            string propType = prop.Type.ToString().Trim();
+            bool isUiActionProp = propType.EndsWith("UiAction", StringComparison.Ordinal);
+            if (attr is null && !isUiActionProp)
+            {
+                continue;
+            }
+
+            string memberName = prop.Identifier.Text;
+            string? payloadType = ExtractAttributeTypeOf(attr, "PayloadType")
+                                  ?? ExtractAttributePrimaryTypeOf(attr);
+            string category = ExtractAttributeNamedString(attr, "Category") ?? "Action";
+            string actionKey = ExtractActionKeyFromInitializer(prop.Initializer?.Value ?? prop.ExpressionBody?.Expression)
+                               ?? ExtractAttributePrimaryString(attr)
+                               ?? ToKebabCase(memberName);
+            IReadOnlyList<ProjectActionArgDescriptor> payloadArgs = ResolvePayloadArgs(payloadType, recordArgsLookup);
+            actions.Add(new ProjectActionDescriptor(
+                memberName,
+                actionKey,
+                typeName,
+                ns,
+                filePath,
+                payloadType,
+                payloadArgs,
+                category,
+                IsAttributeMarked: attr is not null));
+        }
+
+        foreach (MethodDeclarationSyntax method in typeDecl.Members.OfType<MethodDeclarationSyntax>())
+        {
+            AttributeSyntax? attr = FindAttribute(method.AttributeLists, "UiAction");
+            if (attr is null)
+            {
+                continue;
+            }
+
+            string memberName = method.Identifier.Text;
+            string actionKey = ExtractAttributePrimaryString(attr) ?? ToKebabCase(memberName);
+            string category = ExtractAttributeNamedString(attr, "Category") ?? "Handler";
+            ProjectActionArgDescriptor[] methodArgs = method.ParameterList.Parameters
+                .Select(p => new ProjectActionArgDescriptor(
+                    p.Identifier.Text,
+                    p.Type?.ToString().Trim() ?? "string"))
+                .ToArray();
+            string? payloadType = ExtractAttributeTypeOf(attr, "PayloadType")
+                                  ?? ExtractAttributePrimaryTypeOf(attr)
+                                  ?? (methodArgs.Length == 1 ? methodArgs[0].TypeName : null);
+            actions.Add(new ProjectActionDescriptor(
+                memberName,
+                actionKey,
+                typeName,
+                ns,
+                filePath,
+                payloadType,
+                methodArgs,
+                category,
+                IsAttributeMarked: true));
+        }
+    }
+
+    private static string? ExtractAttributePrimaryTypeOf(AttributeSyntax? attr)
+    {
+        if (attr?.ArgumentList is null || attr.ArgumentList.Arguments.Count == 0)
+        {
+            return null;
+        }
+
+        AttributeArgumentSyntax first = attr.ArgumentList.Arguments[0];
+        if (first.NameEquals is null && first.Expression is TypeOfExpressionSyntax typeOfExpr)
+        {
+            return UnwrapTypeName(typeOfExpr.Type.ToString());
+        }
+
+        return null;
+    }
+
+    private static string? ExtractActionKeyFromInitializer(ExpressionSyntax? expr)
+    {
+        if (expr is LiteralExpressionSyntax lit && lit.IsKind(SyntaxKind.StringLiteralExpression))
+        {
+            return lit.Token.ValueText;
+        }
+
+        if (expr is BaseObjectCreationExpressionSyntax creation &&
+            creation.ArgumentList is { Arguments.Count: > 0 } &&
+            creation.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax firstLit &&
+            firstLit.IsKind(SyntaxKind.StringLiteralExpression))
+        {
+            return firstLit.Token.ValueText;
+        }
+
+        return null;
+    }
+
+    private static IReadOnlyList<ProjectActionArgDescriptor> ResolvePayloadArgs(
+        string? payloadType,
+        Dictionary<string, IReadOnlyList<ProjectActionArgDescriptor>> recordArgsLookup)
+    {
+        if (string.IsNullOrWhiteSpace(payloadType))
+        {
+            return Array.Empty<ProjectActionArgDescriptor>();
+        }
+
+        string trimmed = payloadType.Trim();
+        if (recordArgsLookup.TryGetValue(trimmed, out IReadOnlyList<ProjectActionArgDescriptor>? args))
+        {
+            return args;
+        }
+
+        int lastDot = trimmed.LastIndexOf('.');
+        if (lastDot >= 0 && recordArgsLookup.TryGetValue(trimmed[(lastDot + 1)..], out args))
+        {
+            return args;
+        }
+
+        return [new ProjectActionArgDescriptor("value", trimmed)];
+    }
+
+    private static string ToKebabCase(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "action";
+        }
+
+        var chars = new List<char>(name.Length + 4);
+        for (int i = 0; i < name.Length; i++)
+        {
+            char c = name[i];
+            if (char.IsUpper(c))
+            {
+                if (i > 0 && chars[^1] != '-')
+                {
+                    chars.Add('-');
+                }
+                chars.Add(char.ToLowerInvariant(c));
+            }
+            else if (c == '_')
+            {
+                if (chars.Count > 0 && chars[^1] != '-')
+                {
+                    chars.Add('-');
+                }
+            }
+            else
+            {
+                chars.Add(c);
+            }
+        }
+
+        return new string(chars.ToArray());
     }
 
     private static void ExtractAnimations(

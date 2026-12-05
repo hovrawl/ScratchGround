@@ -38,7 +38,7 @@ public sealed class DesignerCompileAndExecuteTests
         Assert.NotEmpty(frame.Elements);
         Assert.NotEmpty(frame.Commands);
 
-        bool changed = (bool)sceneType.GetMethod("Activate")!.Invoke(scene, ["toggle-menu", 0.0])!;
+        bool changed = (bool)sceneType.GetMethod("Activate", [typeof(string), typeof(double)])!.Invoke(scene, ["toggle-menu", 0.0])!;
         Assert.True(changed);
         sceneType.GetMethod("AdvanceAnimations")!.Invoke(scene, [0.15]);
         var presented = (ElementFrame)sceneType.GetMethod("PresentFrame")!.Invoke(scene, [frame])!;
@@ -96,7 +96,7 @@ public sealed class DesignerCompileAndExecuteTests
         object scene = Activator.CreateInstance(sceneType)!;
         Assert.True((bool)sceneType.GetProperty("InitializeRan")!.GetValue(scene)!);
 
-        bool changed = (bool)sceneType.GetMethod("Activate")!.Invoke(scene, ["custom-ping", 0.0])!;
+        bool changed = (bool)sceneType.GetMethod("Activate", [typeof(string), typeof(double)])!.Invoke(scene, ["custom-ping", 0.0])!;
         Assert.True(changed);
         Assert.Equal("custom-ping", (string?)sceneType.GetProperty("LastAction")!.GetValue(scene));
 
@@ -457,7 +457,7 @@ public sealed class DesignerCompileAndExecuteTests
         float restBadgeY = restFrame.Elements.First(e => e.Id == "badge").Bounds.Y;
 
         Assert.False((bool)sceneType.GetProperty("HasActiveAnimations")!.GetValue(scene)!);
-        Assert.True((bool)sceneType.GetMethod("Activate")!.Invoke(scene, ["toggle", 0.0])!);
+        Assert.True((bool)sceneType.GetMethod("Activate", [typeof(string), typeof(double)])!.Invoke(scene, ["toggle", 0.0])!);
         Assert.True((bool)sceneType.GetProperty("HasActiveAnimations")!.GetValue(scene)!);
 
         sceneType.GetMethod("AdvanceAnimations")!.Invoke(scene, [0.4]);

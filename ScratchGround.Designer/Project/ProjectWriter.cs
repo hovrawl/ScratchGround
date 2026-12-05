@@ -56,9 +56,12 @@ public static class ProjectWriter
         string ns = !string.IsNullOrWhiteSpace(existingScene?.Namespace)
             ? existingScene.Namespace
             : workspace.RootNamespace;
+        bool isWindowTarget = existingScene?.IsWindow == true || document.TargetKind == ViewTargetKind.Window;
         string className = !string.IsNullOrWhiteSpace(existingScene?.Name)
             ? existingScene.Name
-            : EnsureSceneSuffix(CSharpSceneGenerator.SanitizeTypeName(document.Name));
+            : (isWindowTarget
+                ? EnsureWindowSuffix(CSharpSceneGenerator.SanitizeTypeName(document.Name))
+                : EnsureSceneSuffix(CSharpSceneGenerator.SanitizeTypeName(document.Name)));
 
         string sidecarPath = !string.IsNullOrWhiteSpace(existingScene?.SidecarJsonPath)
             ? existingScene.SidecarJsonPath
@@ -70,10 +73,11 @@ public static class ProjectWriter
             new CodeGenOptions(
                 NamespaceName: ns,
                 ClassName: className,
-                IncludeWindowWrapper: includeWindowWrapper,
+                IncludeWindowWrapper: includeWindowWrapper && !isWindowTarget,
                 UsePartialSplit: true,
                 ModelSchema: modelSchema,
-                SidecarSourcePath: relativeSidecar));
+                SidecarSourcePath: relativeSidecar,
+                EmitAsWindowClass: isWindowTarget));
 
         if (!ValidateSyntax(bundle.PrimaryCode, out string? primaryErr))
         {
@@ -313,6 +317,9 @@ public static class ProjectWriter
 
     private static string EnsureSceneSuffix(string name) =>
         name.EndsWith("Scene", StringComparison.Ordinal) ? name : $"{name}Scene";
+
+    private static string EnsureWindowSuffix(string name) =>
+        name.EndsWith("Window", StringComparison.Ordinal) ? name : $"{name}Window";
 
     private sealed class DescribeMethodBodyRewriter(string targetClassName, BlockSyntax replacementBlock)
         : CSharpSyntaxRewriter
