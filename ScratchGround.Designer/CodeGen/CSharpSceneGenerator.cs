@@ -699,10 +699,21 @@ public static partial class CSharpSceneGenerator
             sb.AppendLine($"{pad}    Interaction = new ElementInteraction({Quote(node.Interaction.Action)}, {FormatFloat(node.Interaction.Radius)}),");
         }
 
+        List<string> paintAspects = [];
         if (!string.IsNullOrWhiteSpace(node.ShapeId) && shapesById.TryGetValue(node.ShapeId, out CustomShapeSpec? attachedShape))
         {
             string aspectName = CSharpShapeAspectGenerator.GenerateAspectClassName(attachedShape);
-            sb.AppendLine($"{pad}    PaintAspects = [new {aspectName}()],");
+            paintAspects.Add($"new {aspectName}()");
+        }
+
+        if (node.ProjectShape is { } projShape && !string.IsNullOrWhiteSpace(projShape.TypeName))
+        {
+            paintAspects.Add($"new {projShape.TypeName.Trim()}()");
+        }
+
+        if (paintAspects.Count > 0)
+        {
+            sb.AppendLine($"{pad}    PaintAspects = [{string.Join(", ", paintAspects)}],");
         }
 
         sb.AppendLine($"{pad}}}))");
@@ -1104,6 +1115,14 @@ public static partial class CSharpSceneGenerator
                     !string.Equals(w.Namespace, currentNamespace, StringComparison.Ordinal))
                 {
                     set.Add(w.Namespace);
+                }
+
+                if (n.ProjectShape is { } ps &&
+                    !string.IsNullOrWhiteSpace(ps.Namespace) &&
+                    !string.Equals(ps.Namespace, "ScratchGround", StringComparison.Ordinal) &&
+                    !string.Equals(ps.Namespace, currentNamespace, StringComparison.Ordinal))
+                {
+                    set.Add(ps.Namespace);
                 }
                 Visit(n.Children);
             }

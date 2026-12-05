@@ -244,6 +244,11 @@ public sealed record RepeaterBindingSpec(
     int PreviewCount = 3,
     IReadOnlyList<IReadOnlyDictionary<string, string>>? SampleItems = null);
 
+public sealed record ProjectShapeAttachmentSpec(
+    string TypeName,
+    string? Namespace = null,
+    string DisplayName = "");
+
 public sealed record SceneNode
 {
     public string? Id { get; init; }
@@ -256,6 +261,7 @@ public sealed record SceneNode
     public EditableTextSpec? EditableText { get; init; }
     public ImageSpec? Image { get; init; }
     public string? ShapeId { get; init; }
+    public ProjectShapeAttachmentSpec? ProjectShape { get; init; }
     public WidgetInvocationSpec? Widget { get; init; }
     public InteractionSpec? Interaction { get; init; }
     public StateCondition? VisibleWhen { get; init; }

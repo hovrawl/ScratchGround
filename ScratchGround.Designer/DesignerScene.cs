@@ -604,6 +604,20 @@ internal sealed class DesignerScene : IDisposable
             return;
         }
 
+        if (action.StartsWith("shape-attach-project:", StringComparison.Ordinal) &&
+            int.TryParse(action["shape-attach-project:".Length..], CultureInfo.InvariantCulture, out int projShapeIdx))
+        {
+            AttachProjectShape(projShapeIdx);
+            return;
+        }
+
+        if (action.StartsWith("shape-open-project:", StringComparison.Ordinal) &&
+            int.TryParse(action["shape-open-project:".Length..], CultureInfo.InvariantCulture, out int openShapeIdx))
+        {
+            OpenProjectShapeInStudio(openShapeIdx);
+            return;
+        }
+
         if (action.StartsWith("project-open-scene:", StringComparison.Ordinal))
         {
             OpenProjectScene(action["project-open-scene:".Length..]);
@@ -2764,7 +2778,10 @@ internal sealed class DesignerScene : IDisposable
             return;
         }
 
-        MutationResult res = SceneDocumentMutations.UpdateNode(document, selectedNodePath, node => node with { ShapeId = null });
+        MutationResult res = SceneDocumentMutations.UpdateNode(
+            document,
+            selectedNodePath,
+            node => node with { ShapeId = null, ProjectShape = null });
         if (res.Succeeded)
         {
             document = res.Document;
@@ -2772,6 +2789,86 @@ internal sealed class DesignerScene : IDisposable
             history.Record(document, selectedNodePath);
             statusMessage = $"Detached shape from '{selectedNodePath}'.";
         }
+    }
+
+    public bool AttachProjectShape(int projectShapeIndex)
+    {
+        if (projectWorkspace is null || projectShapeIndex < 0 || projectShapeIndex >= projectWorkspace.Shapes.Count)
+        {
+            statusMessage = "Open a .csproj with [UiShape] / IElementPaintAspect types first.";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(selectedNodePath))
+        {
+            statusMessage = "Select a scene node first to attach a project shape.";
+            return false;
+        }
+
+        ProjectShapeDescriptor shape = projectWorkspace.Shapes[projectShapeIndex];
+        var attachment = new ProjectShapeAttachmentSpec(
+            TypeName: shape.Name,
+            Namespace: string.IsNullOrWhiteSpace(shape.Namespace) ? null : shape.Namespace,
+            DisplayName: string.IsNullOrWhiteSpace(shape.DisplayName) ? shape.Name : shape.DisplayName);
+
+        MutationResult res = SceneDocumentMutations.UpdateNode(
+            document,
+            selectedNodePath,
+            node => node with { ProjectShape = attachment });
+        if (!res.Succeeded)
+        {
+            statusMessage = res.Error ?? "Failed to attach project shape.";
+            return false;
+        }
+
+        document = res.Document;
+        isDirty = true;
+        history.Record(document, selectedNodePath);
+        statusMessage = $"Attached project shape '{attachment.DisplayName}' to '{selectedNodePath}'.";
+        return true;
+    }
+
+    public bool OpenProjectShapeInStudio(int projectShapeIndex)
+    {
+        if (projectWorkspace is null || projectShapeIndex < 0 || projectShapeIndex >= projectWorkspace.Shapes.Count)
+        {
+            statusMessage = "Open a .csproj with generated shape files first.";
+            return false;
+        }
+
+        ProjectShapeDescriptor descriptor = projectWorkspace.Shapes[projectShapeIndex];
+        ShapeImportResult imported = CSharpShapeImporter.ImportFromFile(descriptor.FilePath, descriptor.Name);
+        if (!imported.Succeeded || imported.Shape is null)
+        {
+            statusMessage = imported.Error ?? $"Could not import shape '{descriptor.Name}'.";
+            return false;
+        }
+
+        CustomShapeSpec shape = imported.Shape;
+        List<CustomShapeSpec> shapes = document.Shapes.ToList();
+        int existingIdx = shapes.FindIndex(s => string.Equals(s.Id, shape.Id, StringComparison.Ordinal));
+        if (existingIdx >= 0)
+        {
+            shapes[existingIdx] = shape;
+        }
+        else
+        {
+            shapes.Add(shape);
+        }
+
+        document = document with { Shapes = shapes };
+        selectedShapeId = shape.Id;
+        shapeStudio.SelectedLayerIndex = 0;
+        shapeStudio.SelectedSegmentIndex = -1;
+        showShapeStudio = true;
+        showCodePanel = false;
+        showAnimationStudio = false;
+        showToolbox = false;
+        showProjectPanel = false;
+        isDirty = true;
+        history.Record(document, selectedNodePath);
+        statusMessage = $"Imported project shape '{shape.Name}' ({shape.EffectiveLayers.Count} layer(s)) into Shape Studio.";
+        return true;
     }
 
     private void CopySelectedShapeAspectCode()
@@ -2891,6 +2988,44 @@ internal sealed class DesignerScene : IDisposable
                     Text = new ElementText(info, MonoStyle, Foreground),
                     Interaction = new ElementInteraction($"shape-layer-select:{i}", 4)
                 })) { }
+            }
+        }
+
+        if (projectWorkspace is not null && projectWorkspace.Shapes.Count > 0)
+        {
+            using (ui.OpenElement("sh-proj-hdr", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
+                Text = new ElementText($"PROJECT SHAPES ({projectWorkspace.Shapes.Count})", HeadingStyle, Muted)
+            })) { }
+
+            for (int i = 0; i < projectWorkspace.Shapes.Count && i < 6; i++)
+            {
+                ProjectShapeDescriptor ps = projectWorkspace.Shapes[i];
+                using (ui.OpenElement($"sh-proj-row-{i}", new ElementOptions
+                {
+                    Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Fixed(22)
+                    }
+                }))
+                {
+                    using (ui.OpenElement($"sh-proj-lbl-{i}", new ElementOptions
+                    {
+                        Layout = new ElementLayout(ElementDirection.Row, Padding: 3)
+                        {
+                            Width = ElementSize.Grow,
+                            Height = ElementSize.Grow
+                        },
+                        Background = new ElementBackground(InputSurface, 3),
+                        Border = new ElementBorder(PanelBorder, 1, 3),
+                        Text = new ElementText(ps.DisplayName, MonoStyle, Foreground)
+                    })) { }
+
+                    DescribeSmallButton(ui, $"sh-proj-att-{i}", "Attach", $"shape-attach-project:{i}", 52, AccentFill);
+                    DescribeSmallButton(ui, $"sh-proj-ed-{i}", "Edit", $"shape-open-project:{i}", 42);
+                }
             }
         }
     }

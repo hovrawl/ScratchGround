@@ -648,6 +648,31 @@ internal sealed class PreviewComposer : IDisposable
             {
                 commands.AddRange(ShapeGeometryMapper.ToDrawCommands(shape, rect));
             }
+
+            if (node.ProjectShape is { } projShape)
+            {
+                if (liveAssemblyHost is { IsLoaded: true } &&
+                    liveAssemblyHost.TryRenderProjectShape(projShape.TypeName, projShape.Namespace, element, out IReadOnlyList<DrawCommand> projCmds, out _))
+                {
+                    foreach (DrawCommand cmd in projCmds)
+                    {
+                        commands.Add(TransformCommand(cmd, originX, originY, scaleX, scaleY));
+                        LastLiveAspectCommandCount++;
+                    }
+                }
+                else if (rect.Width >= 12f && rect.Height >= 12f)
+                {
+                    string shapeLabel = string.IsNullOrWhiteSpace(projShape.DisplayName)
+                        ? $"[Shape] {projShape.TypeName}"
+                        : $"[Shape] {projShape.DisplayName}";
+                    commands.Add(new TextBoxCommand(
+                        shapeLabel,
+                        PlaceholderStyle,
+                        new DrawRect(rect.X + 6f, rect.Y + 4f, Math.Max(0f, rect.Width - 12f), Math.Max(0f, rect.Height - 8f)),
+                        Wrap: false,
+                        new DrawColor(0.56f, 0.92f, 0.76f)));
+                }
+            }
             if (node.Image is { } img && rect.Width >= 8f && rect.Height >= 8f)
             {
                 commands.Add(new RoundedRectangleCommand(rect, Math.Max(0f, img.Radius * Math.Min(scaleX, scaleY)), ImagePlaceholderFill));
