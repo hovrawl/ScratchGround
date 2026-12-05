@@ -62,7 +62,8 @@ public static class SceneJsonSerializer
                 Overlays = doc.Overlays ?? Array.Empty<SceneOverlay>(),
                 States = doc.States ?? Array.Empty<SceneStateVariable>(),
                 Rules = doc.Rules ?? Array.Empty<InteractionRule>(),
-                Animations = doc.Animations ?? Array.Empty<AnimationTrackSpec>()
+                Animations = doc.Animations ?? Array.Empty<AnimationTrackSpec>(),
+                SurfaceAnimations = doc.SurfaceAnimations ?? Array.Empty<SurfaceAnimationSpec>()
             };
 
             return SceneLoadResult.Ok(sanitized);

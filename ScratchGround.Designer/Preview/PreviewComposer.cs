@@ -21,17 +21,23 @@ internal sealed class PreviewComposer : IDisposable
     private static readonly DrawColor ErrorBannerFill = new(0.32f, 0.10f, 0.13f, 0.96f);
     private static readonly DrawColor ErrorBannerBorder = new(0.84f, 0.30f, 0.34f);
     private static readonly DrawColor ErrorBannerText = new(0.98f, 0.90f, 0.92f);
+    private static readonly DrawColor ImagePlaceholderFill = new(0.11f, 0.15f, 0.24f, 0.96f);
+    private static readonly DrawColor ImagePlaceholderLine = new(0.32f, 0.42f, 0.62f, 0.85f);
+    private static readonly DrawColor ImagePlaceholderText = new(0.74f, 0.82f, 0.94f);
     private static readonly TextStyle ErrorStyle = new("Segoe UI", 12, 600);
+    private static readonly TextStyle PlaceholderStyle = new("Segoe UI", 11, 600);
 
     private ClayLayoutAdapter? layoutAdapter;
     private ITextLayoutMeasurer? layoutMeasurer;
     private Dictionary<string, string> clayPathToLogicalPath = new(StringComparer.Ordinal);
     private Dictionary<string, string> logicalPathToClayPath = new(StringComparer.Ordinal);
+    private Dictionary<string, SceneNode> logicalPathToNode = new(StringComparer.Ordinal);
     private List<ComposedOverlay> lastOverlays = [];
 
     public ElementFrame? LastPreviewFrame { get; private set; }
     public IReadOnlyList<ComposedOverlay> LastOverlays => lastOverlays;
     public DrawRect LastArtboardRect { get; private set; }
+    public WindowsUiSurfacePresentation? LastSurfacePresentation { get; private set; }
     public string? LastError { get; private set; }
 
     public static IReadOnlyList<ElementDescription> BuildDescriptions(
@@ -132,7 +138,8 @@ internal sealed class PreviewComposer : IDisposable
         bool showDesignGuides = true,
         PreviewRuntimeState? runtimeState = null,
         string? forceVisibleOverlayId = null,
-        PreviewAnimationEngine? animationEngine = null)
+        PreviewAnimationEngine? animationEngine = null,
+        SurfaceAnimationSpec? activeSurfaceAnimation = null)
     {
         ArgumentNullException.ThrowIfNull(shellFrame);
         ArgumentNullException.ThrowIfNull(document);
@@ -147,8 +154,23 @@ internal sealed class PreviewComposer : IDisposable
             ?? throw new InvalidOperationException($"The preview viewport '{ViewportElementId}' is missing from the frame.");
 
         DrawRect artboardRect = ComputeArtboardRect(viewport.Bounds, document.Artboard);
+        WindowsUiSurfacePresentation? surfacePres = animationEngine?.SampleSurfaceAnimation(activeSurfaceAnimation);
+        LastSurfacePresentation = surfacePres;
+        if (surfacePres is { } sp)
+        {
+            float sw = Math.Max(1f, artboardRect.Width * sp.ScaleX);
+            float sh = Math.Max(1f, artboardRect.Height * sp.ScaleY);
+            artboardRect = new DrawRect(
+                artboardRect.X + (artboardRect.Width - sw) / 2f + sp.OffsetXDips,
+                artboardRect.Y + (artboardRect.Height - sh) / 2f + sp.OffsetYDips,
+                sw,
+                sh);
+        }
+
         LastArtboardRect = artboardRect;
         lastOverlays = [];
+        logicalPathToNode = new Dictionary<string, SceneNode>(StringComparer.Ordinal);
+        CollectNodeLookup(document.RootNodes, string.Empty, logicalPathToNode);
 
         List<DrawCommand> previewCommands = [];
         previewCommands.Add(new PushClipCommand(viewport.Bounds));
@@ -159,7 +181,7 @@ internal sealed class PreviewComposer : IDisposable
         {
             ClayLayoutAdapter adapter = EnsureAdapter(measurer);
             IReadOnlyList<ElementDescription> descriptions = BuildDescriptions(document, out IReadOnlyList<string> logicalPaths, runtimeState);
-            ElementFrame arranged = adapter.Arrange(descriptions, artboardRect.Width, artboardRect.Height);
+            ElementFrame arranged = adapter.Arrange(descriptions, Math.Max(1f, document.Artboard.Width), Math.Max(1f, document.Artboard.Height));
             RebuildPathMaps(arranged, logicalPaths);
             if (animationEngine is not null)
             {
@@ -174,6 +196,8 @@ internal sealed class PreviewComposer : IDisposable
             {
                 previewCommands.Add(TranslateCommand(command, artboardRect.X, artboardRect.Y));
             }
+
+            AppendNodeAspectOverlays(previewCommands, arranged, artboardRect.X, artboardRect.Y);
 
             // Compose visible anchored overlays above base frame
             foreach (SceneOverlay overlay in document.Overlays)
@@ -385,15 +409,15 @@ internal sealed class PreviewComposer : IDisposable
         List<string> logicalPaths,
         PreviewRuntimeState? runtimeState)
     {
-        if (runtimeState is not null && !runtimeState.IsNodeVisible(node))
+        string segment = SceneDocumentMutations.GetSegment(node, siblingIndex);
+        string currentPath = SceneDocumentMutations.CombinePath(parentPath, segment);
+        if (runtimeState is not null && !runtimeState.IsNodeVisible(node, currentPath))
         {
             return;
         }
 
-        SceneNode effective = runtimeState is not null ? runtimeState.ResolveNode(node) : node;
+        SceneNode effective = runtimeState is not null ? runtimeState.ResolveNode(node, currentPath) : node;
         string? normalizedId = string.IsNullOrWhiteSpace(effective.Id) ? null : effective.Id.Trim();
-        string segment = SceneDocumentMutations.GetSegment(effective, siblingIndex);
-        string currentPath = SceneDocumentMutations.CombinePath(parentPath, segment);
         logicalPaths.Add(currentPath);
 
         using (builder.OpenElement(normalizedId, effective.ToElementOptions()))
@@ -401,6 +425,56 @@ internal sealed class PreviewComposer : IDisposable
             for (int i = 0; i < effective.Children.Count; i++)
             {
                 EmitNode(builder, effective.Children[i], currentPath, i, logicalPaths, runtimeState);
+            }
+        }
+    }
+
+    private static void CollectNodeLookup(IReadOnlyList<SceneNode> nodes, string parentPath, Dictionary<string, SceneNode> map)
+    {
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            SceneNode node = nodes[i];
+            string path = SceneDocumentMutations.CombinePath(parentPath, SceneDocumentMutations.GetSegment(node, i));
+            map[path] = node;
+            CollectNodeLookup(node.Children, path, map);
+        }
+    }
+
+    private void AppendNodeAspectOverlays(List<DrawCommand> commands, ElementFrame arranged, float originX, float originY)
+    {
+        foreach (ArrangedElement element in arranged.Elements)
+        {
+            if (!clayPathToLogicalPath.TryGetValue(element.Path, out string? logicalPath) ||
+                !logicalPathToNode.TryGetValue(logicalPath, out SceneNode? node))
+            {
+                continue;
+            }
+
+            DrawRect rect = TranslateRect(element.Bounds, originX, originY);
+            if (node.Image is { } img && rect.Width >= 8f && rect.Height >= 8f)
+            {
+                commands.Add(new RoundedRectangleCommand(rect, Math.Max(0f, img.Radius), ImagePlaceholderFill));
+                commands.Add(new LineSegmentCommand(rect.X + 4f, rect.Y + 4f, rect.Right - 4f, rect.Bottom - 4f, 1f, ImagePlaceholderLine));
+                commands.Add(new LineSegmentCommand(rect.Right - 4f, rect.Y + 4f, rect.X + 4f, rect.Bottom - 4f, 1f, ImagePlaceholderLine));
+                string label = string.IsNullOrWhiteSpace(img.SourcePath) ? img.PlaceholderLabel : Path.GetFileName(img.SourcePath);
+                commands.Add(new TextBoxCommand(
+                    label,
+                    PlaceholderStyle,
+                    new DrawRect(rect.X + 6f, rect.Y + 6f, Math.Max(0f, rect.Width - 12f), Math.Max(0f, rect.Height - 12f)),
+                    Wrap: false,
+                    ImagePlaceholderText));
+            }
+
+            if (node.EditableText is { } editable && rect.Height >= 12f)
+            {
+                float pad = Math.Max(4f, node.Layout.Padding);
+                float caretX = rect.X + pad;
+                float caretTop = rect.Y + Math.Min(pad, rect.Height * 0.25f);
+                float caretBottom = rect.Bottom - Math.Min(pad, rect.Height * 0.25f);
+                if (caretBottom > caretTop)
+                {
+                    commands.Add(new LineSegmentCommand(caretX, caretTop, caretX, caretBottom, 1.5f, editable.EffectiveCaretColor.ToDrawColor()));
+                }
             }
         }
     }

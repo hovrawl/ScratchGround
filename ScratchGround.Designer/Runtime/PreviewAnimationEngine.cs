@@ -28,6 +28,116 @@ public sealed class PreviewAnimationEngine
         _ => Easing.OutCubic
     };
 
+    public static ScalarKeyframeCurve? BuildKeyframeCurve(AnimationTrackSpec track)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        if (track.Keyframes is null || track.Keyframes.Count == 0)
+        {
+            return null;
+        }
+
+        List<ScalarKeyframe> ordered = [];
+        float prevProgress = 0f;
+        foreach (KeyframePointSpec kp in track.Keyframes.OrderBy(k => k.Progress))
+        {
+            if (!float.IsFinite(kp.Progress) || !float.IsFinite(kp.Value))
+            {
+                continue;
+            }
+
+            float p = Math.Clamp(kp.Progress, 0.001f, 1f);
+            if (p <= prevProgress)
+            {
+                continue;
+            }
+
+            ordered.Add(new ScalarKeyframe(p, kp.Value, ResolveEasing(kp.Easing)));
+            prevProgress = p;
+        }
+
+        if (ordered.Count == 0)
+        {
+            return null;
+        }
+
+        if (ordered[^1].Progress < 1f)
+        {
+            ordered.Add(new ScalarKeyframe(1f, 1f, ResolveEasing(track.Easing)));
+        }
+
+        return new ScalarKeyframeCurve(0f, ordered);
+    }
+
+    public static WindowsUiSurfaceAnimation BuildSurfaceAnimation(
+        SurfaceAnimationSpec spec,
+        double startTimeSeconds = 0.0,
+        int sampleCount = 16)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        double duration = double.IsFinite(spec.DurationSeconds) && spec.DurationSeconds > 0.0
+            ? spec.DurationSeconds
+            : 0.28;
+        int steps = Math.Clamp(sampleCount, 2, 64);
+        Func<float, float> easing = ResolveEasing(spec.Easing);
+
+        var startPres = new WindowsUiSurfacePresentation(
+            spec.FromOffsetX,
+            spec.FromOffsetY,
+            Math.Max(0.05f, spec.FromScaleX),
+            Math.Max(0.05f, spec.FromScaleY),
+            Math.Clamp(spec.FromOpacity, 0f, 1f),
+            isVisible: true,
+            acceptsInput: false);
+
+        var endPres = new WindowsUiSurfacePresentation(
+            spec.ToOffsetX,
+            spec.ToOffsetY,
+            Math.Max(0.05f, spec.ToScaleX),
+            Math.Max(0.05f, spec.ToScaleY),
+            Math.Clamp(spec.ToOpacity, 0f, 1f),
+            isVisible: true,
+            acceptsInput: true);
+
+        WindowsUiAnimationKeyframe[] ox = new WindowsUiAnimationKeyframe[steps + 1];
+        WindowsUiAnimationKeyframe[] oy = new WindowsUiAnimationKeyframe[steps + 1];
+        WindowsUiAnimationKeyframe[] sx = new WindowsUiAnimationKeyframe[steps + 1];
+        WindowsUiAnimationKeyframe[] sy = new WindowsUiAnimationKeyframe[steps + 1];
+        WindowsUiAnimationKeyframe[] op = new WindowsUiAnimationKeyframe[steps + 1];
+
+        for (int i = 0; i <= steps; i++)
+        {
+            float rawT = i / (float)steps;
+            double time = i == steps ? duration : duration * rawT;
+            float eased = i == 0 ? 0f : (i == steps ? 1f : easing(rawT));
+            ox[i] = new WindowsUiAnimationKeyframe(time, Easing.Lerp(startPres.OffsetXDips, endPres.OffsetXDips, eased));
+            oy[i] = new WindowsUiAnimationKeyframe(time, Easing.Lerp(startPres.OffsetYDips, endPres.OffsetYDips, eased));
+            sx[i] = new WindowsUiAnimationKeyframe(time, Math.Max(0.05f, Easing.Lerp(startPres.ScaleX, endPres.ScaleX, eased)));
+            sy[i] = new WindowsUiAnimationKeyframe(time, Math.Max(0.05f, Easing.Lerp(startPres.ScaleY, endPres.ScaleY, eased)));
+            op[i] = new WindowsUiAnimationKeyframe(time, Math.Clamp(Easing.Lerp(startPres.Opacity, endPres.Opacity, eased), 0f, 1f));
+        }
+
+        return new WindowsUiSurfaceAnimation(
+            Math.Max(0.0, startTimeSeconds),
+            startPres,
+            endPres,
+            new WindowsUiAnimationTrack(ox),
+            new WindowsUiAnimationTrack(oy),
+            new WindowsUiAnimationTrack(sx),
+            new WindowsUiAnimationTrack(sy),
+            new WindowsUiAnimationTrack(op));
+    }
+
+    public WindowsUiSurfacePresentation? SampleSurfaceAnimation(SurfaceAnimationSpec? spec)
+    {
+        if (spec is null || !useScrubSampling)
+        {
+            return null;
+        }
+
+        WindowsUiSurfaceAnimation animation = BuildSurfaceAnimation(spec, startTimeSeconds: 0.0);
+        return animation.Evaluate(ScrubTimeSeconds);
+    }
+
     public static double GetMaxDurationSeconds(SceneDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -39,6 +149,15 @@ public sealed class PreviewAnimationEngine
                 max = track.DurationSeconds;
             }
         }
+
+        foreach (SurfaceAnimationSpec surface in document.SurfaceAnimations)
+        {
+            if (double.IsFinite(surface.DurationSeconds) && surface.DurationSeconds > max)
+            {
+                max = surface.DurationSeconds;
+            }
+        }
+
         return max > 0.0 ? max : 0.35;
     }
 
@@ -204,7 +323,8 @@ public sealed class PreviewAnimationEngine
         if (useScrubSampling)
         {
             float rawT = Easing.Clamp01((float)(ScrubTimeSeconds / duration));
-            float eased = ResolveEasing(track.Easing)(rawT);
+            ScalarKeyframeCurve? curve = BuildKeyframeCurve(track);
+            float eased = curve is not null ? curve.Evaluate(rawT) : ResolveEasing(track.Easing)(rawT);
             float ox = Easing.Lerp(track.FromX, track.ToX, eased);
             float oy = Easing.Lerp(track.FromY, track.ToY, eased);
             float sx = Math.Max(0.05f, Easing.Lerp(track.FromScaleX, 1f, eased));
@@ -215,9 +335,13 @@ public sealed class PreviewAnimationEngine
         if (liveTracks.TryGetValue(track.Id, out LiveTrackState? state))
         {
             float p = state.Progress.Value;
-            float sx = Math.Max(0.05f, Easing.Lerp(track.FromScaleX, 1f, p));
-            float sy = Math.Max(0.05f, Easing.Lerp(track.FromScaleY, 1f, p));
-            return (state.OffsetX.Value, state.OffsetY.Value, sx, sy);
+            ScalarKeyframeCurve? curve = BuildKeyframeCurve(track);
+            float effectiveP = curve is not null ? curve.Evaluate(Easing.Clamp01(p)) : p;
+            float ox = curve is not null ? Easing.Lerp(track.FromX, track.ToX, effectiveP) : state.OffsetX.Value;
+            float oy = curve is not null ? Easing.Lerp(track.FromY, track.ToY, effectiveP) : state.OffsetY.Value;
+            float sx = Math.Max(0.05f, Easing.Lerp(track.FromScaleX, 1f, effectiveP));
+            float sy = Math.Max(0.05f, Easing.Lerp(track.FromScaleY, 1f, effectiveP));
+            return (ox, oy, sx, sy);
         }
 
         bool active = track.ActiveWhen is null || (runtimeState?.EvaluateCondition(track.ActiveWhen) ?? true);

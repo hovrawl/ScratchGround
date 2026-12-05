@@ -58,10 +58,18 @@ public static class CSharpSceneGenerator
         }
 
         var trackFieldNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        var curveFieldNames = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (AnimationTrackSpec track in document.Animations)
         {
             trackFieldNames[track.Id] = $"anim_{SanitizeIdentifier(track.Id)}";
+            if (track.Keyframes is { Count: > 0 })
+            {
+                curveFieldNames[track.Id] = $"curve_{SanitizeIdentifier(track.Id)}";
+            }
         }
+
+        bool usesPointerStates = UsesBuiltInPointerState(document.RootNodes) ||
+                                 document.Overlays.Any(o => UsesBuiltInPointerState([o.Root]));
 
         var sb = new StringBuilder();
         if (opt.UsePartialSplit)
@@ -105,6 +113,12 @@ public static class CSharpSceneGenerator
             }
         }
 
+        if (usesPointerStates)
+        {
+            sb.AppendLine("    public string? HoveredElementId { get; set; }");
+            sb.AppendLine("    public string? PressedElementId { get; set; }");
+        }
+
         // Animation transition fields
         foreach (AnimationTrackSpec track in document.Animations)
         {
@@ -112,9 +126,17 @@ public static class CSharpSceneGenerator
             double duration = double.IsFinite(track.DurationSeconds) && track.DurationSeconds > 0 ? track.DurationSeconds : 0.25;
             string easingExpr = FormatEasing(track.Easing);
             sb.AppendLine($"    private readonly ScalarTransition {field} = new(0f, {FormatDouble(duration)}, {easingExpr});");
+            if (curveFieldNames.TryGetValue(track.Id, out string? curveField) && track.Keyframes is { Count: > 0 })
+            {
+                string kfItems = string.Join(", ",
+                    track.Keyframes
+                        .OrderBy(k => k.Progress)
+                        .Select(k => $"new ScalarKeyframe({FormatFloat(Math.Clamp(k.Progress, 0.001f, 1f))}, {FormatFloat(k.Value)}, {FormatEasing(k.Easing)})"));
+                sb.AppendLine($"    private readonly ScalarKeyframeCurve {curveField} = new(0f, [{kfItems}]);");
+            }
         }
 
-        if (document.States.Count > 0 || document.Animations.Count > 0)
+        if (document.States.Count > 0 || document.Animations.Count > 0 || usesPointerStates)
         {
             sb.AppendLine();
         }
@@ -235,7 +257,10 @@ public static class CSharpSceneGenerator
                 string leafId = track.TargetPath.Split('/').Last();
                 sb.AppendLine($"        if (current.Elements.FirstOrDefault(e => e.Id == {Quote(leafId)}) is {{ }} target_{SanitizeIdentifier(track.Id)})");
                 sb.AppendLine("        {");
-                sb.AppendLine($"            float p = {field}.Value;");
+                string progressExpr = curveFieldNames.TryGetValue(track.Id, out string? curveField)
+                    ? $"{curveField}.Evaluate(Easing.Clamp01({field}.Value))"
+                    : $"{field}.Value";
+                sb.AppendLine($"            float p = {progressExpr};");
                 sb.AppendLine($"            float ox = Easing.Lerp({FormatFloat(track.FromX)}, {FormatFloat(track.ToX)}, p);");
                 sb.AppendLine($"            float oy = Easing.Lerp({FormatFloat(track.FromY)}, {FormatFloat(track.ToY)}, p);");
                 if (track.Kind == AnimationKind.Translate)
@@ -264,6 +289,12 @@ public static class CSharpSceneGenerator
             sb.AppendLine("        return frame;");
         }
         sb.AppendLine("    }");
+
+        foreach (SurfaceAnimationSpec surface in document.SurfaceAnimations)
+        {
+            EmitSurfaceAnimationFactory(sb, surface);
+        }
+
         sb.AppendLine("}");
 
         if (opt.IncludeWindowWrapper && !opt.UsePartialSplit)
@@ -396,6 +427,17 @@ public static class CSharpSceneGenerator
         {
             sb.AppendLine($"{pad}    Text = {textExpr},");
         }
+        else if (node.EditableText is { } ed)
+        {
+            string display = string.IsNullOrEmpty(ed.InitialValue) ? ed.Placeholder : ed.InitialValue;
+            sb.AppendLine($"{pad}    // Bind a TextEditor snapshot here for live editing (placeholder: {Quote(ed.Placeholder)})");
+            sb.AppendLine($"{pad}    Text = new ElementText({Quote(display)}, new TextStyle({Quote(ed.FontFamily)}, {FormatFloat(ed.FontSize)}, {ed.FontWeight}), {FormatColor(ed.EffectiveTextColor)}, {(ed.Multiline ? "true" : "false")}),");
+        }
+
+        if (node.Image is { } img)
+        {
+            sb.AppendLine($"{pad}    // Bind ElementImage(PixelImage, {FormatFloat(img.Radius)}) from {Quote(img.SourcePath ?? img.PlaceholderLabel)}");
+        }
 
         if (node.Interaction is not null && !string.IsNullOrWhiteSpace(node.Interaction.Action))
         {
@@ -426,7 +468,7 @@ public static class CSharpSceneGenerator
         foreach (NodeStateOverride ov in node.Overrides)
         {
             if (ov.Background is null) continue;
-            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes);
+            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, node.Id);
             expr = $"({cond} ? {FormatBackground(ov.Background)} : {expr ?? "null"})";
         }
         return expr;
@@ -441,7 +483,7 @@ public static class CSharpSceneGenerator
         foreach (NodeStateOverride ov in node.Overrides)
         {
             if (ov.Border is null) continue;
-            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes);
+            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, node.Id);
             expr = $"({cond} ? {FormatBorder(ov.Border)} : {expr ?? "null"})";
         }
         return expr;
@@ -456,7 +498,7 @@ public static class CSharpSceneGenerator
         foreach (NodeStateOverride ov in node.Overrides)
         {
             if (ov.Text is null) continue;
-            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes);
+            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, node.Id);
             expr = $"({cond} ? {FormatText(ov.Text)} : {expr ?? "null"})";
         }
         return expr;
@@ -495,8 +537,25 @@ public static class CSharpSceneGenerator
     private static string FormatCondition(
         StateCondition condition,
         Dictionary<string, string> stateFieldNames,
-        Dictionary<string, StateValueKind> stateTypes)
+        Dictionary<string, StateValueKind> stateTypes,
+        string? elementId = null)
     {
+        if (string.Equals(condition.StateName, "$hover", StringComparison.OrdinalIgnoreCase))
+        {
+            bool expectTrue = string.Equals(condition.ExpectedValue, "true", StringComparison.OrdinalIgnoreCase);
+            bool effective = condition.Negate ? !expectTrue : expectTrue;
+            string op = effective ? "==" : "!=";
+            return $"HoveredElementId {op} {Quote(elementId ?? string.Empty)}";
+        }
+
+        if (string.Equals(condition.StateName, "$pressed", StringComparison.OrdinalIgnoreCase))
+        {
+            bool expectTrue = string.Equals(condition.ExpectedValue, "true", StringComparison.OrdinalIgnoreCase);
+            bool effective = condition.Negate ? !expectTrue : expectTrue;
+            string op = effective ? "==" : "!=";
+            return $"PressedElementId {op} {Quote(elementId ?? string.Empty)}";
+        }
+
         if (!stateFieldNames.TryGetValue(condition.StateName, out string? field))
         {
             return condition.Negate ? "true" : "false";
@@ -510,8 +569,53 @@ public static class CSharpSceneGenerator
             return effective ? field : $"!{field}";
         }
 
-        string op = condition.Negate ? "!=" : "==";
-        return $"{field} {op} {Quote(condition.ExpectedValue)}";
+        string cmpOp = condition.Negate ? "!=" : "==";
+        return $"{field} {cmpOp} {Quote(condition.ExpectedValue)}";
+    }
+
+    private static bool UsesBuiltInPointerState(IReadOnlyList<SceneNode> nodes)
+    {
+        foreach (SceneNode node in nodes)
+        {
+            if (IsPointerCondition(node.VisibleWhen) || node.Overrides.Any(o => IsPointerCondition(o.When)))
+            {
+                return true;
+            }
+
+            if (UsesBuiltInPointerState(node.Children))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsPointerCondition(StateCondition? cond) =>
+        cond is not null &&
+        (string.Equals(cond.StateName, "$hover", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(cond.StateName, "$pressed", StringComparison.OrdinalIgnoreCase));
+
+    private static void EmitSurfaceAnimationFactory(StringBuilder sb, SurfaceAnimationSpec surface)
+    {
+        string methodName = $"CreateSurfaceAnimation_{SanitizeIdentifier(surface.Id)}";
+        double duration = double.IsFinite(surface.DurationSeconds) && surface.DurationSeconds > 0 ? surface.DurationSeconds : 0.28;
+        sb.AppendLine();
+        sb.AppendLine($"    public static WindowsUiSurfaceAnimation {methodName}(double startTimeSeconds = 0.0)");
+        sb.AppendLine("    {");
+        sb.AppendLine($"        double duration = {FormatDouble(duration)};");
+        sb.AppendLine($"        var start = new WindowsUiSurfacePresentation({FormatFloat(surface.FromOffsetX)}, {FormatFloat(surface.FromOffsetY)}, {FormatFloat(Math.Max(0.05f, surface.FromScaleX))}, {FormatFloat(Math.Max(0.05f, surface.FromScaleY))}, {FormatFloat(Math.Clamp(surface.FromOpacity, 0f, 1f))}, isVisible: true, acceptsInput: false);");
+        sb.AppendLine($"        var end = new WindowsUiSurfacePresentation({FormatFloat(surface.ToOffsetX)}, {FormatFloat(surface.ToOffsetY)}, {FormatFloat(Math.Max(0.05f, surface.ToScaleX))}, {FormatFloat(Math.Max(0.05f, surface.ToScaleY))}, {FormatFloat(Math.Clamp(surface.ToOpacity, 0f, 1f))}, isVisible: true, acceptsInput: true);");
+        sb.AppendLine("        return new WindowsUiSurfaceAnimation(");
+        sb.AppendLine("            startTimeSeconds,");
+        sb.AppendLine("            start,");
+        sb.AppendLine("            end,");
+        sb.AppendLine("            new WindowsUiAnimationTrack([new(0.0, start.OffsetXDips), new(duration, end.OffsetXDips)]),");
+        sb.AppendLine("            new WindowsUiAnimationTrack([new(0.0, start.OffsetYDips), new(duration, end.OffsetYDips)]),");
+        sb.AppendLine("            new WindowsUiAnimationTrack([new(0.0, start.ScaleX), new(duration, end.ScaleX)]),");
+        sb.AppendLine("            new WindowsUiAnimationTrack([new(0.0, start.ScaleY), new(duration, end.ScaleY)]),");
+        sb.AppendLine("            new WindowsUiAnimationTrack([new(0.0, start.Opacity), new(duration, end.Opacity)]));");
+        sb.AppendLine("    }");
     }
 
     private static string FormatLayout(LayoutSpec layout) =>

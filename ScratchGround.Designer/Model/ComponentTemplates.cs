@@ -151,7 +151,7 @@ public static class ComponentTemplates
                     },
                     Background = new BackgroundSpec(new DrawColorSpec(0.05f, 0.065f, 0.10f), 6),
                     Border = new BorderSpec(new DrawColorSpec(0.24f, 0.31f, 0.45f), 1, 6),
-                    Text = new TextSpec("Enter value...", "Segoe UI", 12, 400, new DrawColorSpec(0.58f, 0.65f, 0.76f)),
+                    EditableText = new EditableTextSpec(Placeholder: "Enter value..."),
                     Interaction = new InteractionSpec("focus-field", 6)
                 }
             ]

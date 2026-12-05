@@ -4,7 +4,14 @@ namespace ScratchGround.Designer.Runtime;
 
 public sealed class PreviewRuntimeState
 {
+    public const string HoverStateName = "$hover";
+    public const string PressedStateName = "$pressed";
+
     private readonly Dictionary<string, string> values = new(StringComparer.Ordinal);
+
+    public string? HoveredElementPath { get; set; }
+
+    public string? PressedElementPath { get; set; }
 
     public PreviewRuntimeState(SceneDocument? document = null)
     {
@@ -20,6 +27,8 @@ public sealed class PreviewRuntimeState
     {
         ArgumentNullException.ThrowIfNull(document);
         values.Clear();
+        HoveredElementPath = null;
+        PressedElementPath = null;
         foreach (SceneStateVariable state in document.States)
         {
             values[state.Name] = NormalizeValue(state, state.InitialValue);
@@ -55,23 +64,41 @@ public sealed class PreviewRuntimeState
         values[stateName] = value ?? string.Empty;
     }
 
-    public bool EvaluateCondition(StateCondition? condition)
+    public bool EvaluateCondition(StateCondition? condition, string? elementPath = null)
     {
         if (condition is null)
         {
             return true;
         }
 
-        string actual = values.TryGetValue(condition.StateName, out string? val) ? val : string.Empty;
+        string actual;
+        if (string.Equals(condition.StateName, HoverStateName, StringComparison.OrdinalIgnoreCase))
+        {
+            bool isHovered = elementPath is not null &&
+                             string.Equals(HoveredElementPath, elementPath, StringComparison.Ordinal);
+            actual = isHovered ? "true" : "false";
+        }
+        else if (string.Equals(condition.StateName, PressedStateName, StringComparison.OrdinalIgnoreCase))
+        {
+            bool isPressed = elementPath is not null &&
+                             string.Equals(PressedElementPath, elementPath, StringComparison.Ordinal);
+            actual = isPressed ? "true" : "false";
+        }
+        else
+        {
+            actual = values.TryGetValue(condition.StateName, out string? val) ? val : string.Empty;
+        }
+
         bool matches = string.Equals(actual, condition.ExpectedValue, StringComparison.OrdinalIgnoreCase);
         return condition.Negate ? !matches : matches;
     }
 
-    public bool IsNodeVisible(SceneNode node) => EvaluateCondition(node.VisibleWhen);
+    public bool IsNodeVisible(SceneNode node, string? elementPath = null) =>
+        EvaluateCondition(node.VisibleWhen, elementPath);
 
     public bool IsOverlayVisible(SceneOverlay overlay) => EvaluateCondition(overlay.VisibleWhen);
 
-    public SceneNode ResolveNode(SceneNode node)
+    public SceneNode ResolveNode(SceneNode node, string? elementPath = null)
     {
         if (node.Overrides.Count == 0)
         {
@@ -84,7 +111,7 @@ public sealed class PreviewRuntimeState
 
         foreach (NodeStateOverride ov in node.Overrides)
         {
-            if (!EvaluateCondition(ov.When))
+            if (!EvaluateCondition(ov.When, elementPath))
             {
                 continue;
             }

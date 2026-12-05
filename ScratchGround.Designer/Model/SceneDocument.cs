@@ -80,6 +80,27 @@ public sealed record InteractionSpec(string Action, float Radius = 0f)
             : new ElementInteraction(Action.Trim(), Math.Max(0f, Radius));
 }
 
+public sealed record EditableTextSpec(
+    string Placeholder = "Enter text...",
+    string InitialValue = "",
+    string FontFamily = "Segoe UI",
+    float FontSize = 13f,
+    int FontWeight = 400,
+    DrawColorSpec? TextColor = null,
+    DrawColorSpec? CaretColor = null,
+    DrawColorSpec? SelectionColor = null,
+    bool Multiline = false)
+{
+    public DrawColorSpec EffectiveTextColor => TextColor ?? new DrawColorSpec(0.93f, 0.95f, 0.99f);
+    public DrawColorSpec EffectiveCaretColor => CaretColor ?? new DrawColorSpec(0.36f, 0.68f, 1.00f);
+    public DrawColorSpec EffectiveSelectionColor => SelectionColor ?? new DrawColorSpec(0.22f, 0.44f, 0.78f, 0.45f);
+}
+
+public sealed record ImageSpec(
+    string? SourcePath = null,
+    float Radius = 6f,
+    string PlaceholderLabel = "Image");
+
 public enum StateValueKind
 {
     Bool,
@@ -152,6 +173,11 @@ public enum EasingKind
     OutBounce
 }
 
+public sealed record KeyframePointSpec(
+    float Progress,
+    float Value,
+    EasingKind Easing = EasingKind.OutCubic);
+
 public sealed record AnimationTrackSpec(
     string Id,
     string TargetPath,
@@ -164,7 +190,23 @@ public sealed record AnimationTrackSpec(
     float ToX,
     float ToY,
     float FromScaleX = 1f,
-    float FromScaleY = 1f);
+    float FromScaleY = 1f,
+    IReadOnlyList<KeyframePointSpec>? Keyframes = null);
+
+public sealed record SurfaceAnimationSpec(
+    string Id,
+    double DurationSeconds = 0.28,
+    EasingKind Easing = EasingKind.OutCubic,
+    float FromOffsetX = 0f,
+    float FromOffsetY = 18f,
+    float FromScaleX = 0.94f,
+    float FromScaleY = 0.94f,
+    float FromOpacity = 0f,
+    float ToOffsetX = 0f,
+    float ToOffsetY = 0f,
+    float ToScaleX = 1f,
+    float ToScaleY = 1f,
+    float ToOpacity = 1f);
 
 public sealed record SceneNode
 {
@@ -173,6 +215,8 @@ public sealed record SceneNode
     public BackgroundSpec? Background { get; init; }
     public BorderSpec? Border { get; init; }
     public TextSpec? Text { get; init; }
+    public EditableTextSpec? EditableText { get; init; }
+    public ImageSpec? Image { get; init; }
     public InteractionSpec? Interaction { get; init; }
     public StateCondition? VisibleWhen { get; init; }
     public IReadOnlyList<NodeStateOverride> Overrides { get; init; } = Array.Empty<NodeStateOverride>();
@@ -183,9 +227,32 @@ public sealed record SceneNode
         Layout = Layout.ToElementLayout(),
         Background = Background?.ToElementBackground(),
         Border = Border?.ToElementBorder(),
-        Text = Text?.ToElementText(),
+        Text = ResolveDisplayText(),
         Interaction = Interaction?.ToElementInteraction()
     };
+
+    private ElementText? ResolveDisplayText()
+    {
+        if (Text is not null)
+        {
+            return Text.ToElementText();
+        }
+
+        if (EditableText is not null)
+        {
+            bool hasValue = !string.IsNullOrEmpty(EditableText.InitialValue);
+            string display = hasValue ? EditableText.InitialValue : EditableText.Placeholder;
+            DrawColorSpec color = hasValue
+                ? EditableText.EffectiveTextColor
+                : new DrawColorSpec(0.56f, 0.63f, 0.75f);
+            string family = string.IsNullOrWhiteSpace(EditableText.FontFamily) ? "Segoe UI" : EditableText.FontFamily;
+            float size = float.IsFinite(EditableText.FontSize) && EditableText.FontSize > 0 ? EditableText.FontSize : 13f;
+            int weight = Math.Clamp(EditableText.FontWeight, 100, 900);
+            return new ElementText(display, new TextStyle(family, size, weight), color.ToDrawColor(), EditableText.Multiline);
+        }
+
+        return null;
+    }
 }
 
 public sealed record ArtboardSpec(float Width, float Height, DrawColorSpec BackgroundColor);
@@ -202,4 +269,5 @@ public sealed record SceneDocument
     public IReadOnlyList<SceneStateVariable> States { get; init; } = Array.Empty<SceneStateVariable>();
     public IReadOnlyList<InteractionRule> Rules { get; init; } = Array.Empty<InteractionRule>();
     public IReadOnlyList<AnimationTrackSpec> Animations { get; init; } = Array.Empty<AnimationTrackSpec>();
+    public IReadOnlyList<SurfaceAnimationSpec> SurfaceAnimations { get; init; } = Array.Empty<SurfaceAnimationSpec>();
 }

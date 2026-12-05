@@ -1,5 +1,6 @@
 using System.Globalization;
 using ScratchGround;
+using ScratchGround.Designer.Animation;
 using ScratchGround.Designer.CodeGen;
 using ScratchGround.Designer.Model;
 using ScratchGround.Designer.Persistence;
@@ -51,6 +52,9 @@ internal sealed class DesignerScene : IDisposable
     private string? currentFilePath;
     private bool isDirty;
     private bool showCodePanel;
+    private bool showAnimationStudio;
+    private string? selectedAnimationTrackId;
+    private string? selectedSurfaceAnimId;
     private string codeNamespace = "MyApp";
     private string codeClassName = "";
     private bool includeWindowWrapper;
@@ -142,7 +146,7 @@ internal sealed class DesignerScene : IDisposable
         }
 
         runtimeState.SyncWithDocument(document);
-        return previewComposer.PresentFrame(
+        ElementFrame presented = previewComposer.PresentFrame(
             withEditors,
             document,
             currentMeasurer,
@@ -150,7 +154,19 @@ internal sealed class DesignerScene : IDisposable
             showDesignGuides: mode == DesignerMode.Design,
             runtimeState: runtimeState,
             forceVisibleOverlayId: mode == DesignerMode.Design ? selectedOverlayId : null,
-            animationEngine: animationEngine);
+            animationEngine: animationEngine,
+            activeSurfaceAnimation: GetSelectedSurfaceAnimation());
+
+        if (showAnimationStudio)
+        {
+            presented = AnimationStudioGraph.SpliceIntoFrame(
+                presented,
+                GetSelectedAnimationTrack(),
+                GetSelectedSurfaceAnimation(),
+                animationEngine.ScrubTimeSeconds);
+        }
+
+        return presented;
     }
 
     public bool HandleInput(WindowsUiInputEvent input)
@@ -186,11 +202,18 @@ internal sealed class DesignerScene : IDisposable
                 {
                     if (mode == DesignerMode.Preview)
                     {
+                        bool pressChanged = !string.Equals(runtimeState.PressedElementPath, hit.ElementPath, StringComparison.Ordinal);
+                        runtimeState.PressedElementPath = hit.ElementPath;
                         if (!string.IsNullOrWhiteSpace(hit.Action) &&
                             runtimeState.Activate(document, hit.Action))
                         {
                             animationEngine.SyncWithState(document, runtimeState, lastInputTimeSeconds);
                             statusMessage = $"Triggered '{hit.Action}'.";
+                            return true;
+                        }
+
+                        if (pressChanged)
+                        {
                             return true;
                         }
                     }
@@ -239,12 +262,34 @@ internal sealed class DesignerScene : IDisposable
                     lastDragY = input.ClientY;
                     return false;
                 }
+
+                if (mode == DesignerMode.Preview)
+                {
+                    string? nextHover = null;
+                    if (viewportPath is not null && input.ElementPath == viewportPath)
+                    {
+                        float xDips = ToDips(input.ClientX, input.Dpi);
+                        float yDips = ToDips(input.ClientY, input.Dpi);
+                        nextHover = previewComposer.HitTest(xDips, yDips)?.ElementPath;
+                    }
+
+                    if (!string.Equals(runtimeState.HoveredElementPath, nextHover, StringComparison.Ordinal))
+                    {
+                        runtimeState.HoveredElementPath = nextHover;
+                        return true;
+                    }
+                }
                 break;
 
             case WindowsUiInputKind.PointerUp:
             case WindowsUiInputKind.PointerCaptureLost:
             case WindowsUiInputKind.FocusLost:
                 draggingWindow = false;
+                if (runtimeState.PressedElementPath is not null)
+                {
+                    runtimeState.PressedElementPath = null;
+                    return true;
+                }
                 break;
         }
 
@@ -372,6 +417,48 @@ internal sealed class DesignerScene : IDisposable
                 break;
             case "code-toggle":
                 showCodePanel = !showCodePanel;
+                if (showCodePanel) showAnimationStudio = false;
+                break;
+            case "studio-toggle":
+                showAnimationStudio = !showAnimationStudio;
+                if (showAnimationStudio) showCodePanel = false;
+                break;
+            case "studio-cycle-easing":
+                CycleSelectedTrackEasing();
+                break;
+            case "studio-toggle-keyframes":
+                ToggleSelectedTrackKeyframes();
+                break;
+            case "studio-add-surface":
+                AddSampleSurfaceAnimation();
+                break;
+            case "prop-toggle-editable":
+                MutateSelected(n => n with
+                {
+                    EditableText = n.EditableText is null ? new EditableTextSpec() : null
+                });
+                break;
+            case "prop-toggle-image":
+                MutateSelected(n => n with
+                {
+                    Image = n.Image is null ? new ImageSpec() : null
+                });
+                break;
+            case "prop-add-hover":
+                MutateSelected(n =>
+                {
+                    var hoverBg = new BackgroundSpec(new DrawColorSpec(0.24f, 0.44f, 0.78f), n.Background?.Radius ?? 6f);
+                    var hoverOverride = new NodeStateOverride(new StateCondition(PreviewRuntimeState.HoverStateName, "true"), Background: hoverBg);
+                    return n with { Overrides = [.. n.Overrides, hoverOverride] };
+                });
+                break;
+            case "prop-add-press":
+                MutateSelected(n =>
+                {
+                    var pressBg = new BackgroundSpec(new DrawColorSpec(0.12f, 0.24f, 0.48f), n.Background?.Radius ?? 6f);
+                    var pressOverride = new NodeStateOverride(new StateCondition(PreviewRuntimeState.PressedStateName, "true"), Background: pressBg);
+                    return n with { Overrides = [.. n.Overrides, pressOverride] };
+                });
                 break;
             case "code-toggle-wrapper":
                 includeWindowWrapper = !includeWindowWrapper;
@@ -852,7 +939,8 @@ internal sealed class DesignerScene : IDisposable
 
             DescribeSmallButton(ui, "btn-open", "Open", "file-open", 48);
             DescribeSmallButton(ui, "btn-save", "Save", "file-save", 48);
-            DescribeToggleButton(ui, "btn-code", "Code", "code-toggle", showCodePanel, 50);
+            DescribeToggleButton(ui, "btn-studio", "Anim", "studio-toggle", showAnimationStudio, 48);
+            DescribeToggleButton(ui, "btn-code", "Code", "code-toggle", showCodePanel, 48);
             DescribeToggleButton(ui, "btn-design", "Design", "mode-design", mode == DesignerMode.Design, 62);
             DescribeToggleButton(ui, "btn-preview", "Preview", "mode-preview", mode == DesignerMode.Preview, 66);
             DescribeSmallButton(ui, "preset-640", "640x420", "preset:640x420", 66);
@@ -1201,6 +1289,7 @@ internal sealed class DesignerScene : IDisposable
             ToX: 0f,
             ToY: 0f);
         document = document with { Animations = [.. document.Animations, track] };
+        selectedAnimationTrackId = track.Id;
         statusMessage = $"Added animation '{track.Id}' on '{target}'.";
     }
 
@@ -1221,12 +1310,21 @@ internal sealed class DesignerScene : IDisposable
             using (ui.OpenElement("inspector-header", new ElementOptions
             {
                 Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
-                Text = new ElementText(showCodePanel ? "C# CODE EXPORT" : "INSPECTOR", HeadingStyle, Muted)
+                Text = new ElementText(
+                    showCodePanel ? "C# CODE EXPORT" : (showAnimationStudio ? "ANIMATION STUDIO" : "INSPECTOR"),
+                    HeadingStyle,
+                    Muted)
             })) { }
 
             if (showCodePanel)
             {
                 DescribeCodeExportPanel(ui);
+                return;
+            }
+
+            if (showAnimationStudio)
+            {
+                DescribeAnimationStudioPanel(ui);
                 return;
             }
 
@@ -1310,7 +1408,147 @@ internal sealed class DesignerScene : IDisposable
                 DescribeEditorRow(ui, "row-act", "Action", "action");
                 DescribeEditorRow(ui, "row-ar", "Hit Radius", "action-radius");
             }
+
+            using (ui.OpenElement("row-extended-aspects", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(26)
+                }
+            }))
+            {
+                DescribeToggleButton(ui, "tog-ed", "Input", "prop-toggle-editable", selected.EditableText is not null, 58);
+                DescribeToggleButton(ui, "tog-img", "Image", "prop-toggle-image", selected.Image is not null, 58);
+                DescribeSmallButton(ui, "btn-hov", "+Hover", "prop-add-hover", 62);
+                DescribeSmallButton(ui, "btn-prs", "+Press", "prop-add-press", 62);
+            }
         }
+    }
+
+    private AnimationTrackSpec? GetSelectedAnimationTrack() =>
+        document.Animations.FirstOrDefault(t => string.Equals(t.Id, selectedAnimationTrackId, StringComparison.Ordinal))
+        ?? document.Animations.FirstOrDefault();
+
+    private SurfaceAnimationSpec? GetSelectedSurfaceAnimation() =>
+        document.SurfaceAnimations.FirstOrDefault(s => string.Equals(s.Id, selectedSurfaceAnimId, StringComparison.Ordinal))
+        ?? document.SurfaceAnimations.FirstOrDefault();
+
+    private void CycleSelectedTrackEasing()
+    {
+        AnimationTrackSpec? track = GetSelectedAnimationTrack();
+        if (track is null)
+        {
+            return;
+        }
+
+        EasingKind next = track.Easing switch
+        {
+            EasingKind.Linear => EasingKind.OutCubic,
+            EasingKind.OutCubic => EasingKind.InCubic,
+            EasingKind.InCubic => EasingKind.OutBack,
+            EasingKind.OutBack => EasingKind.OutBounce,
+            _ => EasingKind.Linear
+        };
+
+        document = document with
+        {
+            Animations = document.Animations.Select(t => t.Id == track.Id ? t with { Easing = next } : t).ToArray()
+        };
+        isDirty = true;
+        statusMessage = $"Track '{track.Id}' easing set to {next}.";
+    }
+
+    private void ToggleSelectedTrackKeyframes()
+    {
+        AnimationTrackSpec? track = GetSelectedAnimationTrack();
+        if (track is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<KeyframePointSpec>? nextKeyframes = track.Keyframes is { Count: > 0 }
+            ? null
+            : [
+                new KeyframePointSpec(0.35f, 1.12f, EasingKind.OutBack),
+                new KeyframePointSpec(0.70f, 0.96f, EasingKind.InCubic),
+                new KeyframePointSpec(1.00f, 1.00f, EasingKind.OutCubic)
+            ];
+
+        document = document with
+        {
+            Animations = document.Animations.Select(t => t.Id == track.Id ? t with { Keyframes = nextKeyframes } : t).ToArray()
+        };
+        isDirty = true;
+        statusMessage = nextKeyframes is null
+            ? $"Cleared keyframe curve on '{track.Id}'."
+            : $"Applied 3-point ScalarKeyframeCurve to '{track.Id}'.";
+    }
+
+    private void AddSampleSurfaceAnimation()
+    {
+        int index = document.SurfaceAnimations.Count + 1;
+        var spec = new SurfaceAnimationSpec(
+            Id: $"summon-{index}",
+            DurationSeconds: 0.30,
+            Easing: EasingKind.OutCubic,
+            FromOffsetX: 0f,
+            FromOffsetY: 22f,
+            FromScaleX: 0.92f,
+            FromScaleY: 0.92f,
+            FromOpacity: 0f);
+        document = document with { SurfaceAnimations = [.. document.SurfaceAnimations, spec] };
+        selectedSurfaceAnimId = spec.Id;
+        isDirty = true;
+        statusMessage = $"Added surface animation '{spec.Id}'.";
+    }
+
+    private void DescribeAnimationStudioPanel(UiBuilder ui)
+    {
+        AnimationTrackSpec? track = GetSelectedAnimationTrack();
+        SurfaceAnimationSpec? surface = GetSelectedSurfaceAnimation();
+
+        using (ui.OpenElement(AnimationStudioGraph.GraphViewportId, new ElementOptions
+        {
+            Layout = new ElementLayout
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(130)
+            },
+            Background = new ElementBackground(ViewportSurface, 6),
+            Border = new ElementBorder(PanelBorder, 1, 6)
+        })) { }
+
+        string summary = track is not null
+            ? $"Track: {track.Id} ({track.Easing}{(track.Keyframes is { Count: > 0 } ? $" + {track.Keyframes.Count} kf" : string.Empty)})"
+            : (surface is not null ? $"Surface: {surface.Id} ({surface.Easing})" : "No tracks yet. Add one below.");
+
+        using (ui.OpenElement("studio-summary", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
+            Text = new ElementText(summary, MonoStyle, Foreground)
+        })) { }
+
+        using (ui.OpenElement("studio-track-actions", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            DescribeSmallButton(ui, "st-add", "+Track", "anim-add", 60);
+            DescribeSmallButton(ui, "st-ease", "Easing", "studio-cycle-easing", 60);
+            DescribeToggleButton(ui, "st-kf", "Curve", "studio-toggle-keyframes", track?.Keyframes is { Count: > 0 }, 58);
+            DescribeSmallButton(ui, "st-surf", "+Surface", "studio-add-surface", 72, AccentFill);
+        }
+
+        using (ui.OpenElement("studio-surface-info", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
+            Text = new ElementText($"Surface presets: {document.SurfaceAnimations.Count}  |  Tracks: {document.Animations.Count}", MonoStyle, Muted)
+        })) { }
     }
 
     private void DescribeCodeExportPanel(UiBuilder ui)
