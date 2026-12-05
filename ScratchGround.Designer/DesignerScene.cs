@@ -43,6 +43,7 @@ internal sealed class DesignerScene : IDisposable
     private readonly PreviewRuntimeState runtimeState = new();
     private readonly PreviewAnimationEngine animationEngine = new();
     private readonly HashSet<string> collapsedPaths = new(StringComparer.Ordinal);
+    private readonly DocumentHistory history;
 
     private SceneDocument document;
     private DesignerMode mode = DesignerMode.Design;
@@ -63,6 +64,9 @@ internal sealed class DesignerScene : IDisposable
     private double lastInputTimeSeconds;
     private string? headerDragPath;
     private string? viewportPath;
+    private string? hierarchyPanelPath;
+    private int hierarchyScrollRow;
+    private int lastVisibleTreeRowCount;
     private bool draggingWindow;
     private int lastDragX;
     private int lastDragY;
@@ -76,13 +80,18 @@ internal sealed class DesignerScene : IDisposable
         this.clipboard = clipboard;
         editing = new DesignerEditing(clipboard);
         document = initialDocument ?? SampleScenes.CreateStarterScene();
+        selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
+        history = new DocumentHistory(document, selectedNodePath);
         codeClassName = document.Name;
         runtimeState.ResetToInitial(document);
         animationEngine.Reset(document, runtimeState);
-        selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
     }
 
     internal SceneDocument Document => document;
+
+    internal DocumentHistory History => history;
+
+    internal int HierarchyScrollRow => hierarchyScrollRow;
 
     internal string? CurrentFilePath => currentFilePath;
 
@@ -138,6 +147,7 @@ internal sealed class DesignerScene : IDisposable
         ArgumentNullException.ThrowIfNull(arrangedFrame);
         headerDragPath = arrangedFrame.Elements.SingleOrDefault(element => element.Id == "header-drag")?.Path;
         viewportPath = arrangedFrame.Elements.SingleOrDefault(element => element.Id == PreviewComposer.ViewportElementId)?.Path;
+        hierarchyPanelPath = arrangedFrame.Elements.SingleOrDefault(element => element.Id == "hierarchy-panel")?.Path;
 
         ElementFrame withEditors = editing.UpdateFrame(arrangedFrame);
         if (currentMeasurer is null)
@@ -278,6 +288,50 @@ internal sealed class DesignerScene : IDisposable
                         runtimeState.HoveredElementPath = nextHover;
                         return true;
                     }
+                }
+                break;
+
+            case WindowsUiInputKind.PointerWheel:
+                if (viewportPath is not null && input.ElementPath == viewportPath)
+                {
+                    int steps = input.WheelDelta == 0 ? 0 : Math.Sign(input.WheelDelta);
+                    if (steps != 0)
+                    {
+                        if (input.Control)
+                        {
+                            previewComposer.ZoomBy(steps > 0 ? 1.12f : 1f / 1.12f);
+                            statusMessage = $"Zoom: {(int)MathF.Round(previewComposer.Zoom * 100f)}%";
+                        }
+                        else if (input.Shift || input.HorizontalWheel)
+                        {
+                            previewComposer.PanBy(steps * 28f, 0f);
+                        }
+                        else
+                        {
+                            previewComposer.PanBy(0f, steps * 28f);
+                        }
+                        return true;
+                    }
+                }
+                else if (hierarchyPanelPath is not null &&
+                         input.ElementPath is not null &&
+                         input.ElementPath.StartsWith(hierarchyPanelPath, StringComparison.Ordinal))
+                {
+                    int delta = input.WheelDelta > 0 ? -1 : (input.WheelDelta < 0 ? 1 : 0);
+                    int maxScroll = Math.Max(0, lastVisibleTreeRowCount - 10);
+                    int nextScroll = Math.Clamp(hierarchyScrollRow + delta, 0, maxScroll);
+                    if (nextScroll != hierarchyScrollRow)
+                    {
+                        hierarchyScrollRow = nextScroll;
+                        return true;
+                    }
+                }
+                break;
+
+            case WindowsUiInputKind.KeyDown:
+                if (HandleShortcutKey(input))
+                {
+                    return true;
                 }
                 break;
 
@@ -431,6 +485,27 @@ internal sealed class DesignerScene : IDisposable
                 break;
             case "studio-add-surface":
                 AddSampleSurfaceAnimation();
+                break;
+            case "edit-undo":
+                Undo();
+                break;
+            case "edit-redo":
+                Redo();
+                break;
+            case "zoom-in":
+                previewComposer.ZoomBy(1.15f);
+                statusMessage = $"Zoom: {(int)MathF.Round(previewComposer.Zoom * 100f)}%";
+                break;
+            case "zoom-out":
+                previewComposer.ZoomBy(1f / 1.15f);
+                statusMessage = $"Zoom: {(int)MathF.Round(previewComposer.Zoom * 100f)}%";
+                break;
+            case "zoom-reset":
+                previewComposer.ResetView();
+                statusMessage = "Canvas view reset to 100%.";
+                break;
+            case "tree-toggle-all":
+                ToggleCollapseAll();
                 break;
             case "prop-toggle-editable":
                 MutateSelected(n => n with
@@ -595,10 +670,126 @@ internal sealed class DesignerScene : IDisposable
             return;
         }
 
-        document = result.Document;
-        isDirty = true;
         selectedNodePath = result.SelectedPath;
+        CommitDocument(result.Document);
         statusMessage = null;
+    }
+
+    private void CommitDocument(SceneDocument next)
+    {
+        history.Record(next, selectedNodePath);
+        document = next;
+        isDirty = true;
+    }
+
+    internal bool Undo()
+    {
+        if (!history.TryUndo(out DocumentHistoryEntry previous))
+        {
+            statusMessage = "Nothing to undo.";
+            return false;
+        }
+
+        document = previous.Document;
+        selectedNodePath = previous.SelectedPath;
+        isDirty = true;
+        runtimeState.SyncWithDocument(document);
+        if (selectedNodePath is not null && SceneDocumentMutations.FindNodeByPath(document, selectedNodePath) is null)
+        {
+            selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
+        }
+        statusMessage = "Undid last change.";
+        return true;
+    }
+
+    internal bool Redo()
+    {
+        if (!history.TryRedo(out DocumentHistoryEntry next))
+        {
+            statusMessage = "Nothing to redo.";
+            return false;
+        }
+
+        document = next.Document;
+        selectedNodePath = next.SelectedPath;
+        isDirty = true;
+        runtimeState.SyncWithDocument(document);
+        statusMessage = "Redid change.";
+        return true;
+    }
+
+    private bool HandleShortcutKey(WindowsUiInputEvent input)
+    {
+        if (input.Key is null)
+        {
+            return false;
+        }
+
+        if (input.Control && input.Key == WindowsUiKey.Z)
+        {
+            return input.Shift ? Redo() : Undo();
+        }
+
+        if (input.Control && input.Key == WindowsUiKey.Y)
+        {
+            return Redo();
+        }
+
+        if (input.Control && input.Key == WindowsUiKey.R)
+        {
+            previewComposer.ResetView();
+            statusMessage = "Canvas view reset to 100%.";
+            return true;
+        }
+
+        if (input.Control && input.Key == WindowsUiKey.P)
+        {
+            mode = mode == DesignerMode.Design ? DesignerMode.Preview : DesignerMode.Design;
+            statusMessage = mode == DesignerMode.Preview ? "Preview mode." : "Design mode.";
+            return true;
+        }
+
+        if (!input.Control && !input.Alt && input.Key == WindowsUiKey.Delete && selectedNodePath is not null)
+        {
+            ApplyMutation(SceneDocumentMutations.DeleteNode(document, selectedNodePath));
+            return true;
+        }
+
+        if (!input.Control && !input.Alt && input.Key == WindowsUiKey.Space)
+        {
+            animationEngine.TogglePlayPause(document);
+            return true;
+        }
+
+        return false;
+    }
+
+    private void ToggleCollapseAll()
+    {
+        if (collapsedPaths.Count > 0)
+        {
+            collapsedPaths.Clear();
+            hierarchyScrollRow = 0;
+            statusMessage = "Expanded all hierarchy nodes.";
+            return;
+        }
+
+        CollectCollapsiblePaths(document.RootNodes, string.Empty, collapsedPaths);
+        hierarchyScrollRow = 0;
+        statusMessage = "Collapsed all parent nodes.";
+    }
+
+    private static void CollectCollapsiblePaths(IReadOnlyList<SceneNode> nodes, string parentPath, HashSet<string> target)
+    {
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            string path = SceneDocumentMutations.CombinePath(parentPath, SceneDocumentMutations.GetSegment(nodes[i], i));
+            if (nodes[i].Children.Count > 0)
+            {
+                target.Add(path);
+                CollectCollapsiblePaths(nodes[i].Children, path, target);
+            }
+        }
     }
 
     internal void LoadFromFile(string? filePath)
@@ -616,6 +807,7 @@ internal sealed class DesignerScene : IDisposable
         }
 
         document = result.Document;
+        history.Reset(document);
         currentFilePath = filePath;
         codeClassName = document.Name;
         isDirty = false;
@@ -937,8 +1129,10 @@ internal sealed class DesignerScene : IDisposable
                 })) { }
             }
 
-            DescribeSmallButton(ui, "btn-open", "Open", "file-open", 48);
-            DescribeSmallButton(ui, "btn-save", "Save", "file-save", 48);
+            DescribeSmallButton(ui, "btn-undo", "Undo", "edit-undo", 46);
+            DescribeSmallButton(ui, "btn-redo", "Redo", "edit-redo", 46);
+            DescribeSmallButton(ui, "btn-open", "Open", "file-open", 46);
+            DescribeSmallButton(ui, "btn-save", "Save", "file-save", 46);
             DescribeToggleButton(ui, "btn-studio", "Anim", "studio-toggle", showAnimationStudio, 48);
             DescribeToggleButton(ui, "btn-code", "Code", "code-toggle", showCodePanel, 48);
             DescribeToggleButton(ui, "btn-design", "Design", "mode-design", mode == DesignerMode.Design, 62);
@@ -981,11 +1175,23 @@ internal sealed class DesignerScene : IDisposable
             Border = new ElementBorder(PanelBorder, 1, 8)
         }))
         {
-            using (ui.OpenElement("hierarchy-header", new ElementOptions
+            using (ui.OpenElement("hierarchy-header-row", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
-                Text = new ElementText("HIERARCHY", HeadingStyle, Muted)
-            })) { }
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(22)
+                }
+            }))
+            {
+                using (ui.OpenElement("hierarchy-header", new ElementOptions
+                {
+                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                    Text = new ElementText("HIERARCHY", HeadingStyle, Muted)
+                })) { }
+
+                DescribeSmallButton(ui, "btn-fold-all", collapsedPaths.Count > 0 ? "+All" : "-All", "tree-toggle-all", 40);
+            }
 
             using (ui.OpenElement("hierarchy-actions", new ElementOptions
             {
@@ -1020,10 +1226,27 @@ internal sealed class DesignerScene : IDisposable
                 DescribeSmallButton(ui, "tpl-mod", "+Mod", "tpl:ModalOverlay", 44);
             }
 
+            List<(SceneNode Node, string Path, int SiblingIndex, int Depth)> visibleRows = [];
+            CollectVisibleHierarchyRows(document.RootNodes, string.Empty, 0, visibleRows);
+            lastVisibleTreeRowCount = visibleRows.Count;
+            const int maxVisibleRows = 10;
+            hierarchyScrollRow = Math.Clamp(hierarchyScrollRow, 0, Math.Max(0, visibleRows.Count - maxVisibleRows));
+
+            int endRow = Math.Min(visibleRows.Count, hierarchyScrollRow + maxVisibleRows);
             int rowCounter = 0;
-            for (int i = 0; i < document.RootNodes.Count; i++)
+            for (int r = hierarchyScrollRow; r < endRow; r++)
             {
-                DescribeHierarchyNode(ui, document.RootNodes[i], string.Empty, i, depth: 0, ref rowCounter);
+                var row = visibleRows[r];
+                DescribeHierarchyRow(ui, row.Node, row.Path, row.SiblingIndex, row.Depth, ref rowCounter);
+            }
+
+            if (visibleRows.Count > maxVisibleRows)
+            {
+                using (ui.OpenElement("tree-scroll-hint", new ElementOptions
+                {
+                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
+                    Text = new ElementText($"Showing {hierarchyScrollRow + 1}-{endRow} of {visibleRows.Count} (scroll)", MonoStyle, Muted)
+                })) { }
             }
 
             DescribeStatesAndOverlaysSection(ui);
@@ -1154,16 +1377,33 @@ internal sealed class DesignerScene : IDisposable
         statusMessage = $"Added overlay '{id}'.";
     }
 
-    private void DescribeHierarchyNode(
+    private void CollectVisibleHierarchyRows(
+        IReadOnlyList<SceneNode> nodes,
+        string parentPath,
+        int depth,
+        List<(SceneNode Node, string Path, int SiblingIndex, int Depth)> rows)
+    {
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            SceneNode node = nodes[i];
+            string segment = SceneDocumentMutations.GetSegment(node, i);
+            string path = SceneDocumentMutations.CombinePath(parentPath, segment);
+            rows.Add((node, path, i, depth));
+            if (node.Children.Count > 0 && !collapsedPaths.Contains(path))
+            {
+                CollectVisibleHierarchyRows(node.Children, path, depth + 1, rows);
+            }
+        }
+    }
+
+    private void DescribeHierarchyRow(
         UiBuilder ui,
         SceneNode node,
-        string parentPath,
+        string path,
         int siblingIndex,
         int depth,
         ref int rowCounter)
     {
-        string segment = SceneDocumentMutations.GetSegment(node, siblingIndex);
-        string path = SceneDocumentMutations.CombinePath(parentPath, segment);
         bool isSelected = string.Equals(path, selectedNodePath, StringComparison.Ordinal);
         bool hasChildren = node.Children.Count > 0;
         bool isCollapsed = collapsedPaths.Contains(path);
@@ -1196,14 +1436,6 @@ internal sealed class DesignerScene : IDisposable
                 Text = new ElementText(label, MonoStyle, Foreground),
                 Interaction = new ElementInteraction($"select-node:{path}", 5)
             })) { }
-        }
-
-        if (!isCollapsed)
-        {
-            for (int i = 0; i < node.Children.Count; i++)
-            {
-                DescribeHierarchyNode(ui, node.Children[i], path, i, depth + 1, ref rowCounter);
-            }
         }
     }
 
@@ -1257,6 +1489,9 @@ internal sealed class DesignerScene : IDisposable
             DescribeSmallButton(ui, "anim-100", "100%", "anim-scrub-100", 46);
             DescribeSmallButton(ui, "anim-f", "+50ms", "anim-scrub-fwd", 52);
             DescribeSmallButton(ui, "anim-new", "+Anim", "anim-add", 50);
+            DescribeSmallButton(ui, "zoom-out", "-", "zoom-out", 26);
+            DescribeSmallButton(ui, "zoom-rst", $"{(int)MathF.Round(previewComposer.Zoom * 100f)}%", "zoom-reset", 48);
+            DescribeSmallButton(ui, "zoom-in", "+", "zoom-in", 26);
 
             using (ui.OpenElement("anim-readout", new ElementOptions
             {

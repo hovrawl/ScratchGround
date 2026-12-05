@@ -33,12 +33,46 @@ internal sealed class PreviewComposer : IDisposable
     private Dictionary<string, string> logicalPathToClayPath = new(StringComparer.Ordinal);
     private Dictionary<string, SceneNode> logicalPathToNode = new(StringComparer.Ordinal);
     private List<ComposedOverlay> lastOverlays = [];
+    private float lastScaleX = 1f;
+    private float lastScaleY = 1f;
+
+    public const float MinZoom = 0.25f;
+    public const float MaxZoom = 3.0f;
 
     public ElementFrame? LastPreviewFrame { get; private set; }
     public IReadOnlyList<ComposedOverlay> LastOverlays => lastOverlays;
     public DrawRect LastArtboardRect { get; private set; }
     public WindowsUiSurfacePresentation? LastSurfacePresentation { get; private set; }
     public string? LastError { get; private set; }
+    public float Zoom { get; private set; } = 1f;
+    public float PanX { get; private set; }
+    public float PanY { get; private set; }
+
+    public void SetZoom(float zoom)
+    {
+        Zoom = float.IsFinite(zoom) ? Math.Clamp(zoom, MinZoom, MaxZoom) : 1f;
+    }
+
+    public void ZoomBy(float factor)
+    {
+        if (float.IsFinite(factor) && factor > 0f)
+        {
+            SetZoom(Zoom * factor);
+        }
+    }
+
+    public void PanBy(float deltaX, float deltaY)
+    {
+        if (float.IsFinite(deltaX)) PanX += deltaX;
+        if (float.IsFinite(deltaY)) PanY += deltaY;
+    }
+
+    public void ResetView()
+    {
+        Zoom = 1f;
+        PanX = 0f;
+        PanY = 0f;
+    }
 
     public static IReadOnlyList<ElementDescription> BuildDescriptions(
         SceneDocument document,
@@ -75,12 +109,18 @@ internal sealed class PreviewComposer : IDisposable
         return builder.Complete();
     }
 
-    public static DrawRect ComputeArtboardRect(DrawRect viewport, ArtboardSpec artboard)
+    public static DrawRect ComputeArtboardRect(
+        DrawRect viewport,
+        ArtboardSpec artboard,
+        float zoom = 1f,
+        float panX = 0f,
+        float panY = 0f)
     {
-        float width = Math.Max(1f, artboard.Width);
-        float height = Math.Max(1f, artboard.Height);
-        float x = viewport.X + Math.Max(ViewportMargin, (viewport.Width - width) / 2f);
-        float y = viewport.Y + Math.Max(ViewportMargin, (viewport.Height - height) / 2f);
+        float safeZoom = float.IsFinite(zoom) ? Math.Clamp(zoom, MinZoom, MaxZoom) : 1f;
+        float width = Math.Max(1f, artboard.Width * safeZoom);
+        float height = Math.Max(1f, artboard.Height * safeZoom);
+        float x = viewport.X + Math.Max(ViewportMargin, (viewport.Width - width) / 2f) + panX;
+        float y = viewport.Y + Math.Max(ViewportMargin, (viewport.Height - height) / 2f) + panY;
         return new DrawRect(x, y, width, height);
     }
 
@@ -153,7 +193,9 @@ internal sealed class PreviewComposer : IDisposable
         ArrangedElement viewport = shellFrame.Elements.SingleOrDefault(element => element.Id == ViewportElementId)
             ?? throw new InvalidOperationException($"The preview viewport '{ViewportElementId}' is missing from the frame.");
 
-        DrawRect artboardRect = ComputeArtboardRect(viewport.Bounds, document.Artboard);
+        DrawRect artboardRect = ComputeArtboardRect(viewport.Bounds, document.Artboard, Zoom, PanX, PanY);
+        float effectiveScaleX = Zoom;
+        float effectiveScaleY = Zoom;
         WindowsUiSurfacePresentation? surfacePres = animationEngine?.SampleSurfaceAnimation(activeSurfaceAnimation);
         LastSurfacePresentation = surfacePres;
         if (surfacePres is { } sp)
@@ -161,21 +203,25 @@ internal sealed class PreviewComposer : IDisposable
             float sw = Math.Max(1f, artboardRect.Width * sp.ScaleX);
             float sh = Math.Max(1f, artboardRect.Height * sp.ScaleY);
             artboardRect = new DrawRect(
-                artboardRect.X + (artboardRect.Width - sw) / 2f + sp.OffsetXDips,
-                artboardRect.Y + (artboardRect.Height - sh) / 2f + sp.OffsetYDips,
+                artboardRect.X + (artboardRect.Width - sw) / 2f + sp.OffsetXDips * Zoom,
+                artboardRect.Y + (artboardRect.Height - sh) / 2f + sp.OffsetYDips * Zoom,
                 sw,
                 sh);
+            effectiveScaleX = Zoom * sp.ScaleX;
+            effectiveScaleY = Zoom * sp.ScaleY;
         }
 
         LastArtboardRect = artboardRect;
+        lastScaleX = effectiveScaleX;
+        lastScaleY = effectiveScaleY;
         lastOverlays = [];
         logicalPathToNode = new Dictionary<string, SceneNode>(StringComparer.Ordinal);
         CollectNodeLookup(document.RootNodes, string.Empty, logicalPathToNode);
 
         List<DrawCommand> previewCommands = [];
         previewCommands.Add(new PushClipCommand(viewport.Bounds));
-        previewCommands.Add(new RoundedRectangleCommand(artboardRect, 6f, document.Artboard.BackgroundColor.ToDrawColor()));
-        previewCommands.Add(new RoundedBorderCommand(artboardRect, 6f, 1f, ArtboardBorderColor));
+        previewCommands.Add(new RoundedRectangleCommand(artboardRect, 6f * effectiveScaleX, document.Artboard.BackgroundColor.ToDrawColor()));
+        previewCommands.Add(new RoundedBorderCommand(artboardRect, 6f * effectiveScaleX, 1f, ArtboardBorderColor));
 
         try
         {
@@ -194,10 +240,10 @@ internal sealed class PreviewComposer : IDisposable
             previewCommands.Add(new PushClipCommand(artboardRect));
             foreach (DrawCommand command in arranged.Commands)
             {
-                previewCommands.Add(TranslateCommand(command, artboardRect.X, artboardRect.Y));
+                previewCommands.Add(TransformCommand(command, artboardRect.X, artboardRect.Y, effectiveScaleX, effectiveScaleY));
             }
 
-            AppendNodeAspectOverlays(previewCommands, arranged, artboardRect.X, artboardRect.Y);
+            AppendNodeAspectOverlays(previewCommands, arranged, artboardRect.X, artboardRect.Y, effectiveScaleX, effectiveScaleY);
 
             // Compose visible anchored overlays above base frame
             foreach (SceneOverlay overlay in document.Overlays)
@@ -216,13 +262,13 @@ internal sealed class PreviewComposer : IDisposable
                     continue;
                 }
 
-                ElementFrame overlayFrame = adapter.Arrange(overlayDescs, artboardRect.Width, artboardRect.Height);
+                ElementFrame overlayFrame = adapter.Arrange(overlayDescs, Math.Max(1f, document.Artboard.Width), Math.Max(1f, document.Artboard.Height));
                 DrawRect rootBounds = overlayFrame.Elements.Count > 0
                     ? overlayFrame.Elements[0].Bounds
                     : new DrawRect(0, 0, 0, 0);
 
                 (float ox, float oy) = ResolveOverlayPosition(
-                    overlay.Anchor, arranged, rootBounds, artboardRect.Width, artboardRect.Height);
+                    overlay.Anchor, arranged, rootBounds, Math.Max(1f, document.Artboard.Width), Math.Max(1f, document.Artboard.Height));
 
                 if (animationEngine is not null)
                 {
@@ -234,13 +280,18 @@ internal sealed class PreviewComposer : IDisposable
 
                 foreach (DrawCommand cmd in overlayFrame.Commands)
                 {
-                    previewCommands.Add(TranslateCommand(cmd, artboardRect.X + ox, artboardRect.Y + oy));
+                    previewCommands.Add(TransformCommand(
+                        cmd,
+                        artboardRect.X + ox * effectiveScaleX,
+                        artboardRect.Y + oy * effectiveScaleY,
+                        effectiveScaleX,
+                        effectiveScaleY));
                 }
             }
 
             if (showDesignGuides && !string.IsNullOrWhiteSpace(selectedElementPath))
             {
-                AppendSelectionGuides(previewCommands, arranged, selectedElementPath, artboardRect.X, artboardRect.Y);
+                AppendSelectionGuides(previewCommands, arranged, selectedElementPath, artboardRect.X, artboardRect.Y, effectiveScaleX, effectiveScaleY);
             }
 
             previewCommands.Add(new PopClipCommand());
@@ -277,8 +328,8 @@ internal sealed class PreviewComposer : IDisposable
             return null;
         }
 
-        double localX = viewportXDips - LastArtboardRect.X;
-        double localY = viewportYDips - LastArtboardRect.Y;
+        double localX = (viewportXDips - LastArtboardRect.X) / Math.Max(0.05, lastScaleX);
+        double localY = (viewportYDips - LastArtboardRect.Y) / Math.Max(0.05, lastScaleY);
 
         // Check overlays top-to-bottom BEFORE the base frame.
         for (int overlayIndex = lastOverlays.Count - 1; overlayIndex >= 0; overlayIndex--)
@@ -357,7 +408,9 @@ internal sealed class PreviewComposer : IDisposable
         ElementFrame arranged,
         string selectedElementPath,
         float originX,
-        float originY)
+        float originY,
+        float scaleX,
+        float scaleY)
     {
         string targetClayPath = logicalPathToClayPath.TryGetValue(selectedElementPath, out string? mapped)
             ? mapped
@@ -369,19 +422,21 @@ internal sealed class PreviewComposer : IDisposable
             return;
         }
 
-        DrawRect bounds = TranslateRect(selected.Bounds, originX, originY);
-        float radius = selected.Options.Background?.Radius ?? selected.Options.Border?.Radius ?? 0f;
+        DrawRect bounds = TransformRect(selected.Bounds, originX, originY, scaleX, scaleY);
+        float radius = (selected.Options.Background?.Radius ?? selected.Options.Border?.Radius ?? 0f) * Math.Min(scaleX, scaleY);
         commands.Add(new RoundedBorderCommand(bounds, radius, 2f, SelectionBorderColor));
 
         float padding = selected.Options.Layout.Padding;
-        if (padding > 0f && bounds.Width > padding * 2f && bounds.Height > padding * 2f)
+        float padX = padding * scaleX;
+        float padY = padding * scaleY;
+        if (padding > 0f && bounds.Width > padX * 2f && bounds.Height > padY * 2f)
         {
             DrawRect inner = new(
-                bounds.X + padding,
-                bounds.Y + padding,
-                bounds.Width - padding * 2f,
-                bounds.Height - padding * 2f);
-            commands.Add(new RoundedBorderCommand(inner, Math.Max(0f, radius - padding), 1f, PaddingGuideColor));
+                bounds.X + padX,
+                bounds.Y + padY,
+                bounds.Width - padX * 2f,
+                bounds.Height - padY * 2f);
+            commands.Add(new RoundedBorderCommand(inner, Math.Max(0f, radius - Math.Min(padX, padY)), 1f, PaddingGuideColor));
         }
     }
 
@@ -440,7 +495,13 @@ internal sealed class PreviewComposer : IDisposable
         }
     }
 
-    private void AppendNodeAspectOverlays(List<DrawCommand> commands, ElementFrame arranged, float originX, float originY)
+    private void AppendNodeAspectOverlays(
+        List<DrawCommand> commands,
+        ElementFrame arranged,
+        float originX,
+        float originY,
+        float scaleX,
+        float scaleY)
     {
         foreach (ArrangedElement element in arranged.Elements)
         {
@@ -450,10 +511,10 @@ internal sealed class PreviewComposer : IDisposable
                 continue;
             }
 
-            DrawRect rect = TranslateRect(element.Bounds, originX, originY);
+            DrawRect rect = TransformRect(element.Bounds, originX, originY, scaleX, scaleY);
             if (node.Image is { } img && rect.Width >= 8f && rect.Height >= 8f)
             {
-                commands.Add(new RoundedRectangleCommand(rect, Math.Max(0f, img.Radius), ImagePlaceholderFill));
+                commands.Add(new RoundedRectangleCommand(rect, Math.Max(0f, img.Radius * Math.Min(scaleX, scaleY)), ImagePlaceholderFill));
                 commands.Add(new LineSegmentCommand(rect.X + 4f, rect.Y + 4f, rect.Right - 4f, rect.Bottom - 4f, 1f, ImagePlaceholderLine));
                 commands.Add(new LineSegmentCommand(rect.Right - 4f, rect.Y + 4f, rect.X + 4f, rect.Bottom - 4f, 1f, ImagePlaceholderLine));
                 string label = string.IsNullOrWhiteSpace(img.SourcePath) ? img.PlaceholderLabel : Path.GetFileName(img.SourcePath);
@@ -467,7 +528,7 @@ internal sealed class PreviewComposer : IDisposable
 
             if (node.EditableText is { } editable && rect.Height >= 12f)
             {
-                float pad = Math.Max(4f, node.Layout.Padding);
+                float pad = Math.Max(4f, node.Layout.Padding) * scaleX;
                 float caretX = rect.X + pad;
                 float caretTop = rect.Y + Math.Min(pad, rect.Height * 0.25f);
                 float caretBottom = rect.Bottom - Math.Min(pad, rect.Height * 0.25f);
@@ -526,23 +587,59 @@ internal sealed class PreviewComposer : IDisposable
         };
     }
 
-    internal static DrawCommand TranslateCommand(DrawCommand command, float dx, float dy) => command switch
+    internal static DrawCommand TranslateCommand(DrawCommand command, float dx, float dy) =>
+        TransformCommand(command, dx, dy, 1f, 1f);
+
+    internal static DrawCommand TransformCommand(DrawCommand command, float originX, float originY, float scaleX, float scaleY)
     {
-        RoundedRectangleCommand rect => rect with { Bounds = TranslateRect(rect.Bounds, dx, dy) },
-        RoundedBorderCommand border => border with { Bounds = TranslateRect(border.Bounds, dx, dy) },
-        TextBoxCommand text => text with { Bounds = TranslateRect(text.Bounds, dx, dy) },
-        ImageCommand image => image with { Bounds = TranslateRect(image.Bounds, dx, dy) },
-        TextEditorCommand editor => editor with { Bounds = TranslateRect(editor.Bounds, dx, dy) },
-        PushClipCommand clip => clip with { Bounds = TranslateRect(clip.Bounds, dx, dy) },
-        LineSegmentCommand line => line with
+        float radiusScale = Math.Min(scaleX, scaleY);
+        return command switch
         {
-            StartX = line.StartX + dx,
-            StartY = line.StartY + dy,
-            EndX = line.EndX + dx,
-            EndY = line.EndY + dy
-        },
-        _ => command
-    };
+            RoundedRectangleCommand rect => rect with
+            {
+                Bounds = TransformRect(rect.Bounds, originX, originY, scaleX, scaleY),
+                Radius = rect.Radius * radiusScale
+            },
+            RoundedBorderCommand border => border with
+            {
+                Bounds = TransformRect(border.Bounds, originX, originY, scaleX, scaleY),
+                Radius = border.Radius * radiusScale,
+                Width = Math.Max(0.5f, border.Width * radiusScale)
+            },
+            TextBoxCommand text => text with
+            {
+                Bounds = TransformRect(text.Bounds, originX, originY, scaleX, scaleY),
+                Style = text.Style with { Size = Math.Max(4f, text.Style.Size * radiusScale) }
+            },
+            ImageCommand image => image with
+            {
+                Bounds = TransformRect(image.Bounds, originX, originY, scaleX, scaleY)
+            },
+            TextEditorCommand editor => editor with
+            {
+                Bounds = TransformRect(editor.Bounds, originX, originY, scaleX, scaleY)
+            },
+            PushClipCommand clip => clip with
+            {
+                Bounds = TransformRect(clip.Bounds, originX, originY, scaleX, scaleY)
+            },
+            LineSegmentCommand line => line with
+            {
+                StartX = originX + line.StartX * scaleX,
+                StartY = originY + line.StartY * scaleY,
+                EndX = originX + line.EndX * scaleX,
+                EndY = originY + line.EndY * scaleY
+            },
+            _ => command
+        };
+    }
+
+    private static DrawRect TransformRect(DrawRect rect, float originX, float originY, float scaleX, float scaleY) =>
+        new(
+            originX + rect.X * scaleX,
+            originY + rect.Y * scaleY,
+            rect.Width * scaleX,
+            rect.Height * scaleY);
 
     private static DrawRect TranslateRect(DrawRect rect, float dx, float dy) =>
         new(rect.X + dx, rect.Y + dy, rect.Width, rect.Height);
