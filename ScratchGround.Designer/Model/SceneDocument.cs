@@ -217,6 +217,7 @@ public sealed record SceneNode
     public TextSpec? Text { get; init; }
     public EditableTextSpec? EditableText { get; init; }
     public ImageSpec? Image { get; init; }
+    public string? ShapeId { get; init; }
     public InteractionSpec? Interaction { get; init; }
     public StateCondition? VisibleWhen { get; init; }
     public IReadOnlyList<NodeStateOverride> Overrides { get; init; } = Array.Empty<NodeStateOverride>();
@@ -270,4 +271,5 @@ public sealed record SceneDocument
     public IReadOnlyList<InteractionRule> Rules { get; init; } = Array.Empty<InteractionRule>();
     public IReadOnlyList<AnimationTrackSpec> Animations { get; init; } = Array.Empty<AnimationTrackSpec>();
     public IReadOnlyList<SurfaceAnimationSpec> SurfaceAnimations { get; init; } = Array.Empty<SurfaceAnimationSpec>();
+    public IReadOnlyList<CustomShapeSpec> Shapes { get; init; } = Array.Empty<CustomShapeSpec>();
 }

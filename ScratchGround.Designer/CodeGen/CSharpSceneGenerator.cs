@@ -158,9 +158,13 @@ public static class CSharpSceneGenerator
         sb.AppendLine("    public IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout)");
         sb.AppendLine("    {");
         sb.AppendLine("        var ui = new UiBuilder();");
+        Dictionary<string, CustomShapeSpec> shapesById = document.Shapes
+            .GroupBy(s => s.Id, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
         foreach (SceneNode root in document.RootNodes)
         {
-            EmitNodeCode(sb, root, indent: 8, stateFieldNames, stateTypes);
+            EmitNodeCode(sb, root, indent: 8, stateFieldNames, stateTypes, shapesById);
         }
         sb.AppendLine("        return ui.Complete();");
         sb.AppendLine("    }");
@@ -178,7 +182,7 @@ public static class CSharpSceneGenerator
                 sb.AppendLine($"        if (!({cond})) return Array.Empty<ElementDescription>();");
             }
             sb.AppendLine("        var ui = new UiBuilder();");
-            EmitNodeCode(sb, overlay.Root, indent: 8, stateFieldNames, stateTypes);
+            EmitNodeCode(sb, overlay.Root, indent: 8, stateFieldNames, stateTypes, shapesById);
             sb.AppendLine("        return ui.Complete();");
             sb.AppendLine("    }");
         }
@@ -297,6 +301,12 @@ public static class CSharpSceneGenerator
 
         sb.AppendLine("}");
 
+        if (document.Shapes.Count > 0)
+        {
+            sb.AppendLine();
+            CSharpShapeAspectGenerator.AppendAspectAndRenderer(sb, document.Shapes, $"{sceneClassName}AspectRenderer");
+        }
+
         if (opt.IncludeWindowWrapper && !opt.UsePartialSplit)
         {
             sb.AppendLine();
@@ -393,7 +403,8 @@ public static class CSharpSceneGenerator
         SceneNode node,
         int indent,
         Dictionary<string, string> stateFieldNames,
-        Dictionary<string, StateValueKind> stateTypes)
+        Dictionary<string, StateValueKind> stateTypes,
+        Dictionary<string, CustomShapeSpec> shapesById)
     {
         string pad = new(' ', indent);
         if (node.VisibleWhen is not null)
@@ -444,11 +455,17 @@ public static class CSharpSceneGenerator
             sb.AppendLine($"{pad}    Interaction = new ElementInteraction({Quote(node.Interaction.Action)}, {FormatFloat(node.Interaction.Radius)}),");
         }
 
+        if (!string.IsNullOrWhiteSpace(node.ShapeId) && shapesById.TryGetValue(node.ShapeId, out CustomShapeSpec? attachedShape))
+        {
+            string aspectName = CSharpShapeAspectGenerator.GenerateAspectClassName(attachedShape);
+            sb.AppendLine($"{pad}    PaintAspects = [new {aspectName}()],");
+        }
+
         sb.AppendLine($"{pad}}}))");
         sb.AppendLine($"{pad}{{");
         foreach (SceneNode child in node.Children)
         {
-            EmitNodeCode(sb, child, indent + 4, stateFieldNames, stateTypes);
+            EmitNodeCode(sb, child, indent + 4, stateFieldNames, stateTypes, shapesById);
         }
         sb.AppendLine($"{pad}}}");
 

@@ -6,6 +6,7 @@ using ScratchGround.Designer.Model;
 using ScratchGround.Designer.Persistence;
 using ScratchGround.Designer.Preview;
 using ScratchGround.Designer.Runtime;
+using ScratchGround.Designer.Shapes;
 
 namespace ScratchGround.Designer;
 
@@ -42,6 +43,7 @@ internal sealed class DesignerScene : IDisposable
     private readonly PreviewComposer previewComposer = new();
     private readonly PreviewRuntimeState runtimeState = new();
     private readonly PreviewAnimationEngine animationEngine = new();
+    private readonly ShapeStudioCanvas shapeStudio = new();
     private readonly HashSet<string> collapsedPaths = new(StringComparer.Ordinal);
     private readonly DocumentHistory history;
 
@@ -54,6 +56,8 @@ internal sealed class DesignerScene : IDisposable
     private bool isDirty;
     private bool showCodePanel;
     private bool showAnimationStudio;
+    private bool showShapeStudio;
+    private string? selectedShapeId;
     private string? selectedAnimationTrackId;
     private string? selectedSurfaceAnimId;
     private string codeNamespace = "MyApp";
@@ -109,6 +113,10 @@ internal sealed class DesignerScene : IDisposable
 
     internal PreviewComposer PreviewComposer => previewComposer;
 
+    internal ShapeStudioCanvas ShapeStudio => shapeStudio;
+
+    internal bool ShowShapeStudio => showShapeStudio;
+
     public bool HasFocusedTextEditor => editing.HasFocusedEditor;
 
     public bool HasActiveAnimations => animationEngine.HasActiveAnimations;
@@ -156,6 +164,11 @@ internal sealed class DesignerScene : IDisposable
         }
 
         runtimeState.SyncWithDocument(document);
+        if (showShapeStudio)
+        {
+            return shapeStudio.ComposeIntoViewport(withEditors, PreviewComposer.ViewportElementId, GetSelectedShape());
+        }
+
         ElementFrame presented = previewComposer.PresentFrame(
             withEditors,
             document,
@@ -207,6 +220,21 @@ internal sealed class DesignerScene : IDisposable
             {
                 float xDips = ToDips(input.ClientX, input.Dpi);
                 float yDips = ToDips(input.ClientY, input.Dpi);
+                if (showShapeStudio)
+                {
+                    CustomShapeSpec? activeShape = GetSelectedShape();
+                    if (activeShape is not null &&
+                        shapeStudio.BeginPointer(activeShape, xDips, yDips, out CustomShapeSpec updatedShape))
+                    {
+                        if (!ReferenceEquals(updatedShape, activeShape))
+                        {
+                            ReplaceShapeInDocument(updatedShape, recordUndo: shapeStudio.ActiveDragHandle is null);
+                        }
+                        return true;
+                    }
+                    return blurred;
+                }
+
                 PreviewHitResult? hit = previewComposer.HitTest(xDips, yDips);
                 if (hit is not null)
                 {
@@ -259,6 +287,22 @@ internal sealed class DesignerScene : IDisposable
         switch (input.Kind)
         {
             case WindowsUiInputKind.PointerMoved:
+                if (showShapeStudio && shapeStudio.ActiveDragHandle is not null)
+                {
+                    CustomShapeSpec? activeShape = GetSelectedShape();
+                    if (activeShape is not null)
+                    {
+                        float xDips = ToDips(input.ClientX, input.Dpi);
+                        float yDips = ToDips(input.ClientY, input.Dpi);
+                        if (shapeStudio.DragPointer(activeShape, xDips, yDips, out CustomShapeSpec dragged))
+                        {
+                            ReplaceShapeInDocument(dragged, recordUndo: false);
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
                 if (draggingWindow)
                 {
                     int deltaX = input.ClientX - lastDragX;
@@ -339,6 +383,12 @@ internal sealed class DesignerScene : IDisposable
             case WindowsUiInputKind.PointerCaptureLost:
             case WindowsUiInputKind.FocusLost:
                 draggingWindow = false;
+                if (shapeStudio.ActiveDragHandle is not null)
+                {
+                    shapeStudio.EndPointer();
+                    history.Record(document, selectedNodePath);
+                    return true;
+                }
                 if (runtimeState.PressedElementPath is not null)
                 {
                     runtimeState.PressedElementPath = null;
@@ -384,6 +434,25 @@ internal sealed class DesignerScene : IDisposable
                     "__ui_cycle");
                 animationEngine.SyncWithState(document, runtimeState, lastInputTimeSeconds);
                 statusMessage = $"{state.Name} = {runtimeState.GetValue(state.Name)}";
+            }
+            return;
+        }
+
+        if (action.StartsWith("shape-select:", StringComparison.Ordinal))
+        {
+            selectedShapeId = action["shape-select:".Length..];
+            shapeStudio.SelectedLayerIndex = 0;
+            shapeStudio.SelectedSegmentIndex = -1;
+            statusMessage = $"Selected shape '{selectedShapeId}'.";
+            return;
+        }
+
+        if (action.StartsWith("shape-layer-select:", StringComparison.Ordinal))
+        {
+            if (int.TryParse(action["shape-layer-select:".Length..], out int idx))
+            {
+                shapeStudio.SelectedLayerIndex = Math.Max(0, idx);
+                shapeStudio.SelectedSegmentIndex = -1;
             }
             return;
         }
@@ -471,11 +540,81 @@ internal sealed class DesignerScene : IDisposable
                 break;
             case "code-toggle":
                 showCodePanel = !showCodePanel;
-                if (showCodePanel) showAnimationStudio = false;
+                if (showCodePanel)
+                {
+                    showAnimationStudio = false;
+                    showShapeStudio = false;
+                }
                 break;
             case "studio-toggle":
                 showAnimationStudio = !showAnimationStudio;
-                if (showAnimationStudio) showCodePanel = false;
+                if (showAnimationStudio)
+                {
+                    showCodePanel = false;
+                    showShapeStudio = false;
+                }
+                break;
+            case "shape-toggle":
+                showShapeStudio = !showShapeStudio;
+                if (showShapeStudio)
+                {
+                    showCodePanel = false;
+                    showAnimationStudio = false;
+                    EnsureSelectedShape();
+                }
+                break;
+            case "shape-add-star":
+                AddShapePreset(ShapePresets.CreateStarBadge(MakeUniqueShapeId("star-badge")));
+                break;
+            case "shape-add-wave":
+                AddShapePreset(ShapePresets.CreateWaveRibbon(MakeUniqueShapeId("wave-ribbon")));
+                break;
+            case "shape-add-circle":
+                AddShapePreset(ShapePresets.CreateCircleGlyph(MakeUniqueShapeId("circle-glyph")));
+                break;
+            case "shape-tool-move":
+                shapeStudio.ActiveTool = ShapeToolKind.SelectMove;
+                statusMessage = "Shape tool: Move/Select handles.";
+                break;
+            case "shape-tool-point":
+                shapeStudio.ActiveTool = ShapeToolKind.AddPoint;
+                statusMessage = "Shape tool: Click canvas to add line vertices.";
+                break;
+            case "shape-tool-curve":
+                shapeStudio.ActiveTool = ShapeToolKind.AddCurve;
+                statusMessage = "Shape tool: Click canvas to add curve segments.";
+                break;
+            case "shape-tool-ellipse":
+                shapeStudio.ActiveTool = ShapeToolKind.AddEllipse;
+                statusMessage = "Shape tool: Click canvas to place an ellipse layer.";
+                break;
+            case "shape-toggle-snap":
+                shapeStudio.SnapToGrid = !shapeStudio.SnapToGrid;
+                statusMessage = $"Shape grid snap {(shapeStudio.SnapToGrid ? "ON" : "OFF")}.";
+                break;
+            case "shape-toggle-closed":
+                MutateSelectedShapeLayer(layer => layer with { IsClosed = !layer.IsClosed }, "Toggled path closed/open.");
+                break;
+            case "shape-seg-line":
+                ConvertSelectedShapeSegment(ShapeSegmentKind.Line);
+                break;
+            case "shape-seg-quad":
+                ConvertSelectedShapeSegment(ShapeSegmentKind.QuadraticBezier);
+                break;
+            case "shape-seg-cubic":
+                ConvertSelectedShapeSegment(ShapeSegmentKind.CubicBezier);
+                break;
+            case "shape-seg-arc":
+                ConvertSelectedShapeSegment(ShapeSegmentKind.Arc);
+                break;
+            case "shape-attach-node":
+                AttachSelectedShapeToNode();
+                break;
+            case "shape-detach-node":
+                DetachShapeFromSelectedNode();
+                break;
+            case "shape-copy-cs":
+                CopySelectedShapeAspectCode();
                 break;
             case "studio-cycle-easing":
                 CycleSelectedTrackEasing();
@@ -1134,6 +1273,7 @@ internal sealed class DesignerScene : IDisposable
             DescribeSmallButton(ui, "btn-open", "Open", "file-open", 46);
             DescribeSmallButton(ui, "btn-save", "Save", "file-save", 46);
             DescribeToggleButton(ui, "btn-studio", "Anim", "studio-toggle", showAnimationStudio, 48);
+            DescribeToggleButton(ui, "btn-shape", "Shape", "shape-toggle", showShapeStudio, 52);
             DescribeToggleButton(ui, "btn-code", "Code", "code-toggle", showCodePanel, 48);
             DescribeToggleButton(ui, "btn-design", "Design", "mode-design", mode == DesignerMode.Design, 62);
             DescribeToggleButton(ui, "btn-preview", "Preview", "mode-preview", mode == DesignerMode.Preview, 66);
@@ -1546,7 +1686,7 @@ internal sealed class DesignerScene : IDisposable
             {
                 Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
                 Text = new ElementText(
-                    showCodePanel ? "C# CODE EXPORT" : (showAnimationStudio ? "ANIMATION STUDIO" : "INSPECTOR"),
+                    showCodePanel ? "C# CODE EXPORT" : (showAnimationStudio ? "ANIMATION STUDIO" : (showShapeStudio ? "SHAPE STUDIO" : "INSPECTOR")),
                     HeadingStyle,
                     Muted)
             })) { }
@@ -1560,6 +1700,12 @@ internal sealed class DesignerScene : IDisposable
             if (showAnimationStudio)
             {
                 DescribeAnimationStudioPanel(ui);
+                return;
+            }
+
+            if (showShapeStudio)
+            {
+                DescribeShapeStudioPanel(ui);
                 return;
             }
 
@@ -1941,6 +2087,284 @@ internal sealed class DesignerScene : IDisposable
     };
 
     private static float ToDips(int pixels, uint dpi) => dpi == 0 ? pixels : pixels * 96f / dpi;
+
+    private void EnsureSelectedShape()
+    {
+        if (document.Shapes.Count == 0)
+        {
+            CustomShapeSpec starter = ShapePresets.CreateStarBadge();
+            document = document with { Shapes = [starter] };
+            selectedShapeId = starter.Id;
+            shapeStudio.SelectedLayerIndex = 0;
+            shapeStudio.SelectedSegmentIndex = -1;
+            isDirty = true;
+            history.Record(document, selectedNodePath);
+            return;
+        }
+
+        if (selectedShapeId is null || !document.Shapes.Any(s => string.Equals(s.Id, selectedShapeId, StringComparison.Ordinal)))
+        {
+            selectedShapeId = document.Shapes[0].Id;
+            shapeStudio.SelectedLayerIndex = 0;
+            shapeStudio.SelectedSegmentIndex = -1;
+        }
+    }
+
+    private CustomShapeSpec? GetSelectedShape()
+    {
+        if (document.Shapes.Count == 0)
+        {
+            return null;
+        }
+
+        return document.Shapes.FirstOrDefault(s => string.Equals(s.Id, selectedShapeId, StringComparison.Ordinal))
+            ?? document.Shapes[0];
+    }
+
+    private string MakeUniqueShapeId(string baseId)
+    {
+        if (!document.Shapes.Any(s => string.Equals(s.Id, baseId, StringComparison.Ordinal)))
+        {
+            return baseId;
+        }
+
+        for (int i = 2; ; i++)
+        {
+            string candidate = $"{baseId}-{i}";
+            if (!document.Shapes.Any(s => string.Equals(s.Id, candidate, StringComparison.Ordinal)))
+            {
+                return candidate;
+            }
+        }
+    }
+
+    private void AddShapePreset(CustomShapeSpec shape)
+    {
+        var list = document.Shapes.ToList();
+        list.Add(shape);
+        document = document with { Shapes = list };
+        selectedShapeId = shape.Id;
+        shapeStudio.SelectedLayerIndex = 0;
+        shapeStudio.SelectedSegmentIndex = -1;
+        isDirty = true;
+        history.Record(document, selectedNodePath);
+        statusMessage = $"Added shape '{shape.Name}'.";
+    }
+
+    private void ReplaceShapeInDocument(CustomShapeSpec updated, bool recordUndo)
+    {
+        var list = document.Shapes.ToList();
+        int idx = list.FindIndex(s => string.Equals(s.Id, updated.Id, StringComparison.Ordinal));
+        if (idx < 0)
+        {
+            return;
+        }
+
+        list[idx] = updated;
+        document = document with { Shapes = list };
+        isDirty = true;
+        if (recordUndo)
+        {
+            history.Record(document, selectedNodePath);
+        }
+    }
+
+    private void MutateSelectedShapeLayer(Func<ShapeLayerSpec, ShapeLayerSpec> mutator, string message)
+    {
+        CustomShapeSpec? shape = GetSelectedShape();
+        if (shape is null || shapeStudio.SelectedLayerIndex < 0 || shapeStudio.SelectedLayerIndex >= shape.EffectiveLayers.Count)
+        {
+            return;
+        }
+
+        var layers = shape.EffectiveLayers.ToList();
+        layers[shapeStudio.SelectedLayerIndex] = mutator(layers[shapeStudio.SelectedLayerIndex]);
+        ReplaceShapeInDocument(shape with { Layers = layers }, recordUndo: true);
+        statusMessage = message;
+    }
+
+    private void ConvertSelectedShapeSegment(ShapeSegmentKind kind)
+    {
+        CustomShapeSpec? shape = GetSelectedShape();
+        if (shape is null)
+        {
+            return;
+        }
+
+        int segIdx = shapeStudio.SelectedSegmentIndex;
+        if (segIdx < 0 && shapeStudio.SelectedLayerIndex >= 0 && shapeStudio.SelectedLayerIndex < shape.EffectiveLayers.Count)
+        {
+            segIdx = shape.EffectiveLayers[shapeStudio.SelectedLayerIndex].EffectiveSegments.Count - 1;
+        }
+
+        if (segIdx < 0)
+        {
+            statusMessage = "Select or add a path segment first.";
+            return;
+        }
+
+        CustomShapeSpec updated = ShapeStudioCanvas.ConvertSegmentKind(shape, shapeStudio.SelectedLayerIndex, segIdx, kind);
+        ReplaceShapeInDocument(updated, recordUndo: true);
+        shapeStudio.SelectedSegmentIndex = segIdx;
+        statusMessage = $"Converted segment {segIdx} to {kind}.";
+    }
+
+    private void AttachSelectedShapeToNode()
+    {
+        CustomShapeSpec? shape = GetSelectedShape();
+        if (shape is null || string.IsNullOrWhiteSpace(selectedNodePath))
+        {
+            statusMessage = "Select both a shape and a scene node to attach.";
+            return;
+        }
+
+        MutationResult res = SceneDocumentMutations.UpdateNode(document, selectedNodePath, node => node with { ShapeId = shape.Id });
+        if (res.Succeeded)
+        {
+            document = res.Document;
+            isDirty = true;
+            history.Record(document, selectedNodePath);
+            statusMessage = $"Attached shape '{shape.Name}' to '{selectedNodePath}'.";
+        }
+    }
+
+    private void DetachShapeFromSelectedNode()
+    {
+        if (string.IsNullOrWhiteSpace(selectedNodePath))
+        {
+            return;
+        }
+
+        MutationResult res = SceneDocumentMutations.UpdateNode(document, selectedNodePath, node => node with { ShapeId = null });
+        if (res.Succeeded)
+        {
+            document = res.Document;
+            isDirty = true;
+            history.Record(document, selectedNodePath);
+            statusMessage = $"Detached shape from '{selectedNodePath}'.";
+        }
+    }
+
+    private void CopySelectedShapeAspectCode()
+    {
+        CustomShapeSpec? shape = GetSelectedShape();
+        if (shape is null)
+        {
+            statusMessage = "No shape selected to export.";
+            return;
+        }
+
+        string code = CSharpShapeAspectGenerator.GenerateStandalone(shape, codeNamespace);
+        clipboard?.TryWriteText(code);
+        statusMessage = $"Copied {CSharpShapeAspectGenerator.GenerateAspectClassName(shape)} C# ({code.Length} chars).";
+    }
+
+    private void DescribeShapeStudioPanel(UiBuilder ui)
+    {
+        CustomShapeSpec? active = GetSelectedShape();
+
+        using (ui.OpenElement("shape-presets-row", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            DescribeSmallButton(ui, "sh-add-star", "+Star", "shape-add-star", 88);
+            DescribeSmallButton(ui, "sh-add-wave", "+Wave", "shape-add-wave", 88);
+            DescribeSmallButton(ui, "sh-add-circle", "+Circle", "shape-add-circle", 88);
+        }
+
+        using (ui.OpenElement("shape-tools-row", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            DescribeToggleButton(ui, "sh-t-move", "Move", "shape-tool-move", shapeStudio.ActiveTool == ShapeToolKind.SelectMove, 56);
+            DescribeToggleButton(ui, "sh-t-pt", "+Pt", "shape-tool-point", shapeStudio.ActiveTool == ShapeToolKind.AddPoint, 48);
+            DescribeToggleButton(ui, "sh-t-crv", "+Curve", "shape-tool-curve", shapeStudio.ActiveTool == ShapeToolKind.AddCurve, 62);
+            DescribeToggleButton(ui, "sh-t-ov", "+Oval", "shape-tool-ellipse", shapeStudio.ActiveTool == ShapeToolKind.AddEllipse, 54);
+            DescribeToggleButton(ui, "sh-t-sn", "Snap", "shape-toggle-snap", shapeStudio.SnapToGrid, 44);
+        }
+
+        using (ui.OpenElement("shape-seg-row", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            DescribeSmallButton(ui, "sh-seg-l", "Line", "shape-seg-line", 52);
+            DescribeSmallButton(ui, "sh-seg-q", "Quad", "shape-seg-quad", 52);
+            DescribeSmallButton(ui, "sh-seg-c", "Cubic", "shape-seg-cubic", 54);
+            DescribeSmallButton(ui, "sh-seg-a", "Arc", "shape-seg-arc", 46);
+            DescribeSmallButton(ui, "sh-seg-cl", "Close", "shape-toggle-closed", 56);
+        }
+
+        using (ui.OpenElement("shape-attach-row", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            DescribeSmallButton(ui, "sh-attach", "Attach Node", "shape-attach-node", 94, AccentFill);
+            DescribeSmallButton(ui, "sh-detach", "Detach", "shape-detach-node", 68);
+            DescribeSmallButton(ui, "sh-copy", "Copy C#", "shape-copy-cs", 104);
+        }
+
+        for (int i = 0; i < document.Shapes.Count && i < 6; i++)
+        {
+            CustomShapeSpec s = document.Shapes[i];
+            bool isSel = active is not null && string.Equals(s.Id, active.Id, StringComparison.Ordinal);
+            using (ui.OpenElement($"sh-item-{i}", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(24)
+                },
+                Background = new ElementBackground(isSel ? AccentFill : ButtonSurface, 4),
+                Border = new ElementBorder(isSel ? AccentBorder : PanelBorder, 1, 4),
+                Text = new ElementText($"{s.Name} ({s.EffectiveLayers.Count}L)", SmallStyle, Foreground),
+                Interaction = new ElementInteraction($"shape-select:{s.Id}", 4)
+            })) { }
+        }
+
+        if (active is not null)
+        {
+            for (int i = 0; i < active.EffectiveLayers.Count && i < 6; i++)
+            {
+                ShapeLayerSpec layer = active.EffectiveLayers[i];
+                bool isSel = i == shapeStudio.SelectedLayerIndex;
+                string info = layer.Kind == ShapeLayerKind.Ellipse
+                    ? $"Layer {i}: Ellipse ({layer.Id})"
+                    : $"Layer {i}: Path {layer.EffectiveSegments.Count}seg ({(layer.IsClosed ? "Closed" : "Open")})";
+                using (ui.OpenElement($"sh-layer-{i}", new ElementOptions
+                {
+                    Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Fixed(22)
+                    },
+                    Background = new ElementBackground(isSel ? AccentFill : InputSurface, 4),
+                    Border = new ElementBorder(isSel ? AccentBorder : PanelBorder, 1, 4),
+                    Text = new ElementText(info, MonoStyle, Foreground),
+                    Interaction = new ElementInteraction($"shape-layer-select:{i}", 4)
+                })) { }
+            }
+        }
+    }
 
     private static int CountNodes(IReadOnlyList<SceneNode> nodes)
     {

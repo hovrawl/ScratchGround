@@ -63,7 +63,8 @@ public static class SceneJsonSerializer
                 States = doc.States ?? Array.Empty<SceneStateVariable>(),
                 Rules = doc.Rules ?? Array.Empty<InteractionRule>(),
                 Animations = doc.Animations ?? Array.Empty<AnimationTrackSpec>(),
-                SurfaceAnimations = doc.SurfaceAnimations ?? Array.Empty<SurfaceAnimationSpec>()
+                SurfaceAnimations = doc.SurfaceAnimations ?? Array.Empty<SurfaceAnimationSpec>(),
+                Shapes = doc.Shapes ?? Array.Empty<CustomShapeSpec>()
             };
 
             return SceneLoadResult.Ok(sanitized);

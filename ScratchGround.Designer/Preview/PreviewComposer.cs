@@ -243,7 +243,7 @@ internal sealed class PreviewComposer : IDisposable
                 previewCommands.Add(TransformCommand(command, artboardRect.X, artboardRect.Y, effectiveScaleX, effectiveScaleY));
             }
 
-            AppendNodeAspectOverlays(previewCommands, arranged, artboardRect.X, artboardRect.Y, effectiveScaleX, effectiveScaleY);
+            AppendNodeAspectOverlays(previewCommands, arranged, document, artboardRect.X, artboardRect.Y, effectiveScaleX, effectiveScaleY);
 
             // Compose visible anchored overlays above base frame
             foreach (SceneOverlay overlay in document.Overlays)
@@ -498,11 +498,16 @@ internal sealed class PreviewComposer : IDisposable
     private void AppendNodeAspectOverlays(
         List<DrawCommand> commands,
         ElementFrame arranged,
+        SceneDocument document,
         float originX,
         float originY,
         float scaleX,
         float scaleY)
     {
+        Dictionary<string, CustomShapeSpec>? shapesById = document.Shapes.Count > 0
+            ? document.Shapes.GroupBy(s => s.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal)
+            : null;
+
         foreach (ArrangedElement element in arranged.Elements)
         {
             if (!clayPathToLogicalPath.TryGetValue(element.Path, out string? logicalPath) ||
@@ -512,6 +517,11 @@ internal sealed class PreviewComposer : IDisposable
             }
 
             DrawRect rect = TransformRect(element.Bounds, originX, originY, scaleX, scaleY);
+            if (shapesById is not null && !string.IsNullOrWhiteSpace(node.ShapeId) &&
+                shapesById.TryGetValue(node.ShapeId, out CustomShapeSpec? shape))
+            {
+                commands.AddRange(ShapeGeometryMapper.ToDrawCommands(shape, rect));
+            }
             if (node.Image is { } img && rect.Width >= 8f && rect.Height >= 8f)
             {
                 commands.Add(new RoundedRectangleCommand(rect, Math.Max(0f, img.Radius * Math.Min(scaleX, scaleY)), ImagePlaceholderFill));
