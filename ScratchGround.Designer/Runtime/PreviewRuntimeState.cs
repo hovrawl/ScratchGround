@@ -13,7 +13,7 @@ public sealed partial class PreviewRuntimeState
     private readonly Dictionary<string, string> values = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> modelValues = new(StringComparer.Ordinal);
 
-    [GeneratedRegex(@"\{([A-Za-z_][A-Za-z0-9_]*)\}", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\{([A-Za-z_][A-Za-z0-9_.]*)\}", RegexOptions.CultureInvariant)]
     private static partial Regex TemplateTokenRegex();
 
     public string? HoveredElementPath { get; set; }
@@ -109,7 +109,12 @@ public sealed partial class PreviewRuntimeState
         modelValues[propertyName] = value ?? string.Empty;
     }
 
-    public string ResolveBoundText(string bindingExpression, string fallback)
+    public string ResolveBoundText(
+        string bindingExpression,
+        string fallback,
+        string? itemVariableName = null,
+        IReadOnlyDictionary<string, string>? itemValues = null,
+        int? itemIndex = null)
     {
         if (string.IsNullOrWhiteSpace(bindingExpression))
         {
@@ -121,12 +126,82 @@ public sealed partial class PreviewRuntimeState
         {
             return TemplateTokenRegex().Replace(trimmed, match =>
             {
-                string prop = match.Groups[1].Value;
-                return modelValues.TryGetValue(prop, out string? val) ? val : match.Value;
+                string token = match.Groups[1].Value;
+                if (TryResolveToken(token, itemVariableName, itemValues, itemIndex, out string resolved))
+                {
+                    return resolved;
+                }
+
+                return match.Value;
             });
         }
 
-        return modelValues.TryGetValue(trimmed, out string? directVal) ? directVal : fallback;
+        return TryResolveToken(trimmed, itemVariableName, itemValues, itemIndex, out string directVal)
+            ? directVal
+            : fallback;
+    }
+
+    private bool TryResolveToken(
+        string token,
+        string? itemVariableName,
+        IReadOnlyDictionary<string, string>? itemValues,
+        int? itemIndex,
+        out string value)
+    {
+        if (itemIndex.HasValue && string.Equals(token, "index", StringComparison.OrdinalIgnoreCase))
+        {
+            value = itemIndex.Value.ToString();
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(itemVariableName))
+        {
+            string varName = itemVariableName.Trim();
+            if (string.Equals(token, varName, StringComparison.Ordinal))
+            {
+                if (itemValues is not null && itemValues.TryGetValue(string.Empty, out string? selfVal))
+                {
+                    value = selfVal;
+                    return true;
+                }
+
+                if (itemValues is not null && itemValues.TryGetValue("Value", out string? v))
+                {
+                    value = v;
+                    return true;
+                }
+
+                if (itemIndex.HasValue)
+                {
+                    value = $"Item {itemIndex.Value + 1}";
+                    return true;
+                }
+            }
+            else if (token.StartsWith(varName + ".", StringComparison.Ordinal))
+            {
+                string subProp = token[(varName.Length + 1)..];
+                if (itemValues is not null && itemValues.TryGetValue(subProp, out string? subVal))
+                {
+                    value = subVal;
+                    return true;
+                }
+
+                if (itemIndex.HasValue)
+                {
+                    value = $"{subProp} {itemIndex.Value + 1}";
+                    return true;
+                }
+            }
+        }
+
+        if (modelValues.TryGetValue(token, out string? modelVal))
+        {
+            value = modelVal;
+            return true;
+        }
+
+        value = string.Empty;
+        return false;
     }
 
     public string? GetValue(string stateName) =>
@@ -177,7 +252,12 @@ public sealed partial class PreviewRuntimeState
 
     public bool IsOverlayVisible(SceneOverlay overlay) => EvaluateCondition(overlay.VisibleWhen);
 
-    public SceneNode ResolveNode(SceneNode node, string? elementPath = null)
+    public SceneNode ResolveNode(
+        SceneNode node,
+        string? elementPath = null,
+        string? itemVariableName = null,
+        IReadOnlyDictionary<string, string>? itemValues = null,
+        int? itemIndex = null)
     {
         BackgroundSpec? background = node.Background;
         BorderSpec? border = node.Border;
@@ -209,7 +289,7 @@ public sealed partial class PreviewRuntimeState
         if (!string.IsNullOrWhiteSpace(node.TextBindingProperty))
         {
             TextSpec baseText = text ?? new TextSpec(string.Empty, Color: new DrawColorSpec(0.93f, 0.95f, 0.99f));
-            string resolved = ResolveBoundText(node.TextBindingProperty, baseText.Content);
+            string resolved = ResolveBoundText(node.TextBindingProperty, baseText.Content, itemVariableName, itemValues, itemIndex);
             text = baseText with { Content = resolved };
         }
 

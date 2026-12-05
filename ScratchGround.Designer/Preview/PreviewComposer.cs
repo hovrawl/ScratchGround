@@ -511,7 +511,11 @@ internal sealed class PreviewComposer : IDisposable
         List<string> logicalPaths,
         PreviewRuntimeState? runtimeState,
         LiveProjectAssemblyHost? liveAssemblyHost,
-        HashSet<string>? liveRenderedWidgetPaths)
+        HashSet<string>? liveRenderedWidgetPaths,
+        string? itemVariableName = null,
+        IReadOnlyDictionary<string, string>? itemValues = null,
+        int? itemIndex = null,
+        string? idSuffix = null)
     {
         string segment = SceneDocumentMutations.GetSegment(node, siblingIndex);
         string currentPath = SceneDocumentMutations.CombinePath(parentPath, segment);
@@ -520,8 +524,12 @@ internal sealed class PreviewComposer : IDisposable
             return;
         }
 
-        SceneNode effective = runtimeState is not null ? runtimeState.ResolveNode(node, currentPath) : node;
-        string? normalizedId = string.IsNullOrWhiteSpace(effective.Id) ? null : effective.Id.Trim();
+        SceneNode effective = runtimeState is not null
+            ? runtimeState.ResolveNode(node, currentPath, itemVariableName, itemValues, itemIndex)
+            : node;
+        string? normalizedId = string.IsNullOrWhiteSpace(effective.Id)
+            ? null
+            : (string.IsNullOrEmpty(idSuffix) ? effective.Id.Trim() : $"{effective.Id.Trim()}{idSuffix}");
 
         if (effective.Widget is { } widget &&
             liveAssemblyHost is { IsLoaded: true } &&
@@ -540,9 +548,52 @@ internal sealed class PreviewComposer : IDisposable
 
         using (builder.OpenElement(normalizedId, effective.ToElementOptions()))
         {
-            for (int i = 0; i < effective.Children.Count; i++)
+            if (effective.Repeat is { } repeater && !string.IsNullOrWhiteSpace(repeater.CollectionProperty))
             {
-                EmitNode(builder, effective.Children[i], currentPath, i, logicalPaths, runtimeState, liveAssemblyHost, liveRenderedWidgetPaths);
+                int count = Math.Clamp(repeater.PreviewCount, 0, 50);
+                string varName = string.IsNullOrWhiteSpace(repeater.ItemVariableName) ? "item" : repeater.ItemVariableName.Trim();
+                for (int r = 0; r < count; r++)
+                {
+                    IReadOnlyDictionary<string, string>? sampleItem = repeater.SampleItems is { Count: > 0 }
+                        ? repeater.SampleItems[r % repeater.SampleItems.Count]
+                        : null;
+                    string childSuffix = $"{idSuffix}-{r}";
+                    for (int i = 0; i < effective.Children.Count; i++)
+                    {
+                        EmitNode(
+                            builder,
+                            effective.Children[i],
+                            currentPath,
+                            i,
+                            logicalPaths,
+                            runtimeState,
+                            liveAssemblyHost,
+                            liveRenderedWidgetPaths,
+                            varName,
+                            sampleItem,
+                            r,
+                            childSuffix);
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < effective.Children.Count; i++)
+                {
+                    EmitNode(
+                        builder,
+                        effective.Children[i],
+                        currentPath,
+                        i,
+                        logicalPaths,
+                        runtimeState,
+                        liveAssemblyHost,
+                        liveRenderedWidgetPaths,
+                        itemVariableName,
+                        itemValues,
+                        itemIndex,
+                        idSuffix);
+                }
             }
         }
     }

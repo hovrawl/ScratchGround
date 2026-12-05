@@ -238,6 +238,12 @@ public sealed record SceneModelBindingSpec(
     string PropertyName = "Model",
     IReadOnlyDictionary<string, string>? SampleValues = null);
 
+public sealed record RepeaterBindingSpec(
+    string CollectionProperty,
+    string ItemVariableName = "item",
+    int PreviewCount = 3,
+    IReadOnlyList<IReadOnlyDictionary<string, string>>? SampleItems = null);
+
 public sealed record SceneNode
 {
     public string? Id { get; init; }
@@ -246,6 +252,7 @@ public sealed record SceneNode
     public BorderSpec? Border { get; init; }
     public TextSpec? Text { get; init; }
     public string? TextBindingProperty { get; init; }
+    public RepeaterBindingSpec? Repeat { get; init; }
     public EditableTextSpec? EditableText { get; init; }
     public ImageSpec? Image { get; init; }
     public string? ShapeId { get; init; }

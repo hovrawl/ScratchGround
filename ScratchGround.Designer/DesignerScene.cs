@@ -622,6 +622,12 @@ internal sealed class DesignerScene : IDisposable
             return;
         }
 
+        if (action.StartsWith("project-bind-repeat:", StringComparison.Ordinal))
+        {
+            BindSelectedNodeToCollection(action["project-bind-repeat:".Length..]);
+            return;
+        }
+
         if (action.StartsWith("project-sample-cycle:", StringComparison.Ordinal))
         {
             CycleModelSampleProperty(action["project-sample-cycle:".Length..]);
@@ -1334,6 +1340,9 @@ internal sealed class DesignerScene : IDisposable
             editing.SyncValue("action", interaction.Action);
             editing.SyncValue("action-radius", interaction.Radius.ToString("0.##", CultureInfo.InvariantCulture));
         }
+
+        editing.SyncValue("repeat-collection", selected.Repeat?.CollectionProperty ?? string.Empty);
+        editing.SyncValue("repeat-count", (selected.Repeat?.PreviewCount ?? 3).ToString(CultureInfo.InvariantCulture));
     }
 
     internal void ApplyInspectorField(string fieldId, string rawValue)
@@ -1426,6 +1435,20 @@ internal sealed class DesignerScene : IDisposable
                 return;
             case "text-binding":
                 MutateSelected(n => n with { TextBindingProperty = string.IsNullOrWhiteSpace(rawValue) ? null : rawValue.Trim() });
+                return;
+            case "repeat-collection":
+                MutateSelected(n => string.IsNullOrWhiteSpace(rawValue)
+                    ? n with { Repeat = null }
+                    : n with
+                    {
+                        Repeat = (n.Repeat ?? new RepeaterBindingSpec(rawValue.Trim())) with { CollectionProperty = rawValue.Trim() }
+                    });
+                return;
+            case "repeat-count":
+                if (InspectorValueParser.TryParseInt(rawValue, 0, 50, out int repeatCount))
+                {
+                    MutateSelected(n => n.Repeat is null ? n : n with { Repeat = n.Repeat with { PreviewCount = repeatCount } });
+                }
                 return;
             case "text-font":
                 if (!string.IsNullOrWhiteSpace(rawValue))
@@ -2042,6 +2065,12 @@ internal sealed class DesignerScene : IDisposable
             {
                 DescribeEditorRow(ui, "row-act", "Action", "action");
                 DescribeEditorRow(ui, "row-ar", "Hit Radius", "action-radius");
+            }
+
+            DescribeEditorRow(ui, "row-rep-col", "Repeat Col", "repeat-collection");
+            if (selected.Repeat is not null)
+            {
+                DescribeEditorRow(ui, "row-rep-cnt", "Repeat #", "repeat-count");
             }
 
             using (ui.OpenElement("row-extended-aspects", new ElementOptions
@@ -3257,6 +3286,24 @@ internal sealed class DesignerScene : IDisposable
         statusMessage = $"Bound '{selectedNodePath}' text to Model.{propertyName}.";
     }
 
+    private void BindSelectedNodeToCollection(string collectionProperty)
+    {
+        if (selectedNodePath is null)
+        {
+            statusMessage = "Select a container node in the hierarchy first to bind a repeater.";
+            return;
+        }
+
+        MutateSelected(n => n with
+        {
+            Repeat = (n.Repeat ?? new RepeaterBindingSpec(collectionProperty)) with
+            {
+                CollectionProperty = collectionProperty
+            }
+        });
+        statusMessage = $"Bound '{selectedNodePath}' repeater to Model.{collectionProperty}.";
+    }
+
     private void CycleModelSampleProperty(string propertyName)
     {
         ProjectModelProperty? prop = activeProjectModel?.Properties.FirstOrDefault(p =>
@@ -3516,7 +3563,14 @@ internal sealed class DesignerScene : IDisposable
                         Interaction = new ElementInteraction($"project-sample-cycle:{p.Name}", 3)
                     })) { }
 
-                    DescribeSmallButton(ui, $"proj-prop-bind-{i}", "Bind", $"project-bind-prop:{p.Name}", 46, AccentFill);
+                    if (p.Kind == ModelPropertyKind.Collection)
+                    {
+                        DescribeSmallButton(ui, $"proj-prop-bind-{i}", "Repeat", $"project-bind-repeat:{p.Name}", 54, AccentFill);
+                    }
+                    else
+                    {
+                        DescribeSmallButton(ui, $"proj-prop-bind-{i}", "Bind", $"project-bind-prop:{p.Name}", 46, AccentFill);
+                    }
                 }
             }
         }

@@ -23,8 +23,10 @@ public sealed record GeneratedCodeBundle(
 
 public static partial class CSharpSceneGenerator
 {
-    [GeneratedRegex(@"\{([A-Za-z_][A-Za-z0-9_]*)\}", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\{([A-Za-z_][A-Za-z0-9_.]*)\}", RegexOptions.CultureInvariant)]
     private static partial Regex BindingTemplateRegex();
+
+    private sealed record RepeaterCodeGenContext(string ItemVar, string IndexVar, int Depth);
 
     private sealed record ModelCodeGenContext(
         string PropertyName,
@@ -607,7 +609,8 @@ public static partial class CSharpSceneGenerator
         Dictionary<string, string> stateFieldNames,
         Dictionary<string, StateValueKind> stateTypes,
         Dictionary<string, CustomShapeSpec> shapesById,
-        ModelCodeGenContext? modelCtx)
+        ModelCodeGenContext? modelCtx,
+        RepeaterCodeGenContext? repeaterCtx = null)
     {
         string pad = new(' ', indent);
         if (node.VisibleWhen is not null)
@@ -619,7 +622,11 @@ public static partial class CSharpSceneGenerator
             pad = new(' ', indent);
         }
 
-        string idExpr = string.IsNullOrWhiteSpace(node.Id) ? "null" : Quote(node.Id.Trim());
+        string idExpr = string.IsNullOrWhiteSpace(node.Id)
+            ? "null"
+            : (repeaterCtx is null
+                ? Quote(node.Id.Trim())
+                : $"$\"{EscapeInterpolatedLiteral(node.Id.Trim())}-{{{repeaterCtx.IndexVar}}}\"");
         if (node.Widget is { } widget)
         {
             var callArgs = new List<string>();
@@ -670,7 +677,7 @@ public static partial class CSharpSceneGenerator
             sb.AppendLine($"{pad}    Border = {borderExpr},");
         }
 
-        string? textExpr = FormatTextWithOverrides(node, stateFieldNames, stateTypes, modelCtx);
+        string? textExpr = FormatTextWithOverrides(node, stateFieldNames, stateTypes, modelCtx, repeaterCtx);
         if (textExpr is not null)
         {
             sb.AppendLine($"{pad}    Text = {textExpr},");
@@ -700,9 +707,37 @@ public static partial class CSharpSceneGenerator
 
         sb.AppendLine($"{pad}}}))");
         sb.AppendLine($"{pad}{{");
-        foreach (SceneNode child in node.Children)
+        if (node.Repeat is { } repeater && !string.IsNullOrWhiteSpace(repeater.CollectionProperty))
         {
-            EmitNodeCode(sb, child, indent + 4, stateFieldNames, stateTypes, shapesById, modelCtx);
+            int depth = (repeaterCtx?.Depth ?? -1) + 1;
+            string innerPad = new(' ', indent + 4);
+            string loopPad = new(' ', indent + 8);
+            string itemVar = SanitizeFieldName(
+                string.IsNullOrWhiteSpace(repeater.ItemVariableName) ? "item" : repeater.ItemVariableName);
+            string itemsVar = $"__items_{depth}";
+            string idxVar = $"__idx_{depth}";
+            string collectionExpr = FormatCollectionExpression(repeater.CollectionProperty, modelCtx, repeaterCtx);
+            var childRepeaterCtx = new RepeaterCodeGenContext(itemVar, idxVar, depth);
+
+            sb.AppendLine($"{innerPad}if ({collectionExpr} is {{ }} {itemsVar})");
+            sb.AppendLine($"{innerPad}{{");
+            sb.AppendLine($"{loopPad}int {idxVar} = 0;");
+            sb.AppendLine($"{loopPad}foreach (var {itemVar} in {itemsVar})");
+            sb.AppendLine($"{loopPad}{{");
+            foreach (SceneNode child in node.Children)
+            {
+                EmitNodeCode(sb, child, indent + 12, stateFieldNames, stateTypes, shapesById, modelCtx, childRepeaterCtx);
+            }
+            sb.AppendLine($"{loopPad}    {idxVar}++;");
+            sb.AppendLine($"{loopPad}}}");
+            sb.AppendLine($"{innerPad}}}");
+        }
+        else
+        {
+            foreach (SceneNode child in node.Children)
+            {
+                EmitNodeCode(sb, child, indent + 4, stateFieldNames, stateTypes, shapesById, modelCtx, repeaterCtx);
+            }
         }
         sb.AppendLine($"{pad}}}");
 
@@ -749,13 +784,14 @@ public static partial class CSharpSceneGenerator
         SceneNode node,
         Dictionary<string, string> stateFieldNames,
         Dictionary<string, StateValueKind> stateTypes,
-        ModelCodeGenContext? modelCtx)
+        ModelCodeGenContext? modelCtx,
+        RepeaterCodeGenContext? repeaterCtx = null)
     {
         string? expr;
         if (!string.IsNullOrWhiteSpace(node.TextBindingProperty))
         {
             TextSpec styleSource = node.Text ?? new TextSpec(string.Empty, Color: new DrawColorSpec(0.93f, 0.95f, 0.99f));
-            string contentExpr = FormatBoundTextExpression(node.TextBindingProperty, styleSource.Content, modelCtx);
+            string contentExpr = FormatBoundTextExpression(node.TextBindingProperty, styleSource.Content, modelCtx, repeaterCtx);
             expr = FormatTextWithContentExpr(styleSource, contentExpr);
         }
         else
@@ -772,7 +808,29 @@ public static partial class CSharpSceneGenerator
         return expr;
     }
 
-    private static string FormatBoundTextExpression(string bindingExpression, string fallback, ModelCodeGenContext? modelCtx)
+    private static string FormatCollectionExpression(
+        string collectionProperty,
+        ModelCodeGenContext? modelCtx,
+        RepeaterCodeGenContext? repeaterCtx)
+    {
+        string trimmed = collectionProperty.Trim();
+        if (repeaterCtx is not null && trimmed.StartsWith(repeaterCtx.ItemVar + ".", StringComparison.Ordinal))
+        {
+            return trimmed;
+        }
+
+        string propOwner = modelCtx?.PropertyName ?? "Model";
+        return $"{propOwner}?.{trimmed}";
+    }
+
+    private static string EscapeInterpolatedLiteral(string literal) =>
+        literal.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("{", "{{").Replace("}", "}}");
+
+    private static string FormatBoundTextExpression(
+        string bindingExpression,
+        string fallback,
+        ModelCodeGenContext? modelCtx,
+        RepeaterCodeGenContext? repeaterCtx = null)
     {
         string propOwner = modelCtx?.PropertyName ?? "Model";
         string trimmed = bindingExpression.Trim();
@@ -781,10 +839,46 @@ public static partial class CSharpSceneGenerator
             string escaped = trimmed.Replace("\\", "\\\\").Replace("\"", "\\\"");
             string interpolated = BindingTemplateRegex().Replace(escaped, match =>
             {
-                string prop = match.Groups[1].Value;
-                return $"{{{propOwner}?.{prop}}}";
+                string token = match.Groups[1].Value;
+                if (repeaterCtx is not null)
+                {
+                    if (string.Equals(token, "index", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return $"{{{repeaterCtx.IndexVar}}}";
+                    }
+
+                    if (string.Equals(token, repeaterCtx.ItemVar, StringComparison.Ordinal))
+                    {
+                        return $"{{{repeaterCtx.ItemVar}}}";
+                    }
+
+                    if (token.StartsWith(repeaterCtx.ItemVar + ".", StringComparison.Ordinal))
+                    {
+                        return $"{{{token}}}";
+                    }
+                }
+
+                return $"{{{propOwner}?.{token}}}";
             });
             return $"$\"{interpolated}\"";
+        }
+
+        if (repeaterCtx is not null)
+        {
+            if (string.Equals(trimmed, "index", StringComparison.OrdinalIgnoreCase))
+            {
+                return $"{repeaterCtx.IndexVar}.ToString()";
+            }
+
+            if (string.Equals(trimmed, repeaterCtx.ItemVar, StringComparison.Ordinal))
+            {
+                return $"$\"{{{repeaterCtx.ItemVar}}}\"";
+            }
+
+            if (trimmed.StartsWith(repeaterCtx.ItemVar + ".", StringComparison.Ordinal))
+            {
+                return $"$\"{{{trimmed}}}\"";
+            }
         }
 
         ProjectModelProperty? schemaProp = modelCtx?.FindProperty(trimmed);
