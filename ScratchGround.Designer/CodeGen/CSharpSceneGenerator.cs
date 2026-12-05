@@ -83,6 +83,20 @@ public static partial class CSharpSceneGenerator
             }
         }
 
+        var customNodeAnims = document.CustomAnimations
+            .Where(c => !string.Equals(c.TargetPath, "$window", StringComparison.Ordinal) &&
+                        !IsSurfaceAnimationKind(c.Kind))
+            .ToArray();
+        var customSurfaceAnims = document.CustomAnimations
+            .Where(c => string.Equals(c.TargetPath, "$window", StringComparison.Ordinal) ||
+                        IsSurfaceAnimationKind(c.Kind))
+            .ToArray();
+        var customFieldNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (CustomAnimationAttachmentSpec custom in customNodeAnims)
+        {
+            customFieldNames[custom.Id] = $"customAnim_{SanitizeIdentifier(custom.Id)}";
+        }
+
         bool usesPointerStates = UsesBuiltInPointerState(document.RootNodes) ||
                                  document.Overlays.Any(o => UsesBuiltInPointerState([o.Root]));
 
@@ -102,6 +116,14 @@ public static partial class CSharpSceneGenerator
             !string.Equals(document.ModelBinding.ModelNamespace, ns, StringComparison.Ordinal))
         {
             extraUsings.Add(document.ModelBinding.ModelNamespace);
+        }
+        foreach (CustomAnimationAttachmentSpec custom in document.CustomAnimations)
+        {
+            if (!string.IsNullOrWhiteSpace(custom.Namespace) &&
+                !string.Equals(custom.Namespace, ns, StringComparison.Ordinal))
+            {
+                extraUsings.Add(custom.Namespace);
+            }
         }
         foreach (string extraNs in extraUsings.OrderBy(u => u, StringComparer.Ordinal))
         {
@@ -172,27 +194,67 @@ public static partial class CSharpSceneGenerator
             sb.AppendLine($"    private readonly ScalarTransition {field} = new(0f, {FormatDouble(duration)}, {easingExpr});");
             if (curveFieldNames.TryGetValue(track.Id, out string? curveField) && track.Keyframes is { Count: > 0 })
             {
-                string kfItems = string.Join(", ",
-                    track.Keyframes
-                        .OrderBy(k => k.Progress)
-                        .Select(k => $"new ScalarKeyframe({FormatFloat(Math.Clamp(k.Progress, 0.001f, 1f))}, {FormatFloat(k.Value)}, {FormatEasing(k.Easing)})"));
-                sb.AppendLine($"    private readonly ScalarKeyframeCurve {curveField} = new(0f, [{kfItems}]);");
+                List<string> kfList = [];
+                float prevP = 0f;
+                foreach (KeyframePointSpec k in track.Keyframes.OrderBy(k => k.Progress))
+                {
+                    float p = Math.Clamp(k.Progress, 0.001f, 1f);
+                    if (p <= prevP)
+                    {
+                        continue;
+                    }
+                    kfList.Add($"new ScalarKeyframe({FormatFloat(p)}, {FormatFloat(k.Value)}, {FormatEasing(k.Easing)})");
+                    prevP = p;
+                }
+                if (kfList.Count > 0)
+                {
+                    if (prevP < 1f)
+                    {
+                        kfList.Add($"new ScalarKeyframe(1f, 1f, {FormatEasing(track.Easing)})");
+                    }
+                    sb.AppendLine($"    private readonly ScalarKeyframeCurve {curveField} = new(0f, [{string.Join(", ", kfList)}]);");
+                }
+                else
+                {
+                    curveFieldNames.Remove(track.Id);
+                }
             }
         }
 
-        if (document.States.Count > 0 || document.Animations.Count > 0 || usesPointerStates)
+        // Custom project [UiAnimation] transition fields
+        foreach (CustomAnimationAttachmentSpec custom in customNodeAnims)
+        {
+            string field = customFieldNames[custom.Id];
+            double duration = double.IsFinite(custom.DurationSeconds) && custom.DurationSeconds > 0 ? custom.DurationSeconds : 0.28;
+            if (string.Equals(custom.Kind, "ScalarTransition", StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(custom.DeclaringType) &&
+                !string.IsNullOrWhiteSpace(custom.MemberName) &&
+                !string.Equals(custom.DeclaringType, custom.MemberName, StringComparison.Ordinal))
+            {
+                sb.AppendLine($"    private readonly ScalarTransition {field} = {custom.DeclaringType}.{custom.MemberName}();");
+            }
+            else
+            {
+                sb.AppendLine($"    private readonly ScalarTransition {field} = new(0f, {FormatDouble(duration)}, Easing.OutCubic); // [UiAnimation] {custom.DeclaringType}.{custom.MemberName}");
+            }
+        }
+
+        if (document.States.Count > 0 || document.Animations.Count > 0 || customNodeAnims.Length > 0 || usesPointerStates)
         {
             sb.AppendLine();
         }
 
         // HasActiveAnimations
-        if (document.Animations.Count == 0)
+        var allAnimFields = document.Animations.Select(t => trackFieldNames[t.Id])
+            .Concat(customNodeAnims.Select(c => customFieldNames[c.Id]))
+            .ToArray();
+        if (allAnimFields.Length == 0)
         {
             sb.AppendLine("    public bool HasActiveAnimations => false;");
         }
         else
         {
-            string expr = string.Join(" || ", document.Animations.Select(t => $"{trackFieldNames[t.Id]}.IsRunning"));
+            string expr = string.Join(" || ", allAnimFields.Select(f => $"{f}.IsRunning"));
             sb.AppendLine($"    public bool HasActiveAnimations => {expr};");
         }
 
@@ -259,7 +321,7 @@ public static partial class CSharpSceneGenerator
             sb.AppendLine("        }");
         }
 
-        if (document.Animations.Count > 0)
+        if (document.Animations.Count > 0 || customNodeAnims.Length > 0)
         {
             sb.AppendLine("        if (changed)");
             sb.AppendLine("        {");
@@ -269,6 +331,14 @@ public static partial class CSharpSceneGenerator
                 string targetExpr = track.ActiveWhen is null
                     ? "1f"
                     : $"({FormatCondition(track.ActiveWhen, stateFieldNames, stateTypes, modelCtx: modelCtx)} ? 1f : 0f)";
+                sb.AppendLine($"            {field}.Retarget({targetExpr}, nowSeconds);");
+            }
+            foreach (CustomAnimationAttachmentSpec custom in customNodeAnims)
+            {
+                string field = customFieldNames[custom.Id];
+                string targetExpr = custom.ActiveWhen is null
+                    ? "1f"
+                    : $"({FormatCondition(custom.ActiveWhen, stateFieldNames, stateTypes, modelCtx: modelCtx)} ? 1f : 0f)";
                 sb.AppendLine($"            {field}.Retarget({targetExpr}, nowSeconds);");
             }
             sb.AppendLine("        }");
@@ -290,13 +360,17 @@ public static partial class CSharpSceneGenerator
         {
             sb.AppendLine($"        {trackFieldNames[track.Id]}.Advance(elapsedSeconds);");
         }
+        foreach (CustomAnimationAttachmentSpec custom in customNodeAnims)
+        {
+            sb.AppendLine($"        {customFieldNames[custom.Id]}.Advance(elapsedSeconds);");
+        }
         sb.AppendLine("    }");
 
         // PresentFrame
         sb.AppendLine();
         sb.AppendLine("    public ElementFrame PresentFrame(ElementFrame frame)");
         sb.AppendLine("    {");
-        if (document.Animations.Count > 0)
+        if (document.Animations.Count > 0 || customNodeAnims.Length > 0)
         {
             sb.AppendLine("        ElementFrame current = frame;");
             foreach (AnimationTrackSpec track in document.Animations)
@@ -330,6 +404,24 @@ public static partial class CSharpSceneGenerator
                 }
                 sb.AppendLine("        }");
             }
+            foreach (CustomAnimationAttachmentSpec custom in customNodeAnims)
+            {
+                string field = customFieldNames[custom.Id];
+                string safeId = SanitizeIdentifier(custom.Id);
+                string leafId = custom.TargetPath.Split('/').Last();
+                sb.AppendLine($"        if (current.Elements.FirstOrDefault(e => e.Id == {Quote(leafId)}) is {{ }} ctarget_{safeId})");
+                sb.AppendLine("        {");
+                string progressExpr = IsKeyframeCurveKind(custom.Kind) &&
+                                      !string.IsNullOrWhiteSpace(custom.DeclaringType) &&
+                                      !string.IsNullOrWhiteSpace(custom.MemberName)
+                    ? $"{custom.DeclaringType}.{custom.MemberName}.Evaluate(Easing.Clamp01({field}.Value))"
+                    : $"{field}.Value";
+                sb.AppendLine($"            float p = {progressExpr};");
+                sb.AppendLine($"            float ox = Easing.Lerp({FormatFloat(custom.FromX)}, {FormatFloat(custom.ToX)}, p);");
+                sb.AppendLine($"            float oy = Easing.Lerp({FormatFloat(custom.FromY)}, {FormatFloat(custom.ToY)}, p);");
+                sb.AppendLine($"            if (ox != 0f || oy != 0f) current = ElementPresentation.TranslateSubtree(current, ctarget_{safeId}.Path, ox, oy);");
+                sb.AppendLine("        }");
+            }
             sb.AppendLine("        return current;");
         }
         else
@@ -341,6 +433,14 @@ public static partial class CSharpSceneGenerator
         foreach (SurfaceAnimationSpec surface in document.SurfaceAnimations)
         {
             EmitSurfaceAnimationFactory(sb, surface);
+        }
+
+        foreach (CustomAnimationAttachmentSpec customSurface in customSurfaceAnims)
+        {
+            string safeId = SanitizeTypeName(customSurface.Id);
+            sb.AppendLine();
+            sb.AppendLine($"    public static WindowsUiSurfaceAnimation CreateCustomSurface_{safeId}(double startTimeSeconds = 0.0) =>");
+            sb.AppendLine($"        {customSurface.DeclaringType}.{customSurface.MemberName}(startTimeSeconds);");
         }
 
         sb.AppendLine("}");
@@ -861,6 +961,14 @@ public static partial class CSharpSceneGenerator
 
     private static string FormatColor(DrawColorSpec c) =>
         $"new DrawColor({FormatFloat(c.R)}, {FormatFloat(c.G)}, {FormatFloat(c.B)}, {FormatFloat(c.A)})";
+
+    private static bool IsSurfaceAnimationKind(string? kind) =>
+        !string.IsNullOrWhiteSpace(kind) &&
+        (kind.Contains("Surface", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsKeyframeCurveKind(string? kind) =>
+        !string.IsNullOrWhiteSpace(kind) &&
+        (kind.Contains("KeyframeCurve", StringComparison.OrdinalIgnoreCase));
 
     private static string FormatEasing(EasingKind kind) => kind switch
     {

@@ -158,6 +158,14 @@ public sealed class PreviewAnimationEngine
             }
         }
 
+        foreach (CustomAnimationAttachmentSpec custom in document.CustomAnimations)
+        {
+            if (double.IsFinite(custom.DurationSeconds) && custom.DurationSeconds > max)
+            {
+                max = custom.DurationSeconds;
+            }
+        }
+
         return max > 0.0 ? max : 0.35;
     }
 
@@ -371,6 +379,17 @@ public sealed class PreviewAnimationEngine
             current = ApplyTrack(current, clayPath, track, runtimeState);
         }
 
+        foreach (CustomAnimationAttachmentSpec custom in document.CustomAnimations)
+        {
+            if (string.Equals(custom.TargetPath, "$window", StringComparison.Ordinal) ||
+                !logicalToClayPath.TryGetValue(custom.TargetPath, out string? clayPath))
+            {
+                continue;
+            }
+
+            current = ApplyCustomAttachment(current, clayPath, custom, runtimeState);
+        }
+
         return current;
     }
 
@@ -398,6 +417,16 @@ public sealed class PreviewAnimationEngine
             }
 
             current = ApplyTrack(current, rootClayPath, track, runtimeState);
+        }
+
+        foreach (CustomAnimationAttachmentSpec custom in document.CustomAnimations)
+        {
+            if (!string.Equals(custom.TargetPath, overlayId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            current = ApplyCustomAttachment(current, rootClayPath, custom, runtimeState);
         }
 
         return current;
@@ -446,6 +475,42 @@ public sealed class PreviewAnimationEngine
         }
 
         return ElementPresentation.MapSubtreeToBounds(frame, clayPath, targetBounds);
+    }
+
+    private ElementFrame ApplyCustomAttachment(
+        ElementFrame frame,
+        string clayPath,
+        CustomAnimationAttachmentSpec custom,
+        PreviewRuntimeState? runtimeState)
+    {
+        if (frame.Elements.All(e => !string.Equals(e.Path, clayPath, StringComparison.Ordinal)))
+        {
+            return frame;
+        }
+
+        double duration = double.IsFinite(custom.DurationSeconds) && custom.DurationSeconds > 0.0
+            ? custom.DurationSeconds
+            : 0.28;
+        float eased;
+        if (useScrubSampling)
+        {
+            float rawT = Easing.Clamp01((float)(ScrubTimeSeconds / duration));
+            eased = Easing.OutCubic(rawT);
+        }
+        else
+        {
+            bool active = custom.ActiveWhen is null || (runtimeState?.EvaluateCondition(custom.ActiveWhen) ?? true);
+            eased = active ? 1f : 0f;
+        }
+
+        float ox = Easing.Lerp(custom.FromX, custom.ToX, eased);
+        float oy = Easing.Lerp(custom.FromY, custom.ToY, eased);
+        if (ox == 0f && oy == 0f)
+        {
+            return frame;
+        }
+
+        return ElementPresentation.TranslateSubtree(frame, clayPath, ox, oy);
     }
 
     private sealed class LiveTrackState(

@@ -217,6 +217,21 @@ public sealed record SurfaceAnimationSpec(
     float ToScaleY = 1f,
     float ToOpacity = 1f);
 
+public sealed record CustomAnimationAttachmentSpec(
+    string Id,
+    string TargetPath,
+    string DeclaringType,
+    string MemberName,
+    string? Namespace = null,
+    string Kind = "Custom",
+    string DisplayName = "",
+    StateCondition? ActiveWhen = null,
+    double DurationSeconds = 0.28,
+    float FromX = 0f,
+    float FromY = 12f,
+    float ToX = 0f,
+    float ToY = 0f);
+
 public sealed record SceneModelBindingSpec(
     string ModelTypeName,
     string? ModelNamespace = null,
@@ -288,6 +303,7 @@ public sealed record SceneDocument
     public IReadOnlyList<InteractionRule> Rules { get; init; } = Array.Empty<InteractionRule>();
     public IReadOnlyList<AnimationTrackSpec> Animations { get; init; } = Array.Empty<AnimationTrackSpec>();
     public IReadOnlyList<SurfaceAnimationSpec> SurfaceAnimations { get; init; } = Array.Empty<SurfaceAnimationSpec>();
+    public IReadOnlyList<CustomAnimationAttachmentSpec> CustomAnimations { get; init; } = Array.Empty<CustomAnimationAttachmentSpec>();
     public IReadOnlyList<CustomShapeSpec> Shapes { get; init; } = Array.Empty<CustomShapeSpec>();
     public SceneModelBindingSpec? ModelBinding { get; init; }
 }
