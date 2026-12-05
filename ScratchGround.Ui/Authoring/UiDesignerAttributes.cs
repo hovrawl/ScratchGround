@@ -40,7 +40,7 @@ public sealed class UiShapeAttribute(string? name = null) : Attribute
 /// Optional attribute marking a reusable animation type, curve factory method, or property
 /// for discovery by visual tooling.
 /// </summary>
-[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method | AttributeTargets.Property, Inherited = false)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method | AttributeTargets.Property | AttributeTargets.Field, Inherited = false)]
 public sealed class UiAnimationAttribute(string? name = null) : Attribute
 {
     public string? Name { get; } = name;
