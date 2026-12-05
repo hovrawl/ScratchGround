@@ -217,6 +217,12 @@ public sealed record SurfaceAnimationSpec(
     float ToScaleY = 1f,
     float ToOpacity = 1f);
 
+public sealed record SceneModelBindingSpec(
+    string ModelTypeName,
+    string? ModelNamespace = null,
+    string PropertyName = "Model",
+    IReadOnlyDictionary<string, string>? SampleValues = null);
+
 public sealed record SceneNode
 {
     public string? Id { get; init; }
@@ -224,6 +230,7 @@ public sealed record SceneNode
     public BackgroundSpec? Background { get; init; }
     public BorderSpec? Border { get; init; }
     public TextSpec? Text { get; init; }
+    public string? TextBindingProperty { get; init; }
     public EditableTextSpec? EditableText { get; init; }
     public ImageSpec? Image { get; init; }
     public string? ShapeId { get; init; }
@@ -282,4 +289,5 @@ public sealed record SceneDocument
     public IReadOnlyList<AnimationTrackSpec> Animations { get; init; } = Array.Empty<AnimationTrackSpec>();
     public IReadOnlyList<SurfaceAnimationSpec> SurfaceAnimations { get; init; } = Array.Empty<SurfaceAnimationSpec>();
     public IReadOnlyList<CustomShapeSpec> Shapes { get; init; } = Array.Empty<CustomShapeSpec>();
+    public SceneModelBindingSpec? ModelBinding { get; init; }
 }

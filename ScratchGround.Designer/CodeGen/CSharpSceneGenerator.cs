@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using ScratchGround;
 using ScratchGround.Designer.Model;
+using ScratchGround.Designer.Project;
 
 namespace ScratchGround.Designer.CodeGen;
 
@@ -9,7 +11,9 @@ public sealed record CodeGenOptions(
     string NamespaceName = "MyApp",
     string? ClassName = null,
     bool IncludeWindowWrapper = false,
-    bool UsePartialSplit = false);
+    bool UsePartialSplit = false,
+    ProjectModelDescriptor? ModelSchema = null,
+    string? SidecarSourcePath = null);
 
 public sealed record GeneratedCodeBundle(
     string PrimaryFileName,
@@ -17,8 +21,19 @@ public sealed record GeneratedCodeBundle(
     string? CompanionFileName = null,
     string? CompanionCode = null);
 
-public static class CSharpSceneGenerator
+public static partial class CSharpSceneGenerator
 {
+    [GeneratedRegex(@"\{([A-Za-z_][A-Za-z0-9_]*)\}", RegexOptions.CultureInvariant)]
+    private static partial Regex BindingTemplateRegex();
+
+    private sealed record ModelCodeGenContext(
+        string PropertyName,
+        string? ModelTypeName,
+        ProjectModelDescriptor? Schema)
+    {
+        public ProjectModelProperty? FindProperty(string name) =>
+            Schema?.Properties.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.Ordinal));
+    }
     private static readonly HashSet<string> CSharpKeywords = new(StringComparer.Ordinal)
     {
         "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
@@ -82,16 +97,41 @@ public static class CSharpSceneGenerator
         }
 
         sb.AppendLine("using ScratchGround;");
-        foreach (string widgetNs in CollectWidgetNamespaces(document, ns))
+        var extraUsings = new HashSet<string>(CollectWidgetNamespaces(document, ns), StringComparer.Ordinal);
+        if (!string.IsNullOrWhiteSpace(document.ModelBinding?.ModelNamespace) &&
+            !string.Equals(document.ModelBinding.ModelNamespace, ns, StringComparison.Ordinal))
         {
-            sb.AppendLine($"using {widgetNs};");
+            extraUsings.Add(document.ModelBinding.ModelNamespace);
+        }
+        foreach (string extraNs in extraUsings.OrderBy(u => u, StringComparer.Ordinal))
+        {
+            sb.AppendLine($"using {extraNs};");
         }
         sb.AppendLine();
         sb.AppendLine($"namespace {ns};");
         sb.AppendLine();
+
+        ModelCodeGenContext? modelCtx = document.ModelBinding is { } binding && !string.IsNullOrWhiteSpace(binding.ModelTypeName)
+            ? new ModelCodeGenContext(
+                string.IsNullOrWhiteSpace(binding.PropertyName) ? "Model" : SanitizeTypeName(binding.PropertyName),
+                binding.ModelTypeName.Trim(),
+                opt.ModelSchema)
+            : null;
+
+        if (!opt.UsePartialSplit && (modelCtx is not null || !string.IsNullOrWhiteSpace(opt.SidecarSourcePath)))
+        {
+            EmitUiSceneAttribute(sb, document.Name, modelCtx?.ModelTypeName, opt.SidecarSourcePath);
+        }
+
         string partialModifier = opt.UsePartialSplit ? "partial " : string.Empty;
         sb.AppendLine($"public sealed {partialModifier}class {sceneClassName}");
         sb.AppendLine("{");
+
+        if (modelCtx is not null)
+        {
+            sb.AppendLine($"    public {modelCtx.ModelTypeName}? {modelCtx.PropertyName} {{ get; set; }}");
+            sb.AppendLine();
+        }
 
         if (opt.UsePartialSplit)
         {
@@ -168,7 +208,7 @@ public static class CSharpSceneGenerator
 
         foreach (SceneNode root in document.RootNodes)
         {
-            EmitNodeCode(sb, root, indent: 8, stateFieldNames, stateTypes, shapesById);
+            EmitNodeCode(sb, root, indent: 8, stateFieldNames, stateTypes, shapesById, modelCtx);
         }
         sb.AppendLine("        return ui.Complete();");
         sb.AppendLine("    }");
@@ -182,11 +222,11 @@ public static class CSharpSceneGenerator
             sb.AppendLine("    {");
             if (overlay.VisibleWhen is not null)
             {
-                string cond = FormatCondition(overlay.VisibleWhen, stateFieldNames, stateTypes);
+                string cond = FormatCondition(overlay.VisibleWhen, stateFieldNames, stateTypes, modelCtx: modelCtx);
                 sb.AppendLine($"        if (!({cond})) return Array.Empty<ElementDescription>();");
             }
             sb.AppendLine("        var ui = new UiBuilder();");
-            EmitNodeCode(sb, overlay.Root, indent: 8, stateFieldNames, stateTypes, shapesById);
+            EmitNodeCode(sb, overlay.Root, indent: 8, stateFieldNames, stateTypes, shapesById, modelCtx);
             sb.AppendLine("        return ui.Complete();");
             sb.AppendLine("    }");
         }
@@ -228,7 +268,7 @@ public static class CSharpSceneGenerator
                 string field = trackFieldNames[track.Id];
                 string targetExpr = track.ActiveWhen is null
                     ? "1f"
-                    : $"({FormatCondition(track.ActiveWhen, stateFieldNames, stateTypes)} ? 1f : 0f)";
+                    : $"({FormatCondition(track.ActiveWhen, stateFieldNames, stateTypes, modelCtx: modelCtx)} ? 1f : 0f)";
                 sb.AppendLine($"            {field}.Retarget({targetExpr}, nowSeconds);");
             }
             sb.AppendLine("        }");
@@ -322,7 +362,7 @@ public static class CSharpSceneGenerator
             return new GeneratedCodeBundle($"{sceneClassName}.cs", sb.ToString());
         }
 
-        string companionCode = EmitPartialCompanion(ns, sceneClassName, windowClassName, document, opt.IncludeWindowWrapper);
+        string companionCode = EmitPartialCompanion(ns, sceneClassName, windowClassName, document, opt.IncludeWindowWrapper, modelCtx, opt.SidecarSourcePath);
         return new GeneratedCodeBundle(
             $"{sceneClassName}.Designer.cs",
             sb.ToString(),
@@ -330,18 +370,76 @@ public static class CSharpSceneGenerator
             companionCode);
     }
 
+    public static string GenerateDescribeBody(SceneDocument document, CodeGenOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        CodeGenOptions opt = options ?? new CodeGenOptions();
+        var stateFieldNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        var stateTypes = new Dictionary<string, StateValueKind>(StringComparer.Ordinal);
+        foreach (SceneStateVariable state in document.States)
+        {
+            stateFieldNames[state.Name] = SanitizeFieldName(state.Name);
+            stateTypes[state.Name] = state.Kind;
+        }
+
+        Dictionary<string, CustomShapeSpec> shapesById = document.Shapes
+            .GroupBy(s => s.Id, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+        ModelCodeGenContext? modelCtx = document.ModelBinding is { } binding && !string.IsNullOrWhiteSpace(binding.ModelTypeName)
+            ? new ModelCodeGenContext(
+                string.IsNullOrWhiteSpace(binding.PropertyName) ? "Model" : SanitizeTypeName(binding.PropertyName),
+                binding.ModelTypeName.Trim(),
+                opt.ModelSchema)
+            : null;
+
+        var sb = new StringBuilder();
+        sb.AppendLine("        var ui = new UiBuilder();");
+        foreach (SceneNode root in document.RootNodes)
+        {
+            EmitNodeCode(sb, root, indent: 8, stateFieldNames, stateTypes, shapesById, modelCtx);
+        }
+        sb.AppendLine("        return ui.Complete();");
+        return sb.ToString();
+    }
+
+    private static void EmitUiSceneAttribute(StringBuilder sb, string displayName, string? modelTypeName, string? sidecarPath)
+    {
+        var args = new List<string> { Quote(displayName) };
+        if (!string.IsNullOrWhiteSpace(modelTypeName))
+        {
+            args.Add($"Model = typeof({modelTypeName})");
+        }
+        if (!string.IsNullOrWhiteSpace(sidecarPath))
+        {
+            args.Add($"Source = {Quote(sidecarPath)}");
+        }
+        sb.AppendLine($"[UiScene({string.Join(", ", args)})]");
+    }
+
     private static string EmitPartialCompanion(
         string ns,
         string sceneClassName,
         string windowClassName,
         SceneDocument document,
-        bool includeWindowWrapper)
+        bool includeWindowWrapper,
+        ModelCodeGenContext? modelCtx,
+        string? sidecarSourcePath)
     {
         var sb = new StringBuilder();
         sb.AppendLine("using ScratchGround;");
+        if (!string.IsNullOrWhiteSpace(document.ModelBinding?.ModelNamespace) &&
+            !string.Equals(document.ModelBinding.ModelNamespace, ns, StringComparison.Ordinal))
+        {
+            sb.AppendLine($"using {document.ModelBinding.ModelNamespace};");
+        }
         sb.AppendLine();
         sb.AppendLine($"namespace {ns};");
         sb.AppendLine();
+        if (modelCtx is not null || !string.IsNullOrWhiteSpace(sidecarSourcePath))
+        {
+            EmitUiSceneAttribute(sb, document.Name, modelCtx?.ModelTypeName, sidecarSourcePath);
+        }
         sb.AppendLine($"public sealed partial class {sceneClassName}");
         sb.AppendLine("{");
         sb.AppendLine("    partial void OnInitialize()");
@@ -408,12 +506,13 @@ public static class CSharpSceneGenerator
         int indent,
         Dictionary<string, string> stateFieldNames,
         Dictionary<string, StateValueKind> stateTypes,
-        Dictionary<string, CustomShapeSpec> shapesById)
+        Dictionary<string, CustomShapeSpec> shapesById,
+        ModelCodeGenContext? modelCtx)
     {
         string pad = new(' ', indent);
         if (node.VisibleWhen is not null)
         {
-            string cond = FormatCondition(node.VisibleWhen, stateFieldNames, stateTypes);
+            string cond = FormatCondition(node.VisibleWhen, stateFieldNames, stateTypes, node.Id, modelCtx);
             sb.AppendLine($"{pad}if ({cond})");
             sb.AppendLine($"{pad}{{");
             indent += 4;
@@ -459,19 +558,19 @@ public static class CSharpSceneGenerator
         sb.AppendLine($"{pad}{{");
         sb.AppendLine($"{pad}    Layout = {FormatLayout(node.Layout)},");
 
-        string? bgExpr = FormatBackgroundWithOverrides(node, stateFieldNames, stateTypes);
+        string? bgExpr = FormatBackgroundWithOverrides(node, stateFieldNames, stateTypes, modelCtx);
         if (bgExpr is not null)
         {
             sb.AppendLine($"{pad}    Background = {bgExpr},");
         }
 
-        string? borderExpr = FormatBorderWithOverrides(node, stateFieldNames, stateTypes);
+        string? borderExpr = FormatBorderWithOverrides(node, stateFieldNames, stateTypes, modelCtx);
         if (borderExpr is not null)
         {
             sb.AppendLine($"{pad}    Border = {borderExpr},");
         }
 
-        string? textExpr = FormatTextWithOverrides(node, stateFieldNames, stateTypes);
+        string? textExpr = FormatTextWithOverrides(node, stateFieldNames, stateTypes, modelCtx);
         if (textExpr is not null)
         {
             sb.AppendLine($"{pad}    Text = {textExpr},");
@@ -503,7 +602,7 @@ public static class CSharpSceneGenerator
         sb.AppendLine($"{pad}{{");
         foreach (SceneNode child in node.Children)
         {
-            EmitNodeCode(sb, child, indent + 4, stateFieldNames, stateTypes, shapesById);
+            EmitNodeCode(sb, child, indent + 4, stateFieldNames, stateTypes, shapesById, modelCtx);
         }
         sb.AppendLine($"{pad}}}");
 
@@ -517,13 +616,14 @@ public static class CSharpSceneGenerator
     private static string? FormatBackgroundWithOverrides(
         SceneNode node,
         Dictionary<string, string> stateFieldNames,
-        Dictionary<string, StateValueKind> stateTypes)
+        Dictionary<string, StateValueKind> stateTypes,
+        ModelCodeGenContext? modelCtx)
     {
         string? expr = node.Background is null ? null : FormatBackground(node.Background);
         foreach (NodeStateOverride ov in node.Overrides)
         {
             if (ov.Background is null) continue;
-            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, node.Id);
+            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, node.Id, modelCtx);
             expr = $"({cond} ? {FormatBackground(ov.Background)} : {expr ?? "null"})";
         }
         return expr;
@@ -532,13 +632,14 @@ public static class CSharpSceneGenerator
     private static string? FormatBorderWithOverrides(
         SceneNode node,
         Dictionary<string, string> stateFieldNames,
-        Dictionary<string, StateValueKind> stateTypes)
+        Dictionary<string, StateValueKind> stateTypes,
+        ModelCodeGenContext? modelCtx)
     {
         string? expr = node.Border is null ? null : FormatBorder(node.Border);
         foreach (NodeStateOverride ov in node.Overrides)
         {
             if (ov.Border is null) continue;
-            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, node.Id);
+            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, node.Id, modelCtx);
             expr = $"({cond} ? {FormatBorder(ov.Border)} : {expr ?? "null"})";
         }
         return expr;
@@ -547,17 +648,56 @@ public static class CSharpSceneGenerator
     private static string? FormatTextWithOverrides(
         SceneNode node,
         Dictionary<string, string> stateFieldNames,
-        Dictionary<string, StateValueKind> stateTypes)
+        Dictionary<string, StateValueKind> stateTypes,
+        ModelCodeGenContext? modelCtx)
     {
-        string? expr = node.Text is null ? null : FormatText(node.Text);
+        string? expr;
+        if (!string.IsNullOrWhiteSpace(node.TextBindingProperty))
+        {
+            TextSpec styleSource = node.Text ?? new TextSpec(string.Empty, Color: new DrawColorSpec(0.93f, 0.95f, 0.99f));
+            string contentExpr = FormatBoundTextExpression(node.TextBindingProperty, styleSource.Content, modelCtx);
+            expr = FormatTextWithContentExpr(styleSource, contentExpr);
+        }
+        else
+        {
+            expr = node.Text is null ? null : FormatText(node.Text);
+        }
+
         foreach (NodeStateOverride ov in node.Overrides)
         {
             if (ov.Text is null) continue;
-            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, node.Id);
+            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, node.Id, modelCtx);
             expr = $"({cond} ? {FormatText(ov.Text)} : {expr ?? "null"})";
         }
         return expr;
     }
+
+    private static string FormatBoundTextExpression(string bindingExpression, string fallback, ModelCodeGenContext? modelCtx)
+    {
+        string propOwner = modelCtx?.PropertyName ?? "Model";
+        string trimmed = bindingExpression.Trim();
+        if (trimmed.Contains('{') && trimmed.Contains('}'))
+        {
+            string escaped = trimmed.Replace("\\", "\\\\").Replace("\"", "\\\"");
+            string interpolated = BindingTemplateRegex().Replace(escaped, match =>
+            {
+                string prop = match.Groups[1].Value;
+                return $"{{{propOwner}?.{prop}}}";
+            });
+            return $"$\"{interpolated}\"";
+        }
+
+        ProjectModelProperty? schemaProp = modelCtx?.FindProperty(trimmed);
+        if (schemaProp?.Kind == ModelPropertyKind.String)
+        {
+            return $"{propOwner}?.{trimmed} ?? {Quote(fallback)}";
+        }
+
+        return $"{propOwner}?.{trimmed}?.ToString() ?? {Quote(fallback)}";
+    }
+
+    private static string FormatTextWithContentExpr(TextSpec text, string contentExpr) =>
+        $"new ElementText({contentExpr}, new TextStyle({Quote(text.FontFamily)}, {FormatFloat(text.FontSize)}, {text.FontWeight}), {FormatColor(text.Color)}, {(text.Wrap ? "true" : "false")})";
 
     private static void EmitRuleMutation(StringBuilder sb, SceneStateVariable state, string field, InteractionRule rule)
     {
@@ -593,7 +733,8 @@ public static class CSharpSceneGenerator
         StateCondition condition,
         Dictionary<string, string> stateFieldNames,
         Dictionary<string, StateValueKind> stateTypes,
-        string? elementId = null)
+        string? elementId = null,
+        ModelCodeGenContext? modelCtx = null)
     {
         if (string.Equals(condition.StateName, "$hover", StringComparison.OrdinalIgnoreCase))
         {
@@ -609,6 +750,32 @@ public static class CSharpSceneGenerator
             bool effective = condition.Negate ? !expectTrue : expectTrue;
             string op = effective ? "==" : "!=";
             return $"PressedElementId {op} {Quote(elementId ?? string.Empty)}";
+        }
+
+        if (condition.StateName.StartsWith("$model.", StringComparison.OrdinalIgnoreCase))
+        {
+            string propName = condition.StateName["$model.".Length..].Trim();
+            string owner = modelCtx?.PropertyName ?? "Model";
+            ProjectModelProperty? schemaProp = modelCtx?.FindProperty(propName);
+            if (schemaProp?.Kind == ModelPropertyKind.Bool ||
+                string.Equals(condition.ExpectedValue, "true", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(condition.ExpectedValue, "false", StringComparison.OrdinalIgnoreCase))
+            {
+                bool expectTrue = string.Equals(condition.ExpectedValue, "true", StringComparison.OrdinalIgnoreCase);
+                bool effective = condition.Negate ? !expectTrue : expectTrue;
+                string op = effective ? "==" : "!=";
+                return $"{owner}?.{propName} {op} true";
+            }
+
+            if (schemaProp?.Kind == ModelPropertyKind.Enum)
+            {
+                string enumType = schemaProp.TypeName.TrimEnd('?');
+                string op = condition.Negate ? "!=" : "==";
+                return $"{owner}?.{propName} {op} {enumType}.{condition.ExpectedValue}";
+            }
+
+            string eq = $"string.Equals({owner}?.{propName}?.ToString(), {Quote(condition.ExpectedValue)}, StringComparison.OrdinalIgnoreCase)";
+            return condition.Negate ? $"!{eq}" : eq;
         }
 
         if (!stateFieldNames.TryGetValue(condition.StateName, out string? field))

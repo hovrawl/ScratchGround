@@ -1,13 +1,20 @@
+using System.Text.RegularExpressions;
 using ScratchGround.Designer.Model;
+using ScratchGround.Designer.Project;
 
 namespace ScratchGround.Designer.Runtime;
 
-public sealed class PreviewRuntimeState
+public sealed partial class PreviewRuntimeState
 {
     public const string HoverStateName = "$hover";
     public const string PressedStateName = "$pressed";
+    public const string ModelStatePrefix = "$model.";
 
     private readonly Dictionary<string, string> values = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> modelValues = new(StringComparer.Ordinal);
+
+    [GeneratedRegex(@"\{([A-Za-z_][A-Za-z0-9_]*)\}", RegexOptions.CultureInvariant)]
+    private static partial Regex TemplateTokenRegex();
 
     public string? HoveredElementPath { get; set; }
 
@@ -23,15 +30,26 @@ public sealed class PreviewRuntimeState
 
     public IReadOnlyDictionary<string, string> Values => values;
 
+    public IReadOnlyDictionary<string, string> ModelValues => modelValues;
+
     public void ResetToInitial(SceneDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
         values.Clear();
+        modelValues.Clear();
         HoveredElementPath = null;
         PressedElementPath = null;
         foreach (SceneStateVariable state in document.States)
         {
             values[state.Name] = NormalizeValue(state, state.InitialValue);
+        }
+
+        if (document.ModelBinding?.SampleValues is { } samples)
+        {
+            foreach (KeyValuePair<string, string> kvp in samples)
+            {
+                modelValues[kvp.Key] = kvp.Value ?? string.Empty;
+            }
         }
     }
 
@@ -53,6 +71,62 @@ public sealed class PreviewRuntimeState
         {
             values.Remove(key);
         }
+
+        if (document.ModelBinding?.SampleValues is { } samples)
+        {
+            foreach (KeyValuePair<string, string> kvp in samples)
+            {
+                if (!modelValues.ContainsKey(kvp.Key))
+                {
+                    modelValues[kvp.Key] = kvp.Value ?? string.Empty;
+                }
+            }
+        }
+    }
+
+    public void SyncModelSchema(ProjectModelDescriptor? model)
+    {
+        if (model is null)
+        {
+            return;
+        }
+
+        foreach (ProjectModelProperty prop in model.Properties)
+        {
+            if (!modelValues.ContainsKey(prop.Name))
+            {
+                modelValues[prop.Name] = prop.DefaultSampleValue;
+            }
+        }
+    }
+
+    public string? GetModelValue(string propertyName) =>
+        modelValues.TryGetValue(propertyName, out string? value) ? value : null;
+
+    public void SetModelValue(string propertyName, string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
+        modelValues[propertyName] = value ?? string.Empty;
+    }
+
+    public string ResolveBoundText(string bindingExpression, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(bindingExpression))
+        {
+            return fallback;
+        }
+
+        string trimmed = bindingExpression.Trim();
+        if (trimmed.Contains('{') && trimmed.Contains('}'))
+        {
+            return TemplateTokenRegex().Replace(trimmed, match =>
+            {
+                string prop = match.Groups[1].Value;
+                return modelValues.TryGetValue(prop, out string? val) ? val : match.Value;
+            });
+        }
+
+        return modelValues.TryGetValue(trimmed, out string? directVal) ? directVal : fallback;
     }
 
     public string? GetValue(string stateName) =>
@@ -84,6 +158,11 @@ public sealed class PreviewRuntimeState
                              string.Equals(PressedElementPath, elementPath, StringComparison.Ordinal);
             actual = isPressed ? "true" : "false";
         }
+        else if (condition.StateName.StartsWith(ModelStatePrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            string propName = condition.StateName[ModelStatePrefix.Length..];
+            actual = modelValues.TryGetValue(propName, out string? modelVal) ? modelVal : string.Empty;
+        }
         else
         {
             actual = values.TryGetValue(condition.StateName, out string? val) ? val : string.Empty;
@@ -100,11 +179,6 @@ public sealed class PreviewRuntimeState
 
     public SceneNode ResolveNode(SceneNode node, string? elementPath = null)
     {
-        if (node.Overrides.Count == 0)
-        {
-            return node;
-        }
-
         BackgroundSpec? background = node.Background;
         BorderSpec? border = node.Border;
         TextSpec? text = node.Text;
@@ -130,6 +204,20 @@ public sealed class PreviewRuntimeState
             {
                 text = ov.Text;
             }
+        }
+
+        if (!string.IsNullOrWhiteSpace(node.TextBindingProperty))
+        {
+            TextSpec baseText = text ?? new TextSpec(string.Empty, Color: new DrawColorSpec(0.93f, 0.95f, 0.99f));
+            string resolved = ResolveBoundText(node.TextBindingProperty, baseText.Content);
+            text = baseText with { Content = resolved };
+        }
+
+        if (ReferenceEquals(background, node.Background) &&
+            ReferenceEquals(border, node.Border) &&
+            ReferenceEquals(text, node.Text))
+        {
+            return node;
         }
 
         return node with
