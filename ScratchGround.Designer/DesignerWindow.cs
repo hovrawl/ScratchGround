@@ -34,7 +34,7 @@ internal sealed class DesignerWindow : WindowsUiWindow
     private DesignerWindow(InitialConfiguration configuration) : base(configuration.Options)
     {
         windowState = new WindowState(configuration.Bounds, configuration.Dpi);
-        scene = new DesignerScene(MoveWindowByPixels, clipboard: new WindowsTextClipboard());
+        scene = new DesignerScene(MoveWindowByPixels, clipboard: new WindowsTextClipboard(), startOnWelcomeScreen: true);
     }
 
     protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout) =>

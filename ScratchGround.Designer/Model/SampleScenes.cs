@@ -4,6 +4,28 @@ namespace ScratchGround.Designer.Model;
 
 public static class SampleScenes
 {
+    public static SceneDocument CreateBlankScene(string name = "UntitledScene") => new()
+    {
+        SchemaVersion = SceneDocument.CurrentSchemaVersion,
+        Name = string.IsNullOrWhiteSpace(name) ? "UntitledScene" : name,
+        Artboard = new ArtboardSpec(640, 420, new DrawColorSpec(0.07f, 0.09f, 0.14f)),
+        RootNodes =
+        [
+            new SceneNode
+            {
+                Id = "root",
+                Layout = new LayoutSpec
+                {
+                    Direction = ElementDirection.Column,
+                    Width = SizeSpec.Grow,
+                    Height = SizeSpec.Grow,
+                    Padding = 16,
+                    Gap = 12
+                }
+            }
+        ]
+    };
+
     public static SceneDocument CreateStarterScene() => new()
     {
         SchemaVersion = SceneDocument.CurrentSchemaVersion,

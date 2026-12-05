@@ -1,6 +1,7 @@
 using ScratchGround;
 using ScratchGround.Designer;
 using ScratchGround.Designer.Model;
+using ScratchGround.Designer.Widgets;
 using ScratchGround.Designer.Preview;
 
 namespace ScratchGround.Tests;
@@ -413,6 +414,211 @@ public sealed class DesignerUxTests
         // 4 non-root rows => 4 horizontal right ticks, plus vertical branches & ancestor continuation lines
         Assert.Equal(4, hierarchyLines.Count(l => MathF.Abs(l.StartY - l.EndY) < 0.01f && l.EndX > l.StartX));
         Assert.True(hierarchyLines.Count(l => MathF.Abs(l.StartX - l.EndX) < 0.01f && l.EndY > l.StartY) >= 6);
+    }
+
+    [Fact]
+    public void WelcomeScreenShowsRecentProjectsAndSupportsNewBlankAndRecentOpen()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"sg-welcome-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string recentFile = Path.Combine(tempDir, "recent-projects.json");
+        try
+        {
+            var measurer = new StubMeasurer();
+            using var adapter = new ClayLayoutAdapter(measurer);
+
+            using (var scene = new DesignerScene(startOnWelcomeScreen: true, recentProjectsFilePath: recentFile))
+            {
+                Assert.True(scene.ShowWelcomeScreen);
+                Assert.Equal("UntitledScene", scene.Document.Name);
+                Assert.Empty(scene.RecentProjects);
+
+                ElementFrame welcomeFrame = ArrangeAndPresent(scene, adapter, measurer);
+                Assert.Contains(welcomeFrame.Elements, e => e.Id == "welcome-screen");
+                Assert.Contains(welcomeFrame.Elements, e => e.Options.Interaction?.Action == "project-open");
+                Assert.Contains(welcomeFrame.Elements, e => e.Options.Interaction?.Action == "file-open");
+                Assert.Contains(welcomeFrame.Elements, e => e.Options.Interaction?.Action == "welcome-new-blank");
+                Assert.Contains(welcomeFrame.Elements, e => e.Id == "welcome-recent-empty");
+
+                // Clicking New Blank enters workspace with a clean blank root (no starter spike data)
+                scene.Activate("welcome-new-blank");
+                Assert.False(scene.ShowWelcomeScreen);
+                Assert.Single(scene.Document.RootNodes);
+                Assert.Empty(scene.Document.RootNodes[0].Children);
+
+                // Home returns to Welcome screen
+                scene.Activate("welcome-show");
+                Assert.True(scene.ShowWelcomeScreen);
+
+                // Opening a real .csproj dismisses Welcome and persists it in recent projects
+                string libraryCsproj = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Scratch.Library", "Scratch.Library.csproj"));
+                Assert.True(scene.OpenProject(libraryCsproj));
+                Assert.False(scene.ShowWelcomeScreen);
+                Assert.Single(scene.RecentProjects);
+                Assert.Equal("Scratch.Library", scene.RecentProjects[0].Name);
+            }
+
+            // A fresh session loads persisted recent projects onto the Welcome screen
+            using (var reopened = new DesignerScene(startOnWelcomeScreen: true, recentProjectsFilePath: recentFile))
+            {
+                Assert.True(reopened.ShowWelcomeScreen);
+                Assert.Single(reopened.RecentProjects);
+
+                ElementFrame welcomeFrame = ArrangeAndPresent(reopened, adapter, measurer);
+                Assert.Contains(welcomeFrame.Elements, e => e.Options.Interaction?.Action == "recent-open:0");
+                Assert.Contains(welcomeFrame.Elements, e => e.Options.Interaction?.Action == "recent-remove:0");
+
+                // Clicking recent-open:0 opens the project and leaves Welcome screen
+                reopened.Activate("recent-open:0");
+                Assert.False(reopened.ShowWelcomeScreen);
+                Assert.Equal("Scratch.Library", reopened.ProjectWorkspace?.ProjectName);
+
+                // Removing the recent project updates the persisted list
+                reopened.Activate("recent-remove:0");
+                Assert.Empty(reopened.RecentProjects);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void DockableLeftRightPanelsSwitchTabsAndMoveViaRightClickContextMenu()
+    {
+        var measurer = new StubMeasurer();
+        using var adapter = new ClayLayoutAdapter(measurer);
+        using var scene = new DesignerScene();
+
+        Assert.Equal(DockSide.Left, scene.GetDockSide(DockPanelId.Hierarchy));
+        Assert.Equal(DockSide.Left, scene.GetDockSide(DockPanelId.Project));
+        Assert.Equal(DockSide.Right, scene.GetDockSide(DockPanelId.Inspector));
+        Assert.Equal(DockSide.Right, scene.GetDockSide(DockPanelId.Code));
+        Assert.Equal(DockPanelId.Hierarchy, scene.ActiveLeftDockPanel);
+        Assert.Equal(DockPanelId.Inspector, scene.ActiveRightDockPanel);
+
+        ElementFrame frame = ArrangeAndPresent(scene, adapter, measurer);
+        Assert.Contains(frame.Elements, e => e.Id == "left-dock-rail");
+        Assert.Contains(frame.Elements, e => e.Id == "right-dock-rail");
+        // Top bar no longer carries the moved panel toggle buttons
+        Assert.DoesNotContain(frame.Elements, e => e.Id == "btn-project");
+        Assert.DoesNotContain(frame.Elements, e => e.Id == "btn-code");
+        Assert.DoesNotContain(frame.Elements, e => e.Id == "btn-toolbox");
+
+        // Left-clicking a rail tab switches only that side's active panel
+        scene.Activate("dock-tab:Project");
+        Assert.Equal(DockPanelId.Project, scene.ActiveLeftDockPanel);
+        Assert.Equal(DockPanelId.Inspector, scene.ActiveRightDockPanel);
+
+        // Right-clicking Inspector tab on the right rail opens the Move-to-Left context menu
+        frame = ArrangeAndPresent(scene, adapter, measurer);
+        ArrangedElement inspectTab = Assert.Single(frame.Elements, e => e.Options.Interaction?.Action == "dock-tab:Inspector");
+        int tabX = (int)MathF.Round(inspectTab.Bounds.X + inspectTab.Bounds.Width * 0.5f);
+        int tabY = (int)MathF.Round(inspectTab.Bounds.Y + inspectTab.Bounds.Height * 0.5f);
+
+        Assert.True(scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerDown, frame, inspectTab.Path, null, tabX, tabY, 96, 1.0,
+            Button: WindowsUiPointerButton.Secondary)));
+        Assert.True(scene.HasOpenDockContextMenu);
+
+        ElementFrame menuFrame = ArrangeAndPresent(scene, adapter, measurer);
+        TextBoxCommand menuText = Assert.Single(menuFrame.Commands.OfType<TextBoxCommand>(),
+            t => t.Text.Contains("Move 'Inspect' to Left Panel", StringComparison.Ordinal));
+
+        // Left-clicking inside the context menu moves Inspector to Left panel
+        int menuX = (int)MathF.Round(menuText.Bounds.X + menuText.Bounds.Width * 0.5f);
+        int menuY = (int)MathF.Round(menuText.Bounds.Y + menuText.Bounds.Height * 0.5f);
+        Assert.True(scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerDown, menuFrame, null, null, menuX, menuY, 96, 1.1,
+            Button: WindowsUiPointerButton.Primary)));
+
+        Assert.False(scene.HasOpenDockContextMenu);
+        Assert.Equal(DockSide.Left, scene.GetDockSide(DockPanelId.Inspector));
+        Assert.Equal(DockPanelId.Inspector, scene.ActiveLeftDockPanel);
+        Assert.NotEqual(DockPanelId.Inspector, scene.ActiveRightDockPanel);
+
+        // Right-click then Escape closes menu without moving
+        frame = ArrangeAndPresent(scene, adapter, measurer);
+        inspectTab = Assert.Single(frame.Elements, e => e.Options.Interaction?.Action == "dock-tab:Inspector");
+        Assert.True(scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerDown, frame, inspectTab.Path, null,
+            (int)inspectTab.Bounds.X + 4, (int)inspectTab.Bounds.Y + 4, 96, 1.2,
+            Button: WindowsUiPointerButton.Secondary)));
+        Assert.True(scene.HasOpenDockContextMenu);
+        Assert.True(scene.HandleInput(MakeKey(WindowsUiKey.Escape)));
+        Assert.False(scene.HasOpenDockContextMenu);
+        Assert.Equal(DockSide.Left, scene.GetDockSide(DockPanelId.Inspector));
+    }
+
+    [Fact]
+    public void WidgetEditorSupportsEditIntoAndInspectorRailSwap()
+    {
+        string libraryCsproj = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Scratch.Library", "Scratch.Library.csproj"));
+        var measurer = new StubMeasurer();
+        using var adapter = new ClayLayoutAdapter(measurer);
+        using var scene = new DesignerScene();
+
+        Assert.True(scene.OpenProject(libraryCsproj));
+        Assert.True(scene.OpenProjectScene("LibraryWindow"));
+
+        // Open DescribeBookCards widget
+        WidgetDescriptor cardsWidget = Assert.Single(scene.DiscoveredWidgets, w => w.MethodName == "DescribeBookCards");
+        Assert.True(scene.OpenWidgetForEditing(cardsWidget.Id));
+        Assert.Equal(1, scene.WidgetEditDepth);
+        Assert.Equal(DockPanelId.WidgetData, scene.ActiveRightDockPanel);
+
+        // Select the nested describe-book-card widget node inside DescribeBookCards
+        string? cardNodePath = FindFirstWidgetNodePath(scene.Document.RootNodes, string.Empty, "DescribeBookCard");
+        Assert.NotNull(cardNodePath);
+        scene.Activate($"select-node:{cardNodePath}");
+
+        // Widget Data panel, breadcrumb bar, and hierarchy row all expose Edit Into actions
+        scene.Activate("dock-tab:Hierarchy");
+        ElementFrame frame = ArrangeAndPresent(scene, adapter, measurer);
+        Assert.Contains(frame.Elements, e => e.Id == "wd-edit-into");
+        Assert.Contains(frame.Elements, e => e.Id == "wb-edit-into");
+        Assert.Contains(frame.Elements, e => e.Options.Interaction?.Action == $"widget-edit-node:{cardNodePath}");
+        Assert.Contains(frame.Elements, e => e.Options.Interaction?.Action == "dock-tab:Inspector");
+        Assert.Contains(frame.Elements, e => e.Options.Interaction?.Action == "dock-tab:WidgetData");
+
+        // Can freely swap between Inspector and Widget Data on the right rail while editing a widget
+        scene.Activate("dock-tab:Inspector");
+        Assert.Equal(DockPanelId.Inspector, scene.ActiveRightDockPanel);
+        ElementFrame inspFrame = ArrangeAndPresent(scene, adapter, measurer);
+        Assert.Contains(inspFrame.Elements, e => e.Id == "btn-edit-w");
+
+        scene.Activate("dock-tab:WidgetData");
+        Assert.Equal(DockPanelId.WidgetData, scene.ActiveRightDockPanel);
+
+        // Clicking inline hierarchy Edit Into drills directly into DescribeBookCard
+        scene.Activate($"widget-edit-node:{cardNodePath}");
+        Assert.Equal(2, scene.WidgetEditDepth);
+        Assert.Equal("DescribeBookCard", scene.ActiveEditedWidget?.MethodName);
+    }
+
+    private static string? FindFirstWidgetNodePath(IReadOnlyList<SceneNode> nodes, string parentPath, string methodName)
+    {
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            SceneNode node = nodes[i];
+            string path = SceneDocumentMutations.CombinePath(parentPath, SceneDocumentMutations.GetSegment(node, i));
+            if (node.Widget is not null && string.Equals(node.Widget.MethodName, methodName, StringComparison.Ordinal))
+            {
+                return path;
+            }
+
+            string? nested = FindFirstWidgetNodePath(node.Children, path, methodName);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+
+        return null;
     }
 
     private static SceneDocument CreateDragTestDocument() =>

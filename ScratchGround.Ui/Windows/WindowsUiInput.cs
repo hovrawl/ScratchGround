@@ -45,6 +45,12 @@ public enum WindowsUiKey
     Delete
 }
 
+public enum WindowsUiPointerButton
+{
+    Primary,
+    Secondary
+}
+
 /// <summary>Input delivered by the managed window host, using signed client pixels and a presented frame.</summary>
 public readonly record struct WindowsUiInputEvent(
     WindowsUiInputKind Kind,
@@ -61,7 +67,8 @@ public readonly record struct WindowsUiInputEvent(
     bool Alt = false,
     char Character = '\0',
     int WheelDelta = 0,
-    bool HorizontalWheel = false);
+    bool HorizontalWheel = false,
+    WindowsUiPointerButton Button = WindowsUiPointerButton.Primary);
 
 /// <summary>Application-owned input, frame advancement, and presentation policy for a managed host.</summary>
 public sealed record WindowsUiHostCallbacks

@@ -1030,6 +1030,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             }
 
             if (!surfaceAcceptsInput && message is PInvoke.WM_LBUTTONDOWN or PInvoke.WM_LBUTTONUP or
+                    PInvoke.WM_RBUTTONDOWN or PInvoke.WM_RBUTTONUP or
                     PInvoke.WM_MOUSEMOVE or PInvoke.WM_MOUSELEAVE or PInvoke.WM_MOUSEWHEEL or
                     PInvoke.WM_MOUSEHWHEEL or
                     PInvoke.WM_KEYDOWN or PInvoke.WM_KEYUP or PInvoke.WM_CHAR)
@@ -1073,6 +1074,18 @@ public sealed unsafe class WindowsUiHost : IDisposable
                     return default;
                 }
 
+                return default;
+            }
+
+            if (message is PInvoke.WM_RBUTTONDOWN or PInvoke.WM_RBUTTONUP)
+            {
+                int x = ClientX(lParam);
+                int y = ClientY(lParam);
+                ArrangedElement? target = frame?.HitTestPixels(x, y, dpi);
+                WindowsUiInputKind kind = message == PInvoke.WM_RBUTTONDOWN
+                    ? WindowsUiInputKind.PointerDown
+                    : WindowsUiInputKind.PointerUp;
+                DispatchInput(CreateInput(kind, x, y, target?.Path, button: WindowsUiPointerButton.Secondary));
                 return default;
             }
 
@@ -1224,10 +1237,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
     private WindowsUiInputEvent CreateInput(WindowsUiInputKind kind, int x, int y, string? elementPath,
         WindowsUiKey? key = null, bool isRepeat = false, char character = '\0', int wheelDelta = 0,
-        bool horizontalWheel = false) =>
+        bool horizontalWheel = false, WindowsUiPointerButton button = WindowsUiPointerButton.Primary) =>
         new(kind, frame, elementPath, key, x, y, dpi, clock.Elapsed.TotalSeconds, isRepeat,
             IsKeyDown(VIRTUAL_KEY.VK_SHIFT), IsKeyDown(VIRTUAL_KEY.VK_CONTROL), IsKeyDown(VIRTUAL_KEY.VK_MENU),
-            character, wheelDelta, horizontalWheel);
+            character, wheelDelta, horizontalWheel, button);
 
     private void DispatchInput(WindowsUiInputEvent input)
     {

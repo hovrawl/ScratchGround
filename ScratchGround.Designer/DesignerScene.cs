@@ -18,6 +18,25 @@ internal enum DesignerMode
     Preview
 }
 
+internal enum DockSide
+{
+    Left,
+    Right
+}
+
+internal enum DockPanelId
+{
+    Hierarchy,
+    Project,
+    Widgets,
+    Actions,
+    Inspector,
+    WidgetData,
+    Animation,
+    Shape,
+    Code
+}
+
 internal sealed class DesignerScene : IDisposable
 {
     private static readonly DrawColor WindowSurface = new(0.055f, 0.070f, 0.105f);
@@ -41,6 +60,7 @@ internal sealed class DesignerScene : IDisposable
 
     private readonly Func<int, int, bool>? moveWindowByPixels;
     private readonly ITextClipboard? clipboard;
+    private readonly RecentProjectsStore recentProjectsStore;
     private readonly DesignerEditing editing;
     private readonly PreviewComposer previewComposer = new();
     private readonly PreviewRuntimeState runtimeState = new();
@@ -62,13 +82,25 @@ internal sealed class DesignerScene : IDisposable
     private string? selectedOverlayId;
     private string? currentFilePath;
     private bool isDirty;
-    private bool showCodePanel;
-    private bool showAnimationStudio;
-    private bool showShapeStudio;
-    private bool showToolbox;
-    private bool showProjectPanel;
-    private bool showActionsPanel;
-    private bool showWidgetDataPanel;
+    private bool showWelcomeScreen;
+    private IReadOnlyList<RecentProjectEntry> recentProjects;
+    private readonly Dictionary<DockPanelId, DockSide> dockPanelSides = new()
+    {
+        [DockPanelId.Hierarchy] = DockSide.Left,
+        [DockPanelId.Project] = DockSide.Left,
+        [DockPanelId.Widgets] = DockSide.Left,
+        [DockPanelId.Actions] = DockSide.Left,
+        [DockPanelId.Inspector] = DockSide.Right,
+        [DockPanelId.WidgetData] = DockSide.Right,
+        [DockPanelId.Animation] = DockSide.Right,
+        [DockPanelId.Shape] = DockSide.Right,
+        [DockPanelId.Code] = DockSide.Right
+    };
+    private DockPanelId? activeLeftPanel = DockPanelId.Hierarchy;
+    private DockPanelId? activeRightPanel = DockPanelId.Inspector;
+    private readonly Dictionary<string, DockPanelId> renderedDockTabPaths = new(StringComparer.Ordinal);
+    private DockTabContextMenu? dockContextMenu;
+    private DrawRect shellFrameBounds = new(0, 0, 1280, 780);
     private readonly Stack<WidgetEditSession> widgetEditStack = new();
     private string? selectedActionKey;
     private string actionSearchQuery = string.Empty;
@@ -122,12 +154,17 @@ internal sealed class DesignerScene : IDisposable
     internal DesignerScene(
         Func<int, int, bool>? moveWindowByPixels = null,
         SceneDocument? initialDocument = null,
-        ITextClipboard? clipboard = null)
+        ITextClipboard? clipboard = null,
+        bool startOnWelcomeScreen = false,
+        string? recentProjectsFilePath = null)
     {
         this.moveWindowByPixels = moveWindowByPixels;
         this.clipboard = clipboard;
+        recentProjectsStore = new RecentProjectsStore(recentProjectsFilePath);
+        recentProjects = recentProjectsStore.Load();
+        showWelcomeScreen = startOnWelcomeScreen && initialDocument is null;
         editing = new DesignerEditing(clipboard);
-        document = initialDocument ?? SampleScenes.CreateStarterScene();
+        document = initialDocument ?? (showWelcomeScreen ? SampleScenes.CreateBlankScene() : SampleScenes.CreateStarterScene());
         selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
         history = new DocumentHistory(document, selectedNodePath);
         codeClassName = document.Name;
@@ -165,15 +202,54 @@ internal sealed class DesignerScene : IDisposable
 
     internal AnimationStudioController AnimationStudio => animationStudio;
 
-    internal bool ShowShapeStudio => showShapeStudio;
+    internal bool ShowWelcomeScreen => showWelcomeScreen;
 
-    internal bool ShowToolbox => showToolbox;
+    internal IReadOnlyList<RecentProjectEntry> RecentProjects => recentProjects;
 
-    internal bool ShowProjectPanel => showProjectPanel;
+    internal DockPanelId? ActiveLeftDockPanel => activeLeftPanel;
 
-    internal bool ShowActionsPanel => showActionsPanel;
+    internal DockPanelId? ActiveRightDockPanel => activeRightPanel;
 
-    internal bool ShowWidgetDataPanel => showWidgetDataPanel;
+    internal bool HasOpenDockContextMenu => dockContextMenu is not null;
+
+    internal DockSide GetDockSide(DockPanelId panel) => dockPanelSides[panel];
+
+    internal IReadOnlyList<DockPanelId> GetDockPanels(DockSide side)
+    {
+        var result = new List<DockPanelId>();
+        foreach (DockPanelId id in Enum.GetValues<DockPanelId>())
+        {
+            if (id == DockPanelId.WidgetData && !IsEditingWidget)
+            {
+                continue;
+            }
+
+            if (dockPanelSides[id] == side)
+            {
+                result.Add(id);
+            }
+        }
+
+        return result;
+    }
+
+    internal bool IsDockPanelActive(DockPanelId panel) =>
+        (panel != DockPanelId.WidgetData || IsEditingWidget) &&
+        (activeLeftPanel == panel || activeRightPanel == panel);
+
+    internal bool ShowCodePanel => IsDockPanelActive(DockPanelId.Code);
+
+    internal bool ShowAnimationStudio => IsDockPanelActive(DockPanelId.Animation);
+
+    internal bool ShowShapeStudio => IsDockPanelActive(DockPanelId.Shape);
+
+    internal bool ShowToolbox => IsDockPanelActive(DockPanelId.Widgets);
+
+    internal bool ShowProjectPanel => IsDockPanelActive(DockPanelId.Project);
+
+    internal bool ShowActionsPanel => IsDockPanelActive(DockPanelId.Actions);
+
+    internal bool ShowWidgetDataPanel => IsDockPanelActive(DockPanelId.WidgetData);
 
     internal bool IsEditingWidget => widgetEditStack.Count > 0;
 
@@ -182,6 +258,34 @@ internal sealed class DesignerScene : IDisposable
     internal string? ActiveWidgetModelParameterName => widgetEditStack.Count > 0 ? widgetEditStack.Peek().ModelParameterName : null;
 
     internal int WidgetEditDepth => widgetEditStack.Count;
+
+    internal IReadOnlyList<WidgetBreadcrumbItem> GetWidgetBreadcrumbs()
+    {
+        if (widgetEditStack.Count == 0)
+        {
+            return Array.Empty<WidgetBreadcrumbItem>();
+        }
+
+        WidgetEditSession[] ordered = widgetEditStack.Reverse().ToArray();
+        var crumbs = new List<WidgetBreadcrumbItem>(ordered.Length + 1)
+        {
+            new(0, ordered[0].ParentDocument.Name, ordered[0].ParentIsDirty, false, null)
+        };
+
+        for (int i = 0; i < ordered.Length; i++)
+        {
+            bool isCurrent = i == ordered.Length - 1;
+            bool levelDirty = isCurrent ? isDirty : ordered[i + 1].ParentIsDirty;
+            crumbs.Add(new WidgetBreadcrumbItem(
+                i + 1,
+                ordered[i].Widget.MethodName,
+                levelDirty,
+                isCurrent,
+                ordered[i].Widget.Id));
+        }
+
+        return crumbs;
+    }
 
     internal ProjectWorkspace? ProjectWorkspace => projectWorkspace;
 
@@ -228,7 +332,14 @@ internal sealed class DesignerScene : IDisposable
         }))
         {
             DescribeTopBar(ui, isMaximized);
-            DescribeWorkspace(ui);
+            if (showWelcomeScreen)
+            {
+                DescribeWelcomeScreen(ui);
+            }
+            else
+            {
+                DescribeWorkspace(ui);
+            }
             DescribeStatusBar(ui);
         }
 
@@ -238,12 +349,18 @@ internal sealed class DesignerScene : IDisposable
     public ElementFrame PresentFrame(ElementFrame arrangedFrame)
     {
         ArgumentNullException.ThrowIfNull(arrangedFrame);
+        if (arrangedFrame.Elements.Count > 0)
+        {
+            shellFrameBounds = arrangedFrame.Elements[0].Bounds;
+        }
+
         headerDragPath = arrangedFrame.Elements.SingleOrDefault(element => element.Id == "header-drag")?.Path;
         viewportPath = arrangedFrame.Elements.SingleOrDefault(element => element.Id == PreviewComposer.ViewportElementId)?.Path;
         ArrangedElement? hierarchyPanel = arrangedFrame.Elements.SingleOrDefault(element => element.Id == "hierarchy-panel");
         hierarchyPanelPath = hierarchyPanel?.Path;
         hierarchyPanelBounds = hierarchyPanel?.Bounds;
         renderedHierarchyRows.Clear();
+        renderedDockTabPaths.Clear();
         Dictionary<string, ArrangedElement> byId = new(StringComparer.Ordinal);
         Dictionary<string, ArrangedElement> bySelectAction = new(StringComparer.Ordinal);
         Dictionary<string, ArrangedElement> byCollapseAction = new(StringComparer.Ordinal);
@@ -254,7 +371,14 @@ internal sealed class DesignerScene : IDisposable
                 byId[element.Id] = element;
             }
             string? action = element.Options.Interaction?.Action;
-            if (action is not null && action.StartsWith("select-node:", StringComparison.Ordinal))
+            if (action is not null && action.StartsWith("dock-tab:", StringComparison.Ordinal))
+            {
+                if (Enum.TryParse(action["dock-tab:".Length..], ignoreCase: false, out DockPanelId tabId))
+                {
+                    renderedDockTabPaths[element.Path] = tabId;
+                }
+            }
+            else if (action is not null && action.StartsWith("select-node:", StringComparison.Ordinal))
             {
                 bySelectAction[action["select-node:".Length..]] = element;
             }
@@ -292,13 +416,13 @@ internal sealed class DesignerScene : IDisposable
         }
 
         ElementFrame withEditors = editing.UpdateFrame(arrangedFrame);
-        if (currentMeasurer is null)
+        if (showWelcomeScreen || currentMeasurer is null)
         {
             return AppendHierarchyOverlays(withEditors);
         }
 
         runtimeState.SyncWithDocument(document);
-        if (showShapeStudio)
+        if (ShowShapeStudio)
         {
             return AppendHierarchyOverlays(
                 shapeStudio.ComposeIntoViewport(withEditors, PreviewComposer.ViewportElementId, GetSelectedShape()));
@@ -316,7 +440,7 @@ internal sealed class DesignerScene : IDisposable
             activeSurfaceAnimation: GetSelectedSurfaceAnimation(),
             liveAssemblyHost: liveAssemblyPreviewEnabled ? liveAssemblyHost : null);
 
-        if (showAnimationStudio)
+        if (ShowAnimationStudio)
         {
             presented = AnimationStudioGraph.SpliceIntoFrame(
                 presented,
@@ -341,6 +465,39 @@ internal sealed class DesignerScene : IDisposable
 
         if (input.Kind == WindowsUiInputKind.PointerDown)
         {
+            if (input.Button == WindowsUiPointerButton.Secondary)
+            {
+                if (input.ElementPath is not null &&
+                    renderedDockTabPaths.TryGetValue(input.ElementPath, out DockPanelId tabPanel))
+                {
+                    OpenDockTabContextMenu(tabPanel, ToDips(input.ClientX, input.Dpi), ToDips(input.ClientY, input.Dpi));
+                    return true;
+                }
+
+                if (dockContextMenu is not null)
+                {
+                    dockContextMenu = null;
+                    return true;
+                }
+
+                return false;
+            }
+
+            if (dockContextMenu is { } openMenu)
+            {
+                float mx = ToDips(input.ClientX, input.Dpi);
+                float my = ToDips(input.ClientY, input.Dpi);
+                dockContextMenu = null;
+                if (mx >= openMenu.MenuRect.X && mx <= openMenu.MenuRect.Right &&
+                    my >= openMenu.MenuRect.Y && my <= openMenu.MenuRect.Bottom)
+                {
+                    MoveDockPanel(openMenu.Panel, openMenu.TargetSide);
+                    return true;
+                }
+
+                return true;
+            }
+
             if (editing.TryFocus(input))
             {
                 return true;
@@ -361,7 +518,7 @@ internal sealed class DesignerScene : IDisposable
                 return blurred;
             }
 
-            if (showAnimationStudio)
+            if (ShowAnimationStudio)
             {
                 float xDips = ToDips(input.ClientX, input.Dpi);
                 float yDips = ToDips(input.ClientY, input.Dpi);
@@ -383,7 +540,7 @@ internal sealed class DesignerScene : IDisposable
             {
                 float xDips = ToDips(input.ClientX, input.Dpi);
                 float yDips = ToDips(input.ClientY, input.Dpi);
-                if (showShapeStudio)
+                if (ShowShapeStudio)
                 {
                     CustomShapeSpec? activeShape = GetSelectedShape();
                     if (activeShape is not null &&
@@ -455,7 +612,7 @@ internal sealed class DesignerScene : IDisposable
                     return HandleHierarchyDragMove(input);
                 }
 
-                if (showAnimationStudio && animationStudio.IsDragging)
+                if (ShowAnimationStudio && animationStudio.IsDragging)
                 {
                     float xDips = ToDips(input.ClientX, input.Dpi);
                     float yDips = ToDips(input.ClientY, input.Dpi);
@@ -473,7 +630,7 @@ internal sealed class DesignerScene : IDisposable
                     return false;
                 }
 
-                if (showShapeStudio && shapeStudio.ActiveDragHandle is not null)
+                if (ShowShapeStudio && shapeStudio.ActiveDragHandle is not null)
                 {
                     CustomShapeSpec? activeShape = GetSelectedShape();
                     if (activeShape is not null)
@@ -561,6 +718,11 @@ internal sealed class DesignerScene : IDisposable
                 break;
 
             case WindowsUiInputKind.KeyDown:
+                if (input.Key == WindowsUiKey.Escape && dockContextMenu is not null)
+                {
+                    dockContextMenu = null;
+                    return true;
+                }
                 if (input.Key == WindowsUiKey.Escape && dragCandidatePath is not null)
                 {
                     CancelHierarchyDrag("Drag cancelled.");
@@ -644,6 +806,57 @@ internal sealed class DesignerScene : IDisposable
             return;
         }
 
+        if (action.StartsWith("dock-tab:", StringComparison.Ordinal))
+        {
+            if (Enum.TryParse(action["dock-tab:".Length..], ignoreCase: false, out DockPanelId tabId))
+            {
+                ActivateDockPanel(tabId);
+            }
+            return;
+        }
+
+        if (action.StartsWith("dock-move:", StringComparison.Ordinal))
+        {
+            string rest = action["dock-move:".Length..];
+            int sep = rest.IndexOf(':');
+            if (sep > 0 &&
+                Enum.TryParse(rest[..sep], ignoreCase: false, out DockPanelId movePanel) &&
+                Enum.TryParse(rest[(sep + 1)..], ignoreCase: false, out DockSide moveSide))
+            {
+                MoveDockPanel(movePanel, moveSide);
+            }
+            return;
+        }
+
+        if (action.StartsWith("recent-open:", StringComparison.Ordinal))
+        {
+            if (int.TryParse(action["recent-open:".Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int rIdx) &&
+                rIdx >= 0 && rIdx < recentProjects.Count)
+            {
+                OpenProject(recentProjects[rIdx].ProjectPath);
+            }
+            return;
+        }
+
+        if (action.StartsWith("recent-remove:", StringComparison.Ordinal))
+        {
+            if (int.TryParse(action["recent-remove:".Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int rIdx) &&
+                rIdx >= 0 && rIdx < recentProjects.Count)
+            {
+                RemoveRecentProject(recentProjects[rIdx].ProjectPath);
+            }
+            return;
+        }
+
+        if (action.StartsWith("widget-edit-node:", StringComparison.Ordinal))
+        {
+            string nodePath = action["widget-edit-node:".Length..];
+            selectedNodePath = nodePath;
+            selectedOverlayId = null;
+            OpenSelectedWidgetForEditing();
+            return;
+        }
+
         if (action.StartsWith("studio-attach-custom:", StringComparison.Ordinal))
         {
             if (int.TryParse(action["studio-attach-custom:".Length..], out int idx))
@@ -715,6 +928,15 @@ internal sealed class DesignerScene : IDisposable
         {
             string widgetId = action["widget-edit:".Length..];
             OpenWidgetForEditing(widgetId);
+            return;
+        }
+
+        if (action.StartsWith("widget-crumb:", StringComparison.Ordinal))
+        {
+            if (int.TryParse(action["widget-crumb:".Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int level))
+            {
+                JumpToWidgetBreadcrumbLevel(level);
+            }
             return;
         }
 
@@ -903,90 +1125,37 @@ internal sealed class DesignerScene : IDisposable
             case "anim-add":
                 AddSampleAnimationTrack();
                 break;
+            case "welcome-show":
+                showWelcomeScreen = true;
+                dockContextMenu = null;
+                statusMessage = "Welcome screen.";
+                break;
+            case "welcome-new-blank":
+                NewBlankScene();
+                break;
+            case "welcome-open-sample":
+                OpenStarterSample();
+                break;
             case "code-toggle":
-                showCodePanel = !showCodePanel;
-                if (showCodePanel)
-                {
-                    showAnimationStudio = false;
-                    showShapeStudio = false;
-                    showToolbox = false;
-                    showProjectPanel = false;
-                    showActionsPanel = false;
-                    showWidgetDataPanel = false;
-                }
+                ToggleDockPanel(DockPanelId.Code);
                 break;
             case "studio-toggle":
-                showAnimationStudio = !showAnimationStudio;
-                if (showAnimationStudio)
-                {
-                    showCodePanel = false;
-                    showShapeStudio = false;
-                    showToolbox = false;
-                    showProjectPanel = false;
-                    showActionsPanel = false;
-                    showWidgetDataPanel = false;
-                }
+                ToggleDockPanel(DockPanelId.Animation);
                 break;
             case "shape-toggle":
-                showShapeStudio = !showShapeStudio;
-                if (showShapeStudio)
-                {
-                    showCodePanel = false;
-                    showAnimationStudio = false;
-                    showToolbox = false;
-                    showProjectPanel = false;
-                    showActionsPanel = false;
-                    showWidgetDataPanel = false;
-                    EnsureSelectedShape();
-                }
+                ToggleDockPanel(DockPanelId.Shape);
                 break;
             case "toolbox-toggle":
-                showToolbox = !showToolbox;
-                if (showToolbox)
-                {
-                    showCodePanel = false;
-                    showAnimationStudio = false;
-                    showShapeStudio = false;
-                    showProjectPanel = false;
-                    showActionsPanel = false;
-                    showWidgetDataPanel = false;
-                }
+                ToggleDockPanel(DockPanelId.Widgets);
                 break;
             case "project-toggle":
-                showProjectPanel = !showProjectPanel;
-                if (showProjectPanel)
-                {
-                    showCodePanel = false;
-                    showAnimationStudio = false;
-                    showShapeStudio = false;
-                    showToolbox = false;
-                    showActionsPanel = false;
-                    showWidgetDataPanel = false;
-                }
+                ToggleDockPanel(DockPanelId.Project);
                 break;
             case "actions-toggle":
-                showActionsPanel = !showActionsPanel;
-                if (showActionsPanel)
-                {
-                    showCodePanel = false;
-                    showAnimationStudio = false;
-                    showShapeStudio = false;
-                    showToolbox = false;
-                    showProjectPanel = false;
-                    showWidgetDataPanel = false;
-                }
+                ToggleDockPanel(DockPanelId.Actions);
                 break;
             case "widget-data-toggle":
-                showWidgetDataPanel = !showWidgetDataPanel;
-                if (showWidgetDataPanel)
-                {
-                    showCodePanel = false;
-                    showAnimationStudio = false;
-                    showShapeStudio = false;
-                    showToolbox = false;
-                    showProjectPanel = false;
-                    showActionsPanel = false;
-                }
+                ToggleDockPanel(DockPanelId.WidgetData);
                 break;
             case "widget-edit-selected":
                 OpenSelectedWidgetForEditing();
@@ -996,6 +1165,12 @@ internal sealed class DesignerScene : IDisposable
                 break;
             case "widget-close":
                 CloseWidgetEditorWithoutSaving();
+                break;
+            case "widget-root":
+                CloseAllWidgetEditorsWithoutSaving();
+                break;
+            case "widget-save-all":
+                SaveAllWidgetsAndReturnToRoot();
                 break;
             case "action-create":
                 CreateActionDefinition(newActionNameInput, assignToSelected: false);
@@ -1458,6 +1633,7 @@ internal sealed class DesignerScene : IDisposable
         }
 
         document = result.Document;
+        showWelcomeScreen = false;
         history.Reset(document);
         currentFilePath = filePath;
         codeClassName = document.Name;
@@ -1853,6 +2029,11 @@ internal sealed class DesignerScene : IDisposable
             Border = new ElementBorder(PanelBorder, 1, 8)
         }))
         {
+            if (!showWelcomeScreen)
+            {
+                DescribeSmallButton(ui, "btn-home", "Home", "welcome-show", 48);
+            }
+
             using (ui.OpenElement("header-drag", new ElementOptions
             {
                 Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 10)
@@ -1869,43 +2050,216 @@ internal sealed class DesignerScene : IDisposable
                     Text = new ElementText("ScratchGround Designer", TitleStyle, Foreground)
                 })) { }
 
-                string badgeText = IsEditingWidget && ActiveEditedWidget is { } editedWidget
-                    ? $"[Widget] {editedWidget.MethodName}({FormatWidgetParams(editedWidget)}){(isDirty ? "*" : string.Empty)}"
-                    : $"{document.Name}{(isDirty ? "*" : string.Empty)} ({document.Artboard.Width:0}x{document.Artboard.Height:0})";
-                using (ui.OpenElement("scene-badge", new ElementOptions
+                if (!showWelcomeScreen)
                 {
-                    Layout = new ElementLayout { Width = ElementSize.Fit, Height = ElementSize.Grow },
-                    Text = new ElementText(badgeText, BodyStyle, IsEditingWidget ? AccentBorder : Muted)
-                })) { }
+                    string badgeText = IsEditingWidget && ActiveEditedWidget is { } editedWidget
+                        ? $"[Widget] {editedWidget.MethodName}({FormatWidgetParams(editedWidget)}){(isDirty ? "*" : string.Empty)}"
+                        : $"{document.Name}{(isDirty ? "*" : string.Empty)} ({document.Artboard.Width:0}x{document.Artboard.Height:0})";
+                    using (ui.OpenElement("scene-badge", new ElementOptions
+                    {
+                        Layout = new ElementLayout { Width = ElementSize.Fit, Height = ElementSize.Grow },
+                        Text = new ElementText(badgeText, BodyStyle, IsEditingWidget ? AccentBorder : Muted)
+                    })) { }
+                }
             }
 
-            if (IsEditingWidget)
+            if (!showWelcomeScreen)
             {
-                DescribeToggleButton(ui, "btn-widget-data", "Data", "widget-data-toggle", showWidgetDataPanel, 46);
-                DescribeSmallButton(ui, "btn-widget-save", "Save & Close", "widget-save-close", 96, AccentFill);
-                DescribeSmallButton(ui, "btn-widget-back", "Back", "widget-close", 46);
+                if (IsEditingWidget)
+                {
+                    DescribeSmallButton(ui, "btn-widget-save", "Save & Back", "widget-save-close", 86, AccentFill);
+                    DescribeSmallButton(ui, "btn-widget-back", "Back", "widget-close", 44);
+                    if (widgetEditStack.Count > 1)
+                    {
+                        DescribeSmallButton(ui, "btn-widget-root", "Root", "widget-root", 44);
+                    }
+                }
+                else
+                {
+                    DescribeSmallButton(ui, "btn-undo", "Undo", "edit-undo", 46);
+                    DescribeSmallButton(ui, "btn-redo", "Redo", "edit-redo", 46);
+                    DescribeSmallButton(ui, "btn-open", "Open", "file-open", 46);
+                    DescribeSmallButton(ui, "btn-save", "Save", "file-save", 46);
+                }
+
+                DescribeToggleButton(ui, "btn-design", "Design", "mode-design", mode == DesignerMode.Design, 62);
+                DescribeToggleButton(ui, "btn-preview", "Preview", "mode-preview", mode == DesignerMode.Preview, 66);
+                DescribeSmallButton(ui, "preset-640", "640x420", "preset:640x420", 66);
+                DescribeSmallButton(ui, "preset-800", "800x600", "preset:800x600", 66);
             }
-            else
-            {
-                DescribeSmallButton(ui, "btn-undo", "Undo", "edit-undo", 46);
-                DescribeSmallButton(ui, "btn-redo", "Redo", "edit-redo", 46);
-                DescribeSmallButton(ui, "btn-open", "Open", "file-open", 46);
-                DescribeSmallButton(ui, "btn-save", "Save", "file-save", 46);
-            }
-            DescribeToggleButton(ui, "btn-project", "Proj", "project-toggle", showProjectPanel, 44);
-            DescribeToggleButton(ui, "btn-actions", "Acts", "actions-toggle", showActionsPanel, 44);
-            DescribeToggleButton(ui, "btn-studio", "Anim", "studio-toggle", showAnimationStudio, 46);
-            DescribeToggleButton(ui, "btn-shape", "Shape", "shape-toggle", showShapeStudio, 50);
-            DescribeToggleButton(ui, "btn-toolbox", "Widgets", "toolbox-toggle", showToolbox, 60);
-            DescribeToggleButton(ui, "btn-code", "Code", "code-toggle", showCodePanel, 46);
-            DescribeToggleButton(ui, "btn-design", "Design", "mode-design", mode == DesignerMode.Design, 62);
-            DescribeToggleButton(ui, "btn-preview", "Preview", "mode-preview", mode == DesignerMode.Preview, 66);
-            DescribeSmallButton(ui, "preset-640", "640x420", "preset:640x420", 66);
-            DescribeSmallButton(ui, "preset-800", "800x600", "preset:800x600", 66);
+
             DescribeChromeButton(ui, "minimize", "_", "minimize");
             DescribeChromeButton(ui, "maximize", isMaximized ? "[]" : "[ ]", "maximize");
             DescribeChromeButton(ui, "close", "X", "close");
         }
+    }
+
+    private void DescribeWelcomeScreen(UiBuilder ui)
+    {
+        using (ui.OpenElement("welcome-screen", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Column, Padding: 24, Gap: 16)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Grow
+            },
+            Background = new ElementBackground(ViewportSurface, 8),
+            Border = new ElementBorder(PanelBorder, 1, 8)
+        }))
+        {
+            using (ui.OpenElement("welcome-header", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Column, Gap: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(54)
+                }
+            }))
+            {
+                using (ui.OpenElement("welcome-title", new ElementOptions
+                {
+                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(26) },
+                    Text = new ElementText("Welcome to ScratchGround Designer", TitleStyle, Foreground)
+                })) { }
+
+                using (ui.OpenElement("welcome-subtitle", new ElementOptions
+                {
+                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
+                    Text = new ElementText("Open a ScratchGround .csproj project, load a saved scene, or start from a clean blank canvas.", BodyStyle, Muted)
+                })) { }
+            }
+
+            using (ui.OpenElement("welcome-columns", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 16)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Grow
+                }
+            }))
+            {
+                using (ui.OpenElement("welcome-actions-card", new ElementOptions
+                {
+                    Layout = new ElementLayout(ElementDirection.Column, Padding: 16, Gap: 10)
+                    {
+                        Width = ElementSize.Fixed(320),
+                        Height = ElementSize.Grow
+                    },
+                    Background = new ElementBackground(PanelSurface, 8),
+                    Border = new ElementBorder(PanelBorder, 1, 8)
+                }))
+                {
+                    using (ui.OpenElement("welcome-start-hdr", new ElementOptions
+                    {
+                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
+                        Text = new ElementText("GET STARTED", HeadingStyle, Muted)
+                    })) { }
+
+                    DescribeWelcomeActionButton(ui, "w-open-proj", "Open Project (.csproj)", "project-open", AccentFill, AccentBorder);
+                    DescribeWelcomeActionButton(ui, "w-open-scene", "Open Scene (.sgscene.json)", "file-open", ButtonSurface, PanelBorder);
+                    DescribeWelcomeActionButton(ui, "w-new-blank", "New Blank Scene", "welcome-new-blank", ButtonSurface, PanelBorder);
+                    DescribeWelcomeActionButton(ui, "w-open-sample", "Open Starter Sample", "welcome-open-sample", InputSurface, PanelBorder);
+
+                    using (ui.OpenElement("welcome-tip", new ElementOptions
+                    {
+                        Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(44) },
+                        Text = new ElementText("Tip: Right-click any bottom rail tab in the workspace to move panels between Left and Right docks.", BodyStyle, Muted, Wrap: true)
+                    })) { }
+                }
+
+                using (ui.OpenElement("welcome-recent-card", new ElementOptions
+                {
+                    Layout = new ElementLayout(ElementDirection.Column, Padding: 16, Gap: 8)
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Grow
+                    },
+                    Background = new ElementBackground(PanelSurface, 8),
+                    Border = new ElementBorder(PanelBorder, 1, 8)
+                }))
+                {
+                    using (ui.OpenElement("welcome-recent-hdr", new ElementOptions
+                    {
+                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
+                        Text = new ElementText($"RECENT PROJECTS ({recentProjects.Count})", HeadingStyle, Muted)
+                    })) { }
+
+                    if (recentProjects.Count == 0)
+                    {
+                        using (ui.OpenElement("welcome-recent-empty", new ElementOptions
+                        {
+                            Layout = new ElementLayout { Width = ElementSize.Fixed(360), Height = ElementSize.Fixed(40) },
+                            Text = new ElementText("No recent projects yet. Click 'Open Project (.csproj)' to load a ScratchGround application.", BodyStyle, Muted, Wrap: true)
+                        })) { }
+                    }
+                    else
+                    {
+                        for (int i = 0; i < recentProjects.Count && i < 8; i++)
+                        {
+                            RecentProjectEntry entry = recentProjects[i];
+                            using (ui.OpenElement($"welcome-recent-row-{i}", new ElementOptions
+                            {
+                                Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
+                                {
+                                    Width = ElementSize.Grow,
+                                    Height = ElementSize.Fixed(38)
+                                }
+                            }))
+                            {
+                                using (ui.OpenElement($"welcome-recent-open-{i}", new ElementOptions
+                                {
+                                    Layout = new ElementLayout(ElementDirection.Column, Padding: 6, Gap: 2)
+                                    {
+                                        Width = ElementSize.Grow,
+                                        Height = ElementSize.Grow
+                                    },
+                                    Background = new ElementBackground(ButtonSurface, 6),
+                                    Border = new ElementBorder(PanelBorder, 1, 6),
+                                    Interaction = new ElementInteraction($"recent-open:{i}", 6)
+                                }))
+                                {
+                                    using (ui.OpenElement("name", new ElementOptions
+                                    {
+                                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(14) },
+                                        Text = new ElementText(entry.Name, SmallStyle, Foreground)
+                                    })) { }
+
+                                    using (ui.OpenElement("path", new ElementOptions
+                                    {
+                                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(12) },
+                                        Text = new ElementText(entry.ProjectPath, MonoStyle, Muted)
+                                    })) { }
+                                }
+
+                                DescribeSmallButton(ui, $"welcome-recent-rm-{i}", "x", $"recent-remove:{i}", 28, DangerSurface);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static void DescribeWelcomeActionButton(
+        UiBuilder ui,
+        string id,
+        string label,
+        string action,
+        DrawColor fill,
+        DrawColor border)
+    {
+        using (ui.OpenElement(id, new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Padding: 10)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(36)
+            },
+            Background = new ElementBackground(fill, 6),
+            Border = new ElementBorder(border, 1, 6),
+            Text = new ElementText(label, BodyStyle, Foreground),
+            Interaction = new ElementInteraction(action, 6)
+        })) { }
     }
 
     private void DescribeWorkspace(UiBuilder ui)
@@ -1919,9 +2273,163 @@ internal sealed class DesignerScene : IDisposable
             }
         }))
         {
-            DescribeHierarchyPanel(ui);
+            DescribeDockPanel(ui, DockSide.Left);
             DescribePreviewPanel(ui);
-            DescribeInspectorPanel(ui);
+            DescribeDockPanel(ui, DockSide.Right);
+        }
+    }
+
+    private void DescribeDockPanel(UiBuilder ui, DockSide side)
+    {
+        IReadOnlyList<DockPanelId> tabs = GetDockPanels(side);
+        DockPanelId? active = side == DockSide.Left ? activeLeftPanel : activeRightPanel;
+        if (active is null || !tabs.Contains(active.Value))
+        {
+            active = tabs.Count > 0 ? tabs[0] : null;
+        }
+
+        string panelId = side == DockSide.Left ? "left-dock-panel" : "right-dock-panel";
+        using (ui.OpenElement(panelId, new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Column, Padding: 10, Gap: 6)
+            {
+                Width = ElementSize.Fixed(300),
+                Height = ElementSize.Grow
+            },
+            Background = new ElementBackground(PanelSurface, 8),
+            Border = new ElementBorder(PanelBorder, 1, 8)
+        }))
+        {
+            using (ui.OpenElement($"{panelId}-body", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Column, Gap: 6)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Grow
+                }
+            }))
+            {
+                if (active is { } activePanel)
+                {
+                    DescribeDockPanelContent(ui, activePanel);
+                }
+                else
+                {
+                    using (ui.OpenElement($"{panelId}-empty", new ElementOptions
+                    {
+                        Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(40) },
+                        Text = new ElementText("No panels docked here. Right-click a tab on the other rail to move it here.", BodyStyle, Muted, Wrap: true)
+                    })) { }
+                }
+            }
+
+            DescribeDockRail(ui, side, tabs, active);
+        }
+    }
+
+    private void DescribeDockRail(
+        UiBuilder ui,
+        DockSide side,
+        IReadOnlyList<DockPanelId> tabs,
+        DockPanelId? active)
+    {
+        string railId = side == DockSide.Left ? "left-dock-rail" : "right-dock-rail";
+        using (ui.OpenElement(railId, new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Column, Padding: 4, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fit
+            },
+            Background = new ElementBackground(ChromeSurface, 6),
+            Border = new ElementBorder(PanelBorder, 1, 6)
+        }))
+        {
+            if (tabs.Count == 0)
+            {
+                using (ui.OpenElement($"{railId}-empty", new ElementOptions
+                {
+                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
+                    Text = new ElementText($"{side} Rail (empty)", SmallStyle, Muted)
+                })) { }
+                return;
+            }
+
+            const int maxPerRow = 5;
+            for (int rowStart = 0; rowStart < tabs.Count; rowStart += maxPerRow)
+            {
+                int rowEnd = Math.Min(tabs.Count, rowStart + maxPerRow);
+                using (ui.OpenElement($"{railId}-row-{rowStart}", new ElementOptions
+                {
+                    Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Fixed(24)
+                    }
+                }))
+                {
+                    for (int i = rowStart; i < rowEnd; i++)
+                    {
+                        DockPanelId tab = tabs[i];
+                        bool isActive = active == tab;
+                        using (ui.OpenElement($"dock-tab-btn-{tab}", new ElementOptions
+                        {
+                            Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                            {
+                                Width = ElementSize.Grow,
+                                Height = ElementSize.Grow
+                            },
+                            Background = new ElementBackground(isActive ? AccentFill : ButtonSurface, 4),
+                            Border = new ElementBorder(isActive ? AccentBorder : PanelBorder, 1, 4),
+                            Text = new ElementText(GetDockTabLabel(tab), SmallStyle, Foreground),
+                            Interaction = new ElementInteraction($"dock-tab:{tab}", 4)
+                        })) { }
+                    }
+                }
+            }
+        }
+    }
+
+    private void DescribeDockPanelContent(UiBuilder ui, DockPanelId panel)
+    {
+        if (panel == DockPanelId.Hierarchy)
+        {
+            DescribeHierarchyPanel(ui);
+            return;
+        }
+
+        using (ui.OpenElement($"dock-hdr-{panel}", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Text = new ElementText(GetDockPanelHeaderTitle(panel), HeadingStyle, Muted)
+        })) { }
+
+        switch (panel)
+        {
+            case DockPanelId.Inspector:
+                DescribeInspectorBody(ui);
+                break;
+            case DockPanelId.Code:
+                DescribeCodeExportPanel(ui);
+                break;
+            case DockPanelId.Animation:
+                DescribeAnimationStudioPanel(ui);
+                break;
+            case DockPanelId.Shape:
+                DescribeShapeStudioPanel(ui);
+                break;
+            case DockPanelId.Widgets:
+                DescribeToolboxPanel(ui);
+                break;
+            case DockPanelId.Project:
+                DescribeProjectPanel(ui);
+                break;
+            case DockPanelId.Actions:
+                DescribeActionsPanel(ui);
+                break;
+            case DockPanelId.WidgetData:
+                DescribeWidgetDataPanel(ui);
+                break;
         }
     }
 
@@ -1929,13 +2437,11 @@ internal sealed class DesignerScene : IDisposable
     {
         using (ui.OpenElement("hierarchy-panel", new ElementOptions
         {
-            Layout = new ElementLayout(ElementDirection.Column, Padding: 10, Gap: 6)
+            Layout = new ElementLayout(ElementDirection.Column, Gap: 6)
             {
-                Width = ElementSize.Fixed(250),
+                Width = ElementSize.Grow,
                 Height = ElementSize.Grow
-            },
-            Background = new ElementBackground(PanelSurface, 8),
-            Border = new ElementBorder(PanelBorder, 1, 8)
+            }
         }))
         {
             using (ui.OpenElement("hierarchy-header-row", new ElementOptions
@@ -2232,6 +2738,11 @@ internal sealed class DesignerScene : IDisposable
                 Text = new ElementText(label, MonoStyle, Foreground),
                 Interaction = new ElementInteraction($"select-node:{path}", 5)
             })) { }
+
+            if (node.Widget is not null)
+            {
+                DescribeSmallButton(ui, "edit-into", "->", $"widget-edit-node:{path}", 26, AccentFill);
+            }
         }
     }
 
@@ -2246,6 +2757,11 @@ internal sealed class DesignerScene : IDisposable
             }
         }))
         {
+            if (IsEditingWidget)
+            {
+                DescribeWidgetBreadcrumbBar(ui);
+            }
+
             using (ui.OpenElement(PreviewComposer.ViewportElementId, new ElementOptions
             {
                 Layout = new ElementLayout
@@ -2259,6 +2775,75 @@ internal sealed class DesignerScene : IDisposable
             })) { }
 
             DescribeAnimationTransportBar(ui);
+        }
+    }
+
+    private void DescribeWidgetBreadcrumbBar(UiBuilder ui)
+    {
+        IReadOnlyList<WidgetBreadcrumbItem> crumbs = GetWidgetBreadcrumbs();
+        using (ui.OpenElement("widget-breadcrumbs", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Padding: 5, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(34)
+            },
+            Background = new ElementBackground(ChromeSurface, 8),
+            Border = new ElementBorder(AccentBorder, 1, 8)
+        }))
+        {
+            for (int i = 0; i < crumbs.Count; i++)
+            {
+                WidgetBreadcrumbItem crumb = crumbs[i];
+                if (i > 0)
+                {
+                    using (ui.OpenElement($"wb-sep-{i}", new ElementOptions
+                    {
+                        Layout = new ElementLayout(ElementDirection.Row, Padding: 2)
+                        {
+                            Width = ElementSize.Fit,
+                            Height = ElementSize.Grow
+                        },
+                        Text = new ElementText(">", SmallStyle, Muted)
+                    })) { }
+                }
+
+                string label = crumb.IsDirty ? $"{crumb.Label}*" : crumb.Label;
+                using (ui.OpenElement($"wb-crumb-{i}", new ElementOptions
+                {
+                    Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                    {
+                        Width = ElementSize.Fit,
+                        Height = ElementSize.Grow
+                    },
+                    Background = new ElementBackground(crumb.IsCurrent ? AccentFill : PanelSurface, 4),
+                    Border = new ElementBorder(crumb.IsCurrent ? AccentBorder : PanelBorder, 1, 4),
+                    Text = new ElementText(label, MonoStyle, Foreground),
+                    Interaction = new ElementInteraction($"widget-crumb:{crumb.Level}", 4)
+                })) { }
+            }
+
+            using (ui.OpenElement("wb-spacer", new ElementOptions
+            {
+                Layout = new ElementLayout
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Grow
+                }
+            })) { }
+
+            if (SceneDocumentMutations.FindNodeByPath(document, selectedNodePath)?.Widget is { } nestedWidget)
+            {
+                DescribeSmallButton(ui, "wb-edit-into", $"Edit Into ->", "widget-edit-selected", 88, AccentFill);
+            }
+
+            DescribeSmallButton(ui, "wb-save-back", "Save & Back", "widget-save-close", 82, AccentFill);
+            DescribeSmallButton(ui, "wb-back", "Back", "widget-close", 42);
+            if (widgetEditStack.Count > 1)
+            {
+                DescribeSmallButton(ui, "wb-save-all", "Save All", "widget-save-all", 62, AccentFill);
+                DescribeSmallButton(ui, "wb-root", "Root", "widget-root", 42);
+            }
         }
     }
 
@@ -2324,110 +2909,41 @@ internal sealed class DesignerScene : IDisposable
         statusMessage = $"Added animation '{track.Id}' on '{target}'.";
     }
 
-    private void DescribeInspectorPanel(UiBuilder ui)
+    private void DescribeInspectorBody(UiBuilder ui)
     {
         SceneNode? selected = SceneDocumentMutations.FindNodeByPath(document, selectedNodePath);
-        using (ui.OpenElement("inspector-panel", new ElementOptions
+        if (selected is null)
         {
-            Layout = new ElementLayout(ElementDirection.Column, Padding: 10, Gap: 6)
-            {
-                Width = ElementSize.Fixed(300),
-                Height = ElementSize.Grow
-            },
-            Background = new ElementBackground(PanelSurface, 8),
-            Border = new ElementBorder(PanelBorder, 1, 8)
-        }))
+            DescribeEditorRow(ui, "row-aw", "Artboard W", "artboard-w");
+            DescribeEditorRow(ui, "row-ah", "Artboard H", "artboard-h");
+            DescribeEditorRow(ui, "row-abg", "Artboard BG", "artboard-bg");
+            return;
+        }
+
+        DescribeEditorRow(ui, "row-id", "ID", "node-id");
+
+        if (selected.Widget is { } selectedWidget)
         {
-            using (ui.OpenElement("inspector-header", new ElementOptions
+            using (ui.OpenElement("row-widget-edit", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
-                Text = new ElementText(
-                    showCodePanel ? "C# CODE EXPORT"
-                        : showAnimationStudio ? "ANIMATION STUDIO"
-                        : showShapeStudio ? "SHAPE STUDIO"
-                        : showToolbox ? "WIDGET TOOLBOX"
-                        : showProjectPanel ? "PROJECT WORKSPACE"
-                        : showActionsPanel ? "ACTIONS"
-                        : showWidgetDataPanel ? "WIDGET MODEL & TEST DATA"
-                        : "INSPECTOR",
-                    HeadingStyle,
-                    Muted)
-            })) { }
-
-            if (showCodePanel)
-            {
-                DescribeCodeExportPanel(ui);
-                return;
-            }
-
-            if (showAnimationStudio)
-            {
-                DescribeAnimationStudioPanel(ui);
-                return;
-            }
-
-            if (showShapeStudio)
-            {
-                DescribeShapeStudioPanel(ui);
-                return;
-            }
-
-            if (showToolbox)
-            {
-                DescribeToolboxPanel(ui);
-                return;
-            }
-
-            if (showProjectPanel)
-            {
-                DescribeProjectPanel(ui);
-                return;
-            }
-
-            if (showActionsPanel)
-            {
-                DescribeActionsPanel(ui);
-                return;
-            }
-
-            if (showWidgetDataPanel)
-            {
-                DescribeWidgetDataPanel(ui);
-                return;
-            }
-
-            if (selected is null)
-            {
-                DescribeEditorRow(ui, "row-aw", "Artboard W", "artboard-w");
-                DescribeEditorRow(ui, "row-ah", "Artboard H", "artboard-h");
-                DescribeEditorRow(ui, "row-abg", "Artboard BG", "artboard-bg");
-                return;
-            }
-
-            DescribeEditorRow(ui, "row-id", "ID", "node-id");
-
-            if (selected.Widget is { } selectedWidget)
-            {
-                using (ui.OpenElement("row-widget-edit", new ElementOptions
+                Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 4)
                 {
-                    Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 4)
-                    {
-                        Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(30)
-                    },
-                    Background = new ElementBackground(InputSurface, 5),
-                    Border = new ElementBorder(AccentBorder, 1, 5)
-                }))
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(30)
+                },
+                Background = new ElementBackground(InputSurface, 5),
+                Border = new ElementBorder(AccentBorder, 1, 5)
+            }))
+            {
+                using (ui.OpenElement("lbl", new ElementOptions
                 {
-                    using (ui.OpenElement("lbl", new ElementOptions
-                    {
-                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                        Text = new ElementText($"{selectedWidget.DeclaringType}.{selectedWidget.MethodName}", MonoStyle, Foreground)
-                    })) { }
+                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                    Text = new ElementText($"{selectedWidget.DeclaringType}.{selectedWidget.MethodName}", MonoStyle, Foreground)
+                })) { }
 
-                    DescribeSmallButton(ui, "btn-edit-w", "Edit Widget", "widget-edit-selected", 88, AccentFill);
-                }
+                DescribeSmallButton(ui, "btn-edit-w", "Edit Into ->", "widget-edit-selected", 92, AccentFill);
             }
+        }
 
             using (ui.OpenElement("row-layout-toggles", new ElementOptions
             {
@@ -2585,7 +3101,6 @@ internal sealed class DesignerScene : IDisposable
                 DescribeSmallButton(ui, "btn-hov", "+Hover", "prop-add-hover", 62);
                 DescribeSmallButton(ui, "btn-prs", "+Press", "prop-add-press", 62);
             }
-        }
     }
 
     private AnimationTrackSpec? GetSelectedAnimationTrack() =>
@@ -3715,11 +4230,7 @@ internal sealed class DesignerScene : IDisposable
         selectedShapeId = shape.Id;
         shapeStudio.SelectedLayerIndex = 0;
         shapeStudio.SelectedSegmentIndex = -1;
-        showShapeStudio = true;
-        showCodePanel = false;
-        showAnimationStudio = false;
-        showToolbox = false;
-        showProjectPanel = false;
+        ActivateDockPanel(DockPanelId.Shape);
         isDirty = true;
         history.Record(document, selectedNodePath);
         statusMessage = $"Imported project shape '{shape.Name}' ({shape.EffectiveLayers.Count} layer(s)) into Shape Studio.";
@@ -4073,6 +4584,44 @@ internal sealed class DesignerScene : IDisposable
 
     private bool OpenWidgetDescriptorForEditing(WidgetDescriptor widget)
     {
+        // Guard against recursive / duplicate widget sessions on the stack.
+        if (widgetEditStack.Count > 0)
+        {
+            WidgetEditSession[] ordered = widgetEditStack.Reverse().ToArray();
+            for (int i = 0; i < ordered.Length; i++)
+            {
+                if (!IsSameWidget(ordered[i].Widget, widget))
+                {
+                    continue;
+                }
+
+                int existingLevel = i + 1;
+                if (existingLevel == ordered.Length)
+                {
+                    statusMessage = $"Already editing widget '{widget.MethodName}'.";
+                    return false;
+                }
+
+                bool hasDirtyDescendant = isDirty;
+                for (int j = existingLevel + 1; j < ordered.Length; j++)
+                {
+                    if (ordered[j].ParentIsDirty)
+                    {
+                        hasDirtyDescendant = true;
+                        break;
+                    }
+                }
+
+                if (hasDirtyDescendant)
+                {
+                    statusMessage = $"Widget '{widget.MethodName}' is already open earlier in the breadcrumb trail; save or click its breadcrumb to switch back.";
+                    return false;
+                }
+
+                return JumpToWidgetBreadcrumbLevel(existingLevel);
+            }
+        }
+
         WidgetImportResult imported;
         if (projectWorkspace is not null)
         {
@@ -4131,13 +4680,14 @@ internal sealed class DesignerScene : IDisposable
         runtimeState.SyncModelSchema(activeProjectModel);
         animationEngine.Reset(document, runtimeState);
 
-        showToolbox = false;
-        showProjectPanel = false;
-        showCodePanel = false;
-        showAnimationStudio = false;
-        showShapeStudio = false;
-        showActionsPanel = false;
-        showWidgetDataPanel = activeProjectModel is not null;
+        if (activeProjectModel is not null)
+        {
+            ActivateDockPanel(DockPanelId.WidgetData);
+        }
+        else
+        {
+            ActivateDockPanel(DockPanelId.Inspector);
+        }
         SyncModelSampleEditors();
 
         string modelNote = activeProjectModel is not null
@@ -4179,6 +4729,7 @@ internal sealed class DesignerScene : IDisposable
 
         RestoreWidgetEditParent(widgetEditStack.Pop());
         RefreshProject();
+        RebindWidgetEditStackDescriptors();
         statusMessage = result.Message;
         return true;
     }
@@ -4195,6 +4746,109 @@ internal sealed class DesignerScene : IDisposable
         statusMessage = $"Closed widget '{session.Widget.MethodName}' and returned to '{document.Name}'.";
         return true;
     }
+
+    internal bool JumpToWidgetBreadcrumbLevel(int targetLevel)
+    {
+        if (widgetEditStack.Count == 0 || targetLevel < 0 || targetLevel >= widgetEditStack.Count)
+        {
+            return false;
+        }
+
+        int levelsPopped = 0;
+        WidgetEditSession? restored = null;
+        while (widgetEditStack.Count > targetLevel)
+        {
+            restored = widgetEditStack.Pop();
+            levelsPopped++;
+        }
+
+        if (restored is null)
+        {
+            return false;
+        }
+
+        RestoreWidgetEditParent(restored);
+        statusMessage = targetLevel == 0
+            ? $"Returned to root '{document.Name}' without saving ({levelsPopped} widget level(s) closed)."
+            : $"Returned to widget '{document.Name}' without saving ({levelsPopped} level(s) up).";
+        return true;
+    }
+
+    internal bool CloseAllWidgetEditorsWithoutSaving() => JumpToWidgetBreadcrumbLevel(0);
+
+    internal bool SaveAllWidgetsAndReturnToRoot(bool promoteToUiWidgetAttribute = true)
+    {
+        if (widgetEditStack.Count == 0)
+        {
+            return false;
+        }
+
+        if (projectWorkspace is null)
+        {
+            statusMessage = "Open a .csproj project to save widget changes back to C#.";
+            return false;
+        }
+
+        var savedNames = new List<string>();
+        while (widgetEditStack.Count > 0)
+        {
+            WidgetEditSession session = widgetEditStack.Peek();
+            if (isDirty)
+            {
+                ProjectWriteResult result = ProjectWriter.SaveWidgetToProject(
+                    projectWorkspace,
+                    session.Widget,
+                    document,
+                    activeProjectModel,
+                    session.ModelParameterName,
+                    promoteToUiWidgetAttribute);
+
+                if (!result.Succeeded)
+                {
+                    statusMessage = result.Error ?? result.Message;
+                    return false;
+                }
+
+                savedNames.Add(session.Widget.MethodName);
+            }
+
+            RestoreWidgetEditParent(widgetEditStack.Pop());
+        }
+
+        if (savedNames.Count > 0)
+        {
+            RefreshProject();
+            statusMessage = $"Saved {savedNames.Count} widget(s) ({string.Join(", ", savedNames)}) and returned to '{document.Name}'.";
+        }
+        else
+        {
+            statusMessage = $"No unsaved widget edits; returned to '{document.Name}'.";
+        }
+
+        return true;
+    }
+
+    private void RebindWidgetEditStackDescriptors()
+    {
+        if (widgetEditStack.Count == 0 || projectWorkspace is null)
+        {
+            return;
+        }
+
+        WidgetEditSession[] ordered = widgetEditStack.Reverse().ToArray();
+        widgetEditStack.Clear();
+        foreach (WidgetEditSession session in ordered)
+        {
+            WidgetDescriptor? refreshed = projectWorkspace.Widgets.FirstOrDefault(w => IsSameWidget(w, session.Widget));
+            widgetEditStack.Push(refreshed is not null ? session with { Widget = refreshed } : session);
+        }
+    }
+
+    private static bool IsSameWidget(WidgetDescriptor a, WidgetDescriptor b) =>
+        string.Equals(a.Id, b.Id, StringComparison.Ordinal) ||
+        (string.Equals(a.DeclaringTypeName, b.DeclaringTypeName, StringComparison.Ordinal) &&
+         string.Equals(a.MethodName, b.MethodName, StringComparison.Ordinal) &&
+         a.Parameters.Count == b.Parameters.Count);
 
     private void RestoreWidgetEditParent(WidgetEditSession session)
     {
@@ -4217,7 +4871,14 @@ internal sealed class DesignerScene : IDisposable
             runtimeState.SetModelValue(kvp.Key, kvp.Value);
         }
         animationEngine.Reset(document, runtimeState);
-        showWidgetDataPanel = widgetEditStack.Count > 0 && activeProjectModel is not null;
+        if (widgetEditStack.Count > 0 && activeProjectModel is not null)
+        {
+            ActivateDockPanel(DockPanelId.WidgetData);
+        }
+        else
+        {
+            EnsureValidActiveDockPanels();
+        }
         SyncModelSampleEditors();
     }
 
@@ -4270,8 +4931,47 @@ internal sealed class DesignerScene : IDisposable
                 }
             }))
             {
-                DescribeSmallButton(ui, "wd-save", "Save & Close", "widget-save-close", 132, AccentFill);
-                DescribeSmallButton(ui, "wd-back", "Back to Scene", "widget-close", 132);
+                DescribeSmallButton(ui, "wd-save", "Save & Back", "widget-save-close", 132, AccentFill);
+                DescribeSmallButton(ui, "wd-back", "Back", "widget-close", 132);
+            }
+
+            if (widgetEditStack.Count > 1)
+            {
+                using (ui.OpenElement("wd-actions-nested", new ElementOptions
+                {
+                    Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Fixed(26)
+                    }
+                }))
+                {
+                    DescribeSmallButton(ui, "wd-save-all", "Save All -> Root", "widget-save-all", 132, AccentFill);
+                    DescribeSmallButton(ui, "wd-root", "Skip to Root", "widget-root", 132);
+                }
+            }
+        }
+
+        if (SceneDocumentMutations.FindNodeByPath(document, selectedNodePath)?.Widget is { } selectedNestedWidget)
+        {
+            using (ui.OpenElement("wd-selected-widget", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Padding: 5, Gap: 6)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(30)
+                },
+                Background = new ElementBackground(InputSurface, 5),
+                Border = new ElementBorder(AccentBorder, 1, 5)
+            }))
+            {
+                using (ui.OpenElement("lbl", new ElementOptions
+                {
+                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                    Text = new ElementText(selectedNestedWidget.MethodName, MonoStyle, Foreground)
+                })) { }
+
+                DescribeSmallButton(ui, "wd-edit-into", "Edit Into ->", "widget-edit-selected", 92, AccentFill);
             }
         }
 
@@ -4345,12 +5045,14 @@ internal sealed class DesignerScene : IDisposable
             activeProjectScene = null;
             activeProjectModel = null;
             widgetEditStack.Clear();
-            showProjectPanel = true;
-            showCodePanel = false;
-            showAnimationStudio = false;
-            showShapeStudio = false;
-            showToolbox = false;
-            showWidgetDataPanel = false;
+            showWelcomeScreen = false;
+            dockContextMenu = null;
+            recentProjects = recentProjectsStore.RecordProject(
+                string.IsNullOrWhiteSpace(projectWorkspace.ProjectFilePath)
+                    ? projectWorkspace.ProjectDirectory
+                    : projectWorkspace.ProjectFilePath);
+            ActivateDockPanel(DockPanelId.Project);
+            EnsureValidActiveDockPanels();
             SyncProjectWatcher();
             if (liveAssemblyPreviewEnabled)
             {
@@ -5103,74 +5805,281 @@ internal sealed class DesignerScene : IDisposable
         return false;
     }
 
+    internal void ActivateDockPanel(DockPanelId panel)
+    {
+        if (panel == DockPanelId.WidgetData && !IsEditingWidget)
+        {
+            return;
+        }
+
+        dockContextMenu = null;
+        if (dockPanelSides[panel] == DockSide.Left)
+        {
+            activeLeftPanel = panel;
+        }
+        else
+        {
+            activeRightPanel = panel;
+        }
+
+        if (panel == DockPanelId.Shape)
+        {
+            EnsureSelectedShape();
+        }
+    }
+
+    internal void ToggleDockPanel(DockPanelId panel)
+    {
+        if (panel == DockPanelId.WidgetData && !IsEditingWidget)
+        {
+            return;
+        }
+
+        if (IsDockPanelActive(panel))
+        {
+            DockSide side = dockPanelSides[panel];
+            IReadOnlyList<DockPanelId> sidePanels = GetDockPanels(side);
+            DockPanelId preferred = side == DockSide.Left ? DockPanelId.Hierarchy : DockPanelId.Inspector;
+            DockPanelId? fallback = sidePanels.Contains(preferred) && preferred != panel
+                ? preferred
+                : sidePanels.FirstOrDefault(p => p != panel);
+            if (side == DockSide.Left)
+            {
+                activeLeftPanel = fallback;
+            }
+            else
+            {
+                activeRightPanel = fallback;
+            }
+            return;
+        }
+
+        ActivateDockPanel(panel);
+    }
+
+    internal void MoveDockPanel(DockPanelId panel, DockSide targetSide)
+    {
+        dockContextMenu = null;
+        DockSide oldSide = dockPanelSides[panel];
+        if (oldSide == targetSide)
+        {
+            ActivateDockPanel(panel);
+            return;
+        }
+
+        dockPanelSides[panel] = targetSide;
+        if (targetSide == DockSide.Left)
+        {
+            activeLeftPanel = panel;
+        }
+        else
+        {
+            activeRightPanel = panel;
+        }
+
+        IReadOnlyList<DockPanelId> oldSidePanels = GetDockPanels(oldSide);
+        if (oldSide == DockSide.Left && activeLeftPanel == panel)
+        {
+            activeLeftPanel = oldSidePanels.Count > 0 ? oldSidePanels[0] : null;
+        }
+        else if (oldSide == DockSide.Right && activeRightPanel == panel)
+        {
+            activeRightPanel = oldSidePanels.Count > 0 ? oldSidePanels[0] : null;
+        }
+
+        statusMessage = $"Moved '{GetDockTabLabel(panel)}' to {targetSide} panel.";
+    }
+
+    private void EnsureValidActiveDockPanels()
+    {
+        IReadOnlyList<DockPanelId> leftTabs = GetDockPanels(DockSide.Left);
+        if (activeLeftPanel is null || !leftTabs.Contains(activeLeftPanel.Value))
+        {
+            activeLeftPanel = leftTabs.Contains(DockPanelId.Hierarchy)
+                ? DockPanelId.Hierarchy
+                : (leftTabs.Count > 0 ? leftTabs[0] : null);
+        }
+
+        IReadOnlyList<DockPanelId> rightTabs = GetDockPanels(DockSide.Right);
+        if (activeRightPanel is null || !rightTabs.Contains(activeRightPanel.Value))
+        {
+            activeRightPanel = rightTabs.Contains(DockPanelId.Inspector)
+                ? DockPanelId.Inspector
+                : (rightTabs.Count > 0 ? rightTabs[0] : null);
+        }
+    }
+
+    private void OpenDockTabContextMenu(DockPanelId panel, float clickXDips, float clickYDips)
+    {
+        DockSide currentSide = dockPanelSides[panel];
+        DockSide targetSide = currentSide == DockSide.Left ? DockSide.Right : DockSide.Left;
+        string label = $"Move '{GetDockTabLabel(panel)}' to {targetSide} Panel";
+        float width = Math.Clamp(label.Length * 6.8f + 24f, 180f, 260f);
+        const float height = 30f;
+
+        float x = Math.Clamp(clickXDips, shellFrameBounds.X + 8f, MathF.Max(shellFrameBounds.X + 8f, shellFrameBounds.Right - width - 8f));
+        float y = Math.Clamp(clickYDips - height - 6f, shellFrameBounds.Y + 8f, MathF.Max(shellFrameBounds.Y + 8f, shellFrameBounds.Bottom - height - 8f));
+        dockContextMenu = new DockTabContextMenu(panel, targetSide, label, new DrawRect(x, y, width, height));
+    }
+
+    private static string GetDockTabLabel(DockPanelId panel) => panel switch
+    {
+        DockPanelId.Hierarchy => "Tree",
+        DockPanelId.Project => "Proj",
+        DockPanelId.Widgets => "Widgets",
+        DockPanelId.Actions => "Acts",
+        DockPanelId.Inspector => "Inspect",
+        DockPanelId.WidgetData => "Widget",
+        DockPanelId.Animation => "Anim",
+        DockPanelId.Shape => "Shape",
+        DockPanelId.Code => "Code",
+        _ => panel.ToString()
+    };
+
+    private static string GetDockPanelHeaderTitle(DockPanelId panel) => panel switch
+    {
+        DockPanelId.Hierarchy => "HIERARCHY",
+        DockPanelId.Project => "PROJECT WORKSPACE",
+        DockPanelId.Widgets => "WIDGET TOOLBOX",
+        DockPanelId.Actions => "ACTIONS",
+        DockPanelId.Inspector => "INSPECTOR",
+        DockPanelId.WidgetData => "WIDGET MODEL & TEST DATA",
+        DockPanelId.Animation => "ANIMATION STUDIO",
+        DockPanelId.Shape => "SHAPE STUDIO",
+        DockPanelId.Code => "C# CODE EXPORT",
+        _ => panel.ToString().ToUpperInvariant()
+    };
+
+    internal void NewBlankScene(string name = "UntitledScene")
+    {
+        widgetEditStack.Clear();
+        activeProjectScene = null;
+        activeProjectModel = null;
+        document = SampleScenes.CreateBlankScene(name);
+        selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
+        selectedOverlayId = null;
+        currentFilePath = null;
+        codeClassName = document.Name;
+        isDirty = false;
+        showWelcomeScreen = false;
+        dockContextMenu = null;
+        collapsedPaths.Clear();
+        hierarchyScrollRow = 0;
+        history.Reset(document, selectedNodePath);
+        runtimeState.ResetToInitial(document);
+        animationEngine.Reset(document, runtimeState);
+        EnsureValidActiveDockPanels();
+        statusMessage = $"Created new blank scene '{document.Name}'.";
+    }
+
+    internal void OpenStarterSample()
+    {
+        widgetEditStack.Clear();
+        activeProjectScene = null;
+        activeProjectModel = null;
+        document = SampleScenes.CreateStarterScene();
+        selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
+        selectedOverlayId = null;
+        currentFilePath = null;
+        codeClassName = document.Name;
+        isDirty = false;
+        showWelcomeScreen = false;
+        dockContextMenu = null;
+        collapsedPaths.Clear();
+        hierarchyScrollRow = 0;
+        history.Reset(document, selectedNodePath);
+        runtimeState.ResetToInitial(document);
+        animationEngine.Reset(document, runtimeState);
+        EnsureValidActiveDockPanels();
+        statusMessage = "Loaded starter sample scene.";
+    }
+
+    internal void RemoveRecentProject(string projectPath)
+    {
+        recentProjects = recentProjectsStore.RemoveProject(projectPath);
+        statusMessage = $"Removed '{Path.GetFileName(projectPath)}' from recent projects.";
+    }
+
     private ElementFrame AppendHierarchyOverlays(ElementFrame frame)
     {
-        if (hierarchyPanelPath is null)
+        string? overlaySourcePath = hierarchyPanelPath ?? (frame.Elements.Count > 0 ? frame.Elements[0].Path : null);
+        if (overlaySourcePath is null)
         {
             return frame;
         }
 
         List<DrawCommand> extra = [];
 
-        for (int i = 0; i < renderedHierarchyRows.Count; i++)
+        if (hierarchyPanelPath is not null)
         {
-            RenderedHierarchyRow row = renderedHierarchyRows[i];
-            if (row.Depth <= 0)
+            for (int i = 0; i < renderedHierarchyRows.Count; i++)
             {
-                continue;
-            }
-
-            float topY = i == 0 ? row.TreeRowBounds.Y : renderedHierarchyRows[i - 1].TreeRowBounds.Bottom;
-            float midY = row.TreeRowBounds.Y + row.TreeRowBounds.Height * 0.5f;
-            float bottomY = row.TreeRowBounds.Bottom;
-            float rightX = row.ContentStartX - 2f;
-
-            // Vertical continuation lines for ancestor levels that still have following siblings.
-            // Guide column `level` belongs to depth `level + 1` nodes.
-            for (int level = 0; level < row.Depth - 1; level++)
-            {
-                int ancestorDepth = level + 1;
-                if (ancestorDepth >= row.AncestorHasNextSibling.Length || !row.AncestorHasNextSibling[ancestorDepth])
+                RenderedHierarchyRow row = renderedHierarchyRows[i];
+                if (row.Depth <= 0)
                 {
                     continue;
                 }
 
-                float guideX = row.TreeRowBounds.X + level * HierarchyIndentStep + HierarchyIndentStep * 0.5f;
-                if (guideX < rightX)
+                float topY = i == 0 ? row.TreeRowBounds.Y : renderedHierarchyRows[i - 1].TreeRowBounds.Bottom;
+                float midY = row.TreeRowBounds.Y + row.TreeRowBounds.Height * 0.5f;
+                float bottomY = row.TreeRowBounds.Bottom;
+                float rightX = row.ContentStartX - 2f;
+
+                // Vertical continuation lines for ancestor levels that still have following siblings.
+                // Guide column `level` belongs to depth `level + 1` nodes.
+                for (int level = 0; level < row.Depth - 1; level++)
                 {
-                    extra.Add(new LineSegmentCommand(guideX, topY, guideX, bottomY, 1.25f, TreeGuideColor));
+                    int ancestorDepth = level + 1;
+                    if (ancestorDepth >= row.AncestorHasNextSibling.Length || !row.AncestorHasNextSibling[ancestorDepth])
+                    {
+                        continue;
+                    }
+
+                    float guideX = row.TreeRowBounds.X + level * HierarchyIndentStep + HierarchyIndentStep * 0.5f;
+                    if (guideX < rightX)
+                    {
+                        extra.Add(new LineSegmentCommand(guideX, topY, guideX, bottomY, 1.25f, TreeGuideColor));
+                    }
+                }
+
+                // Current level branch: line going down (to midY for last sibling, or full height otherwise) and to the right.
+                int branchLevel = row.Depth - 1;
+                float branchX = row.TreeRowBounds.X + branchLevel * HierarchyIndentStep + HierarchyIndentStep * 0.5f;
+                if (branchX < rightX)
+                {
+                    float branchBottomY = row.IsLastSibling ? midY : bottomY;
+                    extra.Add(new LineSegmentCommand(branchX, topY, branchX, branchBottomY, 1.25f, TreeGuideColor));
+                    extra.Add(new LineSegmentCommand(branchX, midY, rightX, midY, 1.25f, TreeGuideColor));
                 }
             }
 
-            // Current level branch: line going down (to midY for last sibling, or full height otherwise) and to the right.
-            int branchLevel = row.Depth - 1;
-            float branchX = row.TreeRowBounds.X + branchLevel * HierarchyIndentStep + HierarchyIndentStep * 0.5f;
-            if (branchX < rightX)
+            if (isDraggingHierarchyNode)
             {
-                float branchBottomY = row.IsLastSibling ? midY : bottomY;
-                extra.Add(new LineSegmentCommand(branchX, topY, branchX, branchBottomY, 1.25f, TreeGuideColor));
-                extra.Add(new LineSegmentCommand(branchX, midY, rightX, midY, 1.25f, TreeGuideColor));
+                string pillText = isDragOutsideHierarchy ? $"Cancel: {dragLabel}" : dragLabel;
+                float pillWidth = Math.Clamp(pillText.Length * 7.2f + 24f, 96f, 220f);
+                const float pillHeight = 24f;
+                DrawRect pillRect = new(dragPointerX + 12f, dragPointerY - pillHeight * 0.5f, pillWidth, pillHeight);
+                DrawRect textRect = new(pillRect.X + 8f, pillRect.Y + 4f, pillRect.Width - 16f, pillRect.Height - 8f);
+
+                DrawColor fill = isDragOutsideHierarchy
+                    ? new DrawColor(0.36f, 0.14f, 0.16f, 0.94f)
+                    : new DrawColor(0.14f, 0.26f, 0.44f, 0.94f);
+                DrawColor border = isDragOutsideHierarchy
+                    ? new DrawColor(0.92f, 0.42f, 0.45f, 1f)
+                    : new DrawColor(0.55f, 0.80f, 1.0f, 1f);
+
+                extra.Add(new RoundedRectangleCommand(pillRect, 5f, fill));
+                extra.Add(new RoundedBorderCommand(pillRect, 5f, 1.5f, border));
+                extra.Add(new TextBoxCommand(pillText, MonoStyle, textRect, false, Foreground));
             }
         }
 
-        if (isDraggingHierarchyNode)
+        if (dockContextMenu is { } menu)
         {
-            string pillText = isDragOutsideHierarchy ? $"Cancel: {dragLabel}" : dragLabel;
-            float pillWidth = Math.Clamp(pillText.Length * 7.2f + 24f, 96f, 220f);
-            const float pillHeight = 24f;
-            DrawRect pillRect = new(dragPointerX + 12f, dragPointerY - pillHeight * 0.5f, pillWidth, pillHeight);
-            DrawRect textRect = new(pillRect.X + 8f, pillRect.Y + 4f, pillRect.Width - 16f, pillRect.Height - 8f);
-
-            DrawColor fill = isDragOutsideHierarchy
-                ? new DrawColor(0.36f, 0.14f, 0.16f, 0.94f)
-                : new DrawColor(0.14f, 0.26f, 0.44f, 0.94f);
-            DrawColor border = isDragOutsideHierarchy
-                ? new DrawColor(0.92f, 0.42f, 0.45f, 1f)
-                : new DrawColor(0.55f, 0.80f, 1.0f, 1f);
-
-            extra.Add(new RoundedRectangleCommand(pillRect, 5f, fill));
-            extra.Add(new RoundedBorderCommand(pillRect, 5f, 1.5f, border));
-            extra.Add(new TextBoxCommand(pillText, MonoStyle, textRect, false, Foreground));
+            DrawRect textRect = new(menu.MenuRect.X + 10f, menu.MenuRect.Y + 7f, menu.MenuRect.Width - 20f, menu.MenuRect.Height - 14f);
+            extra.Add(new RoundedRectangleCommand(menu.MenuRect, 6f, new DrawColor(0.10f, 0.14f, 0.22f, 0.98f)));
+            extra.Add(new RoundedBorderCommand(menu.MenuRect, 6f, 1.5f, AccentBorder));
+            extra.Add(new TextBoxCommand(menu.Label, SmallStyle, textRect, false, Foreground));
         }
 
         if (extra.Count == 0)
@@ -5186,7 +6095,7 @@ internal sealed class DesignerScene : IDisposable
         sources.AddRange(frame.CommandSources);
         for (int i = 0; i < extra.Count; i++)
         {
-            sources.Add(new DrawCommandSource(hierarchyPanelPath));
+            sources.Add(new DrawCommandSource(overlaySourcePath));
         }
 
         return frame with
@@ -5195,6 +6104,12 @@ internal sealed class DesignerScene : IDisposable
             CommandSources = Array.AsReadOnly(sources.ToArray())
         };
     }
+
+    private sealed record DockTabContextMenu(
+        DockPanelId Panel,
+        DockSide TargetSide,
+        string Label,
+        DrawRect MenuRect);
 
     private readonly record struct HierarchyTreeEntry(
         SceneNode Node,
@@ -5221,6 +6136,13 @@ internal sealed class DesignerScene : IDisposable
         bool IsLastSibling,
         bool[] AncestorHasNextSibling,
         string Label);
+
+    internal sealed record WidgetBreadcrumbItem(
+        int Level,
+        string Label,
+        bool IsDirty,
+        bool IsCurrent,
+        string? WidgetId);
 
     private sealed record WidgetEditSession(
         WidgetDescriptor Widget,
