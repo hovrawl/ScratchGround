@@ -390,7 +390,7 @@ public static class ProjectWorkspaceLoader
 
         foreach ((string filePath, CompilationUnitSyntax unit) in parsedTrees)
         {
-            widgets.AddRange(WidgetCatalogScanner.ScanSource(unit.ToFullString(), filePath));
+            widgets.AddRange(WidgetCatalogScanner.ScanSource(unit.ToFullString(), filePath, includeConventionHelpers: true));
 
             foreach (TypeDeclarationSyntax typeDecl in unit.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
@@ -516,7 +516,8 @@ public static class ProjectWorkspaceLoader
             windows.OrderBy(w => w.Name, StringComparer.OrdinalIgnoreCase).ToArray(),
             scenesByName.Values.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToArray(),
             models.OrderBy(m => m.IsEnum ? 1 : 0).ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToArray(),
-            widgets.OrderBy(w => w.Category, StringComparer.OrdinalIgnoreCase)
+            widgets.OrderBy(w => w.IsExplicitAttribute ? 0 : 1)
+                .ThenBy(w => w.Category, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(w => w.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray(),
             shapes.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToArray(),
             animations.OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray(),

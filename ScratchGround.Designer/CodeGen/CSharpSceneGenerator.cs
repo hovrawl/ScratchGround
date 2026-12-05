@@ -624,6 +624,54 @@ public static partial class CSharpSceneGenerator
         return sb.ToString();
     }
 
+    public static string GenerateWidgetBody(
+        SceneDocument document,
+        CodeGenOptions? options = null,
+        string uiBuilderParameterName = "ui",
+        string? modelParameterName = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        CodeGenOptions opt = options ?? new CodeGenOptions();
+        var stateFieldNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        var stateTypes = new Dictionary<string, StateValueKind>(StringComparer.Ordinal);
+        foreach (SceneStateVariable state in document.States)
+        {
+            stateFieldNames[state.Name] = SanitizeFieldName(state.Name);
+            stateTypes[state.Name] = state.Kind;
+        }
+
+        Dictionary<string, CustomShapeSpec> shapesById = document.Shapes
+            .GroupBy(s => s.Id, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+        ModelCodeGenContext? modelCtx = null;
+        if (document.ModelBinding is { } binding && !string.IsNullOrWhiteSpace(binding.ModelTypeName))
+        {
+            string receiver = !string.IsNullOrWhiteSpace(modelParameterName)
+                ? modelParameterName.Trim()
+                : (string.IsNullOrWhiteSpace(binding.PropertyName) ? "Model" : SanitizeTypeName(binding.PropertyName));
+            modelCtx = new ModelCodeGenContext(receiver, binding.ModelTypeName.Trim(), opt.ModelSchema);
+        }
+
+        string baseClassName = SanitizeTypeName(string.IsNullOrWhiteSpace(opt.ClassName) ? document.Name : opt.ClassName!);
+        ActionsCodeGenContext actionsCtx = BuildActionsContext(document, $"{baseClassName}Actions");
+
+        var sb = new StringBuilder();
+        foreach (SceneNode root in document.RootNodes)
+        {
+            EmitNodeCode(sb, root, indent: 8, stateFieldNames, stateTypes, shapesById, modelCtx, actionsCtx: actionsCtx);
+        }
+
+        string body = sb.ToString();
+        string safeUiParam = string.IsNullOrWhiteSpace(uiBuilderParameterName) ? "ui" : uiBuilderParameterName.Trim();
+        if (!string.Equals(safeUiParam, "ui", StringComparison.Ordinal))
+        {
+            body = body.Replace("ui.OpenElement(", $"{safeUiParam}.OpenElement(", StringComparison.Ordinal);
+        }
+
+        return body;
+    }
+
     private static ActionsCodeGenContext BuildActionsContext(SceneDocument document, string defaultActionsClassName)
     {
         var local = new List<ActionDefinitionSpec>();

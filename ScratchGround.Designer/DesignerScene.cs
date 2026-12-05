@@ -68,6 +68,8 @@ internal sealed class DesignerScene : IDisposable
     private bool showToolbox;
     private bool showProjectPanel;
     private bool showActionsPanel;
+    private bool showWidgetDataPanel;
+    private readonly Stack<WidgetEditSession> widgetEditStack = new();
     private string? selectedActionKey;
     private string actionSearchQuery = string.Empty;
     private string newActionNameInput = string.Empty;
@@ -170,6 +172,16 @@ internal sealed class DesignerScene : IDisposable
     internal bool ShowProjectPanel => showProjectPanel;
 
     internal bool ShowActionsPanel => showActionsPanel;
+
+    internal bool ShowWidgetDataPanel => showWidgetDataPanel;
+
+    internal bool IsEditingWidget => widgetEditStack.Count > 0;
+
+    internal WidgetDescriptor? ActiveEditedWidget => widgetEditStack.Count > 0 ? widgetEditStack.Peek().Widget : null;
+
+    internal string? ActiveWidgetModelParameterName => widgetEditStack.Count > 0 ? widgetEditStack.Peek().ModelParameterName : null;
+
+    internal int WidgetEditDepth => widgetEditStack.Count;
 
     internal ProjectWorkspace? ProjectWorkspace => projectWorkspace;
 
@@ -512,21 +524,23 @@ internal sealed class DesignerScene : IDisposable
             case WindowsUiInputKind.PointerWheel:
                 if (viewportPath is not null && input.ElementPath == viewportPath)
                 {
-                    int steps = input.WheelDelta == 0 ? 0 : Math.Sign(input.WheelDelta);
-                    if (steps != 0)
+                    if (input.WheelDelta != 0)
                     {
                         if (input.Control)
                         {
+                            int steps = Math.Sign(input.WheelDelta);
                             previewComposer.ZoomBy(steps > 0 ? 1.12f : 1f / 1.12f);
                             statusMessage = $"Zoom: {(int)MathF.Round(previewComposer.Zoom * 100f)}%";
                         }
                         else if (input.Shift || input.HorizontalWheel)
                         {
-                            previewComposer.PanBy(steps * 28f, 0f);
+                            float panDips = (input.WheelDelta / 120f) * 28f;
+                            previewComposer.PanBy(input.HorizontalWheel ? -panDips : panDips, 0f);
                         }
                         else
                         {
-                            previewComposer.PanBy(0f, steps * 28f);
+                            float panDips = (input.WheelDelta / 120f) * 28f;
+                            previewComposer.PanBy(0f, panDips);
                         }
                         return true;
                     }
@@ -694,6 +708,22 @@ internal sealed class DesignerScene : IDisposable
         {
             string widgetId = action["widget-insert:".Length..];
             InsertDiscoveredWidget(widgetId);
+            return;
+        }
+
+        if (action.StartsWith("widget-edit:", StringComparison.Ordinal))
+        {
+            string widgetId = action["widget-edit:".Length..];
+            OpenWidgetForEditing(widgetId);
+            return;
+        }
+
+        if (action.StartsWith("model-sample-toggle:", StringComparison.Ordinal))
+        {
+            string propName = action["model-sample-toggle:".Length..];
+            string current = runtimeState.GetModelValue(propName) ?? "false";
+            string next = string.Equals(current, "true", StringComparison.OrdinalIgnoreCase) ? "false" : "true";
+            SetModelSampleValue(propName, next);
             return;
         }
 
@@ -882,6 +912,7 @@ internal sealed class DesignerScene : IDisposable
                     showToolbox = false;
                     showProjectPanel = false;
                     showActionsPanel = false;
+                    showWidgetDataPanel = false;
                 }
                 break;
             case "studio-toggle":
@@ -893,6 +924,7 @@ internal sealed class DesignerScene : IDisposable
                     showToolbox = false;
                     showProjectPanel = false;
                     showActionsPanel = false;
+                    showWidgetDataPanel = false;
                 }
                 break;
             case "shape-toggle":
@@ -904,6 +936,7 @@ internal sealed class DesignerScene : IDisposable
                     showToolbox = false;
                     showProjectPanel = false;
                     showActionsPanel = false;
+                    showWidgetDataPanel = false;
                     EnsureSelectedShape();
                 }
                 break;
@@ -916,6 +949,7 @@ internal sealed class DesignerScene : IDisposable
                     showShapeStudio = false;
                     showProjectPanel = false;
                     showActionsPanel = false;
+                    showWidgetDataPanel = false;
                 }
                 break;
             case "project-toggle":
@@ -927,6 +961,7 @@ internal sealed class DesignerScene : IDisposable
                     showShapeStudio = false;
                     showToolbox = false;
                     showActionsPanel = false;
+                    showWidgetDataPanel = false;
                 }
                 break;
             case "actions-toggle":
@@ -938,7 +973,29 @@ internal sealed class DesignerScene : IDisposable
                     showShapeStudio = false;
                     showToolbox = false;
                     showProjectPanel = false;
+                    showWidgetDataPanel = false;
                 }
+                break;
+            case "widget-data-toggle":
+                showWidgetDataPanel = !showWidgetDataPanel;
+                if (showWidgetDataPanel)
+                {
+                    showCodePanel = false;
+                    showAnimationStudio = false;
+                    showShapeStudio = false;
+                    showToolbox = false;
+                    showProjectPanel = false;
+                    showActionsPanel = false;
+                }
+                break;
+            case "widget-edit-selected":
+                OpenSelectedWidgetForEditing();
+                break;
+            case "widget-save-close":
+                SaveAndCloseWidgetEditor();
+                break;
+            case "widget-close":
+                CloseWidgetEditorWithoutSaving();
                 break;
             case "action-create":
                 CreateActionDefinition(newActionNameInput, assignToSelected: false);
@@ -1580,6 +1637,21 @@ internal sealed class DesignerScene : IDisposable
 
         editing.SyncValue("repeat-collection", selected.Repeat?.CollectionProperty ?? string.Empty);
         editing.SyncValue("repeat-count", (selected.Repeat?.PreviewCount ?? 3).ToString(CultureInfo.InvariantCulture));
+        SyncModelSampleEditors();
+    }
+
+    private void SyncModelSampleEditors()
+    {
+        if (activeProjectModel is null)
+        {
+            return;
+        }
+
+        foreach (ProjectModelProperty prop in activeProjectModel.Properties)
+        {
+            string val = runtimeState.GetModelValue(prop.Name) ?? prop.DefaultSampleValue;
+            editing.SyncValue($"model-sample:{prop.Name}", val);
+        }
     }
 
     internal void ApplyInspectorField(string fieldId, string rawValue)
@@ -1758,6 +1830,13 @@ internal sealed class DesignerScene : IDisposable
 
                 return n with { Interaction = n.Interaction with { ArgumentBindings = nextBindings } };
             });
+            return;
+        }
+
+        if (fieldId.StartsWith("model-sample:", StringComparison.Ordinal))
+        {
+            string propName = fieldId["model-sample:".Length..];
+            SetModelSampleValue(propName, rawValue);
         }
     }
 
@@ -1790,20 +1869,29 @@ internal sealed class DesignerScene : IDisposable
                     Text = new ElementText("ScratchGround Designer", TitleStyle, Foreground)
                 })) { }
 
+                string badgeText = IsEditingWidget && ActiveEditedWidget is { } editedWidget
+                    ? $"[Widget] {editedWidget.MethodName}({FormatWidgetParams(editedWidget)}){(isDirty ? "*" : string.Empty)}"
+                    : $"{document.Name}{(isDirty ? "*" : string.Empty)} ({document.Artboard.Width:0}x{document.Artboard.Height:0})";
                 using (ui.OpenElement("scene-badge", new ElementOptions
                 {
                     Layout = new ElementLayout { Width = ElementSize.Fit, Height = ElementSize.Grow },
-                    Text = new ElementText(
-                        $"{document.Name}{(isDirty ? "*" : string.Empty)} ({document.Artboard.Width:0}x{document.Artboard.Height:0})",
-                        BodyStyle,
-                        Muted)
+                    Text = new ElementText(badgeText, BodyStyle, IsEditingWidget ? AccentBorder : Muted)
                 })) { }
             }
 
-            DescribeSmallButton(ui, "btn-undo", "Undo", "edit-undo", 46);
-            DescribeSmallButton(ui, "btn-redo", "Redo", "edit-redo", 46);
-            DescribeSmallButton(ui, "btn-open", "Open", "file-open", 46);
-            DescribeSmallButton(ui, "btn-save", "Save", "file-save", 46);
+            if (IsEditingWidget)
+            {
+                DescribeToggleButton(ui, "btn-widget-data", "Data", "widget-data-toggle", showWidgetDataPanel, 46);
+                DescribeSmallButton(ui, "btn-widget-save", "Save & Close", "widget-save-close", 96, AccentFill);
+                DescribeSmallButton(ui, "btn-widget-back", "Back", "widget-close", 46);
+            }
+            else
+            {
+                DescribeSmallButton(ui, "btn-undo", "Undo", "edit-undo", 46);
+                DescribeSmallButton(ui, "btn-redo", "Redo", "edit-redo", 46);
+                DescribeSmallButton(ui, "btn-open", "Open", "file-open", 46);
+                DescribeSmallButton(ui, "btn-save", "Save", "file-save", 46);
+            }
             DescribeToggleButton(ui, "btn-project", "Proj", "project-toggle", showProjectPanel, 44);
             DescribeToggleButton(ui, "btn-actions", "Acts", "actions-toggle", showActionsPanel, 44);
             DescribeToggleButton(ui, "btn-studio", "Anim", "studio-toggle", showAnimationStudio, 46);
@@ -2260,6 +2348,7 @@ internal sealed class DesignerScene : IDisposable
                         : showToolbox ? "WIDGET TOOLBOX"
                         : showProjectPanel ? "PROJECT WORKSPACE"
                         : showActionsPanel ? "ACTIONS"
+                        : showWidgetDataPanel ? "WIDGET MODEL & TEST DATA"
                         : "INSPECTOR",
                     HeadingStyle,
                     Muted)
@@ -2301,6 +2390,12 @@ internal sealed class DesignerScene : IDisposable
                 return;
             }
 
+            if (showWidgetDataPanel)
+            {
+                DescribeWidgetDataPanel(ui);
+                return;
+            }
+
             if (selected is null)
             {
                 DescribeEditorRow(ui, "row-aw", "Artboard W", "artboard-w");
@@ -2310,6 +2405,29 @@ internal sealed class DesignerScene : IDisposable
             }
 
             DescribeEditorRow(ui, "row-id", "ID", "node-id");
+
+            if (selected.Widget is { } selectedWidget)
+            {
+                using (ui.OpenElement("row-widget-edit", new ElementOptions
+                {
+                    Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 4)
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Fixed(30)
+                    },
+                    Background = new ElementBackground(InputSurface, 5),
+                    Border = new ElementBorder(AccentBorder, 1, 5)
+                }))
+                {
+                    using (ui.OpenElement("lbl", new ElementOptions
+                    {
+                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                        Text = new ElementText($"{selectedWidget.DeclaringType}.{selectedWidget.MethodName}", MonoStyle, Foreground)
+                    })) { }
+
+                    DescribeSmallButton(ui, "btn-edit-w", "Edit Widget", "widget-edit-selected", 88, AccentFill);
+                }
+            }
 
             using (ui.OpenElement("row-layout-toggles", new ElementOptions
             {
@@ -3876,23 +3994,337 @@ internal sealed class DesignerScene : IDisposable
             return;
         }
 
-        for (int i = 0; i < discoveredWidgets.Count && i < 10; i++)
+        for (int i = 0; i < discoveredWidgets.Count && i < 12; i++)
         {
             WidgetDescriptor w = discoveredWidgets[i];
-            string label = $"[{w.Category}] {w.DisplayName}";
-            using (ui.OpenElement($"tb-w-{i}", new ElementOptions
+            string tag = w.IsExplicitAttribute ? "[UiWidget]" : "[Helper]";
+            string paramHint = w.Parameters.Count > 0 ? $" ({FormatWidgetParams(w)})" : string.Empty;
+            string label = $"{tag} {w.DisplayName}{paramHint}";
+            using (ui.OpenElement($"tb-w-row-{i}", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
                     Height = ElementSize.Fixed(26)
-                },
-                Background = new ElementBackground(ButtonSurface, 4),
-                Border = new ElementBorder(PanelBorder, 1, 4),
-                Text = new ElementText(label, SmallStyle, Foreground),
-                Interaction = new ElementInteraction($"widget-insert:{w.Id}", 4)
-            })) { }
+                }
+            }))
+            {
+                using (ui.OpenElement($"tb-w-{i}", new ElementOptions
+                {
+                    Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Grow
+                    },
+                    Background = new ElementBackground(ButtonSurface, 4),
+                    Border = new ElementBorder(PanelBorder, 1, 4),
+                    Text = new ElementText(label, SmallStyle, Foreground),
+                    Interaction = new ElementInteraction($"widget-insert:{w.Id}", 4)
+                })) { }
+
+                DescribeSmallButton(ui, $"tb-w-edit-{i}", "Edit", $"widget-edit:{w.Id}", 44, AccentFill);
+            }
         }
+    }
+
+    internal bool OpenWidgetForEditing(string widgetId)
+    {
+        WidgetDescriptor? widget = discoveredWidgets.FirstOrDefault(w =>
+            string.Equals(w.Id, widgetId, StringComparison.Ordinal))
+            ?? projectWorkspace?.Widgets.FirstOrDefault(w =>
+                string.Equals(w.Id, widgetId, StringComparison.Ordinal));
+        if (widget is null)
+        {
+            statusMessage = $"Widget '{widgetId}' not found.";
+            return false;
+        }
+
+        return OpenWidgetDescriptorForEditing(widget);
+    }
+
+    internal bool OpenSelectedWidgetForEditing()
+    {
+        SceneNode? selected = SceneDocumentMutations.FindNodeByPath(document, selectedNodePath);
+        if (selected?.Widget is not { } inv)
+        {
+            statusMessage = "Select a widget node first.";
+            return false;
+        }
+
+        IReadOnlyList<WidgetDescriptor> catalog = discoveredWidgets.Count > 0
+            ? discoveredWidgets
+            : (projectWorkspace?.Widgets ?? Array.Empty<WidgetDescriptor>());
+
+        WidgetDescriptor? match = catalog.FirstOrDefault(w =>
+            string.Equals(w.MethodName, inv.MethodName, StringComparison.Ordinal) &&
+            (string.Equals(w.DeclaringTypeName, inv.DeclaringType, StringComparison.Ordinal) ||
+             w.DeclaringTypeName.EndsWith("." + inv.DeclaringType, StringComparison.Ordinal)))
+            ?? catalog.FirstOrDefault(w =>
+                string.Equals(w.MethodName, inv.MethodName, StringComparison.Ordinal));
+
+        if (match is null)
+        {
+            statusMessage = $"Source method '{inv.DeclaringType}.{inv.MethodName}' was not found in scanned widgets.";
+            return false;
+        }
+
+        return OpenWidgetDescriptorForEditing(match);
+    }
+
+    private bool OpenWidgetDescriptorForEditing(WidgetDescriptor widget)
+    {
+        WidgetImportResult imported;
+        if (projectWorkspace is not null)
+        {
+            imported = CSharpSceneImporter.ImportWidget(projectWorkspace, widget);
+        }
+        else if (!string.IsNullOrWhiteSpace(widget.SourceFilePath) && File.Exists(widget.SourceFilePath))
+        {
+            string src = File.ReadAllText(widget.SourceFilePath);
+            imported = CSharpSceneImporter.ImportWidgetFromSource(
+                src,
+                widget.DeclaringTypeName,
+                widget.MethodName,
+                Array.Empty<ProjectModelDescriptor>(),
+                widget.Parameters.Count + (widget.AcceptsId ? 1 : 0));
+        }
+        else
+        {
+            statusMessage = $"Source file for widget '{widget.DisplayName}' is not available.";
+            return false;
+        }
+
+        if (!imported.Succeeded || imported.Document is null)
+        {
+            statusMessage = imported.Error ?? $"Failed to open widget '{widget.DisplayName}'.";
+            return false;
+        }
+
+        var parentSamples = new Dictionary<string, string>(runtimeState.ModelValues, StringComparer.Ordinal);
+        widgetEditStack.Push(new WidgetEditSession(
+            widget,
+            imported.ModelParameterName,
+            imported.Parameters,
+            document,
+            selectedNodePath,
+            selectedOverlayId,
+            activeProjectScene,
+            activeProjectModel,
+            isDirty,
+            currentFilePath,
+            codeClassName,
+            mode,
+            parentSamples));
+
+        document = imported.Document;
+        activeProjectScene = null;
+        activeProjectModel = imported.BoundModel;
+        selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
+        selectedOverlayId = null;
+        currentFilePath = widget.SourceFilePath;
+        codeClassName = widget.DeclaringTypeName;
+        isDirty = false;
+        collapsedPaths.Clear();
+        hierarchyScrollRow = 0;
+        history.Reset(document, selectedNodePath);
+        runtimeState.ResetToInitial(document);
+        runtimeState.SyncModelSchema(activeProjectModel);
+        animationEngine.Reset(document, runtimeState);
+
+        showToolbox = false;
+        showProjectPanel = false;
+        showCodePanel = false;
+        showAnimationStudio = false;
+        showShapeStudio = false;
+        showActionsPanel = false;
+        showWidgetDataPanel = activeProjectModel is not null;
+        SyncModelSampleEditors();
+
+        string modelNote = activeProjectModel is not null
+            ? (imported.ModelParameterName is not null
+                ? $" (model: {activeProjectModel.Name} {imported.ModelParameterName})"
+                : $" ({activeProjectModel.Properties.Count} param(s))")
+            : string.Empty;
+        statusMessage = $"Editing widget {widget.DeclaringTypeName}.{widget.MethodName}{modelNote}.";
+        return true;
+    }
+
+    internal bool SaveAndCloseWidgetEditor(bool promoteToUiWidgetAttribute = true)
+    {
+        if (widgetEditStack.Count == 0)
+        {
+            return false;
+        }
+
+        WidgetEditSession session = widgetEditStack.Peek();
+        if (projectWorkspace is null)
+        {
+            statusMessage = "Open a .csproj project to save widget changes back to C#.";
+            return false;
+        }
+
+        ProjectWriteResult result = ProjectWriter.SaveWidgetToProject(
+            projectWorkspace,
+            session.Widget,
+            document,
+            activeProjectModel,
+            session.ModelParameterName,
+            promoteToUiWidgetAttribute);
+
+        if (!result.Succeeded)
+        {
+            statusMessage = result.Error ?? result.Message;
+            return false;
+        }
+
+        RestoreWidgetEditParent(widgetEditStack.Pop());
+        RefreshProject();
+        statusMessage = result.Message;
+        return true;
+    }
+
+    internal bool CloseWidgetEditorWithoutSaving()
+    {
+        if (widgetEditStack.Count == 0)
+        {
+            return false;
+        }
+
+        WidgetEditSession session = widgetEditStack.Pop();
+        RestoreWidgetEditParent(session);
+        statusMessage = $"Closed widget '{session.Widget.MethodName}' and returned to '{document.Name}'.";
+        return true;
+    }
+
+    private void RestoreWidgetEditParent(WidgetEditSession session)
+    {
+        document = session.ParentDocument;
+        selectedNodePath = session.ParentSelectedNodePath;
+        selectedOverlayId = session.ParentSelectedOverlayId;
+        activeProjectScene = session.ParentProjectScene;
+        activeProjectModel = session.ParentProjectModel;
+        isDirty = session.ParentIsDirty;
+        currentFilePath = session.ParentFilePath;
+        codeClassName = session.ParentCodeClassName;
+        mode = session.ParentMode;
+        collapsedPaths.Clear();
+        hierarchyScrollRow = 0;
+        history.Reset(document, selectedNodePath);
+        runtimeState.ResetToInitial(document);
+        runtimeState.SyncModelSchema(activeProjectModel);
+        foreach (KeyValuePair<string, string> kvp in session.ParentModelValues)
+        {
+            runtimeState.SetModelValue(kvp.Key, kvp.Value);
+        }
+        animationEngine.Reset(document, runtimeState);
+        showWidgetDataPanel = widgetEditStack.Count > 0 && activeProjectModel is not null;
+        SyncModelSampleEditors();
+    }
+
+    internal void SetModelSampleValue(string propertyName, string value)
+    {
+        if (string.IsNullOrWhiteSpace(propertyName))
+        {
+            return;
+        }
+
+        runtimeState.SetModelValue(propertyName, value);
+        if (document.ModelBinding is { } binding)
+        {
+            var nextSamples = binding.SampleValues is not null
+                ? new Dictionary<string, string>(binding.SampleValues, StringComparer.Ordinal)
+                : new Dictionary<string, string>(StringComparer.Ordinal);
+            nextSamples[propertyName] = value;
+            document = document with { ModelBinding = binding with { SampleValues = nextSamples } };
+        }
+
+        editing.SyncValue($"model-sample:{propertyName}", value);
+        statusMessage = $"Test value {propertyName} = \"{value}\"";
+    }
+
+    private void DescribeWidgetDataPanel(UiBuilder ui)
+    {
+        if (IsEditingWidget && widgetEditStack.Peek() is { } session)
+        {
+            using (ui.OpenElement("wd-sig", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(20) },
+                Text = new ElementText($"{session.Widget.DeclaringTypeName}.{session.Widget.MethodName}({FormatWidgetParams(session.Widget)})", MonoStyle, Foreground)
+            })) { }
+
+            string badgeNote = session.Widget.IsExplicitAttribute
+                ? "Decorated with [UiWidget]"
+                : "Inferred helper (Save & Close adds [UiWidget])";
+            using (ui.OpenElement("wd-attr-note", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(16) },
+                Text = new ElementText(badgeNote, SmallStyle, Muted)
+            })) { }
+
+            using (ui.OpenElement("wd-actions", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(26)
+                }
+            }))
+            {
+                DescribeSmallButton(ui, "wd-save", "Save & Close", "widget-save-close", 132, AccentFill);
+                DescribeSmallButton(ui, "wd-back", "Back to Scene", "widget-close", 132);
+            }
+        }
+
+        if (activeProjectModel is null || activeProjectModel.Properties.Count == 0)
+        {
+            using (ui.OpenElement("wd-no-model", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(36) },
+                Text = new ElementText("No model parameters detected for this widget. Edit its visual hierarchy directly in the canvas.", BodyStyle, Muted, Wrap: true)
+            })) { }
+            return;
+        }
+
+        string paramLabel = ActiveWidgetModelParameterName is { } pName
+            ? $"MODEL INTENT: {activeProjectModel.Name} ({pName})"
+            : $"WIDGET PARAMETERS: {activeProjectModel.Name}";
+        using (ui.OpenElement("wd-model-hdr", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Text = new ElementText(paramLabel, HeadingStyle, AccentBorder)
+        })) { }
+
+        for (int i = 0; i < activeProjectModel.Properties.Count && i < 12; i++)
+        {
+            ProjectModelProperty prop = activeProjectModel.Properties[i];
+            if (prop.Kind == ModelPropertyKind.Bool)
+            {
+                string val = runtimeState.GetModelValue(prop.Name) ?? prop.DefaultSampleValue;
+                bool isTrue = string.Equals(val, "true", StringComparison.OrdinalIgnoreCase);
+                DescribeToggleButton(
+                    ui,
+                    $"wd-bool-{i}",
+                    $"{prop.Name}: {(isTrue ? "true" : "false")}",
+                    $"model-sample-toggle:{prop.Name}",
+                    isTrue,
+                    276);
+            }
+            else
+            {
+                DescribeEditorRow(ui, $"wd-prop-{i}", prop.Name, $"model-sample:{prop.Name}");
+            }
+        }
+    }
+
+    private static string FormatWidgetParams(WidgetDescriptor widget)
+    {
+        if (widget.Parameters.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        return string.Join(", ", widget.Parameters.Take(2).Select(p => $"{p.TypeName} {p.Name}"))
+               + (widget.Parameters.Count > 2 ? ", ..." : string.Empty);
     }
 
     internal bool OpenProject(string? path)
@@ -3912,11 +4344,13 @@ internal sealed class DesignerScene : IDisposable
             codeNamespace = projectWorkspace.RootNamespace;
             activeProjectScene = null;
             activeProjectModel = null;
+            widgetEditStack.Clear();
             showProjectPanel = true;
             showCodePanel = false;
             showAnimationStudio = false;
             showShapeStudio = false;
             showToolbox = false;
+            showWidgetDataPanel = false;
             SyncProjectWatcher();
             if (liveAssemblyPreviewEnabled)
             {
@@ -4787,6 +5221,21 @@ internal sealed class DesignerScene : IDisposable
         bool IsLastSibling,
         bool[] AncestorHasNextSibling,
         string Label);
+
+    private sealed record WidgetEditSession(
+        WidgetDescriptor Widget,
+        string? ModelParameterName,
+        IReadOnlyList<WidgetParameterDescriptor> Parameters,
+        SceneDocument ParentDocument,
+        string? ParentSelectedNodePath,
+        string? ParentSelectedOverlayId,
+        ProjectSceneDescriptor? ParentProjectScene,
+        ProjectModelDescriptor? ParentProjectModel,
+        bool ParentIsDirty,
+        string? ParentFilePath,
+        string ParentCodeClassName,
+        DesignerMode ParentMode,
+        IReadOnlyDictionary<string, string> ParentModelValues);
 
     private static int CountNodes(IReadOnlyList<SceneNode> nodes)
     {

@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using ScratchGround.Designer.CodeGen;
 using ScratchGround.Designer.Model;
 using ScratchGround.Designer.Persistence;
+using ScratchGround.Designer.Widgets;
 
 namespace ScratchGround.Designer.Project;
 
@@ -173,6 +174,112 @@ public static class ProjectWriter
         }
 
         var rewriter = new DescribeMethodBodyRewriter(targetClassName, replacementBlock);
+        SyntaxNode updatedRoot = rewriter.Visit(root);
+        if (!rewriter.RewroteMethod)
+        {
+            return null;
+        }
+
+        return updatedRoot.ToFullString();
+    }
+
+    public static ProjectWriteResult SaveWidgetToProject(
+        ProjectWorkspace workspace,
+        WidgetDescriptor widget,
+        SceneDocument document,
+        ProjectModelDescriptor? modelSchema = null,
+        string? modelParameterName = null,
+        bool promoteToUiWidgetAttribute = true)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(widget);
+        ArgumentNullException.ThrowIfNull(document);
+
+        if (string.IsNullOrWhiteSpace(widget.SourceFilePath) || !File.Exists(widget.SourceFilePath))
+        {
+            return new ProjectWriteResult(
+                false,
+                Array.Empty<string>(),
+                $"Source file for widget '{widget.DisplayName}' not found.",
+                "Widget source file is missing.");
+        }
+
+        string originalSource = File.ReadAllText(widget.SourceFilePath);
+        string widgetBody = CSharpSceneGenerator.GenerateWidgetBody(
+            document,
+            new CodeGenOptions(
+                NamespaceName: string.IsNullOrWhiteSpace(widget.Namespace) ? workspace.RootNamespace : widget.Namespace,
+                ClassName: widget.DeclaringTypeName,
+                ModelSchema: modelSchema),
+            widget.UiBuilderParameterName,
+            modelParameterName);
+
+        int expectedNonUiParams = widget.Parameters.Count + (widget.AcceptsId ? 1 : 0);
+        string? rewritten = RewriteWidgetMethodInSource(
+            originalSource,
+            widget.DeclaringTypeName,
+            widget.MethodName,
+            widgetBody,
+            expectedNonUiParams,
+            promoteToUiWidgetAttribute);
+
+        if (rewritten is null)
+        {
+            return new ProjectWriteResult(
+                false,
+                Array.Empty<string>(),
+                $"Could not locate {widget.DeclaringTypeName}.{widget.MethodName}(...) in '{Path.GetFileName(widget.SourceFilePath)}'.",
+                "Target widget method was not found.");
+        }
+
+        if (!ValidateSyntax(rewritten, out string? syntaxError))
+        {
+            return new ProjectWriteResult(
+                false,
+                Array.Empty<string>(),
+                "Rewritten widget C# failed syntax validation; original file was not modified.",
+                syntaxError);
+        }
+
+        File.WriteAllText(widget.SourceFilePath, rewritten);
+        string attrNote = promoteToUiWidgetAttribute && !widget.IsExplicitAttribute ? " (decorated with [UiWidget])" : string.Empty;
+        return new ProjectWriteResult(
+            true,
+            [widget.SourceFilePath],
+            $"Saved widget {widget.DeclaringTypeName}.{widget.MethodName}(...) in {Path.GetFileName(widget.SourceFilePath)}{attrNote}.");
+    }
+
+    public static string? RewriteWidgetMethodInSource(
+        string originalSource,
+        string targetTypeName,
+        string methodName,
+        string newBodyStatements,
+        int? expectedNonUiParamCount = null,
+        bool promoteToUiWidgetAttribute = true)
+    {
+        SyntaxTree tree = CSharpSyntaxTree.ParseText(originalSource);
+        SyntaxNode root = tree.GetRoot();
+
+        string wrappedBlockCode = $"{{\r\n{newBodyStatements}    }}";
+        BlockSyntax? replacementBlock = SyntaxFactory.ParseStatement(wrappedBlockCode) as BlockSyntax;
+        if (replacementBlock is null)
+        {
+            return null;
+        }
+
+        string simpleType = targetTypeName;
+        int dot = simpleType.LastIndexOf('.');
+        if (dot >= 0)
+        {
+            simpleType = simpleType[(dot + 1)..];
+        }
+
+        var rewriter = new WidgetMethodBodyRewriter(
+            simpleType,
+            methodName,
+            expectedNonUiParamCount,
+            replacementBlock,
+            promoteToUiWidgetAttribute);
         SyntaxNode updatedRoot = rewriter.Visit(root);
         if (!rewriter.RewroteMethod)
         {
@@ -359,6 +466,120 @@ public static class ProjectWriter
             }
 
             return base.VisitMethodDeclaration(node);
+        }
+    }
+
+    private sealed class WidgetMethodBodyRewriter(
+        string targetTypeName,
+        string methodName,
+        int? expectedNonUiParamCount,
+        BlockSyntax replacementBlock,
+        bool promoteToUiWidgetAttribute) : CSharpSyntaxRewriter
+    {
+        private bool insideTargetType;
+        public bool RewroteMethod { get; private set; }
+
+        public override SyntaxNode? VisitClassDeclaration(ClassDeclarationSyntax node)
+        {
+            bool prev = insideTargetType;
+            if (string.Equals(node.Identifier.Text, targetTypeName, StringComparison.Ordinal))
+            {
+                insideTargetType = true;
+            }
+
+            SyntaxNode? visited = base.VisitClassDeclaration(node);
+            insideTargetType = prev;
+            return visited;
+        }
+
+        public override SyntaxNode? VisitStructDeclaration(StructDeclarationSyntax node)
+        {
+            bool prev = insideTargetType;
+            if (string.Equals(node.Identifier.Text, targetTypeName, StringComparison.Ordinal))
+            {
+                insideTargetType = true;
+            }
+
+            SyntaxNode? visited = base.VisitStructDeclaration(node);
+            insideTargetType = prev;
+            return visited;
+        }
+
+        public override SyntaxNode? VisitMethodDeclaration(MethodDeclarationSyntax node)
+        {
+            if (insideTargetType &&
+                !RewroteMethod &&
+                string.Equals(node.Identifier.Text, methodName, StringComparison.Ordinal) &&
+                (expectedNonUiParamCount is null ||
+                 Math.Max(0, node.ParameterList.Parameters.Count - 1) == expectedNonUiParamCount.Value))
+            {
+                RewroteMethod = true;
+                BlockSyntax formattedBlock = replacementBlock
+                    .WithLeadingTrivia(SyntaxFactory.CarriageReturnLineFeed, SyntaxFactory.Whitespace("    "))
+                    .WithTrailingTrivia(SyntaxFactory.CarriageReturnLineFeed);
+
+                MethodDeclarationSyntax updated = node
+                    .WithExpressionBody(null)
+                    .WithSemicolonToken(default)
+                    .WithBody(formattedBlock);
+
+                if (promoteToUiWidgetAttribute && !HasUiWidgetAttribute(updated))
+                {
+                    SyntaxTriviaList leading = updated.GetLeadingTrivia();
+                    string indent = ExtractIndent(leading);
+                    AttributeListSyntax attrList = SyntaxFactory.AttributeList(
+                            SyntaxFactory.SingletonSeparatedList(
+                                SyntaxFactory.Attribute(SyntaxFactory.IdentifierName("UiWidget"))))
+                        .WithLeadingTrivia(leading)
+                        .WithTrailingTrivia(SyntaxFactory.CarriageReturnLineFeed);
+
+                    updated = updated
+                        .WithLeadingTrivia(SyntaxFactory.Whitespace(indent))
+                        .WithAttributeLists(updated.AttributeLists.Insert(0, attrList));
+                }
+
+                return updated;
+            }
+
+            return base.VisitMethodDeclaration(node);
+        }
+
+        private static bool HasUiWidgetAttribute(MethodDeclarationSyntax method)
+        {
+            foreach (AttributeListSyntax list in method.AttributeLists)
+            {
+                foreach (AttributeSyntax attr in list.Attributes)
+                {
+                    string name = attr.Name.ToString();
+                    int lastDot = name.LastIndexOf('.');
+                    string simple = lastDot >= 0 ? name[(lastDot + 1)..] : name;
+                    if (string.Equals(simple, "UiWidget", StringComparison.Ordinal) ||
+                        string.Equals(simple, "UiWidgetAttribute", StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static string ExtractIndent(SyntaxTriviaList leading)
+        {
+            for (int i = leading.Count - 1; i >= 0; i--)
+            {
+                if (leading[i].IsKind(SyntaxKind.WhitespaceTrivia))
+                {
+                    return leading[i].ToFullString();
+                }
+
+                if (leading[i].IsKind(SyntaxKind.EndOfLineTrivia))
+                {
+                    break;
+                }
+            }
+
+            return "    ";
         }
     }
 }

@@ -151,6 +151,24 @@ public sealed class DesignerUxTests
             WindowsUiInputKind.PointerWheel, presented, hierarchyPath, null, 0, 0, 96, 1.1, WheelDelta: -120));
         Assert.True(scrolled);
         Assert.Equal(1, scene.HierarchyScrollRow);
+
+        // Horizontal wheel right (+120) moves content left (negative PanX); left (-120) moves content right (positive PanX)
+        Assert.Equal(0f, scene.PreviewComposer.PanX);
+        Assert.True(scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerWheel, presented, viewportPath, null, 0, 0, 96, 1.2,
+            WheelDelta: 120, HorizontalWheel: true)));
+        Assert.Equal(-28f, scene.PreviewComposer.PanX, 3);
+
+        Assert.True(scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerWheel, presented, viewportPath, null, 0, 0, 96, 1.3,
+            WheelDelta: -120, HorizontalWheel: true)));
+        Assert.Equal(0f, scene.PreviewComposer.PanX, 3);
+
+        // Shift + wheel up (+120) scrolls left (moves content right / positive PanX)
+        Assert.True(scene.HandleInput(new WindowsUiInputEvent(
+            WindowsUiInputKind.PointerWheel, presented, viewportPath, null, 0, 0, 96, 1.4,
+            Shift: true, WheelDelta: 120)));
+        Assert.Equal(28f, scene.PreviewComposer.PanX, 3);
     }
 
     [Fact]

@@ -22,7 +22,10 @@ public sealed record WidgetDescriptor(
     bool AcceptsUiBuilder,
     bool AcceptsId,
     IReadOnlyList<WidgetParameterDescriptor> Parameters,
-    string? SourceFilePath = null)
+    string? SourceFilePath = null,
+    bool IsExplicitAttribute = true,
+    string UiBuilderParameterName = "ui",
+    bool IsStatic = true)
 {
     public SceneNode CreateSceneNode(string? nodeId = null)
     {
@@ -101,7 +104,7 @@ public sealed record WidgetDescriptor(
 
 public static class WidgetCatalogScanner
 {
-    public static IReadOnlyList<WidgetDescriptor> ScanDirectory(string path)
+    public static IReadOnlyList<WidgetDescriptor> ScanDirectory(string path, bool includeConventionHelpers = true)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -123,12 +126,13 @@ public static class WidgetCatalogScanner
             try
             {
                 string source = File.ReadAllText(file);
-                if (!source.Contains("UiWidget", StringComparison.Ordinal))
+                if (!source.Contains("UiWidget", StringComparison.Ordinal) &&
+                    (!includeConventionHelpers || !source.Contains("UiBuilder", StringComparison.Ordinal)))
                 {
                     continue;
                 }
 
-                results.AddRange(ScanSource(source, file));
+                results.AddRange(ScanSource(source, file, includeConventionHelpers));
             }
             catch (IOException)
             {
@@ -137,12 +141,16 @@ public static class WidgetCatalogScanner
         }
 
         return results
-            .OrderBy(w => w.Category, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(w => w.IsExplicitAttribute ? 0 : 1)
+            .ThenBy(w => w.Category, StringComparer.OrdinalIgnoreCase)
             .ThenBy(w => w.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
 
-    public static IReadOnlyList<WidgetDescriptor> ScanSource(string csharpCode, string? sourceFilePath = null)
+    public static IReadOnlyList<WidgetDescriptor> ScanSource(
+        string csharpCode,
+        string? sourceFilePath = null,
+        bool includeConventionHelpers = false)
     {
         if (string.IsNullOrWhiteSpace(csharpCode))
         {
@@ -156,9 +164,13 @@ public static class WidgetCatalogScanner
         foreach (MethodDeclarationSyntax method in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
         {
             AttributeSyntax? widgetAttr = FindUiWidgetAttribute(method);
-            if (widgetAttr is null)
+            bool isExplicit = widgetAttr is not null;
+            if (!isExplicit)
             {
-                continue;
+                if (!includeConventionHelpers || !IsConventionWidgetMethod(method))
+                {
+                    continue;
+                }
             }
 
             string methodName = method.Identifier.ValueText;
@@ -169,11 +181,14 @@ public static class WidgetCatalogScanner
             }
 
             string ns = GetContainingNamespace(method);
-            (string? attrName, string? category, string? description) = ParseAttributeMetadata(widgetAttr);
+            (string? attrName, string? category, string? description) = isExplicit
+                ? ParseAttributeMetadata(widgetAttr!)
+                : (null, declaringType, null);
             string displayName = string.IsNullOrWhiteSpace(attrName) ? methodName : attrName;
 
             bool acceptsUiBuilder = false;
             bool acceptsId = false;
+            string uiBuilderParamName = "ui";
             var parameters = new List<WidgetParameterDescriptor>();
 
             SeparatedSyntaxList<ParameterSyntax> paramList = method.ParameterList.Parameters;
@@ -186,6 +201,7 @@ public static class WidgetCatalogScanner
                 if (i == 0 && (typeText == "UiBuilder" || typeText.EndsWith(".UiBuilder", StringComparison.Ordinal)))
                 {
                     acceptsUiBuilder = true;
+                    uiBuilderParamName = paramName;
                     continue;
                 }
 
@@ -209,6 +225,7 @@ public static class WidgetCatalogScanner
             string id = string.IsNullOrWhiteSpace(ns)
                 ? $"{declaringType}.{methodName}"
                 : $"{ns}.{declaringType}.{methodName}";
+            bool isStatic = method.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword));
 
             results.Add(new WidgetDescriptor(
                 id,
@@ -221,10 +238,51 @@ public static class WidgetCatalogScanner
                 acceptsUiBuilder,
                 acceptsId,
                 parameters,
-                sourceFilePath));
+                sourceFilePath,
+                isExplicit,
+                uiBuilderParamName,
+                isStatic));
         }
 
         return results;
+    }
+
+    private static bool IsConventionWidgetMethod(MethodDeclarationSyntax method)
+    {
+        string methodName = method.Identifier.ValueText;
+        if (string.Equals(methodName, "Describe", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string returnType = method.ReturnType.ToString().Trim();
+        if (!string.Equals(returnType, "void", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (method.ParameterList.Parameters.Count == 0)
+        {
+            return false;
+        }
+
+        ParameterSyntax firstParam = method.ParameterList.Parameters[0];
+        string firstType = firstParam.Type?.ToString().Trim() ?? string.Empty;
+        if (firstType != "UiBuilder" && !firstType.EndsWith(".UiBuilder", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        SyntaxNode? body = (SyntaxNode?)method.Body ?? method.ExpressionBody;
+        if (body is null)
+        {
+            return false;
+        }
+
+        string uiParamName = firstParam.Identifier.ValueText;
+        return body.DescendantNodes()
+            .OfType<IdentifierNameSyntax>()
+            .Any(id => string.Equals(id.Identifier.ValueText, uiParamName, StringComparison.Ordinal));
     }
 
     private static AttributeSyntax? FindUiWidgetAttribute(MethodDeclarationSyntax method)

@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using ScratchGround;
 using ScratchGround.Designer.Model;
 using ScratchGround.Designer.Persistence;
+using ScratchGround.Designer.Widgets;
 
 namespace ScratchGround.Designer.Project;
 
@@ -13,6 +14,15 @@ public sealed record SceneImportResult(
     SceneDocument? Document,
     ProjectModelDescriptor? BoundModel,
     bool LoadedFromSidecar,
+    IReadOnlyList<string> Notes,
+    string? Error = null);
+
+public sealed record WidgetImportResult(
+    bool Succeeded,
+    SceneDocument? Document,
+    ProjectModelDescriptor? BoundModel,
+    string? ModelParameterName,
+    IReadOnlyList<WidgetParameterDescriptor> Parameters,
     IReadOnlyList<string> Notes,
     string? Error = null);
 
@@ -92,7 +102,13 @@ public static class CSharpSceneImporter
         var rootNodes = new List<SceneNode>();
         if (describeMethod.Body is not null)
         {
-            ExtractNodesFromStatements(describeMethod.Body.Statements, constants, discoveredStates, rootNodes, notes);
+            ExtractNodesFromStatements(
+                describeMethod.Body.Statements,
+                constants,
+                discoveredStates,
+                rootNodes,
+                notes,
+                currentTypeName: sceneType.Identifier.Text);
         }
 
         if (rootNodes.Count == 0)
@@ -130,6 +146,277 @@ public static class CSharpSceneImporter
         doc = AttachModelSchemaIfMissing(doc, model);
         notes.Add($"Imported {CountNodes(rootNodes)} element(s) from {sceneType.Identifier.Text}.Describe(...) via Roslyn AST{(isWindow ? " (WindowsUiWindow)" : string.Empty)}.");
         return new SceneImportResult(true, doc, model, LoadedFromSidecar: false, notes);
+    }
+
+    public static WidgetImportResult ImportWidget(ProjectWorkspace workspace, WidgetDescriptor widget)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(widget);
+
+        if (string.IsNullOrWhiteSpace(widget.SourceFilePath) || !File.Exists(widget.SourceFilePath))
+        {
+            return new WidgetImportResult(
+                false,
+                null,
+                null,
+                null,
+                widget.Parameters,
+                Array.Empty<string>(),
+                $"Source file for widget '{widget.DisplayName}' not found.");
+        }
+
+        string source = File.ReadAllText(widget.SourceFilePath);
+        return ImportWidgetFromSource(
+            source,
+            widget.DeclaringTypeName,
+            widget.MethodName,
+            workspace.Models,
+            widget.Parameters.Count + (widget.AcceptsId ? 1 : 0));
+    }
+
+    public static WidgetImportResult ImportWidgetFromSource(
+        string sourceCode,
+        string? declaringTypeName,
+        string methodName,
+        IReadOnlyList<ProjectModelDescriptor>? projectModels = null,
+        int? expectedNonUiParamCount = null)
+    {
+        var notes = new List<string>();
+        SyntaxTree tree = CSharpSyntaxTree.ParseText(sourceCode);
+        if (tree.GetRoot() is not CompilationUnitSyntax root)
+        {
+            return new WidgetImportResult(false, null, null, null, Array.Empty<WidgetParameterDescriptor>(), notes, "Could not parse C# syntax tree.");
+        }
+
+        TypeDeclarationSyntax? declaringType = root.DescendantNodes()
+            .OfType<TypeDeclarationSyntax>()
+            .FirstOrDefault(t =>
+                (string.IsNullOrWhiteSpace(declaringTypeName) ||
+                 string.Equals(t.Identifier.Text, declaringTypeName, StringComparison.Ordinal) ||
+                 declaringTypeName.EndsWith("." + t.Identifier.Text, StringComparison.Ordinal)) &&
+                t.Members.OfType<MethodDeclarationSyntax>()
+                    .Any(m => string.Equals(m.Identifier.Text, methodName, StringComparison.Ordinal)));
+
+        if (declaringType is null)
+        {
+            return new WidgetImportResult(false, null, null, null, Array.Empty<WidgetParameterDescriptor>(), notes, $"Method '{methodName}' was not found.");
+        }
+
+        MethodDeclarationSyntax[] matchingMethods = declaringType.Members
+            .OfType<MethodDeclarationSyntax>()
+            .Where(m => string.Equals(m.Identifier.Text, methodName, StringComparison.Ordinal))
+            .ToArray();
+
+        MethodDeclarationSyntax widgetMethod = matchingMethods.FirstOrDefault(m =>
+            expectedNonUiParamCount is null ||
+            Math.Max(0, m.ParameterList.Parameters.Count - 1) == expectedNonUiParamCount.Value)
+            ?? matchingMethods[0];
+
+        var parameters = new List<WidgetParameterDescriptor>();
+        var primitiveParamNames = new HashSet<string>(StringComparer.Ordinal);
+        ProjectModelDescriptor? boundModel = null;
+        string? modelParamName = null;
+
+        SeparatedSyntaxList<ParameterSyntax> paramList = widgetMethod.ParameterList.Parameters;
+        for (int i = 0; i < paramList.Count; i++)
+        {
+            ParameterSyntax p = paramList[i];
+            string typeText = p.Type?.ToString().Trim() ?? "object";
+            string paramName = p.Identifier.ValueText;
+
+            if (i == 0 && (typeText == "UiBuilder" || typeText.EndsWith(".UiBuilder", StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            string? defaultLiteral = p.Default?.Value.ToString().Trim();
+            parameters.Add(new WidgetParameterDescriptor(paramName, typeText, defaultLiteral, p.Default is not null));
+
+            string strippedType = typeText.TrimEnd('?');
+            int dot = strippedType.LastIndexOf('.');
+            string simpleType = dot >= 0 ? strippedType[(dot + 1)..] : strippedType;
+
+            if (boundModel is null && projectModels is not null)
+            {
+                ProjectModelDescriptor? matchedModel = projectModels.FirstOrDefault(m =>
+                    !m.IsEnum &&
+                    (string.Equals(m.Name, simpleType, StringComparison.Ordinal) ||
+                     string.Equals(m.FullName, strippedType, StringComparison.Ordinal)));
+                if (matchedModel is not null)
+                {
+                    boundModel = matchedModel;
+                    modelParamName = paramName;
+                    continue;
+                }
+            }
+
+            primitiveParamNames.Add(paramName);
+        }
+
+        if (boundModel is null && parameters.Count > 0)
+        {
+            var syntheticProps = new List<ProjectModelProperty>();
+            foreach (WidgetParameterDescriptor wp in parameters)
+            {
+                ModelPropertyKind kind = ClassifySimpleType(wp.TypeName);
+                string sample = !string.IsNullOrWhiteSpace(wp.DefaultValueLiteral)
+                    ? wp.DefaultValueLiteral.Trim('"')
+                    : DefaultSampleForParam(wp.Name, kind);
+                syntheticProps.Add(new ProjectModelProperty(
+                    wp.Name,
+                    wp.TypeName,
+                    IsNullable: wp.TypeName.EndsWith('?'),
+                    kind,
+                    EnumValues: Array.Empty<string>(),
+                    DefaultSampleValue: sample));
+            }
+
+            boundModel = new ProjectModelDescriptor(
+                $"{methodName}Params",
+                string.Empty,
+                $"{methodName}Params",
+                string.Empty,
+                IsRecord: false,
+                IsEnum: false,
+                IsAttributeMarked: false,
+                syntheticProps,
+                Array.Empty<string>());
+            notes.Add($"Synthesized parameter model '{boundModel.Name}' ({syntheticProps.Count} param(s)) for live simulation.");
+        }
+        else if (boundModel is not null)
+        {
+            notes.Add($"Detected model intent: parameter '{modelParamName}' of type '{boundModel.Name}' ({boundModel.Properties.Count} property/ies).");
+        }
+
+        var constants = ExtractClassConstants(declaringType);
+        var discoveredStates = new Dictionary<string, SceneStateVariable>(StringComparer.Ordinal);
+        ExtractBoolFieldsAsStates(declaringType, discoveredStates);
+
+        var rootNodes = new List<SceneNode>();
+        if (widgetMethod.Body is not null)
+        {
+            ExtractNodesFromStatements(
+                widgetMethod.Body.Statements,
+                constants,
+                discoveredStates,
+                rootNodes,
+                notes,
+                currentTypeName: declaringType.Identifier.Text,
+                modelParamName: modelParamName,
+                primitiveParamNames: primitiveParamNames);
+        }
+
+        if (rootNodes.Count == 0)
+        {
+            notes.Add($"No static UiBuilder elements extracted from '{methodName}'; created starter widget container.");
+            rootNodes.Add(new SceneNode
+            {
+                Id = ToSafeId(methodName),
+                Layout = new LayoutSpec
+                {
+                    Direction = ElementDirection.Column,
+                    Width = SizeSpec.Grow,
+                    Height = SizeSpec.Grow,
+                    Padding = 12,
+                    Gap = 8
+                },
+                Background = new BackgroundSpec(new DrawColorSpec(0.11f, 0.14f, 0.21f), 10),
+                Border = new BorderSpec(new DrawColorSpec(0.24f, 0.30f, 0.42f), 1, 10)
+            });
+        }
+        else if (rootNodes.Count > 1)
+        {
+            rootNodes =
+            [
+                new SceneNode
+                {
+                    Id = ToSafeId(methodName),
+                    Layout = new LayoutSpec
+                    {
+                        Direction = ElementDirection.Column,
+                        Width = SizeSpec.Grow,
+                        Height = SizeSpec.Grow,
+                        Padding = 12,
+                        Gap = 8
+                    },
+                    Background = new BackgroundSpec(new DrawColorSpec(0.09f, 0.11f, 0.17f), 10),
+                    Children = rootNodes
+                }
+            ];
+        }
+
+        float artboardWidth = 460f;
+        float artboardHeight = 340f;
+        if (rootNodes.Count == 1)
+        {
+            SceneNode rootNode = rootNodes[0];
+            if (rootNode.Layout.Width.Mode == ElementSizeMode.Fixed && rootNode.Layout.Width.Value > 60f)
+            {
+                artboardWidth = Math.Clamp(rootNode.Layout.Width.Value + 40f, 320f, 900f);
+            }
+            if (rootNode.Layout.Height.Mode == ElementSizeMode.Fixed && rootNode.Layout.Height.Value > 60f)
+            {
+                artboardHeight = Math.Clamp(rootNode.Layout.Height.Value + 40f, 220f, 640f);
+            }
+        }
+
+        SceneDocument doc = new()
+        {
+            Name = methodName,
+            Artboard = new ArtboardSpec(artboardWidth, artboardHeight, new DrawColorSpec(0.08f, 0.10f, 0.15f)),
+            RootNodes = rootNodes,
+            States = discoveredStates.Values.ToArray(),
+            TargetKind = ViewTargetKind.Scene
+        };
+
+        doc = AttachModelSchemaIfMissing(doc, boundModel);
+        notes.Add($"Imported {CountNodes(rootNodes)} element(s) from {declaringType.Identifier.Text}.{methodName}(...).");
+        return new WidgetImportResult(true, doc, boundModel, modelParamName, parameters, notes);
+    }
+
+    private static ModelPropertyKind ClassifySimpleType(string typeName)
+    {
+        string t = typeName.Trim().TrimEnd('?');
+        return t switch
+        {
+            "bool" or "System.Boolean" => ModelPropertyKind.Bool,
+            "int" or "long" or "System.Int32" => ModelPropertyKind.Int,
+            "float" or "System.Single" => ModelPropertyKind.Float,
+            "double" or "decimal" or "System.Double" => ModelPropertyKind.Double,
+            "string" or "System.String" => ModelPropertyKind.String,
+            _ => ModelPropertyKind.Complex
+        };
+    }
+
+    private static string DefaultSampleForParam(string paramName, ModelPropertyKind kind) => kind switch
+    {
+        ModelPropertyKind.Bool => "true",
+        ModelPropertyKind.Int or ModelPropertyKind.Float or ModelPropertyKind.Double => "1",
+        _ => $"Sample {paramName}"
+    };
+
+    private static string ToSafeId(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "widget-root";
+        }
+
+        var sb = new System.Text.StringBuilder(name.Length + 4);
+        for (int i = 0; i < name.Length; i++)
+        {
+            char c = name[i];
+            if (char.IsUpper(c) && i > 0)
+            {
+                sb.Append('-');
+            }
+            if (char.IsLetterOrDigit(c) || c == '-')
+            {
+                sb.Append(char.ToLowerInvariant(c));
+            }
+        }
+
+        return sb.Length > 0 ? sb.ToString() : "widget-root";
     }
 
     private static string? ResolveDescribeFile(ProjectSceneDescriptor scene)
@@ -249,7 +536,10 @@ public static class CSharpSceneImporter
         Dictionary<string, SceneStateVariable> states,
         List<SceneNode> targetList,
         List<string> notes,
-        StateCondition? inheritedCondition = null)
+        StateCondition? inheritedCondition = null,
+        string? currentTypeName = null,
+        string? modelParamName = null,
+        IReadOnlySet<string>? primitiveParamNames = null)
     {
         foreach (StatementSyntax stmt in statements)
         {
@@ -257,19 +547,19 @@ public static class CSharpSceneImporter
             {
                 case UsingStatementSyntax usingStmt:
                 {
-                    if (TryExtractOpenElement(usingStmt.Expression, constants, out SceneNode? node))
+                    if (TryExtractOpenElement(usingStmt.Expression, constants, modelParamName, primitiveParamNames, out SceneNode? node))
                     {
                         var children = new List<SceneNode>();
                         if (usingStmt.Statement is BlockSyntax block)
                         {
-                            ExtractNodesFromStatements(block.Statements, constants, states, children, notes);
+                            ExtractNodesFromStatements(block.Statements, constants, states, children, notes, null, currentTypeName, modelParamName, primitiveParamNames);
                         }
                         else
                         {
-                            ExtractNodesFromStatements(new SyntaxList<StatementSyntax>(usingStmt.Statement), constants, states, children, notes);
+                            ExtractNodesFromStatements(new SyntaxList<StatementSyntax>(usingStmt.Statement), constants, states, children, notes, null, currentTypeName, modelParamName, primitiveParamNames);
                         }
 
-                        targetList.Add(node! with
+                        AddNodeWithUniqueSiblingId(targetList, node! with
                         {
                             VisibleWhen = inheritedCondition ?? node.VisibleWhen,
                             Children = children
@@ -280,28 +570,54 @@ public static class CSharpSceneImporter
 
                 case IfStatementSyntax ifStmt:
                 {
-                    StateCondition? cond = TryExtractCondition(ifStmt.Condition, states);
+                    StateCondition? cond = TryExtractCondition(ifStmt.Condition, states, modelParamName);
                     if (ifStmt.Statement is BlockSyntax block)
                     {
-                        ExtractNodesFromStatements(block.Statements, constants, states, targetList, notes, cond ?? inheritedCondition);
+                        ExtractNodesFromStatements(block.Statements, constants, states, targetList, notes, cond ?? inheritedCondition, currentTypeName, modelParamName, primitiveParamNames);
                     }
                     else
                     {
-                        ExtractNodesFromStatements(new SyntaxList<StatementSyntax>(ifStmt.Statement), constants, states, targetList, notes, cond ?? inheritedCondition);
+                        ExtractNodesFromStatements(new SyntaxList<StatementSyntax>(ifStmt.Statement), constants, states, targetList, notes, cond ?? inheritedCondition, currentTypeName, modelParamName, primitiveParamNames);
+                    }
+
+                    if (ifStmt.Else is not null)
+                    {
+                        StateCondition? elseCond = cond is not null ? cond with { Negate = !cond.Negate } : inheritedCondition;
+                        if (ifStmt.Else.Statement is BlockSyntax elseBlock)
+                        {
+                            ExtractNodesFromStatements(elseBlock.Statements, constants, states, targetList, notes, elseCond, currentTypeName, modelParamName, primitiveParamNames);
+                        }
+                        else
+                        {
+                            ExtractNodesFromStatements(new SyntaxList<StatementSyntax>(ifStmt.Else.Statement), constants, states, targetList, notes, elseCond, currentTypeName, modelParamName, primitiveParamNames);
+                        }
+                    }
+                    break;
+                }
+
+                case ForEachStatementSyntax forEachStmt:
+                {
+                    if (forEachStmt.Statement is BlockSyntax feBlock)
+                    {
+                        ExtractNodesFromStatements(feBlock.Statements, constants, states, targetList, notes, inheritedCondition, currentTypeName, modelParamName, primitiveParamNames);
+                    }
+                    else
+                    {
+                        ExtractNodesFromStatements(new SyntaxList<StatementSyntax>(forEachStmt.Statement), constants, states, targetList, notes, inheritedCondition, currentTypeName, modelParamName, primitiveParamNames);
                     }
                     break;
                 }
 
                 case BlockSyntax nestedBlock:
-                    ExtractNodesFromStatements(nestedBlock.Statements, constants, states, targetList, notes, inheritedCondition);
+                    ExtractNodesFromStatements(nestedBlock.Statements, constants, states, targetList, notes, inheritedCondition, currentTypeName, modelParamName, primitiveParamNames);
                     break;
 
                 case ExpressionStatementSyntax exprStmt when exprStmt.Expression is InvocationExpressionSyntax inv:
                 {
                     // Detect helper method calls like Label(ui, "title", "Hello", ...) or Button(ui, ...)
-                    if (TryExtractHelperInvocation(inv, constants, out SceneNode? helperNode))
+                    if (TryExtractHelperInvocation(inv, constants, currentTypeName, modelParamName, primitiveParamNames, out SceneNode? helperNode))
                     {
-                        targetList.Add(helperNode! with { VisibleWhen = inheritedCondition ?? helperNode.VisibleWhen });
+                        AddNodeWithUniqueSiblingId(targetList, helperNode! with { VisibleWhen = inheritedCondition ?? helperNode.VisibleWhen });
                     }
                     break;
                 }
@@ -309,9 +625,29 @@ public static class CSharpSceneImporter
         }
     }
 
+    private static void AddNodeWithUniqueSiblingId(List<SceneNode> targetList, SceneNode node)
+    {
+        if (string.IsNullOrWhiteSpace(node.Id))
+        {
+            targetList.Add(node);
+            return;
+        }
+
+        string candidate = node.Id;
+        int suffix = 2;
+        while (targetList.Any(existing => string.Equals(existing.Id, candidate, StringComparison.Ordinal)))
+        {
+            candidate = $"{node.Id}-{suffix++}";
+        }
+
+        targetList.Add(string.Equals(candidate, node.Id, StringComparison.Ordinal) ? node : node with { Id = candidate });
+    }
+
     private static bool TryExtractOpenElement(
         ExpressionSyntax? expression,
         ClassConstants constants,
+        string? modelParamName,
+        IReadOnlySet<string>? primitiveParamNames,
         out SceneNode? node)
     {
         node = null;
@@ -338,7 +674,7 @@ public static class CSharpSceneImporter
 
         if (args.Count == 1)
         {
-            if (TryEvalStringLiteral(args[0].Expression, out string? s))
+            if (TryEvalFriendlyId(args[0].Expression, out string? s))
             {
                 elementId = s;
             }
@@ -349,7 +685,7 @@ public static class CSharpSceneImporter
         }
         else if (args.Count >= 2)
         {
-            TryEvalStringLiteral(args[0].Expression, out elementId);
+            TryEvalFriendlyId(args[0].Expression, out elementId);
             optionsExpr = args[1].Expression;
         }
 
@@ -382,7 +718,7 @@ public static class CSharpSceneImporter
                         border = ParseBorder(assign.Right, constants);
                         break;
                     case "Text":
-                        (text, textBinding) = ParseText(assign.Right, constants);
+                        (text, textBinding) = ParseText(assign.Right, constants, modelParamName, primitiveParamNames);
                         break;
                     case "Interaction":
                         interaction = ParseInteraction(assign.Right, constants);
@@ -407,6 +743,9 @@ public static class CSharpSceneImporter
     private static bool TryExtractHelperInvocation(
         InvocationExpressionSyntax inv,
         ClassConstants constants,
+        string? currentTypeName,
+        string? modelParamName,
+        IReadOnlySet<string>? primitiveParamNames,
         out SceneNode? node)
     {
         node = null;
@@ -433,38 +772,96 @@ public static class CSharpSceneImporter
             return false;
         }
 
+        var positionalArgs = new List<ExpressionSyntax>();
+        var namedArgs = new Dictionary<string, ExpressionSyntax>(StringComparer.OrdinalIgnoreCase);
         var stringArgs = new List<string>();
         foreach (ArgumentSyntax arg in args)
         {
-            if (TryEvalStringLiteral(arg.Expression, out string? s) && !string.IsNullOrWhiteSpace(s))
+            if (arg.NameColon is not null)
+            {
+                namedArgs[arg.NameColon.Name.Identifier.Text] = arg.Expression;
+            }
+            else
+            {
+                positionalArgs.Add(arg.Expression);
+            }
+
+            if (TryEvalFriendlyId(arg.Expression, out string? s) && !string.IsNullOrWhiteSpace(s))
             {
                 stringArgs.Add(s);
             }
         }
 
-        string id = stringArgs.Count > 0 ? stringArgs[0] : name.ToLowerInvariant();
-        string label = stringArgs.Count > 1 ? stringArgs[1] : (stringArgs.Count == 1 ? stringArgs[0] : name);
+        string id = positionalArgs.Count >= 2 && TryEvalFriendlyId(positionalArgs[1], out string? posId) && !string.IsNullOrWhiteSpace(posId)
+            ? posId
+            : (stringArgs.Count > 0 ? stringArgs[0] : ToSafeId(name));
 
         if (name.Contains("Label", StringComparison.OrdinalIgnoreCase))
         {
+            string label = stringArgs.Count > 1 ? stringArgs[1] : (stringArgs.Count == 1 ? stringArgs[0] : name);
+            string? textBinding = null;
+            if (positionalArgs.Count >= 3)
+            {
+                (string extracted, string? binding) = ExtractTextAndBinding(positionalArgs[2], modelParamName, primitiveParamNames);
+                if (!string.IsNullOrWhiteSpace(extracted))
+                {
+                    label = extracted;
+                }
+                textBinding = binding;
+            }
+
+            bool wrap = namedArgs.TryGetValue("wrap", out ExpressionSyntax? wrapExpr) &&
+                        wrapExpr.IsKind(SyntaxKind.TrueLiteralExpression);
+            SizeSpec width = SizeSpec.Fit;
+            if (namedArgs.TryGetValue("fixedWidth", out ExpressionSyntax? fwExpr) &&
+                TryEvalFloat(fwExpr, constants, out float fixedW) && fixedW > 0f)
+            {
+                width = SizeSpec.Fixed(fixedW);
+            }
+            else if (wrap)
+            {
+                width = SizeSpec.Fixed(220f);
+            }
+            else if (namedArgs.TryGetValue("growWidth", out ExpressionSyntax? gwExpr) &&
+                     gwExpr.IsKind(SyntaxKind.TrueLiteralExpression))
+            {
+                width = SizeSpec.Grow;
+            }
+
             node = new SceneNode
             {
                 Id = id,
-                Layout = new LayoutSpec { Width = SizeSpec.Fit, Height = SizeSpec.Fit },
-                Text = new TextSpec(label, "Segoe UI", 14f, 600, new DrawColorSpec(0.93f, 0.95f, 0.99f))
+                Layout = new LayoutSpec { Width = width, Height = SizeSpec.Fit },
+                Text = new TextSpec(label, "Segoe UI", 14f, 600, new DrawColorSpec(0.93f, 0.95f, 0.99f), wrap),
+                TextBindingProperty = textBinding
             };
             return true;
         }
 
         if (name.Contains("Button", StringComparison.OrdinalIgnoreCase))
         {
-            string action = stringArgs.Count > 2 ? stringArgs[2] : id;
+            string label = stringArgs.Count > 1 ? stringArgs[1] : (stringArgs.Count == 1 ? stringArgs[0] : name);
+            string? textBinding = null;
+            if (positionalArgs.Count >= 3)
+            {
+                (string extracted, string? binding) = ExtractTextAndBinding(positionalArgs[2], modelParamName, primitiveParamNames);
+                if (!string.IsNullOrWhiteSpace(extracted))
+                {
+                    label = extracted;
+                }
+                textBinding = binding;
+            }
+
+            string action = positionalArgs.Count >= 4 && TryEvalFriendlyId(positionalArgs[3], out string? actId) && !string.IsNullOrWhiteSpace(actId)
+                ? actId
+                : (stringArgs.Count > 2 ? stringArgs[2] : id);
             node = new SceneNode
             {
-                Id = $"btn-{id}",
+                Id = id.StartsWith("btn-", StringComparison.Ordinal) ? id : $"btn-{id}",
                 Layout = new LayoutSpec { Direction = ElementDirection.Row, Width = SizeSpec.Fit, Height = SizeSpec.Fixed(34), Padding = 8 },
                 Background = new BackgroundSpec(new DrawColorSpec(0.22f, 0.45f, 0.78f), 6),
                 Text = new TextSpec(label, "Segoe UI", 13f, 600, new DrawColorSpec(0.96f, 0.98f, 1f)),
+                TextBindingProperty = textBinding,
                 Interaction = new InteractionSpec(action, 6)
             };
             return true;
@@ -473,7 +870,7 @@ public static class CSharpSceneImporter
         // General widget helper call
         string declaringType = inv.Expression is MemberAccessExpressionSyntax mAccess
             ? mAccess.Expression.ToString()
-            : "Widgets";
+            : (!string.IsNullOrWhiteSpace(currentTypeName) ? currentTypeName : "Widgets");
 
         node = new SceneNode
         {
@@ -484,6 +881,30 @@ public static class CSharpSceneImporter
             Widget = new WidgetInvocationSpec(declaringType, name, null, name, AcceptsUiBuilder: true, AcceptsId: stringArgs.Count > 0)
         };
         return true;
+    }
+
+    private static bool TryEvalFriendlyId(ExpressionSyntax expr, out string? id)
+    {
+        if (TryEvalStringLiteral(expr, out id))
+        {
+            return true;
+        }
+
+        // "card-" + book.Key -> "card"
+        if (expr is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AddExpression } add &&
+            TryEvalStringLiteral(add.Left, out string? prefix) &&
+            !string.IsNullOrWhiteSpace(prefix))
+        {
+            string trimmed = prefix.Trim().TrimEnd('-', '_', ':');
+            if (!string.IsNullOrWhiteSpace(trimmed))
+            {
+                id = trimmed;
+                return true;
+            }
+        }
+
+        id = null;
+        return false;
     }
 
     private static LayoutSpec ParseLayout(ExpressionSyntax expr, ClassConstants constants)
@@ -620,7 +1041,11 @@ public static class CSharpSceneImporter
         return null;
     }
 
-    private static (TextSpec? Text, string? Binding) ParseText(ExpressionSyntax expr, ClassConstants constants)
+    private static (TextSpec? Text, string? Binding) ParseText(
+        ExpressionSyntax expr,
+        ClassConstants constants,
+        string? modelParamName = null,
+        IReadOnlySet<string>? primitiveParamNames = null)
     {
         expr = UnwrapConditionalBranch(expr);
         if (expr is not BaseObjectCreationExpressionSyntax { ArgumentList: not null } create ||
@@ -630,7 +1055,7 @@ public static class CSharpSceneImporter
         }
 
         SeparatedSyntaxList<ArgumentSyntax> args = create.ArgumentList.Arguments;
-        (string content, string? binding) = ExtractTextAndBinding(args[0].Expression);
+        (string content, string? binding) = ExtractTextAndBinding(args[0].Expression, modelParamName, primitiveParamNames);
 
         string family = "Segoe UI";
         float size = 14f;
@@ -650,25 +1075,70 @@ public static class CSharpSceneImporter
         return (new TextSpec(content, family, size, weight, color, wrap), binding);
     }
 
-    private static (string Content, string? Binding) ExtractTextAndBinding(ExpressionSyntax expr)
+    private static (string Content, string? Binding) ExtractTextAndBinding(
+        ExpressionSyntax expr,
+        string? modelParamName = null,
+        IReadOnlySet<string>? primitiveParamNames = null)
     {
+        while (expr is ParenthesizedExpressionSyntax paren)
+        {
+            expr = paren.Expression;
+        }
+
         if (TryEvalStringLiteral(expr, out string? lit))
         {
             return (lit ?? string.Empty, null);
         }
 
-        // Model?.Title ?? "Fallback"
+        // Ternary: book.Downloaded ? "Download again" : "Download"
+        if (expr is ConditionalExpressionSyntax ternary)
+        {
+            if (TryEvalStringLiteral(ternary.WhenFalse, out string? whenFalse) && !string.IsNullOrWhiteSpace(whenFalse))
+            {
+                return (whenFalse, null);
+            }
+            if (TryEvalStringLiteral(ternary.WhenTrue, out string? whenTrue) && !string.IsNullOrWhiteSpace(whenTrue))
+            {
+                return (whenTrue, null);
+            }
+        }
+
+        // Helper wrapper like Shorten(book.Title, 55)
+        if (expr is InvocationExpressionSyntax wrapInv && wrapInv.ArgumentList.Arguments.Count >= 1)
+        {
+            string? innerProp = TryExtractModelPropertyName(wrapInv.ArgumentList.Arguments[0].Expression, modelParamName, primitiveParamNames);
+            if (!string.IsNullOrWhiteSpace(innerProp))
+            {
+                return (innerProp, innerProp);
+            }
+        }
+
+        // "Author: " + Shorten(book.Authors, 42) or "Group: " + (book.ManualGroup ?? "None")
+        if (expr is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AddExpression } add)
+        {
+            (string leftContent, string? leftBinding) = ExtractTextAndBinding(add.Left, modelParamName, primitiveParamNames);
+            (string rightContent, string? rightBinding) = ExtractTextAndBinding(add.Right, modelParamName, primitiveParamNames);
+            if (!string.IsNullOrWhiteSpace(leftBinding) || !string.IsNullOrWhiteSpace(rightBinding))
+            {
+                string leftPart = string.IsNullOrWhiteSpace(leftBinding) ? leftContent : (leftBinding.Contains('{') ? leftBinding : $"{{{leftBinding}}}");
+                string rightPart = string.IsNullOrWhiteSpace(rightBinding) ? rightContent : (rightBinding.Contains('{') ? rightBinding : $"{{{rightBinding}}}");
+                string template = leftPart + rightPart;
+                return (template, template);
+            }
+        }
+
+        // Model?.Title ?? "Fallback" or book.ManualGroup ?? "None"
         if (expr is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression } coalesce)
         {
             string fallback = TryEvalStringLiteral(coalesce.Right, out string? fb) ? (fb ?? string.Empty) : string.Empty;
-            string? prop = TryExtractModelPropertyName(coalesce.Left);
+            string? prop = TryExtractModelPropertyName(coalesce.Left, modelParamName, primitiveParamNames);
             if (!string.IsNullOrWhiteSpace(prop))
             {
                 return (fallback, prop);
             }
         }
 
-        // $"Items: {Model?.ItemCount}"
+        // $"Items: {Model?.ItemCount}" or $"{groupName} · {filtered.Count} books"
         if (expr is InterpolatedStringExpressionSyntax interp)
         {
             var parts = new List<string>();
@@ -681,7 +1151,7 @@ public static class CSharpSceneImporter
                 }
                 else if (part is InterpolationSyntax hole)
                 {
-                    string? prop = TryExtractModelPropertyName(hole.Expression);
+                    string? prop = TryExtractModelPropertyName(hole.Expression, modelParamName, primitiveParamNames);
                     if (!string.IsNullOrWhiteSpace(prop))
                     {
                         parts.Add($"{{{prop}}}");
@@ -698,7 +1168,7 @@ public static class CSharpSceneImporter
             return foundModelProp ? (combined, combined) : (combined, null);
         }
 
-        string? directProp = TryExtractModelPropertyName(expr);
+        string? directProp = TryExtractModelPropertyName(expr, modelParamName, primitiveParamNames);
         if (!string.IsNullOrWhiteSpace(directProp))
         {
             return (directProp, directProp);
@@ -707,8 +1177,16 @@ public static class CSharpSceneImporter
         return (expr.ToString(), null);
     }
 
-    private static string? TryExtractModelPropertyName(ExpressionSyntax expr)
+    private static string? TryExtractModelPropertyName(
+        ExpressionSyntax expr,
+        string? modelParamName = null,
+        IReadOnlySet<string>? primitiveParamNames = null)
     {
+        while (expr is ParenthesizedExpressionSyntax paren)
+        {
+            expr = paren.Expression;
+        }
+
         // Strip .ToString()
         if (expr is InvocationExpressionSyntax inv &&
             inv.Expression is MemberAccessExpressionSyntax maToStr &&
@@ -722,12 +1200,19 @@ public static class CSharpSceneImporter
             expr = condToStr.Expression;
         }
 
-        // Model?.Title or model?.Title
+        // Direct primitive parameter reference (e.g. groupName)
+        if (expr is IdentifierNameSyntax directId &&
+            primitiveParamNames is not null &&
+            primitiveParamNames.Contains(directId.Identifier.Text))
+        {
+            return directId.Identifier.Text;
+        }
+
+        // Model?.Title or model?.Title or book?.Title
         if (expr is ConditionalAccessExpressionSyntax cond)
         {
             string left = cond.Expression.ToString();
-            if (left.EndsWith("Model", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(left, "model", StringComparison.OrdinalIgnoreCase))
+            if (IsModelReceiver(left, modelParamName))
             {
                 if (cond.WhenNotNull is MemberBindingExpressionSyntax mb)
                 {
@@ -741,12 +1226,11 @@ public static class CSharpSceneImporter
             }
         }
 
-        // Model.Title or model.Title
+        // Model.Title or model.Title or book.Title
         if (expr is MemberAccessExpressionSyntax ma)
         {
             string left = ma.Expression.ToString();
-            if (left.EndsWith("Model", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(left, "model", StringComparison.OrdinalIgnoreCase))
+            if (IsModelReceiver(left, modelParamName))
             {
                 return ma.Name.Identifier.Text;
             }
@@ -754,6 +1238,11 @@ public static class CSharpSceneImporter
 
         return null;
     }
+
+    private static bool IsModelReceiver(string receiver, string? modelParamName) =>
+        receiver.EndsWith("Model", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(receiver, "model", StringComparison.OrdinalIgnoreCase) ||
+        (!string.IsNullOrWhiteSpace(modelParamName) && string.Equals(receiver, modelParamName, StringComparison.Ordinal));
 
     private static InteractionSpec? ParseInteraction(ExpressionSyntax expr, ClassConstants constants)
     {
@@ -776,13 +1265,21 @@ public static class CSharpSceneImporter
 
     private static StateCondition? TryExtractCondition(
         ExpressionSyntax conditionExpr,
-        Dictionary<string, SceneStateVariable> states)
+        Dictionary<string, SceneStateVariable> states,
+        string? modelParamName = null)
     {
-        if (conditionExpr is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression } notExpr &&
-            notExpr.Operand is IdentifierNameSyntax negId &&
-            states.ContainsKey(negId.Identifier.Text))
+        if (conditionExpr is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression } notExpr)
         {
-            return new StateCondition(negId.Identifier.Text, "true", Negate: true);
+            if (notExpr.Operand is IdentifierNameSyntax negId && states.ContainsKey(negId.Identifier.Text))
+            {
+                return new StateCondition(negId.Identifier.Text, "true", Negate: true);
+            }
+
+            string? negModelProp = TryExtractModelPropertyName(notExpr.Operand, modelParamName);
+            if (!string.IsNullOrWhiteSpace(negModelProp))
+            {
+                return new StateCondition($"$model.{negModelProp}", "true", Negate: true);
+            }
         }
 
         if (conditionExpr is IdentifierNameSyntax id && states.ContainsKey(id.Identifier.Text))
@@ -790,11 +1287,36 @@ public static class CSharpSceneImporter
             return new StateCondition(id.Identifier.Text, "true", Negate: false);
         }
 
+        // Direct bool model property: if (book.Downloaded)
+        string? directBoolProp = TryExtractModelPropertyName(conditionExpr, modelParamName);
+        if (!string.IsNullOrWhiteSpace(directBoolProp))
+        {
+            return new StateCondition($"$model.{directBoolProp}", "true", Negate: false);
+        }
+
+        // Pattern check: book.Authors is not null / book.Authors is null
+        if (conditionExpr is IsPatternExpressionSyntax isPat)
+        {
+            string? patProp = TryExtractModelPropertyName(isPat.Expression, modelParamName);
+            if (!string.IsNullOrWhiteSpace(patProp))
+            {
+                string patText = isPat.Pattern.ToString().Trim();
+                if (string.Equals(patText, "not null", StringComparison.Ordinal))
+                {
+                    return new StateCondition($"$model.{patProp}", string.Empty, Negate: true);
+                }
+                if (string.Equals(patText, "null", StringComparison.Ordinal))
+                {
+                    return new StateCondition($"$model.{patProp}", string.Empty, Negate: false);
+                }
+            }
+        }
+
         if (conditionExpr is BinaryExpressionSyntax bin &&
             (bin.IsKind(SyntaxKind.EqualsExpression) || bin.IsKind(SyntaxKind.NotEqualsExpression)))
         {
             bool negate = bin.IsKind(SyntaxKind.NotEqualsExpression);
-            string? modelProp = TryExtractModelPropertyName(bin.Left);
+            string? modelProp = TryExtractModelPropertyName(bin.Left, modelParamName);
             if (!string.IsNullOrWhiteSpace(modelProp))
             {
                 string rightText = bin.Right.ToString().Trim();
