@@ -47,8 +47,13 @@ internal sealed class DesignerScene : IDisposable
     private readonly PreviewAnimationEngine animationEngine = new();
     private readonly ShapeStudioCanvas shapeStudio = new();
     private readonly AnimationStudioController animationStudio = new();
+    private readonly LiveProjectAssemblyHost liveAssemblyHost = new();
     private readonly HashSet<string> collapsedPaths = new(StringComparer.Ordinal);
     private readonly DocumentHistory history;
+
+    private ProjectFileWatcher? projectFileWatcher;
+    private bool autoWatchProject = true;
+    private bool liveAssemblyPreviewEnabled = true;
 
     private SceneDocument document;
     private DesignerMode mode = DesignerMode.Design;
@@ -142,6 +147,14 @@ internal sealed class DesignerScene : IDisposable
 
     internal ProjectWriteBackMode WriteBackMode => writeBackMode;
 
+    internal LiveProjectAssemblyHost LiveAssemblyHost => liveAssemblyHost;
+
+    internal ProjectFileWatcher? ProjectFileWatcher => projectFileWatcher;
+
+    internal bool AutoWatchProject => autoWatchProject;
+
+    internal bool LiveAssemblyPreviewEnabled => liveAssemblyPreviewEnabled;
+
     internal IReadOnlyList<WidgetDescriptor> DiscoveredWidgets => discoveredWidgets;
 
     public bool HasFocusedTextEditor => editing.HasFocusedEditor;
@@ -151,6 +164,7 @@ internal sealed class DesignerScene : IDisposable
     public IReadOnlyList<ElementDescription> Describe(bool isMaximized, ITextLayoutMeasurer measurer)
     {
         currentMeasurer = measurer ?? throw new ArgumentNullException(nameof(measurer));
+        ProcessPendingWatchReload();
         if (measurer is ITextEditorLayout editorLayout)
         {
             editing.SetLayout(editorLayout);
@@ -205,7 +219,8 @@ internal sealed class DesignerScene : IDisposable
             runtimeState: runtimeState,
             forceVisibleOverlayId: mode == DesignerMode.Design ? selectedOverlayId : null,
             animationEngine: animationEngine,
-            activeSurfaceAnimation: GetSelectedSurfaceAnimation());
+            activeSurfaceAnimation: GetSelectedSurfaceAnimation(),
+            liveAssemblyHost: liveAssemblyPreviewEnabled ? liveAssemblyHost : null);
 
         if (showAnimationStudio)
         {
@@ -224,6 +239,7 @@ internal sealed class DesignerScene : IDisposable
 
     public bool HandleInput(WindowsUiInputEvent input)
     {
+        ProcessPendingWatchReload();
         if (double.IsFinite(input.TimeSeconds) && input.TimeSeconds >= lastInputTimeSeconds)
         {
             lastInputTimeSeconds = input.TimeSeconds;
@@ -731,6 +747,25 @@ internal sealed class DesignerScene : IDisposable
                     : ProjectWriteBackMode.PartialDesignerSplit;
                 statusMessage = $"Project write-back mode: {(writeBackMode == ProjectWriteBackMode.PartialDesignerSplit ? "Partial .Designer.cs + JSON" : "Direct C# AST Rewrite")}.";
                 break;
+            case "project-toggle-watch":
+                autoWatchProject = !autoWatchProject;
+                SyncProjectWatcher();
+                statusMessage = $"Project file watcher {(autoWatchProject ? "enabled" : "disabled")}.";
+                break;
+            case "project-toggle-live":
+                liveAssemblyPreviewEnabled = !liveAssemblyPreviewEnabled;
+                if (liveAssemblyPreviewEnabled && projectWorkspace is not null)
+                {
+                    liveAssemblyHost.LoadFromWorkspace(projectWorkspace);
+                }
+                else
+                {
+                    liveAssemblyHost.Unload();
+                }
+                statusMessage = liveAssemblyPreviewEnabled
+                    ? (liveAssemblyHost.IsLoaded ? "Live compiled widget/shape preview enabled." : (liveAssemblyHost.LastError ?? "Live preview enabled (build project to load DLL)."))
+                    : "Live compiled preview disabled (using static placeholders).";
+                break;
             case "project-new-scene":
                 CreateNewProjectScene();
                 break;
@@ -988,7 +1023,13 @@ internal sealed class DesignerScene : IDisposable
         animationEngine.Advance(document, elapsedSeconds, deltaSeconds);
     }
 
-    public void Dispose() => previewComposer.Dispose();
+    public void Dispose()
+    {
+        projectFileWatcher?.Dispose();
+        projectFileWatcher = null;
+        liveAssemblyHost.Dispose();
+        previewComposer.Dispose();
+    }
 
     private void ApplyMutation(MutationResult result)
     {
@@ -2975,7 +3016,18 @@ internal sealed class DesignerScene : IDisposable
             showAnimationStudio = false;
             showShapeStudio = false;
             showToolbox = false;
-            statusMessage = $"Loaded project '{projectWorkspace.ProjectName}': {projectWorkspace.Scenes.Count} scene(s), {projectWorkspace.Models.Count} model(s), {projectWorkspace.Widgets.Count} widget(s), {projectWorkspace.Shapes.Count} shape(s).";
+            SyncProjectWatcher();
+            if (liveAssemblyPreviewEnabled)
+            {
+                liveAssemblyHost.LoadFromWorkspace(projectWorkspace);
+            }
+            else
+            {
+                liveAssemblyHost.Unload();
+            }
+
+            string liveNote = liveAssemblyHost.IsLoaded ? ", live DLL loaded" : string.Empty;
+            statusMessage = $"Loaded project '{projectWorkspace.ProjectName}': {projectWorkspace.Scenes.Count} scene(s), {projectWorkspace.Models.Count} model(s), {projectWorkspace.Widgets.Count} widget(s), {projectWorkspace.Shapes.Count} shape(s){liveNote}.";
             return true;
         }
         catch (Exception ex)
@@ -3006,13 +3058,60 @@ internal sealed class DesignerScene : IDisposable
             activeProjectScene = prevSceneName is null ? null : projectWorkspace.FindScene(prevSceneName);
             activeProjectModel = prevModelName is null ? null : projectWorkspace.FindModel(prevModelName);
             runtimeState.SyncModelSchema(activeProjectModel);
-            statusMessage = $"Refreshed '{projectWorkspace.ProjectName}' ({projectWorkspace.Scenes.Count} scene(s), {projectWorkspace.Models.Count} model(s)).";
+            if (liveAssemblyPreviewEnabled)
+            {
+                liveAssemblyHost.LoadFromWorkspace(projectWorkspace);
+            }
+            else
+            {
+                liveAssemblyHost.Unload();
+            }
+
+            statusMessage = $"Refreshed '{projectWorkspace.ProjectName}' ({projectWorkspace.Scenes.Count} scene(s), {projectWorkspace.Models.Count} model(s){(liveAssemblyHost.IsLoaded ? ", live DLL" : "")}).";
             return true;
         }
         catch (Exception ex)
         {
             statusMessage = $"Refresh failed: {ex.Message}";
             return false;
+        }
+    }
+
+    internal bool ProcessPendingWatchReload()
+    {
+        if (!autoWatchProject || projectFileWatcher is null || !projectFileWatcher.ConsumePendingReload(out string? changedPath))
+        {
+            return false;
+        }
+
+        if (RefreshProject())
+        {
+            string file = string.IsNullOrWhiteSpace(changedPath) ? "project" : Path.GetFileName(changedPath);
+            statusMessage = $"Auto-refreshed '{projectWorkspace?.ProjectName}' after '{file}' changed.";
+            return true;
+        }
+
+        return false;
+    }
+
+    private void SyncProjectWatcher()
+    {
+        projectFileWatcher?.Dispose();
+        projectFileWatcher = null;
+        if (!autoWatchProject || projectWorkspace is null || !Directory.Exists(projectWorkspace.ProjectDirectory))
+        {
+            return;
+        }
+
+        try
+        {
+            projectFileWatcher = new ProjectFileWatcher(
+                projectWorkspace.ProjectDirectory,
+                projectWorkspace.ProjectName);
+        }
+        catch
+        {
+            projectFileWatcher = null;
         }
     }
 
@@ -3300,6 +3399,22 @@ internal sealed class DesignerScene : IDisposable
                 ? "Write: Partial .Designer.cs"
                 : "Write: Direct AST Rewrite";
             DescribeToggleButton(ui, "proj-mode", modeLabel, "project-toggle-mode", writeBackMode == ProjectWriteBackMode.DirectAstRewrite, 276);
+        }
+
+        using (ui.OpenElement("proj-live-row", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(24)
+            }
+        }))
+        {
+            DescribeToggleButton(ui, "proj-watch", autoWatchProject ? "Watch: On" : "Watch: Off", "project-toggle-watch", autoWatchProject, 108);
+            string liveLabel = !liveAssemblyPreviewEnabled
+                ? "Live DLL: Off"
+                : (liveAssemblyHost.IsLoaded ? "Live DLL: Active" : "Live DLL: Unbuilt");
+            DescribeToggleButton(ui, "proj-live", liveLabel, "project-toggle-live", liveAssemblyPreviewEnabled && liveAssemblyHost.IsLoaded, 164);
         }
 
         using (ui.OpenElement("proj-new-row", new ElementOptions

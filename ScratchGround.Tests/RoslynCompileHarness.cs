@@ -49,7 +49,7 @@ internal static class RoslynCompileHarness
 
     private static readonly Lazy<IReadOnlyList<MetadataReference>> DefaultReferences = new(BuildDefaultReferences);
 
-    public static CompiledAssemblyHandle CompileAndLoad(
+    public static byte[] CompileToBytes(
         string assemblyName,
         params (string FileName, string Source)[] sources)
     {
@@ -90,10 +90,18 @@ internal static class RoslynCompileHarness
             throw new Xunit.Sdk.XunitException($"Roslyn compilation failed with {errors.Length} error(s):{Environment.NewLine}{formatted}{Environment.NewLine}{Environment.NewLine}Sources:{Environment.NewLine}{dump}");
         }
 
-        peStream.Position = 0;
+        return peStream.ToArray();
+    }
+
+    public static CompiledAssemblyHandle CompileAndLoad(
+        string assemblyName,
+        params (string FileName, string Source)[] sources)
+    {
+        byte[] peBytes = CompileToBytes(assemblyName, sources);
+        using var peStream = new MemoryStream(peBytes, writable: false);
         var context = new CompiledAssemblyHandle.CollectibleLoadContext();
         Assembly loaded = context.LoadFromStream(peStream);
-        return new CompiledAssemblyHandle(context, loaded, result.Diagnostics);
+        return new CompiledAssemblyHandle(context, loaded, Array.Empty<Diagnostic>());
     }
 
     private static IReadOnlyList<MetadataReference> BuildDefaultReferences()

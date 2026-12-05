@@ -1,5 +1,6 @@
 using ScratchGround;
 using ScratchGround.Designer.Model;
+using ScratchGround.Designer.Project;
 using ScratchGround.Designer.Runtime;
 
 namespace ScratchGround.Designer.Preview;
@@ -44,6 +45,8 @@ internal sealed class PreviewComposer : IDisposable
     public DrawRect LastArtboardRect { get; private set; }
     public WindowsUiSurfacePresentation? LastSurfacePresentation { get; private set; }
     public string? LastError { get; private set; }
+    public int LastLiveWidgetCount { get; private set; }
+    public int LastLiveAspectCommandCount { get; private set; }
     public float Zoom { get; private set; } = 1f;
     public float PanX { get; private set; }
     public float PanY { get; private set; }
@@ -76,20 +79,30 @@ internal sealed class PreviewComposer : IDisposable
 
     public static IReadOnlyList<ElementDescription> BuildDescriptions(
         SceneDocument document,
-        PreviewRuntimeState? runtimeState = null) =>
-        BuildDescriptions(document, out _, runtimeState);
+        PreviewRuntimeState? runtimeState = null,
+        LiveProjectAssemblyHost? liveAssemblyHost = null) =>
+        BuildDescriptions(document, out _, runtimeState, liveAssemblyHost, out _);
 
     public static IReadOnlyList<ElementDescription> BuildDescriptions(
         SceneDocument document,
         out IReadOnlyList<string> logicalPaths,
-        PreviewRuntimeState? runtimeState = null)
+        PreviewRuntimeState? runtimeState = null) =>
+        BuildDescriptions(document, out logicalPaths, runtimeState, liveAssemblyHost: null, out _);
+
+    public static IReadOnlyList<ElementDescription> BuildDescriptions(
+        SceneDocument document,
+        out IReadOnlyList<string> logicalPaths,
+        PreviewRuntimeState? runtimeState,
+        LiveProjectAssemblyHost? liveAssemblyHost,
+        out HashSet<string> liveRenderedWidgetPaths)
     {
         ArgumentNullException.ThrowIfNull(document);
         var builder = new UiBuilder();
         List<string> paths = [];
+        liveRenderedWidgetPaths = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < document.RootNodes.Count; i++)
         {
-            EmitNode(builder, document.RootNodes[i], string.Empty, i, paths, runtimeState);
+            EmitNode(builder, document.RootNodes[i], string.Empty, i, paths, runtimeState, liveAssemblyHost, liveRenderedWidgetPaths);
         }
 
         logicalPaths = paths;
@@ -99,12 +112,14 @@ internal sealed class PreviewComposer : IDisposable
     public static IReadOnlyList<ElementDescription> BuildOverlayDescriptions(
         SceneOverlay overlay,
         out IReadOnlyList<string> logicalPaths,
-        PreviewRuntimeState? runtimeState = null)
+        PreviewRuntimeState? runtimeState = null,
+        LiveProjectAssemblyHost? liveAssemblyHost = null,
+        HashSet<string>? liveRenderedWidgetPaths = null)
     {
         ArgumentNullException.ThrowIfNull(overlay);
         var builder = new UiBuilder();
         List<string> paths = [];
-        EmitNode(builder, overlay.Root, string.Empty, 0, paths, runtimeState);
+        EmitNode(builder, overlay.Root, string.Empty, 0, paths, runtimeState, liveAssemblyHost, liveRenderedWidgetPaths);
         logicalPaths = paths;
         return builder.Complete();
     }
@@ -179,7 +194,8 @@ internal sealed class PreviewComposer : IDisposable
         PreviewRuntimeState? runtimeState = null,
         string? forceVisibleOverlayId = null,
         PreviewAnimationEngine? animationEngine = null,
-        SurfaceAnimationSpec? activeSurfaceAnimation = null)
+        SurfaceAnimationSpec? activeSurfaceAnimation = null,
+        LiveProjectAssemblyHost? liveAssemblyHost = null)
     {
         ArgumentNullException.ThrowIfNull(shellFrame);
         ArgumentNullException.ThrowIfNull(document);
@@ -225,8 +241,12 @@ internal sealed class PreviewComposer : IDisposable
 
         try
         {
+            LastLiveWidgetCount = 0;
+            LastLiveAspectCommandCount = 0;
             ClayLayoutAdapter adapter = EnsureAdapter(measurer);
-            IReadOnlyList<ElementDescription> descriptions = BuildDescriptions(document, out IReadOnlyList<string> logicalPaths, runtimeState);
+            IReadOnlyList<ElementDescription> descriptions = BuildDescriptions(
+                document, out IReadOnlyList<string> logicalPaths, runtimeState, liveAssemblyHost, out HashSet<string> liveRenderedWidgetPaths);
+            LastLiveWidgetCount = liveRenderedWidgetPaths.Count;
             ElementFrame arranged = adapter.Arrange(descriptions, Math.Max(1f, document.Artboard.Width), Math.Max(1f, document.Artboard.Height));
             RebuildPathMaps(arranged, logicalPaths);
             if (animationEngine is not null)
@@ -243,7 +263,16 @@ internal sealed class PreviewComposer : IDisposable
                 previewCommands.Add(TransformCommand(command, artboardRect.X, artboardRect.Y, effectiveScaleX, effectiveScaleY));
             }
 
-            AppendNodeAspectOverlays(previewCommands, arranged, document, artboardRect.X, artboardRect.Y, effectiveScaleX, effectiveScaleY);
+            AppendNodeAspectOverlays(
+                previewCommands,
+                arranged,
+                document,
+                artboardRect.X,
+                artboardRect.Y,
+                effectiveScaleX,
+                effectiveScaleY,
+                liveAssemblyHost,
+                liveRenderedWidgetPaths);
 
             // Compose visible anchored overlays above base frame
             foreach (SceneOverlay overlay in document.Overlays)
@@ -256,7 +285,7 @@ internal sealed class PreviewComposer : IDisposable
                 }
 
                 IReadOnlyList<ElementDescription> overlayDescs = BuildOverlayDescriptions(
-                    overlay, out IReadOnlyList<string> overlayPaths, runtimeState);
+                    overlay, out IReadOnlyList<string> overlayPaths, runtimeState, liveAssemblyHost, liveRenderedWidgetPaths);
                 if (overlayDescs.Count == 0)
                 {
                     continue;
@@ -286,6 +315,24 @@ internal sealed class PreviewComposer : IDisposable
                         artboardRect.Y + oy * effectiveScaleY,
                         effectiveScaleX,
                         effectiveScaleY));
+                }
+
+                if (liveAssemblyHost is { IsLoaded: true })
+                {
+                    foreach (ArrangedElement ovElement in overlayFrame.Elements)
+                    {
+                        IReadOnlyList<DrawCommand> ovAspectCmds = liveAssemblyHost.RenderElementAspects(ovElement);
+                        foreach (DrawCommand cmd in ovAspectCmds)
+                        {
+                            previewCommands.Add(TransformCommand(
+                                cmd,
+                                artboardRect.X + ox * effectiveScaleX,
+                                artboardRect.Y + oy * effectiveScaleY,
+                                effectiveScaleX,
+                                effectiveScaleY));
+                            LastLiveAspectCommandCount++;
+                        }
+                    }
                 }
             }
 
@@ -462,7 +509,9 @@ internal sealed class PreviewComposer : IDisposable
         string parentPath,
         int siblingIndex,
         List<string> logicalPaths,
-        PreviewRuntimeState? runtimeState)
+        PreviewRuntimeState? runtimeState,
+        LiveProjectAssemblyHost? liveAssemblyHost,
+        HashSet<string>? liveRenderedWidgetPaths)
     {
         string segment = SceneDocumentMutations.GetSegment(node, siblingIndex);
         string currentPath = SceneDocumentMutations.CombinePath(parentPath, segment);
@@ -473,13 +522,27 @@ internal sealed class PreviewComposer : IDisposable
 
         SceneNode effective = runtimeState is not null ? runtimeState.ResolveNode(node, currentPath) : node;
         string? normalizedId = string.IsNullOrWhiteSpace(effective.Id) ? null : effective.Id.Trim();
+
+        if (effective.Widget is { } widget &&
+            liveAssemblyHost is { IsLoaded: true } &&
+            liveAssemblyHost.TryInvokeWidget(builder, widget, normalizedId, out int emittedCount, out _))
+        {
+            for (int e = 0; e < emittedCount; e++)
+            {
+                logicalPaths.Add(currentPath);
+            }
+
+            liveRenderedWidgetPaths?.Add(currentPath);
+            return;
+        }
+
         logicalPaths.Add(currentPath);
 
         using (builder.OpenElement(normalizedId, effective.ToElementOptions()))
         {
             for (int i = 0; i < effective.Children.Count; i++)
             {
-                EmitNode(builder, effective.Children[i], currentPath, i, logicalPaths, runtimeState);
+                EmitNode(builder, effective.Children[i], currentPath, i, logicalPaths, runtimeState, liveAssemblyHost, liveRenderedWidgetPaths);
             }
         }
     }
@@ -502,7 +565,9 @@ internal sealed class PreviewComposer : IDisposable
         float originX,
         float originY,
         float scaleX,
-        float scaleY)
+        float scaleY,
+        LiveProjectAssemblyHost? liveAssemblyHost,
+        HashSet<string>? liveRenderedWidgetPaths)
     {
         Dictionary<string, CustomShapeSpec>? shapesById = document.Shapes.Count > 0
             ? document.Shapes.GroupBy(s => s.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal)
@@ -510,6 +575,16 @@ internal sealed class PreviewComposer : IDisposable
 
         foreach (ArrangedElement element in arranged.Elements)
         {
+            if (liveAssemblyHost is { IsLoaded: true } && element.Options.PaintAspects.Count > 0)
+            {
+                IReadOnlyList<DrawCommand> liveAspectCmds = liveAssemblyHost.RenderElementAspects(element);
+                foreach (DrawCommand cmd in liveAspectCmds)
+                {
+                    commands.Add(TransformCommand(cmd, originX, originY, scaleX, scaleY));
+                    LastLiveAspectCommandCount++;
+                }
+            }
+
             if (!clayPathToLogicalPath.TryGetValue(element.Path, out string? logicalPath) ||
                 !logicalPathToNode.TryGetValue(logicalPath, out SceneNode? node))
             {
@@ -536,7 +611,9 @@ internal sealed class PreviewComposer : IDisposable
                     ImagePlaceholderText));
             }
 
-            if (node.Widget is { } widget && rect.Width >= 12f && rect.Height >= 12f)
+            if (node.Widget is { } widget &&
+                (liveRenderedWidgetPaths is null || !liveRenderedWidgetPaths.Contains(logicalPath)) &&
+                rect.Width >= 12f && rect.Height >= 12f)
             {
                 string label = string.IsNullOrWhiteSpace(widget.DisplayName)
                     ? $"[Widget] {widget.DeclaringType}.{widget.MethodName}"
