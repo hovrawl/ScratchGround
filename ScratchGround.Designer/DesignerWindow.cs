@@ -98,6 +98,12 @@ internal sealed class DesignerWindow : WindowsUiWindow
                     ProjectFilters));
                 break;
 
+            case "project-open":
+                scene.OpenProject(Host.ShowOpenFileDialog(
+                    "Open ScratchGround Project (.csproj)",
+                    ProjectFilters));
+                break;
+
             default:
                 scene.Activate(action);
                 break;

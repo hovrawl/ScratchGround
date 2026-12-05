@@ -247,6 +247,76 @@ public sealed class DesignerProjectWriteBackTests
         }
     }
 
+    [Fact]
+    public void DesignerSceneEndToEndProjectOpenBindSampleCycleAndSaveBack()
+    {
+        string tempDir = CreateTempProject("EndToEndApp");
+        try
+        {
+            File.WriteAllText(Path.Combine(tempDir, "TaskItem.cs"), """
+                using ScratchGround;
+
+                namespace EndToEndApp;
+
+                [UiModel]
+                public sealed record TaskItem(string Title, bool IsDone);
+                """);
+
+            File.WriteAllText(Path.Combine(tempDir, "TaskScene.cs"), """
+                using ScratchGround;
+
+                namespace EndToEndApp;
+
+                [UiScene("Tasks", Model = typeof(TaskItem))]
+                public sealed partial class TaskScene
+                {
+                    public IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout)
+                    {
+                        var ui = new UiBuilder();
+                        using (ui.OpenElement("task-root", new ElementOptions
+                        {
+                            Layout = new ElementLayout(ElementDirection.Column, Padding: 10)
+                            {
+                                Width = ElementSize.Grow,
+                                Height = ElementSize.Grow
+                            },
+                            Text = new ElementText("Placeholder", new TextStyle("Segoe UI", 14, 600), new DrawColor(1f, 1f, 1f))
+                        })) { }
+                        return ui.Complete();
+                    }
+                }
+                """);
+
+            using var designer = new ScratchGround.Designer.DesignerScene();
+            Assert.True(designer.OpenProject(Path.Combine(tempDir, "EndToEndApp.csproj")));
+            Assert.True(designer.ShowProjectPanel);
+            Assert.True(designer.OpenProjectScene("TaskScene"));
+            Assert.Equal("TaskItem", designer.ActiveProjectModel?.Name);
+
+            // Bind selected node to Title and cycle IsDone sample
+            designer.Activate("project-bind-prop:Title");
+            designer.Activate("project-sample-cycle:IsDone");
+            Assert.Equal("Title", designer.Document.RootNodes[0].TextBindingProperty);
+            Assert.Equal("true", designer.RuntimeState.GetModelValue("IsDone"));
+
+            // Save via Partial .Designer.cs + JSON
+            Assert.True(designer.SaveActiveSceneToProject());
+            string designerFile = Path.Combine(tempDir, "TaskScene.Designer.cs");
+            Assert.True(File.Exists(designerFile));
+            Assert.Contains("Model?.Title", File.ReadAllText(designerFile));
+
+            // Toggle to Direct AST Rewrite mode and save back directly to TaskScene.cs
+            designer.Activate("project-toggle-mode");
+            Assert.Equal(ProjectWriteBackMode.DirectAstRewrite, designer.WriteBackMode);
+            Assert.True(designer.SaveActiveSceneToProject());
+            Assert.Contains("Model?.Title", File.ReadAllText(Path.Combine(tempDir, "TaskScene.cs")));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private static string CreateTempProject(string name)
     {
         string dir = Path.Combine(Path.GetTempPath(), $"sg-writeback-{name}-{Guid.NewGuid():N}");

@@ -5,6 +5,7 @@ using ScratchGround.Designer.CodeGen;
 using ScratchGround.Designer.Model;
 using ScratchGround.Designer.Persistence;
 using ScratchGround.Designer.Preview;
+using ScratchGround.Designer.Project;
 using ScratchGround.Designer.Runtime;
 using ScratchGround.Designer.Shapes;
 using ScratchGround.Designer.Widgets;
@@ -59,6 +60,11 @@ internal sealed class DesignerScene : IDisposable
     private bool showAnimationStudio;
     private bool showShapeStudio;
     private bool showToolbox;
+    private bool showProjectPanel;
+    private ProjectWorkspace? projectWorkspace;
+    private ProjectSceneDescriptor? activeProjectScene;
+    private ProjectModelDescriptor? activeProjectModel;
+    private ProjectWriteBackMode writeBackMode = ProjectWriteBackMode.PartialDesignerSplit;
     private string? selectedShapeId;
     private IReadOnlyList<WidgetDescriptor> discoveredWidgets = Array.Empty<WidgetDescriptor>();
     private string? lastScannedWidgetSource;
@@ -122,6 +128,16 @@ internal sealed class DesignerScene : IDisposable
     internal bool ShowShapeStudio => showShapeStudio;
 
     internal bool ShowToolbox => showToolbox;
+
+    internal bool ShowProjectPanel => showProjectPanel;
+
+    internal ProjectWorkspace? ProjectWorkspace => projectWorkspace;
+
+    internal ProjectSceneDescriptor? ActiveProjectScene => activeProjectScene;
+
+    internal ProjectModelDescriptor? ActiveProjectModel => activeProjectModel;
+
+    internal ProjectWriteBackMode WriteBackMode => writeBackMode;
 
     internal IReadOnlyList<WidgetDescriptor> DiscoveredWidgets => discoveredWidgets;
 
@@ -497,6 +513,30 @@ internal sealed class DesignerScene : IDisposable
             return;
         }
 
+        if (action.StartsWith("project-open-scene:", StringComparison.Ordinal))
+        {
+            OpenProjectScene(action["project-open-scene:".Length..]);
+            return;
+        }
+
+        if (action.StartsWith("project-bind-model:", StringComparison.Ordinal))
+        {
+            BindProjectModel(action["project-bind-model:".Length..]);
+            return;
+        }
+
+        if (action.StartsWith("project-bind-prop:", StringComparison.Ordinal))
+        {
+            BindSelectedNodeToModelProperty(action["project-bind-prop:".Length..]);
+            return;
+        }
+
+        if (action.StartsWith("project-sample-cycle:", StringComparison.Ordinal))
+        {
+            CycleModelSampleProperty(action["project-sample-cycle:".Length..]);
+            return;
+        }
+
         if (action.StartsWith("preset:", StringComparison.Ordinal))
         {
             string[] parts = action["preset:".Length..].Split('x');
@@ -560,6 +600,7 @@ internal sealed class DesignerScene : IDisposable
                     showAnimationStudio = false;
                     showShapeStudio = false;
                     showToolbox = false;
+                    showProjectPanel = false;
                 }
                 break;
             case "studio-toggle":
@@ -569,6 +610,7 @@ internal sealed class DesignerScene : IDisposable
                     showCodePanel = false;
                     showShapeStudio = false;
                     showToolbox = false;
+                    showProjectPanel = false;
                 }
                 break;
             case "shape-toggle":
@@ -578,6 +620,7 @@ internal sealed class DesignerScene : IDisposable
                     showCodePanel = false;
                     showAnimationStudio = false;
                     showToolbox = false;
+                    showProjectPanel = false;
                     EnsureSelectedShape();
                 }
                 break;
@@ -588,7 +631,42 @@ internal sealed class DesignerScene : IDisposable
                     showCodePanel = false;
                     showAnimationStudio = false;
                     showShapeStudio = false;
+                    showProjectPanel = false;
                 }
+                break;
+            case "project-toggle":
+                showProjectPanel = !showProjectPanel;
+                if (showProjectPanel)
+                {
+                    showCodePanel = false;
+                    showAnimationStudio = false;
+                    showShapeStudio = false;
+                    showToolbox = false;
+                }
+                break;
+            case "project-refresh":
+                RefreshProject();
+                break;
+            case "project-save":
+                SaveActiveSceneToProject();
+                break;
+            case "project-toggle-mode":
+                writeBackMode = writeBackMode == ProjectWriteBackMode.PartialDesignerSplit
+                    ? ProjectWriteBackMode.DirectAstRewrite
+                    : ProjectWriteBackMode.PartialDesignerSplit;
+                statusMessage = $"Project write-back mode: {(writeBackMode == ProjectWriteBackMode.PartialDesignerSplit ? "Partial .Designer.cs + JSON" : "Direct C# AST Rewrite")}.";
+                break;
+            case "project-new-scene":
+                CreateNewProjectScene();
+                break;
+            case "project-new-window":
+                CreateNewProjectWindow();
+                break;
+            case "project-new-shape":
+                CreateNewProjectShape();
+                break;
+            case "project-new-anim":
+                CreateNewProjectAnimation();
                 break;
             case "shape-add-star":
                 AddShapePreset(ShapePresets.CreateStarBadge(MakeUniqueShapeId("star-badge")));
@@ -1119,6 +1197,7 @@ internal sealed class DesignerScene : IDisposable
         if (selected.Text is { } text)
         {
             editing.SyncValue("text-content", text.Content);
+            editing.SyncValue("text-binding", selected.TextBindingProperty ?? string.Empty);
             editing.SyncValue("text-font", text.FontFamily);
             editing.SyncValue("text-size", text.FontSize.ToString("0.##", CultureInfo.InvariantCulture));
             editing.SyncValue("text-weight", text.FontWeight.ToString(CultureInfo.InvariantCulture));
@@ -1220,6 +1299,9 @@ internal sealed class DesignerScene : IDisposable
             case "text-content":
                 MutateSelected(n => n.Text is null ? n : n with { Text = n.Text with { Content = rawValue } });
                 return;
+            case "text-binding":
+                MutateSelected(n => n with { TextBindingProperty = string.IsNullOrWhiteSpace(rawValue) ? null : rawValue.Trim() });
+                return;
             case "text-font":
                 if (!string.IsNullOrWhiteSpace(rawValue))
                 {
@@ -1299,6 +1381,7 @@ internal sealed class DesignerScene : IDisposable
             DescribeSmallButton(ui, "btn-redo", "Redo", "edit-redo", 46);
             DescribeSmallButton(ui, "btn-open", "Open", "file-open", 46);
             DescribeSmallButton(ui, "btn-save", "Save", "file-save", 46);
+            DescribeToggleButton(ui, "btn-project", "Proj", "project-toggle", showProjectPanel, 46);
             DescribeToggleButton(ui, "btn-studio", "Anim", "studio-toggle", showAnimationStudio, 48);
             DescribeToggleButton(ui, "btn-shape", "Shape", "shape-toggle", showShapeStudio, 52);
             DescribeToggleButton(ui, "btn-toolbox", "Widgets", "toolbox-toggle", showToolbox, 62);
@@ -1718,6 +1801,7 @@ internal sealed class DesignerScene : IDisposable
                         : showAnimationStudio ? "ANIMATION STUDIO"
                         : showShapeStudio ? "SHAPE STUDIO"
                         : showToolbox ? "WIDGET TOOLBOX"
+                        : showProjectPanel ? "PROJECT WORKSPACE"
                         : "INSPECTOR",
                     HeadingStyle,
                     Muted)
@@ -1744,6 +1828,12 @@ internal sealed class DesignerScene : IDisposable
             if (showToolbox)
             {
                 DescribeToolboxPanel(ui);
+                return;
+            }
+
+            if (showProjectPanel)
+            {
+                DescribeProjectPanel(ui);
                 return;
             }
 
@@ -1815,6 +1905,7 @@ internal sealed class DesignerScene : IDisposable
             if (selected.Text is not null)
             {
                 DescribeEditorRow(ui, "row-tx", "Text", "text-content");
+                DescribeEditorRow(ui, "row-txb", "Bind Prop", "text-binding");
                 DescribeEditorRow(ui, "row-tf", "Font", "text-font");
                 DescribeEditorRow(ui, "row-ts", "Size", "text-size");
                 DescribeEditorRow(ui, "row-tw", "Weight", "text-weight");
@@ -2529,6 +2620,460 @@ internal sealed class DesignerScene : IDisposable
                 Text = new ElementText(label, SmallStyle, Foreground),
                 Interaction = new ElementInteraction($"widget-insert:{w.Id}", 4)
             })) { }
+        }
+    }
+
+    internal bool OpenProject(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            projectWorkspace = ProjectWorkspaceLoader.LoadFromDirectory(path);
+            discoveredWidgets = projectWorkspace.Widgets;
+            lastScannedWidgetSource = string.IsNullOrWhiteSpace(projectWorkspace.ProjectFilePath)
+                ? projectWorkspace.ProjectDirectory
+                : projectWorkspace.ProjectFilePath;
+            codeNamespace = projectWorkspace.RootNamespace;
+            activeProjectScene = null;
+            activeProjectModel = null;
+            showProjectPanel = true;
+            showCodePanel = false;
+            showAnimationStudio = false;
+            showShapeStudio = false;
+            showToolbox = false;
+            statusMessage = $"Loaded project '{projectWorkspace.ProjectName}': {projectWorkspace.Scenes.Count} scene(s), {projectWorkspace.Models.Count} model(s), {projectWorkspace.Widgets.Count} widget(s), {projectWorkspace.Shapes.Count} shape(s).";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"Failed to open project: {ex.Message}";
+            return false;
+        }
+    }
+
+    internal bool RefreshProject()
+    {
+        if (projectWorkspace is null)
+        {
+            statusMessage = "Open a .csproj first before refreshing.";
+            return false;
+        }
+
+        string target = string.IsNullOrWhiteSpace(projectWorkspace.ProjectFilePath)
+            ? projectWorkspace.ProjectDirectory
+            : projectWorkspace.ProjectFilePath;
+        string? prevSceneName = activeProjectScene?.Name;
+        string? prevModelName = activeProjectModel?.Name ?? document.ModelBinding?.ModelTypeName;
+
+        try
+        {
+            projectWorkspace = ProjectWorkspaceLoader.LoadFromDirectory(target);
+            discoveredWidgets = projectWorkspace.Widgets;
+            activeProjectScene = prevSceneName is null ? null : projectWorkspace.FindScene(prevSceneName);
+            activeProjectModel = prevModelName is null ? null : projectWorkspace.FindModel(prevModelName);
+            runtimeState.SyncModelSchema(activeProjectModel);
+            statusMessage = $"Refreshed '{projectWorkspace.ProjectName}' ({projectWorkspace.Scenes.Count} scene(s), {projectWorkspace.Models.Count} model(s)).";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"Refresh failed: {ex.Message}";
+            return false;
+        }
+    }
+
+    internal bool OpenProjectScene(string sceneName)
+    {
+        if (projectWorkspace is null)
+        {
+            return false;
+        }
+
+        ProjectSceneDescriptor? scene = projectWorkspace.FindScene(sceneName);
+        if (scene is null)
+        {
+            statusMessage = $"Scene '{sceneName}' not found in project.";
+            return false;
+        }
+
+        SceneImportResult imported = CSharpSceneImporter.ImportScene(projectWorkspace, scene);
+        if (!imported.Succeeded || imported.Document is null)
+        {
+            statusMessage = imported.Error ?? $"Failed to import scene '{sceneName}'.";
+            return false;
+        }
+
+        document = imported.Document;
+        activeProjectScene = scene;
+        activeProjectModel = imported.BoundModel;
+        currentFilePath = scene.SidecarJsonPath;
+        codeNamespace = string.IsNullOrWhiteSpace(scene.Namespace) ? projectWorkspace.RootNamespace : scene.Namespace;
+        codeClassName = scene.Name;
+        selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
+        selectedOverlayId = null;
+        isDirty = false;
+        history.Reset(document, selectedNodePath);
+        runtimeState.ResetToInitial(document);
+        runtimeState.SyncModelSchema(activeProjectModel);
+        animationEngine.Reset(document, runtimeState);
+        statusMessage = imported.Notes.Count > 0
+            ? string.Join(" ", imported.Notes)
+            : $"Opened scene '{scene.Name}'.";
+        return true;
+    }
+
+    internal bool BindProjectModel(string modelName)
+    {
+        if (projectWorkspace is null)
+        {
+            return false;
+        }
+
+        ProjectModelDescriptor? model = projectWorkspace.FindModel(modelName);
+        if (model is null || model.IsEnum)
+        {
+            statusMessage = $"Model '{modelName}' not found.";
+            return false;
+        }
+
+        activeProjectModel = model;
+        var samples = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (ProjectModelProperty prop in model.Properties)
+        {
+            samples[prop.Name] = runtimeState.GetModelValue(prop.Name) ?? prop.DefaultSampleValue;
+        }
+
+        document = document with
+        {
+            ModelBinding = new SceneModelBindingSpec(
+                model.Name,
+                string.IsNullOrWhiteSpace(model.Namespace) ? null : model.Namespace,
+                document.ModelBinding?.PropertyName ?? "Model",
+                samples)
+        };
+        runtimeState.SyncModelSchema(model);
+        isDirty = true;
+        history.Record(document, selectedNodePath);
+        statusMessage = $"Bound scene to C# model '{model.Name}' ({model.Properties.Count} properties).";
+        return true;
+    }
+
+    internal bool SaveActiveSceneToProject()
+    {
+        if (projectWorkspace is null)
+        {
+            statusMessage = "Open a .csproj first to save back into a project.";
+            return false;
+        }
+
+        // Persist current live model sample values in the document's ModelBinding so they round-trip.
+        SceneDocument toSave = document;
+        if (toSave.ModelBinding is { } binding)
+        {
+            var mergedSamples = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (binding.SampleValues is not null)
+            {
+                foreach (KeyValuePair<string, string> kvp in binding.SampleValues)
+                {
+                    mergedSamples[kvp.Key] = kvp.Value;
+                }
+            }
+            foreach (KeyValuePair<string, string> kvp in runtimeState.ModelValues)
+            {
+                mergedSamples[kvp.Key] = kvp.Value;
+            }
+            toSave = toSave with { ModelBinding = binding with { SampleValues = mergedSamples } };
+            document = toSave;
+        }
+
+        ProjectWriteResult result = ProjectWriter.SaveSceneToProject(
+            projectWorkspace,
+            toSave,
+            activeProjectScene,
+            writeBackMode,
+            activeProjectModel,
+            includeWindowWrapper);
+
+        if (!result.Succeeded)
+        {
+            statusMessage = result.Error ?? result.Message;
+            return false;
+        }
+
+        isDirty = false;
+        RefreshProject();
+        activeProjectScene = projectWorkspace?.FindScene(
+            activeProjectScene?.Name ?? CSharpSceneGenerator.SanitizeTypeName(document.Name));
+        statusMessage = result.Message;
+        return true;
+    }
+
+    private void BindSelectedNodeToModelProperty(string propertyName)
+    {
+        if (selectedNodePath is null)
+        {
+            statusMessage = "Select a node in the hierarchy first to bind a property.";
+            return;
+        }
+
+        MutateSelected(n => n with
+        {
+            Text = n.Text ?? new TextSpec(propertyName, "Segoe UI", 13f, 400, new DrawColorSpec(0.93f, 0.95f, 0.99f)),
+            TextBindingProperty = propertyName
+        });
+        statusMessage = $"Bound '{selectedNodePath}' text to Model.{propertyName}.";
+    }
+
+    private void CycleModelSampleProperty(string propertyName)
+    {
+        ProjectModelProperty? prop = activeProjectModel?.Properties.FirstOrDefault(p =>
+            string.Equals(p.Name, propertyName, StringComparison.Ordinal));
+        if (prop is null)
+        {
+            return;
+        }
+
+        string current = runtimeState.GetModelValue(prop.Name) ?? prop.DefaultSampleValue;
+        string next = prop.Kind switch
+        {
+            ModelPropertyKind.Bool => string.Equals(current, "true", StringComparison.OrdinalIgnoreCase) ? "false" : "true",
+            ModelPropertyKind.Enum when prop.EnumValues.Count > 0 =>
+                prop.EnumValues[(prop.EnumValues.ToList().IndexOf(current) + 1) % prop.EnumValues.Count],
+            ModelPropertyKind.Int when int.TryParse(current, out int n) => (n + 1).ToString(CultureInfo.InvariantCulture),
+            _ => current.EndsWith("!", StringComparison.Ordinal) ? prop.DefaultSampleValue : current + "!"
+        };
+
+        runtimeState.SetModelValue(prop.Name, next);
+        statusMessage = $"Preview Model.{prop.Name} = {next}";
+    }
+
+    private void CreateNewProjectScene()
+    {
+        if (projectWorkspace is null)
+        {
+            statusMessage = "Open a .csproj first.";
+            return;
+        }
+
+        string sceneName = $"NewScene{projectWorkspace.Scenes.Count + 1}Scene";
+        SceneDocument fresh = SampleScenes.CreateStarterScene() with { Name = sceneName };
+        ProjectWriteResult res = ProjectWriter.SaveSceneToProject(
+            projectWorkspace, fresh, existingScene: null, ProjectWriteBackMode.PartialDesignerSplit, activeProjectModel);
+        if (res.Succeeded)
+        {
+            RefreshProject();
+            OpenProjectScene(sceneName);
+            statusMessage = res.Message;
+        }
+        else
+        {
+            statusMessage = res.Error ?? res.Message;
+        }
+    }
+
+    private void CreateNewProjectWindow()
+    {
+        if (projectWorkspace is null)
+        {
+            statusMessage = "Open a .csproj first.";
+            return;
+        }
+
+        string sceneName = activeProjectScene?.Name ?? document.Name;
+        string winName = sceneName.EndsWith("Scene", StringComparison.Ordinal)
+            ? sceneName[..^"Scene".Length] + "Window"
+            : sceneName + "Window";
+        ProjectWriteResult res = ProjectWriter.CreateNewWindow(
+            projectWorkspace, winName, sceneName, document.Artboard.Width, document.Artboard.Height);
+        RefreshProject();
+        statusMessage = res.Message;
+    }
+
+    private void CreateNewProjectShape()
+    {
+        if (projectWorkspace is null)
+        {
+            statusMessage = "Open a .csproj first.";
+            return;
+        }
+
+        CustomShapeSpec shape = GetSelectedShape() ?? ShapePresets.CreateStarBadge($"shape-{projectWorkspace.Shapes.Count + 1}");
+        ProjectWriteResult res = ProjectWriter.CreateNewShape(projectWorkspace, shape);
+        RefreshProject();
+        statusMessage = res.Message;
+    }
+
+    private void CreateNewProjectAnimation()
+    {
+        if (projectWorkspace is null)
+        {
+            statusMessage = "Open a .csproj first.";
+            return;
+        }
+
+        AnimationTrackSpec track = GetSelectedAnimationTrack()
+            ?? new AnimationTrackSpec($"anim-{projectWorkspace.Animations.Count + 1}", "root", AnimationKind.Translate, null, 0.25, EasingKind.OutCubic, 0, 16, 0, 0);
+        ProjectWriteResult res = ProjectWriter.CreateNewAnimation(projectWorkspace, track);
+        RefreshProject();
+        statusMessage = res.Message;
+    }
+
+    private void DescribeProjectPanel(UiBuilder ui)
+    {
+        using (ui.OpenElement("proj-top-row", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(26)
+            }
+        }))
+        {
+            DescribeSmallButton(ui, "proj-open", "Open .csproj", "project-open", 92, AccentFill);
+            DescribeSmallButton(ui, "proj-refresh", "Refresh", "project-refresh", 66);
+            DescribeSmallButton(ui, "proj-save", "Save -> Proj", "project-save", 110, AccentFill);
+        }
+
+        if (projectWorkspace is null)
+        {
+            using (ui.OpenElement("proj-empty", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(54) },
+                Text = new ElementText("Open a ScratchGround.Ui .csproj to browse its Windows, Scenes, Models, Widgets, Shapes, and Animations, and save changes back to C#.", BodyStyle, Muted, Wrap: true)
+            })) { }
+            return;
+        }
+
+        using (ui.OpenElement("proj-summary", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Text = new ElementText(
+                $"{projectWorkspace.ProjectName} | W:{projectWorkspace.Windows.Count} S:{projectWorkspace.Scenes.Count} M:{projectWorkspace.Models.Count} Sh:{projectWorkspace.Shapes.Count} A:{projectWorkspace.Animations.Count}",
+                MonoStyle,
+                Foreground)
+        })) { }
+
+        using (ui.OpenElement("proj-mode-row", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(24)
+            }
+        }))
+        {
+            string modeLabel = writeBackMode == ProjectWriteBackMode.PartialDesignerSplit
+                ? "Write: Partial .Designer.cs"
+                : "Write: Direct AST Rewrite";
+            DescribeToggleButton(ui, "proj-mode", modeLabel, "project-toggle-mode", writeBackMode == ProjectWriteBackMode.DirectAstRewrite, 276);
+        }
+
+        using (ui.OpenElement("proj-new-row", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(24)
+            }
+        }))
+        {
+            DescribeSmallButton(ui, "proj-new-sc", "+Scene", "project-new-scene", 66);
+            DescribeSmallButton(ui, "proj-new-wn", "+Win", "project-new-window", 66);
+            DescribeSmallButton(ui, "proj-new-sh", "+Shape", "project-new-shape", 66);
+            DescribeSmallButton(ui, "proj-new-an", "+Anim", "project-new-anim", 66);
+        }
+
+        using (ui.OpenElement("proj-scenes-hdr", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
+            Text = new ElementText($"SCENES ({projectWorkspace.Scenes.Count})", HeadingStyle, Muted)
+        })) { }
+
+        for (int i = 0; i < projectWorkspace.Scenes.Count && i < 6; i++)
+        {
+            ProjectSceneDescriptor sc = projectWorkspace.Scenes[i];
+            bool isActive = activeProjectScene is not null && string.Equals(activeProjectScene.Name, sc.Name, StringComparison.Ordinal);
+            string tag = sc.SidecarJsonPath is not null ? "[JSON]" : "[AST]";
+            using (ui.OpenElement($"proj-sc-{i}", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(24)
+                },
+                Background = new ElementBackground(isActive ? AccentFill : ButtonSurface, 4),
+                Border = new ElementBorder(isActive ? AccentBorder : PanelBorder, 1, 4),
+                Text = new ElementText($"{tag} {sc.Name}", SmallStyle, Foreground),
+                Interaction = new ElementInteraction($"project-open-scene:{sc.Name}", 4)
+            })) { }
+        }
+
+        IReadOnlyList<ProjectModelDescriptor> bindableModels = projectWorkspace.Models.Where(m => !m.IsEnum).ToArray();
+        using (ui.OpenElement("proj-models-hdr", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
+            Text = new ElementText($"DOMAIN MODELS ({bindableModels.Count})", HeadingStyle, Muted)
+        })) { }
+
+        for (int i = 0; i < bindableModels.Count && i < 4; i++)
+        {
+            ProjectModelDescriptor m = bindableModels[i];
+            bool isBound = activeProjectModel is not null && string.Equals(activeProjectModel.FullName, m.FullName, StringComparison.Ordinal);
+            using (ui.OpenElement($"proj-mod-{i}", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(22)
+                },
+                Background = new ElementBackground(isBound ? AccentFill : InputSurface, 4),
+                Border = new ElementBorder(isBound ? AccentBorder : PanelBorder, 1, 4),
+                Text = new ElementText($"{m.Name} ({m.Properties.Count}p)", MonoStyle, Foreground),
+                Interaction = new ElementInteraction($"project-bind-model:{m.Name}", 4)
+            })) { }
+        }
+
+        if (activeProjectModel is not null && activeProjectModel.Properties.Count > 0)
+        {
+            using (ui.OpenElement("proj-props-hdr", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
+                Text = new ElementText($"MODEL: {activeProjectModel.Name} (click to cycle/bind)", HeadingStyle, Muted)
+            })) { }
+
+            for (int i = 0; i < activeProjectModel.Properties.Count && i < 6; i++)
+            {
+                ProjectModelProperty p = activeProjectModel.Properties[i];
+                string val = runtimeState.GetModelValue(p.Name) ?? p.DefaultSampleValue;
+                using (ui.OpenElement($"proj-prop-row-{i}", new ElementOptions
+                {
+                    Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Fixed(22)
+                    }
+                }))
+                {
+                    using (ui.OpenElement($"proj-prop-val-{i}", new ElementOptions
+                    {
+                        Layout = new ElementLayout(ElementDirection.Row, Padding: 3)
+                        {
+                            Width = ElementSize.Grow,
+                            Height = ElementSize.Grow
+                        },
+                        Background = new ElementBackground(InputSurface, 3),
+                        Border = new ElementBorder(PanelBorder, 1, 3),
+                        Text = new ElementText($"{p.Name}: {val}", MonoStyle, Foreground),
+                        Interaction = new ElementInteraction($"project-sample-cycle:{p.Name}", 3)
+                    })) { }
+
+                    DescribeSmallButton(ui, $"proj-prop-bind-{i}", "Bind", $"project-bind-prop:{p.Name}", 46, AccentFill);
+                }
+            }
         }
     }
 
