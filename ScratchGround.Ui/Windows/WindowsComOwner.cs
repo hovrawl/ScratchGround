@@ -1,29 +1,46 @@
-using System.Runtime.InteropServices;
+using Windows.Win32.System.Com;
 
 namespace ScratchGround;
 
-internal sealed class WindowsComOwner : IDisposable
+internal sealed unsafe class WindowsComOwner : IDisposable
 {
-    private readonly List<object> objects = [];
+    private readonly List<nint> pointers = [];
 
-    public T Add<T>(T value)
-        where T : class
+    public T* Add<T>(T* pointer)
+        where T : unmanaged
     {
-        if (!objects.Any(existing => ReferenceEquals(existing, value)))
+        if (pointer is not null && !pointers.Contains((nint)pointer))
         {
-            objects.Add(value);
+            pointers.Add((nint)pointer);
         }
 
-        return value;
+        return pointer;
+    }
+
+    public static void Release<T>(T* pointer)
+        where T : unmanaged
+    {
+        if (pointer is not null)
+        {
+            ((IUnknown*)pointer)->Release();
+        }
+    }
+
+    public static void Release(nint pointer)
+    {
+        if (pointer != 0)
+        {
+            ((IUnknown*)pointer)->Release();
+        }
     }
 
     public void Dispose()
     {
-        for (int index = objects.Count - 1; index >= 0; index--)
+        for (int index = pointers.Count - 1; index >= 0; index--)
         {
-            Marshal.FinalReleaseComObject(objects[index]);
+            ((IUnknown*)pointers[index])->Release();
         }
 
-        objects.Clear();
+        pointers.Clear();
     }
 }

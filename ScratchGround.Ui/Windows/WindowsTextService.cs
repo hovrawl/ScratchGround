@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Windows.Win32;
+using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Direct2D;
 using Windows.Win32.Graphics.Direct2D.Common;
 using Windows.Win32.Graphics.DirectWrite;
@@ -11,9 +12,9 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
 {
     private const float Unconstrained = TextShape.Unconstrained;
     private const int CacheCapacity = 256;
-    private readonly IDWriteFactory factory;
+    private IDWriteFactory* factory;
     private readonly string locale;
-    private readonly Dictionary<TextStyle, IDWriteTextFormat> formats = [];
+    private readonly Dictionary<TextStyle, nint> formats = [];
     private readonly WindowsTextLayoutCache<TextLayoutKey, CachedLayout> layouts;
 
     private readonly record struct TextLayoutKey(
@@ -24,18 +25,26 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         bool Wrap,
         bool Ellipsis);
 
-    private sealed record CachedLayout(IDWriteTextLayout Layout, float Baseline, float[] LineTops, float[] LineHeights);
+    private sealed class CachedLayout(nint layout, float baseline, float[] lineTops, float[] lineHeights)
+    {
+        public nint Layout { get; } = layout;
+        public float Baseline { get; } = baseline;
+        public float[] LineTops { get; } = lineTops;
+        public float[] LineHeights { get; } = lineHeights;
+        public IDWriteTextLayout* LayoutPtr => (IDWriteTextLayout*)Layout;
+    }
 
     public WindowsTextService()
     {
         locale = CultureInfo.CurrentUICulture.Name.Length > 0 ? CultureInfo.CurrentUICulture.Name : "en-US";
         layouts = new WindowsTextLayoutCache<TextLayoutKey, CachedLayout>(CacheCapacity,
-            cached => ReleaseCom(cached.Layout));
+            cached => WindowsComOwner.Release(cached.Layout));
 
-        Guid factoryId = typeof(IDWriteFactory).GUID;
-        PInvoke.DWriteCreateFactory(DWRITE_FACTORY_TYPE.DWRITE_FACTORY_TYPE_SHARED, &factoryId, out object created)
+        Guid factoryId = IDWriteFactory.IID_Guid;
+        void* created = null;
+        PInvoke.DWriteCreateFactory(DWRITE_FACTORY_TYPE.DWRITE_FACTORY_TYPE_SHARED, &factoryId, &created)
             .ThrowOnFailure();
-        factory = (IDWriteFactory)created;
+        factory = (IDWriteFactory*)created;
     }
 
     public TextSize Measure(string text, TextStyle style) => Measure(text, style, TextShape.SingleLine);
@@ -44,14 +53,14 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
     {
         ArgumentNullException.ThrowIfNull(text);
         Positive(shape.MaxWidth, nameof(shape));
-        return MetricsOf(GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false).Layout);
+        return MetricsOf(GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false).LayoutPtr);
     }
 
     public float MaxLineHeight(string text, TextStyle style, TextShape shape)
     {
         CachedLayout cached = GetCached(text.Length == 0 ? "M" : text, style, shape.MaxWidth, Unconstrained, shape.Wrap,
             false);
-        return cached.LineHeights.Length == 0 ? MetricsOf(cached.Layout).Height : cached.LineHeights.Max();
+        return cached.LineHeights.Length == 0 ? MetricsOf(cached.LayoutPtr).Height : cached.LineHeights.Max();
     }
 
     public (int Index, bool Trailing) HitTest(string text, TextStyle style, TextShape shape, float x, float y)
@@ -61,11 +70,11 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             return (0, false);
         }
 
-        IDWriteTextLayout layout = GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false).Layout;
-        Windows.Win32.Foundation.BOOL trailing;
-        Windows.Win32.Foundation.BOOL inside;
+        IDWriteTextLayout* layout = GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false).LayoutPtr;
+        BOOL trailing;
+        BOOL inside;
         DWRITE_HIT_TEST_METRICS metrics;
-        layout.HitTestPoint(x, y, &trailing, &inside, &metrics);
+        layout->HitTestPoint(x, y, &trailing, &inside, &metrics);
         return ((int)metrics.textPosition + (trailing ? (int)metrics.length : 0), trailing);
     }
 
@@ -76,11 +85,11 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             return 0;
         }
 
-        IDWriteTextLayout layout = GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false).Layout;
-        Windows.Win32.Foundation.BOOL trailing;
-        Windows.Win32.Foundation.BOOL inside;
+        IDWriteTextLayout* layout = GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false).LayoutPtr;
+        BOOL trailing;
+        BOOL inside;
         DWRITE_HIT_TEST_METRICS metrics;
-        layout.HitTestPoint(x, y, &trailing, &inside, &metrics);
+        layout->HitTestPoint(x, y, &trailing, &inside, &metrics);
         return Math.Min((int)metrics.textPosition, text.Length - 1);
     }
 
@@ -94,8 +103,11 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         CachedLayout cached = GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false);
         index = Math.Clamp(index, 0, text.Length);
         bool useTrailing = trailing && index > 0;
-        cached.Layout.HitTestTextPosition((uint)(useTrailing ? index - 1 : index), useTrailing,
-            out float x, out float y, out DWRITE_HIT_TEST_METRICS metrics);
+        float x;
+        float y;
+        DWRITE_HIT_TEST_METRICS metrics;
+        cached.LayoutPtr->HitTestTextPosition((uint)(useTrailing ? index - 1 : index), useTrailing,
+            &x, &y, &metrics);
         (float lineTop, float lineHeight) = LineAt(cached, y + metrics.height / 2, metrics.top, metrics.height);
         return new CaretPosition(x, lineTop, lineHeight);
     }
@@ -128,7 +140,7 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             {
                 fixed (DWRITE_HIT_TEST_METRICS* metrics = buffer)
                 {
-                    cached.Layout.HitTestTextRange((uint)start, (uint)length, 0, 0, metrics, capacity, out actual);
+                    cached.LayoutPtr->HitTestTextRange((uint)start, (uint)length, 0, 0, metrics, capacity, &actual);
                 }
             }
             catch (COMException exception) when (exception.HResult == unchecked((int)0x8007007A))
@@ -151,7 +163,7 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
     }
 
     public void DrawInBox(
-        ID2D1DeviceContext context, string text, TextStyle style,
+        ID2D1DeviceContext* context, string text, TextStyle style,
         float x, float y, float width, float height, bool wrap, DrawColor color)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -161,7 +173,7 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         Draw(context, cached, x, y, NativeColor(color));
     }
 
-    public void DrawEditor(ID2D1DeviceContext context, DrawRect bounds, TextEditorSnapshot snapshot)
+    public void DrawEditor(ID2D1DeviceContext* context, DrawRect bounds, TextEditorSnapshot snapshot)
     {
         TextEditorAppearance appearance = snapshot.Appearance;
         float width = Math.Max(1, bounds.Width - 2 * appearance.HorizontalInset -
@@ -179,7 +191,7 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         float clipBottom = Math.Max(clipTop, bounds.Bottom - appearance.BorderWidth);
         var clip = new D2D_RECT_F { left = clipLeft, top = clipTop, right = clipRight, bottom = clipBottom };
 
-        context.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        context->PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         try
         {
             if (snapshot.Focused && snapshot.SelectionLength > 0)
@@ -206,20 +218,21 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         }
         finally
         {
-            context.PopAxisAlignedClip();
+            context->PopAxisAlignedClip();
         }
     }
 
     public void Dispose()
     {
         layouts.Clear();
-        foreach (IDWriteTextFormat format in formats.Values)
+        foreach (nint format in formats.Values)
         {
-            ReleaseCom(format);
+            WindowsComOwner.Release(format);
         }
 
         formats.Clear();
-        ReleaseCom(factory);
+        WindowsComOwner.Release(factory);
+        factory = null;
     }
 
     private CachedLayout GetCached(string text, TextStyle style, float width, float height, bool wrap, bool ellipsis)
@@ -229,16 +242,16 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
 
     private CachedLayout Create(TextLayoutKey key)
     {
-        IDWriteTextFormat format = GetFormat(key.Style);
-        IDWriteTextLayout layout;
+        IDWriteTextFormat* format = GetFormat(key.Style);
+        IDWriteTextLayout* layout = null;
         fixed (char* text = key.Text)
         {
-            factory.CreateTextLayout(text, (uint)key.Text.Length, format, key.MaxWidth, key.MaxHeight, out layout);
+            factory->CreateTextLayout(text, (uint)key.Text.Length, format, key.MaxWidth, key.MaxHeight, &layout);
         }
 
         try
         {
-            layout.SetWordWrapping(key.Wrap
+            layout->SetWordWrapping(key.Wrap
                 ? DWRITE_WORD_WRAPPING.DWRITE_WORD_WRAPPING_WRAP
                 : DWRITE_WORD_WRAPPING.DWRITE_WORD_WRAPPING_NO_WRAP);
             if (key.Ellipsis)
@@ -247,32 +260,33 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
                 {
                     granularity = DWRITE_TRIMMING_GRANULARITY.DWRITE_TRIMMING_GRANULARITY_CHARACTER
                 };
-                factory.CreateEllipsisTrimmingSign(format, out IDWriteInlineObject sign);
+                IDWriteInlineObject* sign = null;
+                factory->CreateEllipsisTrimmingSign(format, &sign);
                 try
                 {
-                    layout.SetTrimming(&trimming, sign);
+                    layout->SetTrimming(&trimming, sign);
                 }
                 finally
                 {
-                    ReleaseCom(sign);
+                    WindowsComOwner.Release(sign);
                 }
             }
 
             (float baseline, float[] lineTops, float[] lineHeights) = ReadLines(layout);
-            return new CachedLayout(layout, baseline, lineTops, lineHeights);
+            return new CachedLayout((nint)layout, baseline, lineTops, lineHeights);
         }
         catch
         {
-            ReleaseCom(layout);
+            WindowsComOwner.Release(layout);
             throw;
         }
     }
 
-    private IDWriteTextFormat GetFormat(TextStyle style)
+    private IDWriteTextFormat* GetFormat(TextStyle style)
     {
-        if (formats.TryGetValue(style, out IDWriteTextFormat? cached))
+        if (formats.TryGetValue(style, out nint cached))
         {
-            return cached;
+            return (IDWriteTextFormat*)cached;
         }
 
         if (string.IsNullOrWhiteSpace(style.Family) || !float.IsFinite(style.Size) || style.Size <= 0 ||
@@ -282,11 +296,11 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
                 "Text styles require a family, positive finite size, and weight from 1 through 999.");
         }
 
-        IDWriteTextFormat format;
+        IDWriteTextFormat* format = null;
         fixed (char* family = style.Family)
         fixed (char* localeName = locale)
         {
-            factory.CreateTextFormat(
+            factory->CreateTextFormat(
                 family,
                 null,
                 (DWRITE_FONT_WEIGHT)style.Weight,
@@ -294,41 +308,45 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
                 DWRITE_FONT_STRETCH.DWRITE_FONT_STRETCH_NORMAL,
                 style.Size,
                 localeName,
-                out format);
+                &format);
         }
 
-        formats[style] = format;
+        formats[style] = (nint)format;
         return format;
     }
 
-    private static void Draw(ID2D1DeviceContext context, CachedLayout cached, float x, float y, D2D1_COLOR_F color)
+    private static void Draw(ID2D1DeviceContext* context, CachedLayout cached, float x, float y, D2D1_COLOR_F color)
     {
-        context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE.D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        context.GetDpi(out float dpiX, out float dpiY);
+        context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE.D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        float dpiX;
+        float dpiY;
+        context->GetDpi(&dpiX, &dpiY);
         x = Align(x, dpiX / 96f);
         y = AlignBaseline(y, cached.Baseline, dpiY / 96f);
-        context.CreateSolidColorBrush(&color, null, out ID2D1SolidColorBrush brush);
+        ID2D1SolidColorBrush* brush = null;
+        context->CreateSolidColorBrush(&color, null, &brush);
         try
         {
-            context.DrawTextLayout(
+            context->DrawTextLayout(
                 new D2D_POINT_2F { x = x, y = y },
-                cached.Layout,
-                brush,
+                cached.LayoutPtr,
+                (ID2D1Brush*)brush,
                 D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_CLIP
                 | D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
                 | D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
         }
         finally
         {
-            ReleaseCom(brush);
+            WindowsComOwner.Release(brush);
         }
     }
 
     private void FillSelection(
-        ID2D1DeviceContext context, TextEditorSnapshot snapshot, TextShape shape, float originX, float originY)
+        ID2D1DeviceContext* context, TextEditorSnapshot snapshot, TextShape shape, float originX, float originY)
     {
         D2D1_COLOR_F color = NativeColor(snapshot.Appearance.SelectionColor);
-        context.CreateSolidColorBrush(&color, null, out ID2D1SolidColorBrush brush);
+        ID2D1SolidColorBrush* brush = null;
+        context->CreateSolidColorBrush(&color, null, &brush);
         try
         {
             foreach (TextRect selection in RangeRects(
@@ -341,22 +359,24 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
                     right = originX + selection.Left + selection.Width,
                     bottom = originY + selection.Top + selection.Height
                 };
-                context.FillRectangle(&rect, brush);
+                context->FillRectangle(&rect, (ID2D1Brush*)brush);
             }
         }
         finally
         {
-            ReleaseCom(brush);
+            WindowsComOwner.Release(brush);
         }
     }
 
     private void DrawCaret(
-        ID2D1DeviceContext context, TextEditorSnapshot snapshot, TextShape shape,
+        ID2D1DeviceContext* context, TextEditorSnapshot snapshot, TextShape shape,
         float originX, float originY, DrawColor color)
     {
         CaretPosition caret = CaretAt(snapshot.Text, snapshot.Style, shape, snapshot.CaretIndex,
             snapshot.CaretTrailing);
-        context.GetDpi(out float dpiX, out _);
+        float dpiX;
+        float dpiY;
+        context->GetDpi(&dpiX, &dpiY);
         float pixelsPerDip = dpiX / 96f;
         float x = Align(originX + caret.X, pixelsPerDip);
         var rect = new D2D_RECT_F
@@ -367,19 +387,20 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             bottom = originY + caret.Y + caret.Height
         };
         D2D1_COLOR_F nativeColor = NativeColor(color);
-        context.CreateSolidColorBrush(&nativeColor, null, out ID2D1SolidColorBrush brush);
+        ID2D1SolidColorBrush* brush = null;
+        context->CreateSolidColorBrush(&nativeColor, null, &brush);
         try
         {
-            context.FillRectangle(&rect, brush);
+            context->FillRectangle(&rect, (ID2D1Brush*)brush);
         }
         finally
         {
-            ReleaseCom(brush);
+            WindowsComOwner.Release(brush);
         }
     }
 
     private void DrawScrollThumb(
-        ID2D1DeviceContext context, TextEditorSnapshot snapshot, TextShape shape,
+        ID2D1DeviceContext* context, TextEditorSnapshot snapshot, TextShape shape,
         DrawRect bounds, TextEditorAppearance appearance)
     {
         float trackHeight = Math.Max(0, bounds.Height - 2 * appearance.VerticalInset);
@@ -404,21 +425,22 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             bottom = thumbY + thumbHeight
         };
         D2D1_COLOR_F color = NativeColor(appearance.ScrollbarColor);
-        context.CreateSolidColorBrush(&color, null, out ID2D1SolidColorBrush brush);
+        ID2D1SolidColorBrush* brush = null;
+        context->CreateSolidColorBrush(&color, null, &brush);
         try
         {
-            context.FillRectangle(&rect, brush);
+            context->FillRectangle(&rect, (ID2D1Brush*)brush);
         }
         finally
         {
-            ReleaseCom(brush);
+            WindowsComOwner.Release(brush);
         }
     }
 
-    private static (float Baseline, float[] Tops, float[] Heights) ReadLines(IDWriteTextLayout layout)
+    private static (float Baseline, float[] Tops, float[] Heights) ReadLines(IDWriteTextLayout* layout)
     {
         DWRITE_TEXT_METRICS metrics;
-        layout.GetMetrics(&metrics);
+        layout->GetMetrics(&metrics);
         if (metrics.lineCount == 0)
         {
             return (0, [], []);
@@ -427,7 +449,8 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         DWRITE_LINE_METRICS[] lines = new DWRITE_LINE_METRICS[(int)metrics.lineCount];
         fixed (DWRITE_LINE_METRICS* buffer = lines)
         {
-            layout.GetLineMetrics(buffer, (uint)lines.Length, out uint count);
+            uint count;
+            layout->GetLineMetrics(buffer, (uint)lines.Length, &count);
             if (count == 0)
             {
                 return (0, [], []);
@@ -463,10 +486,10 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             : (cached.LineTops[0], cached.LineHeights[0]);
     }
 
-    private static TextSize MetricsOf(IDWriteTextLayout layout)
+    private static TextSize MetricsOf(IDWriteTextLayout* layout)
     {
         DWRITE_TEXT_METRICS metrics;
-        layout.GetMetrics(&metrics);
+        layout->GetMetrics(&metrics);
         return new TextSize(metrics.widthIncludingTrailingWhitespace, metrics.height);
     }
 
@@ -489,14 +512,6 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         if (!float.IsFinite(value) || value <= 0)
         {
             throw new ArgumentOutOfRangeException(name, "Expected a finite positive logical size.");
-        }
-    }
-
-    private static void ReleaseCom(object? value)
-    {
-        if (value is not null)
-        {
-            Marshal.FinalReleaseComObject(value);
         }
     }
 }

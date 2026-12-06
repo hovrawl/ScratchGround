@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Windows.Win32;
@@ -34,22 +36,22 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private const uint FirstSurfaceAnimationTimerId = 2;
     private const int CancelledDialogHResult = unchecked((int)0x800704C7);
 
+    private static readonly ConcurrentDictionary<nint, WindowsUiHost> ActiveWindows = new();
+
     private readonly WindowsUiHostOptions options;
     private readonly int ownerThreadId;
-    private readonly WNDPROC windowProcedure;
-    private readonly WNDPROC presentationWindowProcedure;
     private readonly string className = $"ScratchGround.Ui.Host.{Guid.NewGuid():N}";
     private readonly string presentationClassName = $"ScratchGround.Ui.Presentation.{Guid.NewGuid():N}";
     private ScreenPixelRect bounds;
     private HMODULE module;
     private HWND window;
     private HWND presentationWindow;
-    private IDCompositionTarget? target;
-    private IDCompositionVisual? visual;
-    private IDCompositionSurface? surface;
-    private IDCompositionEffectGroup? surfaceEffect;
-    private IDCompositionScaleTransform? surfaceScale;
-    private readonly List<IDCompositionAnimation> surfaceAnimations = [];
+    private IDCompositionTarget* target;
+    private IDCompositionVisual* visual;
+    private IDCompositionSurface* surface;
+    private IDCompositionEffectGroup* surfaceEffect;
+    private IDCompositionScaleTransform* surfaceScale;
+    private readonly List<nint> surfaceAnimations = [];
     private WindowsGraphicsDevice? devices;
     private WindowsTextService? text;
     private WindowsCommandRenderer? renderer;
@@ -86,8 +88,6 @@ public sealed unsafe class WindowsUiHost : IDisposable
         this.options = options ?? throw new ArgumentNullException(nameof(options));
         ownerThreadId = Environment.CurrentManagedThreadId;
         bounds = options.Bounds;
-        windowProcedure = WindowProcedure;
-        presentationWindowProcedure = PresentationWindowProcedure;
     }
 
     /// <summary>The primary monitor geometry in physical virtual-desktop pixels.</summary>
@@ -121,8 +121,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
             return;
         }
 
-        IDCompositionSurface? replacementSurface = null;
-        IDCompositionSurface? previousSurface = null;
+        IDCompositionSurface* replacementSurface = null;
+        IDCompositionSurface* previousSurface = null;
         ScreenPixelRect newPresentationBounds = PresentationBounds(newBounds, newDpi);
         if (bounds.Width != newBounds.Width || bounds.Height != newBounds.Height)
         {
@@ -158,7 +158,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             if (replacementSurface is not null)
             {
-                visual.SetContent(replacementSurface);
+                visual->SetContent((IUnknown*)replacementSurface);
                 previousSurface = surface;
                 surface = replacementSurface;
                 replacementSurface = null;
@@ -167,17 +167,17 @@ public sealed unsafe class WindowsUiHost : IDisposable
             bounds = newBounds;
             dpi = newDpi;
             surfacePresentation = null;
-            surfaceScale.SetCenterX(newBounds.Width / 2f);
-            surfaceScale.SetCenterY(newBounds.Height / 2f);
+            surfaceScale->SetCenterX(newBounds.Width / 2f);
+            surfaceScale->SetCenterY(newBounds.Height / 2f);
             int inset = PresentationPaddingPixels(newDpi);
-            visual.SetOffsetX(inset);
-            visual.SetOffsetY(inset);
+            visual->SetOffsetX(inset);
+            visual->SetOffsetY(inset);
             RenderPendingFrame();
         }
         finally
         {
-            ReleaseCom(replacementSurface);
-            ReleaseCom(previousSurface);
+            WindowsComOwner.Release(replacementSurface);
+            WindowsComOwner.Release(previousSurface);
         }
     }
 
@@ -319,30 +319,34 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         void BuildCompositionTree()
         {
-            devices!.Composition.CreateTargetForHwnd(
+            IDCompositionTarget* newTarget = null;
+            devices!.Composition->CreateTargetForHwnd(
                 presentationWindow.IsNull ? window : presentationWindow,
                 options.Topmost,
-                out IDCompositionTarget newTarget);
+                &newTarget);
             target = newTarget;
-            devices.Composition.CreateVisual(out IDCompositionVisual newVisual);
+            IDCompositionVisual* newVisual = null;
+            devices.Composition->CreateVisual(&newVisual);
             visual = newVisual;
             surface = devices.CreateSurface(bounds.Width, bounds.Height);
-            devices.Composition.CreateEffectGroup(out IDCompositionEffectGroup effect);
+            IDCompositionEffectGroup* effect = null;
+            devices.Composition->CreateEffectGroup(&effect);
             surfaceEffect = effect;
-            devices.Composition.CreateScaleTransform(out IDCompositionScaleTransform scale);
+            IDCompositionScaleTransform* scale = null;
+            devices.Composition->CreateScaleTransform(&scale);
             surfaceScale = scale;
-            scale.SetCenterX(bounds.Width / 2f);
-            scale.SetCenterY(bounds.Height / 2f);
-            scale.SetScaleX(1);
-            scale.SetScaleY(1);
-            visual.SetContent(surface);
-            visual.SetEffect(effect);
-            visual.SetTransform(scale);
+            scale->SetCenterX(bounds.Width / 2f);
+            scale->SetCenterY(bounds.Height / 2f);
+            scale->SetScaleX(1);
+            scale->SetScaleY(1);
+            visual->SetContent((IUnknown*)surface);
+            visual->SetEffect((IDCompositionEffect*)effect);
+            visual->SetTransform((IDCompositionTransform*)scale);
             int inset = PresentationPaddingPixels(dpi);
-            visual.SetOffsetX(inset);
-            visual.SetOffsetY(inset);
-            target.SetRoot(visual);
-            devices.Composition.Commit();
+            visual->SetOffsetX(inset);
+            visual->SetOffsetY(inset);
+            target->SetRoot(visual);
+            devices.Composition->Commit();
         }
     }
 
@@ -466,17 +470,22 @@ public sealed unsafe class WindowsUiHost : IDisposable
         try
         {
             using var owner = new WindowsComOwner();
-            IFileSaveDialog dialog = owner.Add(new FileSaveDialog() as IFileSaveDialog ??
-                throw new InvalidOperationException("The Windows file dialog does not support IFileSaveDialog."));
-            dialog.GetOptions(out FILEOPENDIALOGOPTIONS dialogOptions);
-            dialog.SetOptions(dialogOptions | FILEOPENDIALOGOPTIONS.FOS_FORCEFILESYSTEM |
+            Guid clsid = typeof(FileSaveDialog).GUID;
+            Guid iid = IFileSaveDialog.IID_Guid;
+            IFileSaveDialog* dialog = null;
+            PInvoke.CoCreateInstance(&clsid, null, CLSCTX.CLSCTX_INPROC_SERVER, &iid, (void**)&dialog)
+                .ThrowOnFailure();
+            owner.Add(dialog);
+            FILEOPENDIALOGOPTIONS dialogOptions;
+            dialog->GetOptions(&dialogOptions);
+            dialog->SetOptions(dialogOptions | FILEOPENDIALOGOPTIONS.FOS_FORCEFILESYSTEM |
                 FILEOPENDIALOGOPTIONS.FOS_PATHMUSTEXIST | FILEOPENDIALOGOPTIONS.FOS_OVERWRITEPROMPT);
             var allocatedStrings = new List<IntPtr>(3 + filters.Count * 2);
             try
             {
-                dialog.SetTitle(AllocateString(title, allocatedStrings));
-                dialog.SetFileName(AllocateString(suggestedFileName, allocatedStrings));
-                dialog.SetDefaultExtension(AllocateString(defaultExtension, allocatedStrings));
+                dialog->SetTitle(AllocateString(title, allocatedStrings));
+                dialog->SetFileName(AllocateString(suggestedFileName, allocatedStrings));
+                dialog->SetDefaultExtension(AllocateString(defaultExtension, allocatedStrings));
                 var nativeFilters = new COMDLG_FILTERSPEC[filters.Count];
                 for (int index = 0; index < filters.Count; index++)
                 {
@@ -489,21 +498,23 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
                 fixed (COMDLG_FILTERSPEC* filterPointer = nativeFilters)
                 {
-                    dialog.SetFileTypes((uint)nativeFilters.Length, filterPointer);
+                    dialog->SetFileTypes((uint)nativeFilters.Length, filterPointer);
                 }
 
                 try
                 {
-                    dialog.Show(window);
+                    dialog->Show(window);
                 }
                 catch (COMException exception) when (exception.HResult == CancelledDialogHResult)
                 {
                     return null;
                 }
 
-                dialog.GetResult(out IShellItem selectedItem);
+                IShellItem* selectedItem = null;
+                dialog->GetResult(&selectedItem);
                 owner.Add(selectedItem);
-                selectedItem.GetDisplayName(SIGDN.SIGDN_FILESYSPATH, out var selectedPath);
+                PWSTR selectedPath = default;
+                selectedItem->GetDisplayName(SIGDN.SIGDN_FILESYSPATH, &selectedPath);
                 try
                 {
                     string? path = selectedPath.ToString();
@@ -541,23 +552,26 @@ public sealed unsafe class WindowsUiHost : IDisposable
         try
         {
             using var owner = new WindowsComOwner();
-            IFileOpenDialog nativeDialog = new FileOpenDialog() as IFileOpenDialog ??
-                                           throw new InvalidOperationException(
-                                               "The Windows file dialog does not support IFileOpenDialog.");
-            IFileOpenDialog dialog = owner.Add(nativeDialog);
-            dialog.GetOptions(out FILEOPENDIALOGOPTIONS dialogOptions);
+            Guid clsid = typeof(FileOpenDialog).GUID;
+            Guid iid = IFileOpenDialog.IID_Guid;
+            IFileOpenDialog* dialog = null;
+            PInvoke.CoCreateInstance(&clsid, null, CLSCTX.CLSCTX_INPROC_SERVER, &iid, (void**)&dialog)
+                .ThrowOnFailure();
+            owner.Add(dialog);
+            FILEOPENDIALOGOPTIONS dialogOptions;
+            dialog->GetOptions(&dialogOptions);
             dialogOptions |= FILEOPENDIALOGOPTIONS.FOS_FORCEFILESYSTEM |
                              FILEOPENDIALOGOPTIONS.FOS_PATHMUSTEXIST;
             dialogOptions |= pickFolder
                 ? FILEOPENDIALOGOPTIONS.FOS_PICKFOLDERS
                 : FILEOPENDIALOGOPTIONS.FOS_FILEMUSTEXIST;
-            dialog.SetOptions(dialogOptions);
+            dialog->SetOptions(dialogOptions);
 
             var allocatedStrings = new List<IntPtr>(1 + filters.Count * 2);
             try
             {
                 PCWSTR titlePointer = AllocateString(title, allocatedStrings);
-                dialog.SetTitle(titlePointer);
+                dialog->SetTitle(titlePointer);
 
                 if (!pickFolder)
                 {
@@ -573,22 +587,24 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
                     fixed (COMDLG_FILTERSPEC* filterPointer = nativeFilters)
                     {
-                        dialog.SetFileTypes((uint)nativeFilters.Length, filterPointer);
+                        dialog->SetFileTypes((uint)nativeFilters.Length, filterPointer);
                     }
                 }
 
                 try
                 {
-                    dialog.Show(window);
+                    dialog->Show(window);
                 }
                 catch (COMException exception) when (exception.HResult == CancelledDialogHResult)
                 {
                     return null;
                 }
 
-                dialog.GetResult(out IShellItem selectedItem);
+                IShellItem* selectedItem = null;
+                dialog->GetResult(&selectedItem);
                 owner.Add(selectedItem);
-                selectedItem.GetDisplayName(SIGDN.SIGDN_FILESYSPATH, out var selectedPath);
+                PWSTR selectedPath = default;
+                selectedItem->GetDisplayName(SIGDN.SIGDN_FILESYSPATH, &selectedPath);
                 try
                 {
                     string? path = selectedPath.ToString();
@@ -632,7 +648,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         {
             var windowClass = new WNDCLASSW
             {
-                lpfnWndProc = windowProcedure,
+                lpfnWndProc = &MainWindowProcedure,
                 hInstance = module,
                 lpszClassName = classNamePointer,
                 hCursor = PInvoke.LoadCursor(default, PInvoke.IDC_ARROW)
@@ -654,22 +670,30 @@ public sealed unsafe class WindowsUiHost : IDisposable
             extendedStyle |= WINDOW_EX_STYLE.WS_EX_TOPMOST;
         }
 
-        fixed (char* classNamePointer = className)
-        fixed (char* titlePointer = options.Title)
+        GCHandle hostHandle = GCHandle.Alloc(this);
+        try
         {
-            window = PInvoke.CreateWindowEx(
-                extendedStyle,
-                classNamePointer,
-                titlePointer,
-                WINDOW_STYLE.WS_POPUP,
-                options.Bounds.X,
-                options.Bounds.Y,
-                options.Bounds.Width,
-                options.Bounds.Height,
-                default,
-                default,
-                module,
-                null);
+            fixed (char* classNamePointer = className)
+            fixed (char* titlePointer = options.Title)
+            {
+                window = PInvoke.CreateWindowEx(
+                    extendedStyle,
+                    classNamePointer,
+                    titlePointer,
+                    WINDOW_STYLE.WS_POPUP,
+                    options.Bounds.X,
+                    options.Bounds.Y,
+                    options.Bounds.Width,
+                    options.Bounds.Height,
+                    default,
+                    default,
+                    module,
+                    (void*)GCHandle.ToIntPtr(hostHandle));
+            }
+        }
+        finally
+        {
+            hostHandle.Free();
         }
 
         if (window.IsNull)
@@ -689,7 +713,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         {
             var windowClass = new WNDCLASSW
             {
-                lpfnWndProc = presentationWindowProcedure,
+                lpfnWndProc = &PresentationWindowProcedure,
                 hInstance = module,
                 lpszClassName = classNamePointer,
                 hCursor = PInvoke.LoadCursor(default, PInvoke.IDC_ARROW)
@@ -842,7 +866,46 @@ public sealed unsafe class WindowsUiHost : IDisposable
         ? 0
         : WindowsUiGeometry.PaddingToPixels(options.PresentationPaddingDips, currentDpi);
 
-    private LRESULT PresentationWindowProcedure(HWND hwnd, uint message, WPARAM wParam, LPARAM lParam) =>
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static LRESULT MainWindowProcedure(HWND hwnd, uint message, WPARAM wParam, LPARAM lParam)
+    {
+        try
+        {
+            if (message == PInvoke.WM_NCCREATE)
+            {
+                var create = (CREATESTRUCTW*)lParam.Value;
+                if (create is not null && create->lpCreateParams is not null)
+                {
+                    GCHandle handle = GCHandle.FromIntPtr((nint)create->lpCreateParams);
+                    if (handle.Target is WindowsUiHost host)
+                    {
+                        ActiveWindows[(nint)hwnd.Value] = host;
+                    }
+                }
+            }
+
+            try
+            {
+                return ActiveWindows.TryGetValue((nint)hwnd.Value, out WindowsUiHost? instance) && instance is not null
+                    ? instance.WindowProcedure(hwnd, message, wParam, lParam)
+                    : PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
+            }
+            finally
+            {
+                if (message == PInvoke.WM_NCDESTROY)
+                {
+                    ActiveWindows.TryRemove((nint)hwnd.Value, out _);
+                }
+            }
+        }
+        catch
+        {
+            return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static LRESULT PresentationWindowProcedure(HWND hwnd, uint message, WPARAM wParam, LPARAM lParam) =>
         message == PInvoke.WM_CLOSE ? default : PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
 
     /// <summary>Registers one global binding on the owning UI thread after the window is created.
@@ -1287,7 +1350,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         {
             if (commitWhenUnchanged)
             {
-                devices.Composition.Commit();
+                devices.Composition->Commit();
             }
 
             return;
@@ -1298,13 +1361,13 @@ public sealed unsafe class WindowsUiHost : IDisposable
         surfacePresentation = presentation;
 
         float pixelsPerDip = dpi / 96f;
-        surfaceScale!.SetScaleX(presentation.ScaleX);
-        surfaceScale.SetScaleY(presentation.ScaleY);
-        surfaceEffect!.SetOpacity(presentation.Opacity);
+        surfaceScale->SetScaleX(presentation.ScaleX);
+        surfaceScale->SetScaleY(presentation.ScaleY);
+        surfaceEffect->SetOpacity(presentation.Opacity);
         int inset = PresentationPaddingPixels(dpi);
-        visual!.SetOffsetX(inset + presentation.OffsetXDips * pixelsPerDip);
-        visual.SetOffsetY(inset + presentation.OffsetYDips * pixelsPerDip);
-        devices!.Composition.Commit();
+        visual->SetOffsetX(inset + presentation.OffsetXDips * pixelsPerDip);
+        visual->SetOffsetY(inset + presentation.OffsetYDips * pixelsPerDip);
+        devices.Composition->Commit();
 
         SetHostWindowsVisible(presentation.IsVisible);
 
@@ -1341,36 +1404,36 @@ public sealed unsafe class WindowsUiHost : IDisposable
             CancelNativeInput();
         }
 
-        var replacements = new List<IDCompositionAnimation>(5);
+        var replacements = new List<nint>(5);
         try
         {
             WindowsUiSurfacePresentation start = animation.StartPresentation;
             float pixelsPerDip = dpi / 96f;
-            surfaceScale.SetScaleX(start.ScaleX);
-            surfaceScale.SetScaleY(start.ScaleY);
-            surfaceEffect.SetOpacity(start.Opacity);
+            surfaceScale->SetScaleX(start.ScaleX);
+            surfaceScale->SetScaleY(start.ScaleY);
+            surfaceEffect->SetOpacity(start.Opacity);
             int inset = PresentationPaddingPixels(dpi);
-            visual.SetOffsetX(inset + start.OffsetXDips * pixelsPerDip);
-            visual.SetOffsetY(inset + start.OffsetYDips * pixelsPerDip);
+            visual->SetOffsetX(inset + start.OffsetXDips * pixelsPerDip);
+            visual->SetOffsetY(inset + start.OffsetYDips * pixelsPerDip);
 
             long absoluteStartTime = GetAbsoluteStartTime(animation.StartTimeSeconds);
-            IDCompositionAnimation offsetX = CreateNativeAnimation(
+            IDCompositionAnimation* offsetX = CreateNativeAnimation(
                 animation.OffsetX, absoluteStartTime, pixelsPerDip, replacements, inset);
-            IDCompositionAnimation offsetY = CreateNativeAnimation(
+            IDCompositionAnimation* offsetY = CreateNativeAnimation(
                 animation.OffsetY, absoluteStartTime, pixelsPerDip, replacements, inset);
-            IDCompositionAnimation scaleX = CreateNativeAnimation(
+            IDCompositionAnimation* scaleX = CreateNativeAnimation(
                 animation.ScaleX, absoluteStartTime, 1, replacements);
-            IDCompositionAnimation scaleY = CreateNativeAnimation(
+            IDCompositionAnimation* scaleY = CreateNativeAnimation(
                 animation.ScaleY, absoluteStartTime, 1, replacements);
-            IDCompositionAnimation opacity = CreateNativeAnimation(
+            IDCompositionAnimation* opacity = CreateNativeAnimation(
                 animation.Opacity, absoluteStartTime, 1, replacements);
 
-            visual.SetOffsetX(offsetX);
-            visual.SetOffsetY(offsetY);
-            surfaceScale.SetScaleX(scaleX);
-            surfaceScale.SetScaleY(scaleY);
-            surfaceEffect.SetOpacity(opacity);
-            devices.Composition.Commit();
+            visual->SetOffsetX(offsetX);
+            visual->SetOffsetY(offsetY);
+            surfaceScale->SetScaleX(scaleX);
+            surfaceScale->SetScaleY(scaleY);
+            surfaceEffect->SetOpacity(opacity);
+            devices.Composition->Commit();
         }
         catch
         {
@@ -1378,7 +1441,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             throw;
         }
 
-        List<IDCompositionAnimation> previous = [.. surfaceAnimations];
+        List<nint> previous = [.. surfaceAnimations];
         surfaceAnimations.Clear();
         surfaceAnimations.AddRange(replacements);
         ReleaseSurfaceAnimations(previous);
@@ -1388,15 +1451,16 @@ public sealed unsafe class WindowsUiHost : IDisposable
         SetHostWindowsVisible(shouldBeVisible);
     }
 
-    private IDCompositionAnimation CreateNativeAnimation(
+    private IDCompositionAnimation* CreateNativeAnimation(
         WindowsUiAnimationTrack track,
         long absoluteStartTime,
         float valueScale,
-        List<IDCompositionAnimation> owner,
+        List<nint> owner,
         float valueOffset = 0)
     {
-        devices!.Composition.CreateAnimation(out IDCompositionAnimation animation);
-        owner.Add(animation);
+        IDCompositionAnimation* animation = null;
+        devices!.Composition->CreateAnimation(&animation);
+        owner.Add((nint)animation);
 
         IReadOnlyList<WindowsUiAnimationKeyframe> keyframes = track.Keyframes;
         for (int index = 0; index < keyframes.Count - 1; index++)
@@ -1404,12 +1468,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
             WindowsUiAnimationKeyframe from = keyframes[index];
             WindowsUiAnimationKeyframe to = keyframes[index + 1];
             float slope = (to.Value - from.Value) / (float)(to.TimeSeconds - from.TimeSeconds);
-            animation.AddCubic(from.TimeSeconds, from.Value * valueScale + valueOffset, slope * valueScale, 0, 0);
+            animation->AddCubic(from.TimeSeconds, from.Value * valueScale + valueOffset, slope * valueScale, 0, 0);
         }
 
         WindowsUiAnimationKeyframe last = keyframes[^1];
-        animation.End(track.DurationSeconds, last.Value * valueScale + valueOffset);
-        animation.SetAbsoluteBeginTime(absoluteStartTime);
+        animation->End(track.DurationSeconds, last.Value * valueScale + valueOffset);
+        animation->SetAbsoluteBeginTime(absoluteStartTime);
         return animation;
     }
 
@@ -1506,11 +1570,11 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
     }
 
-    private static void ReleaseSurfaceAnimations(List<IDCompositionAnimation> animations)
+    private static void ReleaseSurfaceAnimations(List<nint> animations)
     {
         for (int index = animations.Count - 1; index >= 0; index--)
         {
-            ReleaseCom(animations[index]);
+            WindowsComOwner.Release(animations[index]);
         }
     }
 
@@ -1743,23 +1807,24 @@ public sealed unsafe class WindowsUiHost : IDisposable
                     throw new Win32Exception(Marshal.GetLastPInvokeError(), "Destroying the UI window failed.");
                 }
             });
+            ActiveWindows.TryRemove((nint)ownedWindow.Value, out _);
         }
 
-        IDCompositionScaleTransform? ownedScale = surfaceScale;
+        IDCompositionScaleTransform* ownedScale = surfaceScale;
         surfaceScale = null;
-        Attempt(() => ReleaseCom(ownedScale));
-        IDCompositionEffectGroup? ownedEffect = surfaceEffect;
+        Attempt(() => WindowsComOwner.Release(ownedScale));
+        IDCompositionEffectGroup* ownedEffect = surfaceEffect;
         surfaceEffect = null;
-        Attempt(() => ReleaseCom(ownedEffect));
-        IDCompositionSurface? ownedSurface = surface;
+        Attempt(() => WindowsComOwner.Release(ownedEffect));
+        IDCompositionSurface* ownedSurface = surface;
         surface = null;
-        Attempt(() => ReleaseCom(ownedSurface));
-        IDCompositionVisual? ownedVisual = visual;
+        Attempt(() => WindowsComOwner.Release(ownedSurface));
+        IDCompositionVisual* ownedVisual = visual;
         visual = null;
-        Attempt(() => ReleaseCom(ownedVisual));
-        IDCompositionTarget? ownedTarget = target;
+        Attempt(() => WindowsComOwner.Release(ownedVisual));
+        IDCompositionTarget* ownedTarget = target;
         target = null;
-        Attempt(() => ReleaseCom(ownedTarget));
+        Attempt(() => WindowsComOwner.Release(ownedTarget));
         Attempt(() => ReleaseSurfaceAnimations(surfaceAnimations));
         surfaceAnimations.Clear();
         activeSurfaceAnimation = null;
@@ -1825,13 +1890,5 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private void ThrowIfDisposed()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-    }
-
-    private static void ReleaseCom(object? value)
-    {
-        if (value is not null)
-        {
-            Marshal.FinalReleaseComObject(value);
-        }
     }
 }

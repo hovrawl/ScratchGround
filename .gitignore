@@ -1,6 +1,7 @@
 # .NET build output
 [Bb]in/
 [Oo]bj/
+[Pp]ublish/
 
 # Local IDE state
 .vs/

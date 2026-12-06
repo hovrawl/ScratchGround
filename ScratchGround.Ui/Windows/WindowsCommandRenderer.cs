@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Windows.Win32.Graphics.Direct2D;
 using Windows.Win32.Graphics.Direct2D.Common;
 using Windows.Win32.Graphics.Dxgi.Common;
@@ -9,11 +8,11 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
 {
     private const int MaxCachedBitmaps = 64;
 
-    private readonly Dictionary<PixelImage, LinkedListNode<(PixelImage Key, ID2D1Bitmap1 Bitmap)>> bitmapCache =
+    private readonly Dictionary<PixelImage, LinkedListNode<(PixelImage Key, nint Bitmap)>> bitmapCache =
         new(ReferenceEqualityComparer.Instance);
-    private readonly LinkedList<(PixelImage Key, ID2D1Bitmap1 Bitmap)> bitmapLru = new();
+    private readonly LinkedList<(PixelImage Key, nint Bitmap)> bitmapLru = new();
     private bool disposed;
-    public void Draw(IReadOnlyList<DrawCommand> commands, ID2D1DeviceContext context)
+    public void Draw(IReadOnlyList<DrawCommand> commands, ID2D1DeviceContext* context)
     {
         DrawingClipScope.Validate(commands);
         int clipDepth = 0;
@@ -61,13 +60,13 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
                             right = clip.Bounds.Right,
                             bottom = clip.Bounds.Bottom
                         };
-                        context.PushAxisAlignedClip(&nativeClip,
+                        context->PushAxisAlignedClip(&nativeClip,
                             D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                         clipDepth++;
                         break;
 
                     case PopClipCommand:
-                        context.PopAxisAlignedClip();
+                        context->PopAxisAlignedClip();
                         clipDepth--;
                         break;
 
@@ -107,13 +106,13 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
         {
             while (clipDepth > 0)
             {
-                context.PopAxisAlignedClip();
+                context->PopAxisAlignedClip();
                 clipDepth--;
             }
         }
     }
 
-    private void DrawImage(ID2D1DeviceContext context, ImageCommand command)
+    private void DrawImage(ID2D1DeviceContext* context, ImageCommand command)
     {
         ArgumentNullException.ThrowIfNull(command.Image);
         DrawRect bounds = command.Bounds;
@@ -130,22 +129,22 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
             return;
         }
 
-        ID2D1Bitmap1 bitmap = GetOrCreateBitmap(context, command.Image);
+        ID2D1Bitmap1* bitmap = GetOrCreateBitmap(context, command.Image);
         var destination = new D2D_RECT_F
         {
             left = bounds.X, top = bounds.Y, right = bounds.Right, bottom = bounds.Bottom
         };
-        context.DrawBitmap(bitmap, &destination, 1, D2D1_INTERPOLATION_MODE.D2D1_INTERPOLATION_MODE_LINEAR,
-            null, null);
+        context->DrawBitmap((ID2D1Bitmap*)bitmap, &destination, 1,
+            D2D1_INTERPOLATION_MODE.D2D1_INTERPOLATION_MODE_LINEAR, null, null);
     }
 
-    private ID2D1Bitmap1 GetOrCreateBitmap(ID2D1DeviceContext context, PixelImage image)
+    private ID2D1Bitmap1* GetOrCreateBitmap(ID2D1DeviceContext* context, PixelImage image)
     {
-        if (bitmapCache.TryGetValue(image, out LinkedListNode<(PixelImage Key, ID2D1Bitmap1 Bitmap)>? existing))
+        if (bitmapCache.TryGetValue(image, out LinkedListNode<(PixelImage Key, nint Bitmap)>? existing))
         {
             bitmapLru.Remove(existing);
             bitmapLru.AddFirst(existing);
-            return existing.Value.Bitmap;
+            return (ID2D1Bitmap1*)existing.Value.Bitmap;
         }
 
         var properties = new D2D1_BITMAP_PROPERTIES1
@@ -159,14 +158,14 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
             dpiY = 96
         };
 
-        ID2D1Bitmap1 bitmap;
+        ID2D1Bitmap1* bitmap = null;
         fixed (byte* pixels = image.Pixels)
         {
-            context.CreateBitmap(new D2D_SIZE_U { width = (uint)image.Width, height = (uint)image.Height },
-                pixels, (uint)image.Stride, in properties, out bitmap);
+            context->CreateBitmap(new D2D_SIZE_U { width = (uint)image.Width, height = (uint)image.Height },
+                pixels, (uint)image.Stride, &properties, &bitmap);
         }
 
-        var node = new LinkedListNode<(PixelImage Key, ID2D1Bitmap1 Bitmap)>((image, bitmap));
+        var node = new LinkedListNode<(PixelImage Key, nint Bitmap)>((image, (nint)bitmap));
         bitmapLru.AddFirst(node);
         bitmapCache[image] = node;
 
@@ -174,7 +173,7 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
         {
             bitmapLru.RemoveLast();
             bitmapCache.Remove(oldest.Value.Key);
-            ReleaseBitmap(oldest.Value.Bitmap);
+            WindowsComOwner.Release(oldest.Value.Bitmap);
         }
 
         return bitmap;
@@ -188,21 +187,13 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
         }
 
         disposed = true;
-        foreach ((_, ID2D1Bitmap1 bitmap) in bitmapLru)
+        foreach ((_, nint bitmap) in bitmapLru)
         {
-            ReleaseBitmap(bitmap);
+            WindowsComOwner.Release(bitmap);
         }
 
         bitmapLru.Clear();
         bitmapCache.Clear();
-    }
-
-    private static void ReleaseBitmap(ID2D1Bitmap1 bitmap)
-    {
-        if (Marshal.IsComObject(bitmap))
-        {
-            Marshal.ReleaseComObject(bitmap);
-        }
     }
 
     private static D2D1_COLOR_F NativeColor(DrawColor color) => new()

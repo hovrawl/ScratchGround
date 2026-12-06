@@ -20,9 +20,12 @@ GetModuleHandle
 GetMonitorInfo
 OpenClipboard
 CloseClipboard
+CoCreateInstance
 CoInitializeEx
 CoTaskMemFree
 CoUninitialize
+CLSCTX
+CREATESTRUCTW
 EmptyClipboard
 GetClipboardData
 GlobalAlloc
@@ -146,6 +149,7 @@ WM_MOUSEHWHEEL
 WM_MOUSEMOVE
 WM_MOUSEWHEEL
 WM_NCCREATE
+WM_NCDESTROY
 WM_SETFOCUS
 WM_SIZE
 WM_TIMER

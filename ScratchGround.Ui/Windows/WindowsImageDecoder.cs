@@ -34,30 +34,46 @@ public static unsafe class WindowsImageDecoder
             fixed (byte* encoded = encodedBytes)
             {
                 using var owner = new WindowsComOwner();
-                Type factoryType = Type.GetTypeFromCLSID(PInvoke.CLSID_WICImagingFactory, throwOnError: true)!;
-                IWICImagingFactory factory = owner.Add(Activator.CreateInstance(factoryType) as IWICImagingFactory ??
-                    throw new InvalidOperationException("Windows Imaging Component is unavailable."));
-                factory.CreateStream(out IWICStream stream);
+                Guid clsid = PInvoke.CLSID_WICImagingFactory;
+                Guid iid = IWICImagingFactory.IID_Guid;
+                IWICImagingFactory* factory = null;
+                PInvoke.CoCreateInstance(&clsid, null, CLSCTX.CLSCTX_INPROC_SERVER, &iid, (void**)&factory)
+                    .ThrowOnFailure();
+                owner.Add(factory);
+
+                IWICStream* stream = null;
+                factory->CreateStream(&stream);
                 owner.Add(stream);
-                stream.InitializeFromMemory(encodedBytes, (uint)encodedBytes.Length);
-                IWICBitmapDecoder decoder = owner.Add(factory.CreateDecoderFromStream(stream, null,
-                    WICDecodeOptions.WICDecodeMetadataCacheOnDemand));
-                decoder.GetFrame(0, out IWICBitmapFrameDecode frame);
+                stream->InitializeFromMemory(encoded, (uint)encodedBytes.Length);
+
+                IWICBitmapDecoder* decoder = factory->CreateDecoderFromStream((IStream*)stream, null,
+                    WICDecodeOptions.WICDecodeMetadataCacheOnDemand);
+                owner.Add(decoder);
+
+                IWICBitmapFrameDecode* frame = null;
+                decoder->GetFrame(0, &frame);
                 owner.Add(frame);
-                frame.GetSize(out uint width, out uint height);
+
+                uint width = 0;
+                uint height = 0;
+                frame->GetSize(&width, &height);
                 if (width == 0 || height == 0 || (ulong)width * height > (ulong)maximumPixelCount ||
                     (ulong)width * height > int.MaxValue / 4)
                 {
                     throw new ArgumentException("Decoded image dimensions exceed the pixel budget.", nameof(encodedImage));
                 }
 
-                factory.CreateFormatConverter(out IWICFormatConverter converter);
+                IWICFormatConverter* converter = null;
+                factory->CreateFormatConverter(&converter);
                 owner.Add(converter);
                 Guid format = PInvoke.GUID_WICPixelFormat32bppPBGRA;
-                converter.Initialize(frame, &format, WICBitmapDitherType.WICBitmapDitherTypeNone,
+                converter->Initialize((IWICBitmapSource*)frame, &format, WICBitmapDitherType.WICBitmapDitherTypeNone,
                     null, 0, WICBitmapPaletteType.WICBitmapPaletteTypeCustom);
                 byte[] pixels = new byte[checked((int)(width * height * 4))];
-                converter.CopyPixels(null, width * 4, (uint)pixels.Length, pixels);
+                fixed (byte* pixelBuffer = pixels)
+                {
+                    converter->CopyPixels(null, width * 4, (uint)pixels.Length, pixelBuffer);
+                }
 
                 return new PixelImage((int)width, (int)height, pixels);
             }

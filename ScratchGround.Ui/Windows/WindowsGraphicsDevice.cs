@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Drawing;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -9,8 +8,11 @@ using Windows.Win32.Graphics.Direct3D11;
 using Windows.Win32.Graphics.DirectComposition;
 using Windows.Win32.Graphics.Dxgi;
 using Windows.Win32.Graphics.Dxgi.Common;
+using Windows.Win32.System.Com;
 
 namespace ScratchGround;
+
+internal unsafe delegate void WindowsDeviceContextDraw(ID2D1DeviceContext* context);
 
 internal sealed unsafe class WindowsGraphicsDevice : IDisposable
 {
@@ -20,31 +22,42 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
     {
         try
         {
+            ID3D11Device* d3dDevice = null;
+            ID3D11DeviceContext* d3dContext = null;
             PInvoke.D3D11CreateDevice(
                 null,
                 D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_HARDWARE,
                 default,
                 D3D11_CREATE_DEVICE_FLAG.D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                default,
+                null,
+                0,
                 PInvoke.D3D11_SDK_VERSION,
-                out ID3D11Device d3dDevice,
-                out ID3D11DeviceContext d3dContext).ThrowOnFailure();
+                &d3dDevice,
+                null,
+                &d3dContext).ThrowOnFailure();
             owner.Add(d3dDevice);
             owner.Add(d3dContext);
 
-            IDXGIDevice dxgiDevice = owner.Add((IDXGIDevice)d3dDevice);
-            PInvoke.D2D1CreateDevice(dxgiDevice, default(D2D1_CREATION_PROPERTIES?), out ID2D1Device d2dDevice)
-                .ThrowOnFailure();
+            Guid dxgiDeviceId = IDXGIDevice.IID_Guid;
+            IDXGIDevice* dxgiDevice = null;
+            d3dDevice->QueryInterface(&dxgiDeviceId, (void**)&dxgiDevice).ThrowOnFailure();
+            owner.Add(dxgiDevice);
+
+            ID2D1Device* d2dDevice = null;
+            PInvoke.D2D1CreateDevice(dxgiDevice, null, &d2dDevice).ThrowOnFailure();
             owner.Add(d2dDevice);
-            d2dDevice.CreateDeviceContext(
+
+            ID2D1DeviceContext* context = null;
+            d2dDevice->CreateDeviceContext(
                 D2D1_DEVICE_CONTEXT_OPTIONS.D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
-                out ID2D1DeviceContext context);
+                &context);
             Context = owner.Add(context);
 
-            Guid compositionId = typeof(IDCompositionDevice).GUID;
-            PInvoke.DCompositionCreateDevice2(dxgiDevice, &compositionId, out object compositionObject)
+            Guid compositionId = IDCompositionDevice.IID_Guid;
+            void* compositionPointer = null;
+            PInvoke.DCompositionCreateDevice2((IUnknown*)dxgiDevice, &compositionId, &compositionPointer)
                 .ThrowOnFailure();
-            Composition = owner.Add((IDCompositionDevice)compositionObject);
+            Composition = owner.Add((IDCompositionDevice*)compositionPointer);
         }
         catch
         {
@@ -53,34 +66,35 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         }
     }
 
-    public ID2D1DeviceContext Context { get; }
-    public IDCompositionDevice Composition { get; }
+    public ID2D1DeviceContext* Context { get; }
+    public IDCompositionDevice* Composition { get; }
 
-    public IDCompositionSurface CreateSurface(int width, int height)
+    public IDCompositionSurface* CreateSurface(int width, int height)
     {
-        Composition.CreateSurface(
+        IDCompositionSurface* surface = null;
+        Composition->CreateSurface(
             (uint)width,
             (uint)height,
             DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
             DXGI_ALPHA_MODE.DXGI_ALPHA_MODE_PREMULTIPLIED,
-            out IDCompositionSurface surface);
+            &surface);
         return surface;
     }
 
     public void DrawIntoSurface(
-        IDCompositionSurface surface, int width, int height, uint dpi, Action<ID2D1DeviceContext> draw)
+        IDCompositionSurface* surface, int width, int height, uint dpi, WindowsDeviceContextDraw draw)
     {
-        Guid surfaceId = typeof(IDXGISurface).GUID;
+        Guid surfaceId = IDXGISurface.IID_Guid;
         Point offset;
-        surface.BeginDraw(null, &surfaceId, out object updateObject, &offset);
-        IDXGISurface? dxgiSurface = null;
-        ID2D1Bitmap1? target = null;
+        void* updatePointer = null;
+        surface->BeginDraw(null, &surfaceId, &updatePointer, &offset);
+        IDXGISurface* dxgiSurface = (IDXGISurface*)updatePointer;
+        ID2D1Bitmap1* target = null;
         bool drawing = false;
 
         try
         {
-            dxgiSurface = (IDXGISurface)updateObject;
-            var properties = new D2D1_BITMAP_PROPERTIES1_unmanaged
+            var properties = new D2D1_BITMAP_PROPERTIES1
             {
                 pixelFormat = new D2D1_PIXEL_FORMAT
                 {
@@ -93,16 +107,16 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
                     | D2D1_BITMAP_OPTIONS.D2D1_BITMAP_OPTIONS_CANNOT_DRAW
             };
 
-            Context.CreateBitmapFromDxgiSurface(dxgiSurface, &properties, out target);
-            Context.SetTarget(target);
-            Context.SetDpi(dpi, dpi);
+            Context->CreateBitmapFromDxgiSurface(dxgiSurface, &properties, &target);
+            Context->SetTarget((ID2D1Image*)target);
+            Context->SetDpi(dpi, dpi);
             float scale = 96f / dpi;
             var transform = new D2D_MATRIX_3X2_F { m11 = 1, m22 = 1, dx = offset.X * scale, dy = offset.Y * scale };
-            Context.BeginDraw();
+            Context->BeginDraw();
             drawing = true;
-            Context.SetTransform(&transform);
+            Context->SetTransform(&transform);
             var transparent = new D2D1_COLOR_F { r = 0, g = 0, b = 0, a = 0 };
-            Context.Clear(&transparent);
+            Context->Clear(&transparent);
             draw(Context);
         }
         finally
@@ -112,34 +126,30 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
                 if (drawing)
                 {
                     drawing = false;
-                    Context.EndDraw(null, null).ThrowOnFailure();
+                    Context->EndDraw(null, null).ThrowOnFailure();
                 }
             }
             finally
             {
                 try
                 {
-                    Context.SetTarget(null);
+                    Context->SetTarget(null);
                 }
                 finally
                 {
                     try
                     {
-                        ReleaseCom(target);
+                        WindowsComOwner.Release(target);
                     }
                     finally
                     {
                         try
                         {
-                            ReleaseCom(dxgiSurface);
-                            if (dxgiSurface is null && updateObject is not null)
-                            {
-                                ReleaseCom(updateObject);
-                            }
+                            WindowsComOwner.Release(dxgiSurface);
                         }
                         finally
                         {
-                            surface.EndDraw();
+                            surface->EndDraw();
                         }
                     }
                 }
@@ -147,9 +157,10 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         }
     }
 
-    public void FillRoundedRectangle(ID2D1DeviceContext context, DrawRect bounds, float radius, D2D1_COLOR_F color)
+    public void FillRoundedRectangle(ID2D1DeviceContext* context, DrawRect bounds, float radius, D2D1_COLOR_F color)
     {
-        context.CreateSolidColorBrush(&color, null, out ID2D1SolidColorBrush brush);
+        ID2D1SolidColorBrush* brush = null;
+        context->CreateSolidColorBrush(&color, null, &brush);
         try
         {
             var rounded = new D2D1_ROUNDED_RECT
@@ -158,16 +169,16 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
                 radiusX = radius,
                 radiusY = radius
             };
-            context.FillRoundedRectangle(&rounded, brush);
+            context->FillRoundedRectangle(&rounded, (ID2D1Brush*)brush);
         }
         finally
         {
-            ReleaseCom(brush);
+            WindowsComOwner.Release(brush);
         }
     }
 
     public void DrawLine(
-        ID2D1DeviceContext context, float startX, float startY, float endX, float endY, float width, D2D1_COLOR_F color)
+        ID2D1DeviceContext* context, float startX, float startY, float endX, float endY, float width, D2D1_COLOR_F color)
     {
         if (!float.IsFinite(startX) || !float.IsFinite(startY) ||
             !float.IsFinite(endX) || !float.IsFinite(endY))
@@ -180,21 +191,22 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
             throw new ArgumentOutOfRangeException(nameof(width), "Line width must be finite and positive.");
         }
 
-        context.CreateSolidColorBrush(&color, null, out ID2D1SolidColorBrush brush);
+        ID2D1SolidColorBrush* brush = null;
+        context->CreateSolidColorBrush(&color, null, &brush);
         try
         {
             var start = new D2D_POINT_2F { x = startX, y = startY };
             var end = new D2D_POINT_2F { x = endX, y = endY };
-            context.DrawLine(start, end, brush, width, null);
+            context->DrawLine(start, end, (ID2D1Brush*)brush, width, null);
         }
         finally
         {
-            ReleaseCom(brush);
+            WindowsComOwner.Release(brush);
         }
     }
 
     public void DrawEllipse(
-        ID2D1DeviceContext context, DrawRect bounds, D2D1_COLOR_F? fill, D2D1_COLOR_F? stroke, float strokeWidth)
+        ID2D1DeviceContext* context, DrawRect bounds, D2D1_COLOR_F? fill, D2D1_COLOR_F? stroke, float strokeWidth)
     {
         if (!float.IsFinite(bounds.X) || !float.IsFinite(bounds.Y) ||
             !float.IsFinite(bounds.Width) || !float.IsFinite(bounds.Height) ||
@@ -223,33 +235,35 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
 
         if (fill is { } fillColor)
         {
-            context.CreateSolidColorBrush(&fillColor, null, out ID2D1SolidColorBrush fillBrush);
+            ID2D1SolidColorBrush* fillBrush = null;
+            context->CreateSolidColorBrush(&fillColor, null, &fillBrush);
             try
             {
-                context.FillEllipse(&ellipse, fillBrush);
+                context->FillEllipse(&ellipse, (ID2D1Brush*)fillBrush);
             }
             finally
             {
-                ReleaseCom(fillBrush);
+                WindowsComOwner.Release(fillBrush);
             }
         }
 
         if (stroke is { } strokeColor && strokeWidth > 0)
         {
-            context.CreateSolidColorBrush(&strokeColor, null, out ID2D1SolidColorBrush strokeBrush);
+            ID2D1SolidColorBrush* strokeBrush = null;
+            context->CreateSolidColorBrush(&strokeColor, null, &strokeBrush);
             try
             {
-                context.DrawEllipse(&ellipse, strokeBrush, strokeWidth, null);
+                context->DrawEllipse(&ellipse, (ID2D1Brush*)strokeBrush, strokeWidth, null);
             }
             finally
             {
-                ReleaseCom(strokeBrush);
+                WindowsComOwner.Release(strokeBrush);
             }
         }
     }
 
     public void DrawPath(
-        ID2D1DeviceContext context, PathCommand path, D2D1_COLOR_F? fill, D2D1_COLOR_F? stroke)
+        ID2D1DeviceContext* context, PathCommand path, D2D1_COLOR_F? fill, D2D1_COLOR_F? stroke)
     {
         ArgumentNullException.ThrowIfNull(path.Figures);
         if (path.Figures.Count == 0)
@@ -269,24 +283,24 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
             throw new ArgumentOutOfRangeException(nameof(path), "Stroke width must be finite and non-negative.");
         }
 
-        ID2D1Factory? factory = null;
-        ID2D1PathGeometry? geometry = null;
-        ID2D1GeometrySink? sink = null;
-        ID2D1SolidColorBrush? fillBrush = null;
-        ID2D1SolidColorBrush? strokeBrush = null;
+        ID2D1Factory* factory = null;
+        ID2D1PathGeometry* geometry = null;
+        ID2D1GeometrySink* sink = null;
+        ID2D1SolidColorBrush* fillBrush = null;
+        ID2D1SolidColorBrush* strokeBrush = null;
         try
         {
-            context.GetFactory(out factory);
-            factory.CreatePathGeometry(out geometry);
-            geometry.Open(out sink);
-            sink.SetFillMode(path.FillRule == PathFillRule.NonZero
+            context->GetFactory(&factory);
+            factory->CreatePathGeometry(&geometry);
+            geometry->Open(&sink);
+            sink->SetFillMode(path.FillRule == PathFillRule.NonZero
                 ? D2D1_FILL_MODE.D2D1_FILL_MODE_WINDING
                 : D2D1_FILL_MODE.D2D1_FILL_MODE_ALTERNATE);
 
             foreach (PathFigure figure in path.Figures)
             {
                 ValidatePoint(figure.Start);
-                sink.BeginFigure(
+                sink->BeginFigure(
                     new D2D_POINT_2F { x = figure.Start.X, y = figure.Start.Y },
                     hasFill ? D2D1_FIGURE_BEGIN.D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN.D2D1_FIGURE_BEGIN_HOLLOW);
 
@@ -296,7 +310,7 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
                     {
                         case LineToSegment line:
                             ValidateFinite(line.X, line.Y);
-                            sink.AddLine(new D2D_POINT_2F { x = line.X, y = line.Y });
+                            sink->AddLine(new D2D_POINT_2F { x = line.X, y = line.Y });
                             break;
 
                         case QuadraticBezierToSegment quad:
@@ -307,7 +321,7 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
                                 point1 = new D2D_POINT_2F { x = quad.ControlX, y = quad.ControlY },
                                 point2 = new D2D_POINT_2F { x = quad.EndX, y = quad.EndY }
                             };
-                            sink.AddQuadraticBezier(&quadSeg);
+                            sink->AddQuadraticBezier(&quadSeg);
                             break;
 
                         case CubicBezierToSegment cubic:
@@ -320,7 +334,7 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
                                 point2 = new D2D_POINT_2F { x = cubic.Control2X, y = cubic.Control2Y },
                                 point3 = new D2D_POINT_2F { x = cubic.EndX, y = cubic.EndY }
                             };
-                            sink.AddBezier(&cubicSeg);
+                            sink->AddBezier(&cubicSeg);
                             break;
 
                         case ArcToSegment arc:
@@ -343,7 +357,7 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
                                     ? D2D1_ARC_SIZE.D2D1_ARC_SIZE_LARGE
                                     : D2D1_ARC_SIZE.D2D1_ARC_SIZE_SMALL
                             };
-                            sink.AddArc(&arcSeg);
+                            sink->AddArc(&arcSeg);
                             break;
 
                         default:
@@ -351,35 +365,32 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
                     }
                 }
 
-                sink.EndFigure(figure.IsClosed
+                sink->EndFigure(figure.IsClosed
                     ? D2D1_FIGURE_END.D2D1_FIGURE_END_CLOSED
                     : D2D1_FIGURE_END.D2D1_FIGURE_END_OPEN);
             }
 
-            sink.Close();
+            sink->Close();
 
             if (fill is { } fillColor)
             {
-                context.CreateSolidColorBrush(&fillColor, null, out fillBrush);
-                context.FillGeometry(geometry, fillBrush, null);
+                context->CreateSolidColorBrush(&fillColor, null, &fillBrush);
+                context->FillGeometry((ID2D1Geometry*)geometry, (ID2D1Brush*)fillBrush, null);
             }
 
             if (stroke is { } strokeColor && path.StrokeWidth > 0)
             {
-                context.CreateSolidColorBrush(&strokeColor, null, out strokeBrush);
-                context.DrawGeometry(geometry, strokeBrush, path.StrokeWidth, null);
+                context->CreateSolidColorBrush(&strokeColor, null, &strokeBrush);
+                context->DrawGeometry((ID2D1Geometry*)geometry, (ID2D1Brush*)strokeBrush, path.StrokeWidth, null);
             }
         }
         finally
         {
-            ReleaseCom(strokeBrush);
-            ReleaseCom(fillBrush);
-            ReleaseCom(sink);
-            ReleaseCom(geometry);
-            if (factory is not null)
-            {
-                Marshal.ReleaseComObject(factory);
-            }
+            WindowsComOwner.Release(strokeBrush);
+            WindowsComOwner.Release(fillBrush);
+            WindowsComOwner.Release(sink);
+            WindowsComOwner.Release(geometry);
+            WindowsComOwner.Release(factory);
         }
     }
 
@@ -393,42 +404,44 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         }
     }
 
-    public void FillRoundedBorder(ID2D1DeviceContext context, InsideBorderGeometry geometry, D2D1_COLOR_F color)
+    public void FillRoundedBorder(ID2D1DeviceContext* context, InsideBorderGeometry geometry, D2D1_COLOR_F color)
     {
-        ID2D1Factory? factory = null;
-        ID2D1RoundedRectangleGeometry? outer = null;
-        ID2D1RoundedRectangleGeometry? inner = null;
-        ID2D1GeometryGroup? ring = null;
-        ID2D1SolidColorBrush? brush = null;
+        ID2D1Factory* factory = null;
+        ID2D1RoundedRectangleGeometry* outer = null;
+        ID2D1RoundedRectangleGeometry* inner = null;
+        ID2D1GeometryGroup* ring = null;
+        ID2D1SolidColorBrush* brush = null;
         try
         {
-            context.GetFactory(out factory);
+            context->GetFactory(&factory);
             D2D1_ROUNDED_RECT outerBounds = Rounded(geometry.OuterBounds, geometry.OuterRadius);
-            factory.CreateRoundedRectangleGeometry(&outerBounds, out outer);
-            context.CreateSolidColorBrush(&color, null, out brush);
+            factory->CreateRoundedRectangleGeometry(&outerBounds, &outer);
+            context->CreateSolidColorBrush(&color, null, &brush);
 
             if (geometry.InnerBounds is { } innerBounds)
             {
                 D2D1_ROUNDED_RECT innerRectangle = Rounded(innerBounds, geometry.InnerRadius);
-                factory.CreateRoundedRectangleGeometry(&innerRectangle, out inner);
-                factory.CreateGeometryGroup(D2D1_FILL_MODE.D2D1_FILL_MODE_ALTERNATE, [outer, inner], 2, out ring);
-                context.FillGeometry(ring, brush, null);
+                factory->CreateRoundedRectangleGeometry(&innerRectangle, &inner);
+                ID2D1Geometry** geometries = stackalloc ID2D1Geometry*[2]
+                {
+                    (ID2D1Geometry*)outer,
+                    (ID2D1Geometry*)inner
+                };
+                factory->CreateGeometryGroup(D2D1_FILL_MODE.D2D1_FILL_MODE_ALTERNATE, geometries, 2, &ring);
+                context->FillGeometry((ID2D1Geometry*)ring, (ID2D1Brush*)brush, null);
             }
             else
             {
-                context.FillGeometry(outer, brush, null);
+                context->FillGeometry((ID2D1Geometry*)outer, (ID2D1Brush*)brush, null);
             }
         }
         finally
         {
-            ReleaseCom(brush);
-            ReleaseCom(ring);
-            ReleaseCom(inner);
-            ReleaseCom(outer);
-            if (factory is not null)
-            {
-                Marshal.ReleaseComObject(factory);
-            }
+            WindowsComOwner.Release(brush);
+            WindowsComOwner.Release(ring);
+            WindowsComOwner.Release(inner);
+            WindowsComOwner.Release(outer);
+            WindowsComOwner.Release(factory);
         }
     }
 
@@ -440,14 +453,6 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         radiusX = radius,
         radiusY = radius
     };
-
-    private static void ReleaseCom(object? value)
-    {
-        if (value is not null)
-        {
-            Marshal.FinalReleaseComObject(value);
-        }
-    }
 }
 
 internal readonly record struct InsideBorderGeometry(

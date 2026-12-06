@@ -31,11 +31,16 @@ dotnet run --project ScratchGround.Designer
 dotnet run --project ScratchGround.Browser
 dotnet run --project ScratchGround.Browser -- --minimal --url=https://example.com/
 dotnet run --project Scratch.Library
+.\publish.ps1                     # Native AOT publish Consumer + Dock to .\Publish\<Project>
+.\publish.ps1 Dock                # Native AOT publish Dock to .\Publish\ScratchGround.Dock
+.\publish.ps1 Consumer -RunConsumer
 ```
 
 The dock and visualiser are interactive GUIs; launch them from a desktop session rather than a terminal runner that cannot host an interactive window.
 
 ## Current checkpoint
+
+`ScratchGround.Ui` is now **Native AOT compatible** (`<IsAotCompatible>true</IsAotCompatible>`) with zero AOT/trimmer warnings and zero public API changes. `ScratchGround.Ui/Windows` migrated to CsWin32 `"allowMarshaling": false` raw COM pointers (`WindowsComOwner`, `WindowsGraphicsDevice`, `WindowsCommandRenderer`, `WindowsTextService`, `WindowsImageDecoder`, `WindowsUiHost`), `CoCreateInstance` activation for WIC and Shell file dialogs, and static `[UnmanagedCallersOnly]` window procedures. `ScratchGround.Ui` references our patched local `clay-cs` submodule (`clay-cs/Clay-cs/Clay-cs.csproj`, with `byte`-backed `bool` struct fields and `[UnmanagedFunctionPointer(CallingConvention.Cdecl)]` callbacks) so `ClayLayoutAdapter.cs` stays on the standard managed `Clay` API without a custom wrapper. Both `ScratchGround.Consumer` and `ScratchGround.Dock` publish cleanly as `win-x64` Native AOT binaries via `.\publish.ps1` (`Publish\ScratchGround.Dock\ScratchGround.Dock.exe` is 1.99 MB + 1.19 MB `Clay.dll` with 0 warnings); `Publish\ScratchGround.Consumer\ScratchGround.Consumer.exe` passed end-to-end native execution (including Clay layout and WIC PNG decoding), solution build passed with 0 warnings/errors, and `dotnet test ScratchGround.slnx` passed 1,351 tests (0 failed, 3 existing opt-in skipped). Interactive desktop validation of the Native AOT `ScratchGround.Dock.exe` awaits the user; see `PLAN.md`.
 
 `ScratchGround.Browser` (Checkpoint 1) is implemented in `ScratchGround.slnx` on top of `ScratchGround.Ui` and `Starling.Engine` `0.5.0`. Launching with no arguments opens the default multi-tab browser session with a collapsible vertical tab rail (44-DIP icon rail that auto-expands as a 240-DIP floating overlay on mouse-over without reflowing Starling, or pins open in layout on click), a keyboard-driven command palette (`Ctrl+P` / `Ctrl+K` / `Ctrl+L`) backed by `ScratchGround.TextEditor` with URL navigation, and a 4-state tab lifecycle (`Active`, `BackgroundLive` with throttled `AdvanceAsync` and skipped rendering, bespoke palette-driven `Paused`, and `Hibernated` with URL/title/scroll snapshot + `PageSession.DisposeAsync()` + wake/scroll restore). Launching with `--minimal` (or `--mode=minimal --url=...`) opens an isolated chromeless single-page process. `ScratchGround.Ui` gained general-purpose `K`, `F`, `PageUp`, and `PageDown` `WindowsUiKey` mappings. Solution build passed with 0 warnings/errors and `dotnet test ScratchGround.slnx --no-build` passed 1,328 tests (0 failed, 3 existing opt-in skipped), including 23 new browser tests. Interactive desktop validation awaits the user; see `PLAN.md`.
 
@@ -56,6 +61,10 @@ Source loading now shows an animated indeterminate bar, the current Roslyn opera
 This repository is an evolving Windows-specific learning project, not a released package or production-complete UI framework. Review `PLAN.md` for the precise current limitations and manual checks that remain pending.
 
 ## Next checkpoint
+
+Validate the Native AOT `ScratchGround.Dock` binary interactively in a Windows desktop session:
+- Run `Publish\ScratchGround.Dock\ScratchGround.Dock.exe` (rebuilt via `.\publish.ps1 Dock`): verify cold-startup latency, Direct2D/DirectWrite/DirectComposition rendering, `Ctrl+Alt+Space` global hotkey summon/dismiss, cursor-monitor placement/DPI, text editing + clipboard copy/paste, DirectComposition surface animations, and clean shutdown.
+- Follow-on Native AOT consumer roadmap after `Dock`: `ScratchGround.Visualiser` -> `Scratch.Library` -> `ScratchGround.Designer`.
 
 Validate `ScratchGround.Browser` interactively in a Windows desktop session:
 - Launch `dotnet run --project ScratchGround.Browser` (default tabbed browser mode): verify live Starling rendering, vertical 44-DIP icon rail, mouse-over auto-expand overlay without page reflow, click-to-pin viewport resize, opening/switching/closing tabs, `Ctrl+P`/`Ctrl+K`/`Ctrl+L` command palette navigation and `Pause Tab`/`Resume Tab`, hibernating a tab and waking it back to the saved URL and scroll position, and clean shutdown.
