@@ -1765,9 +1765,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
         activeSurfaceAnimation = null;
         Attempt(() => layout?.Dispose());
         layout = null;
+        Attempt(() => renderer?.Dispose());
+        renderer = null;
         Attempt(() => text?.Dispose());
         text = null;
-        renderer = null;
         Attempt(() => devices?.Dispose());
         devices = null;
 

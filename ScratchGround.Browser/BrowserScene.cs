@@ -1,4 +1,5 @@
 using ScratchGround;
+using ScratchGround.Browser.Diagnostics;
 using ScratchGround.Browser.Engine;
 using ScratchGround.Browser.Palette;
 using ScratchGround.Browser.Tabs;
@@ -28,6 +29,7 @@ public sealed class BrowserScene : IDisposable
     private static readonly DrawColor RailLiveDot = new(0.32f, 0.78f, 0.55f);
     private static readonly DrawColor RailLoadingAccent = new(0.30f, 0.68f, 1.00f);
     private static readonly DrawColor RailLoadingTrack = new(0.18f, 0.25f, 0.36f);
+    private static readonly DrawColor SelectionHighlightFill = new(0.24f, 0.56f, 0.96f, 0.34f);
     private static readonly DrawColor StatusErrorForeground = new(0.98f, 0.52f, 0.52f);
     private static readonly DrawColor Foreground = new(0.92f, 0.94f, 0.97f);
     private static readonly DrawColor MutedForeground = new(0.66f, 0.70f, 0.78f);
@@ -71,7 +73,7 @@ public sealed class BrowserScene : IDisposable
         uint initialDpi = 96)
     {
         this.options = options ?? throw new ArgumentNullException(nameof(options));
-        this.sessionFactory = sessionFactory ?? ((w, h, s) => new StarlingPageSessionAdapter(w, h, s));
+        this.sessionFactory = sessionFactory ?? ((w, h, s) => new StarlingPageHost(w, h, s));
         this.clipboard = clipboard;
         this.moveWindowByPixels = moveWindowByPixels ?? ((_, _) => false);
         this.requestClose = requestClose ?? (() => { });
@@ -330,6 +332,8 @@ public sealed class BrowserScene : IDisposable
         if (viewportElement is not null)
         {
             viewport.UpdateViewportBounds(viewportElement.Bounds, currentDpi, ActiveTab?.Worker);
+            frame = AddViewportDisplayCommandsOverlay(frame, viewportElement);
+            frame = AddViewportSelectionOverlay(frame, viewportElement);
             frame = AddViewportStatusOverlay(frame, viewportElement);
         }
 
@@ -521,9 +525,9 @@ public sealed class BrowserScene : IDisposable
             {
                 Task.WaitAll(disposals, TimeSpan.FromSeconds(2));
             }
-            catch (AggregateException)
+            catch (AggregateException ex)
             {
-                // Ignore shutdown cancellation / disposal races on app exit.
+                BrowserDiagnostics.LogWarning("Browser.Scene", "Tab disposal error during shutdown", ex);
             }
         }
     }
@@ -1243,6 +1247,127 @@ public sealed class BrowserScene : IDisposable
         }
     }
 
+    private ElementFrame AddViewportDisplayCommandsOverlay(ElementFrame frame, ArrangedElement viewportElement)
+    {
+        TabModel? active = ActiveTab;
+        IReadOnlyList<DrawCommand>? pageCommands = active?.DisplayCommands;
+        if (pageCommands is null || pageCommands.Count == 0 ||
+            viewportElement.Bounds.Width <= 0 || viewportElement.Bounds.Height <= 0)
+        {
+            return frame;
+        }
+
+        var commands = frame.Commands.ToList();
+        var sources = frame.CommandSources.ToList();
+        string path = viewportElement.Path + "/page-display-list";
+        DrawRect bounds = viewportElement.Bounds;
+
+        commands.Add(new PushClipCommand(bounds));
+        sources.Add(new DrawCommandSource(path));
+
+        for (int i = 0; i < pageCommands.Count; i++)
+        {
+            commands.Add(TranslateDrawCommand(pageCommands[i], bounds.X, bounds.Y));
+            sources.Add(new DrawCommandSource(path));
+        }
+
+        commands.Add(new PopClipCommand());
+        sources.Add(new DrawCommandSource(path));
+
+        return frame with
+        {
+            Commands = Array.AsReadOnly(commands.ToArray()),
+            CommandSources = Array.AsReadOnly(sources.ToArray())
+        };
+    }
+
+    private ElementFrame AddViewportSelectionOverlay(ElementFrame frame, ArrangedElement viewportElement)
+    {
+        TabModel? active = ActiveTab;
+        if (active is null || active.SelectionRects.Count == 0 ||
+            viewportElement.Bounds.Width <= 0 || viewportElement.Bounds.Height <= 0)
+        {
+            return frame;
+        }
+
+        var commands = frame.Commands.ToList();
+        var sources = frame.CommandSources.ToList();
+        string path = viewportElement.Path + "/text-selection";
+        DrawRect bounds = viewportElement.Bounds;
+
+        commands.Add(new PushClipCommand(bounds));
+        sources.Add(new DrawCommandSource(path));
+
+        foreach (BrowserSelectionRect sel in active.SelectionRects)
+        {
+            if (sel.Width <= 0 || sel.Height <= 0)
+            {
+                continue;
+            }
+
+            var rect = new DrawRect(bounds.X + sel.X, bounds.Y + sel.Y, sel.Width, sel.Height);
+            commands.Add(new RoundedRectangleCommand(rect, 2f, SelectionHighlightFill));
+            sources.Add(new DrawCommandSource(path));
+        }
+
+        commands.Add(new PopClipCommand());
+        sources.Add(new DrawCommandSource(path));
+
+        return frame with
+        {
+            Commands = Array.AsReadOnly(commands.ToArray()),
+            CommandSources = Array.AsReadOnly(sources.ToArray())
+        };
+    }
+
+    internal static DrawCommand TranslateDrawCommand(DrawCommand command, float dx, float dy)
+    {
+        if (dx == 0f && dy == 0f)
+        {
+            return command;
+        }
+
+        return command switch
+        {
+            RoundedRectangleCommand r => r with { Bounds = OffsetRect(r.Bounds, dx, dy) },
+            RoundedBorderCommand b => b with { Bounds = OffsetRect(b.Bounds, dx, dy) },
+            LineSegmentCommand l => l with { StartX = l.StartX + dx, StartY = l.StartY + dy, EndX = l.EndX + dx, EndY = l.EndY + dy },
+            EllipseCommand e => e with { Bounds = OffsetRect(e.Bounds, dx, dy) },
+            ImageCommand img => img with { Bounds = OffsetRect(img.Bounds, dx, dy) },
+            TextBoxCommand t => t with { Bounds = OffsetRect(t.Bounds, dx, dy) },
+            PushClipCommand c => c with { Bounds = OffsetRect(c.Bounds, dx, dy) },
+            PathCommand p => p with { Figures = OffsetPathFigures(p.Figures, dx, dy) },
+            _ => command
+        };
+    }
+
+    private static DrawRect OffsetRect(DrawRect r, float dx, float dy) => new(r.X + dx, r.Y + dy, r.Width, r.Height);
+
+    private static IReadOnlyList<PathFigure> OffsetPathFigures(IReadOnlyList<PathFigure> figures, float dx, float dy)
+    {
+        var result = new PathFigure[figures.Count];
+        for (int i = 0; i < figures.Count; i++)
+        {
+            PathFigure f = figures[i];
+            var segs = new PathSegment[f.Segments.Count];
+            for (int j = 0; j < f.Segments.Count; j++)
+            {
+                segs[j] = f.Segments[j] switch
+                {
+                    LineToSegment ls => new LineToSegment(ls.X + dx, ls.Y + dy),
+                    QuadraticBezierToSegment qs => new QuadraticBezierToSegment(qs.ControlX + dx, qs.ControlY + dy, qs.EndX + dx, qs.EndY + dy),
+                    CubicBezierToSegment cs => new CubicBezierToSegment(cs.Control1X + dx, cs.Control1Y + dy, cs.Control2X + dx, cs.Control2Y + dy, cs.EndX + dx, cs.EndY + dy),
+                    ArcToSegment a => a with { EndX = a.EndX + dx, EndY = a.EndY + dy },
+                    _ => f.Segments[j]
+                };
+            }
+
+            result[i] = new PathFigure(new DrawPoint(f.Start.X + dx, f.Start.Y + dy), segs, f.IsClosed);
+        }
+
+        return result;
+    }
+
     private ElementFrame AddViewportStatusOverlay(ElementFrame frame, ArrangedElement viewportElement)
     {
         TabModel? active = ActiveTab;
@@ -1503,6 +1628,13 @@ public sealed class BrowserScene : IDisposable
         {
             switch (key)
             {
+                case WindowsUiKey.C:
+                    if (!string.IsNullOrEmpty(ActiveTab?.SelectedText))
+                    {
+                        clipboard?.TryWriteText(ActiveTab.SelectedText);
+                        return true;
+                    }
+                    return false;
                 case WindowsUiKey.P:
                 case WindowsUiKey.K:
                     OpenCommandPalette();
@@ -1547,9 +1679,9 @@ public sealed class BrowserScene : IDisposable
         {
             await tab.DisposeAsync().ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Ignore background tab disposal errors.
+            BrowserDiagnostics.LogWarning("Browser.Scene", $"Background tab disposal error ({tab.Url})", ex);
         }
     }
 }

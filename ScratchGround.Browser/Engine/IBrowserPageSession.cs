@@ -1,4 +1,8 @@
+using ScratchGround;
+
 namespace ScratchGround.Browser.Engine;
+
+public readonly record struct BrowserSelectionRect(float X, float Y, float Width, float Height);
 
 public sealed record BrowserPageState(
     string Url,
@@ -10,7 +14,10 @@ public sealed record BrowserPageState(
     IReadOnlyList<string> History,
     int HistoryIndex,
     bool CanGoBack,
-    bool CanGoForward)
+    bool CanGoForward,
+    IReadOnlyList<BrowserSelectionRect>? SelectionRects = null,
+    string? SelectedText = null,
+    bool HasActiveAnimations = false)
 {
     public static BrowserPageState Empty { get; } = new(
         Url: string.Empty,
@@ -22,7 +29,10 @@ public sealed record BrowserPageState(
         History: [],
         HistoryIndex: -1,
         CanGoBack: false,
-        CanGoForward: false);
+        CanGoForward: false,
+        SelectionRects: [],
+        SelectedText: null,
+        HasActiveAnimations: false);
 }
 
 public sealed record BrowserPageResult(BrowserPageState? State, string? ErrorMessage)
@@ -52,5 +62,6 @@ public interface IBrowserPageSession : IAsyncDisposable
     Task<BrowserPageState> AdvanceAsync(long? elapsedMs, CancellationToken ct);
     Task<bool> NeedsRenderAsync(CancellationToken ct);
     Task<RgbaFrame> RenderAsync(CancellationToken ct);
+    Task<IReadOnlyList<DrawCommand>?> BuildDisplayCommandsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<DrawCommand>?>(null);
     Task<BrowserPageState> GetStateAsync(CancellationToken ct);
 }

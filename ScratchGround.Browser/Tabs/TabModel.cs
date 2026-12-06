@@ -69,6 +69,18 @@ public sealed class TabModel : IAsyncDisposable
         ? HibernationSnapshot?.LastPreviewFrame
         : currentSnapshot.Frame;
 
+    public IReadOnlyList<DrawCommand>? DisplayCommands => LifecycleState == TabLifecycleState.Hibernated
+        ? null
+        : currentSnapshot.DisplayCommands;
+
+    public IReadOnlyList<BrowserSelectionRect> SelectionRects => LifecycleState == TabLifecycleState.Hibernated
+        ? []
+        : currentSnapshot.SelectionRects ?? [];
+
+    public string? SelectedText => LifecycleState == TabLifecycleState.Hibernated
+        ? null
+        : currentSnapshot.SelectedText;
+
     public bool NeedsPolling => LifecycleState is TabLifecycleState.Active or TabLifecycleState.BackgroundLive || IsLoading;
 
     public string Monogram

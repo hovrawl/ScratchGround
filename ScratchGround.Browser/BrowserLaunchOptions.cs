@@ -10,7 +10,8 @@ public sealed record BrowserLaunchOptions(
     BrowserSessionMode Mode,
     string? InitialUrl,
     float WidthDips = 1280f,
-    float HeightDips = 800f)
+    float HeightDips = 800f,
+    bool Verbose = false)
 {
     public const string DefaultBrowserUrl = "https://example.com/";
     public const float MinWindowDips = 320f;
@@ -24,6 +25,7 @@ public sealed record BrowserLaunchOptions(
         string? initialUrl = null;
         float width = 1280f;
         float height = 800f;
+        bool verbose = false;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -43,6 +45,13 @@ public sealed record BrowserLaunchOptions(
             if (arg.Equals("--browser", StringComparison.OrdinalIgnoreCase))
             {
                 mode = BrowserSessionMode.Browser;
+                continue;
+            }
+
+            if (arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("-v", StringComparison.OrdinalIgnoreCase))
+            {
+                verbose = true;
                 continue;
             }
 
@@ -91,7 +100,7 @@ public sealed record BrowserLaunchOptions(
             }
         }
 
-        return new BrowserLaunchOptions(mode, initialUrl, width, height);
+        return new BrowserLaunchOptions(mode, initialUrl, width, height, verbose);
     }
 
     public string ResolveStartUrl()

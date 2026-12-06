@@ -1,3 +1,5 @@
+ATTACH_PARENT_PROCESS
+AttachConsole
 D2D1CreateDevice
 CreateWindowEx
 D3D11CreateDevice

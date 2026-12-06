@@ -1,11 +1,18 @@
+using System.Runtime.InteropServices;
 using Windows.Win32.Graphics.Direct2D;
 using Windows.Win32.Graphics.Direct2D.Common;
 using Windows.Win32.Graphics.Dxgi.Common;
 
 namespace ScratchGround;
 
-internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice devices, WindowsTextService text)
+internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice devices, WindowsTextService text) : IDisposable
 {
+    private const int MaxCachedBitmaps = 64;
+
+    private readonly Dictionary<PixelImage, LinkedListNode<(PixelImage Key, ID2D1Bitmap1 Bitmap)>> bitmapCache =
+        new(ReferenceEqualityComparer.Instance);
+    private readonly LinkedList<(PixelImage Key, ID2D1Bitmap1 Bitmap)> bitmapLru = new();
+    private bool disposed;
     public void Draw(IReadOnlyList<DrawCommand> commands, ID2D1DeviceContext context)
     {
         DrawingClipScope.Validate(commands);
@@ -106,7 +113,7 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
         }
     }
 
-    private static void DrawImage(ID2D1DeviceContext context, ImageCommand command)
+    private void DrawImage(ID2D1DeviceContext context, ImageCommand command)
     {
         ArgumentNullException.ThrowIfNull(command.Image);
         DrawRect bounds = command.Bounds;
@@ -123,6 +130,24 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
             return;
         }
 
+        ID2D1Bitmap1 bitmap = GetOrCreateBitmap(context, command.Image);
+        var destination = new D2D_RECT_F
+        {
+            left = bounds.X, top = bounds.Y, right = bounds.Right, bottom = bounds.Bottom
+        };
+        context.DrawBitmap(bitmap, &destination, 1, D2D1_INTERPOLATION_MODE.D2D1_INTERPOLATION_MODE_LINEAR,
+            null, null);
+    }
+
+    private ID2D1Bitmap1 GetOrCreateBitmap(ID2D1DeviceContext context, PixelImage image)
+    {
+        if (bitmapCache.TryGetValue(image, out LinkedListNode<(PixelImage Key, ID2D1Bitmap1 Bitmap)>? existing))
+        {
+            bitmapLru.Remove(existing);
+            bitmapLru.AddFirst(existing);
+            return existing.Value.Bitmap;
+        }
+
         var properties = new D2D1_BITMAP_PROPERTIES1
         {
             pixelFormat = new D2D1_PIXEL_FORMAT
@@ -133,18 +158,50 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
             dpiX = 96,
             dpiY = 96
         };
-        using var owner = new WindowsComOwner();
-        fixed (byte* pixels = command.Image.Pixels)
+
+        ID2D1Bitmap1 bitmap;
+        fixed (byte* pixels = image.Pixels)
         {
-            context.CreateBitmap(new D2D_SIZE_U { width = (uint)command.Image.Width, height = (uint)command.Image.Height },
-                pixels, (uint)command.Image.Stride, in properties, out ID2D1Bitmap1 bitmap);
-            owner.Add(bitmap);
-            var destination = new D2D_RECT_F
-            {
-                left = bounds.X, top = bounds.Y, right = bounds.Right, bottom = bounds.Bottom
-            };
-            context.DrawBitmap(bitmap, &destination, 1, D2D1_INTERPOLATION_MODE.D2D1_INTERPOLATION_MODE_LINEAR,
-                null, null);
+            context.CreateBitmap(new D2D_SIZE_U { width = (uint)image.Width, height = (uint)image.Height },
+                pixels, (uint)image.Stride, in properties, out bitmap);
+        }
+
+        var node = new LinkedListNode<(PixelImage Key, ID2D1Bitmap1 Bitmap)>((image, bitmap));
+        bitmapLru.AddFirst(node);
+        bitmapCache[image] = node;
+
+        while (bitmapLru.Count > MaxCachedBitmaps && bitmapLru.Last is { } oldest)
+        {
+            bitmapLru.RemoveLast();
+            bitmapCache.Remove(oldest.Value.Key);
+            ReleaseBitmap(oldest.Value.Bitmap);
+        }
+
+        return bitmap;
+    }
+
+    public void Dispose()
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        disposed = true;
+        foreach ((_, ID2D1Bitmap1 bitmap) in bitmapLru)
+        {
+            ReleaseBitmap(bitmap);
+        }
+
+        bitmapLru.Clear();
+        bitmapCache.Clear();
+    }
+
+    private static void ReleaseBitmap(ID2D1Bitmap1 bitmap)
+    {
+        if (Marshal.IsComObject(bitmap))
+        {
+            Marshal.ReleaseComObject(bitmap);
         }
     }
 
