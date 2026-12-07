@@ -1,0 +1,95 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+
+name: Publish ScratchGround.Ui NuGet Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional package version override (defaults to ScratchGround.Ui.csproj <Version>)'
+        required: false
+        type: string
+  push:
+    branches:
+      - main
+    tags:
+      - 'ui-v*'
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  release:
+    types:
+      - published
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+  DOTNET_NOLOGO: true
+  NuGetDirectory: ${{ github.workspace }}/nupkg
+
+jobs:
+  pack-and-publish:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            11.0.x
+          include-prerelease: true
+
+      # Requires either:
+      # 1. Granting hovrawl/ScratchGround Read access in Hovrawl.Clay.Net package settings (Manage Actions access), OR
+      # 2. Setting a PACKAGES_TOKEN repository secret with read:packages scope.
+      - name: Authenticate GitHub Packages NuGet source
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+        run: |
+          $token = if ($env:PACKAGES_TOKEN) { $env:PACKAGES_TOKEN } else { $env:GITHUB_TOKEN }
+          dotnet nuget update source github-hovrawl `
+            --username "${{ github.actor }}" `
+            --password $token `
+            --store-password-in-clear-text `
+            --configfile nuget.config
+
+      - name: Build ScratchGround.Ui
+        run: dotnet build ScratchGround.Ui/ScratchGround.Ui.csproj --configuration Release
+
+      - name: Pack ScratchGround.Ui
+        shell: pwsh
+        run: |
+          $versionArg = @()
+          if ('${{ inputs.version }}' -ne '') {
+            $versionArg = @("-p:PackageVersion=${{ inputs.version }}")
+          } elseif ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^(?:ui-)?v(.+)$') {
+            $versionArg = @("-p:PackageVersion=$($Matches[1])")
+          }
+          dotnet pack ScratchGround.Ui/ScratchGround.Ui.csproj --configuration Release --no-build --output "${{ env.NuGetDirectory }}" @versionArg
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: scratchground-ui-nupkg
+          if-no-files-found: error
+          retention-days: 7
+          path: ${{ env.NuGetDirectory }}/*.nupkg
+
+      - name: Push to GitHub Packages
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          foreach ($file in (Get-ChildItem "${{ env.NuGetDirectory }}" -Filter '*.nupkg')) {
+            dotnet nuget push $file.FullName `
+              --api-key "${{ secrets.GITHUB_TOKEN }}" `
+              --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" `
+              --skip-duplicate
+          }

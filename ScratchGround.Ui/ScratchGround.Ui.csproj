@@ -8,14 +8,21 @@
     <IsAotCompatible>true</IsAotCompatible>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
     <CsWin32PlatformTarget>x64</CsWin32PlatformTarget>
+    <PackageId>ScratchGround.Ui</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>hovrawl</Authors>
+    <Description>Reusable Windows-native .NET UI library built on Win32, Direct2D, DirectWrite, DirectComposition, and Clay.</Description>
+    <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\clay-cs\Clay-cs\Clay-cs.csproj" />
-    <Content Include="..\clay-cs\Clay-cs\runtimes\win-x64\native\Clay.dll"
-             Link="Clay.dll"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest" />
+    <PackageReference Include="Hovrawl.Clay.Net" Version="0.4.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <ItemGroup>
