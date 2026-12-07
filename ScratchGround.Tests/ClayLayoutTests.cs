@@ -210,6 +210,90 @@ public class ClayLayoutTests
         }
     }
 
+    [Fact]
+    public void PersistentContextPrunesFitTextMeasurementClipsAcrossFrames()
+    {
+        using ClayLayoutAdapter layout = new(new Measuring());
+        for (int frame = 0; frame < 4; frame++)
+        {
+            UiBuilder ui = new();
+            using (ui.OpenElement("list", new()
+            {
+                Layout = new(ElementDirection.Column) { Width = ElementSize.Grow, Height = ElementSize.Grow }
+            }))
+            {
+                // 40 distinct Fit-text IDs per frame x 4 frames = 160 total (> Clay's 100-entry clip array).
+                for (int i = 0; i < 40; i++)
+                {
+                    using (ui.OpenElement($"item-{frame}-{i}", new()
+                    {
+                        Layout = new() { Width = ElementSize.Fit, Height = ElementSize.Fit },
+                        Text = new($"Label {frame}-{i}", Style, Blue)
+                    })) { }
+                }
+            }
+
+            ElementFrame arranged = layout.Arrange(ui.Complete(), 400, 1200, 1f / 60f);
+            Assert.Equal(41, arranged.Elements.Count);
+            Assert.False(layout.HasActiveTransitions);
+        }
+    }
+
+    [Fact]
+    public void PersistentContextHandlesFullMaxElementSwapAcrossFrames()
+    {
+        using ClayLayoutAdapter layout = new(new Measuring());
+        for (int frame = 0; frame < 2; frame++)
+        {
+            UiBuilder ui = new();
+            using (ui.OpenElement($"root-{frame}", new()
+            {
+                Layout = new(ElementDirection.Column) { Width = ElementSize.Grow, Height = ElementSize.Grow }
+            }))
+            {
+                // 510 children + 1 root = 511 authored elements, 100% new IDs on frame 1.
+                for (int i = 0; i < 510; i++)
+                {
+                    using (ui.OpenElement($"box-{frame}-{i}", new()
+                    {
+                        Layout = new() { Width = ElementSize.Fixed(10), Height = ElementSize.Fixed(1) }
+                    })) { }
+                }
+            }
+
+            ElementFrame arranged = layout.Arrange(ui.Complete(), 400, 800);
+            Assert.Equal(511, arranged.Elements.Count);
+        }
+    }
+
+    [Fact]
+    public void ArenaMemoryFootprintScalesAcrossCapacityTiers()
+    {
+        using ClayLayoutAdapter compact = new(new Measuring(), capacity: LayoutCapacity.Compact);
+        using ClayLayoutAdapter standard = new(new Measuring(), capacity: LayoutCapacity.Standard);
+        using ClayLayoutAdapter large = new(new Measuring(), capacity: LayoutCapacity.Large);
+        using ClayLayoutAdapter extraLarge = new(new Measuring(), capacity: LayoutCapacity.ExtraLarge);
+
+        Assert.True(compact.ArenaMemoryBytes < standard.ArenaMemoryBytes);
+        Assert.True(standard.ArenaMemoryBytes < large.ArenaMemoryBytes);
+        Assert.True(large.ArenaMemoryBytes < extraLarge.ArenaMemoryBytes);
+        Assert.InRange(compact.ArenaMemoryBytes, 100_000u, 500_000u);
+        Assert.InRange(standard.ArenaMemoryBytes, 500_000u, 1_500_000u);
+
+        // Compact enforces its 127 authored-element ceiling.
+        UiBuilder ui = new();
+        using (ui.OpenElement("root", new() { Layout = new(ElementDirection.Column) { Width = ElementSize.Grow, Height = ElementSize.Grow } }))
+        {
+            for (int i = 0; i < 127; i++)
+            {
+                using (ui.OpenElement($"item-{i}", new() { Layout = new() { Width = ElementSize.Fixed(10), Height = ElementSize.Fixed(1) } })) { }
+            }
+        }
+
+        ArgumentException error = Assert.Throws<ArgumentException>(() => compact.Arrange(ui.Complete(), 400, 400));
+        Assert.Contains("127 authored elements", error.Message);
+    }
+
     private static DrawRect Rect(DrawCommand command) => Assert.IsType<RoundedRectangleCommand>(command).Bounds;
 
     private static IReadOnlyList<ElementDescription> Row()

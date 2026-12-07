@@ -1,6 +1,21 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Clay_cs;
 
 namespace ScratchGround;
+
+/// <summary>Discrete element capacity tiers controlling Clay's fixed unmanaged arena size.</summary>
+public enum LayoutCapacity
+{
+    /// <summary>Up to 127 authored elements (~360 KB arena). Suitable for lightweight shells like a dock.</summary>
+    Compact,
+    /// <summary>Up to 511 authored elements (~1.35 MB arena). Default for multi-panel desktop windows.</summary>
+    Standard,
+    /// <summary>Up to 1023 authored elements (~2.6 MB arena). For dense documents or larger unvirtualized lists.</summary>
+    Large,
+    /// <summary>Up to 2047 authored elements (~4.9 MB arena). Matches Clay's default 8192-slot capacity.</summary>
+    ExtraLarge
+}
 
 /// <summary>
 /// Narrow win-x64 trial: Clay owns box geometry only. Managed aspects and whole-string
@@ -8,54 +23,99 @@ namespace ScratchGround;
 /// </summary>
 public sealed unsafe class ClayLayoutAdapter : IDisposable
 {
+    // DirectWrite measures text outside Clay, so Clay's internal word cache is unused.
+    internal const int ArenaMaxMeasureTextCacheWordCount = 64;
+    private const int ClayDefaultMaxElementCount = 8192;
+    private const int ClayDefaultMaxMeasureTextCacheWordCount = 16384;
+
     // Clay's current context is process-global. Serialize our adapters, including unit tests.
     private static readonly object NativeGate = new();
+    private static Clay_ErrorType? activeNativeError;
     private readonly int owningThread = Environment.CurrentManagedThreadId;
     private readonly ITextMeasurer text;
     private readonly ElementAspectRenderer aspectRenderer;
-    private readonly ClayErrorDelegate errorHandler;
+    private readonly int maxAuthoredElements;
     private ClayArenaHandle arena;
     private Clay_Context* context;
-    private Clay_ErrorType? nativeError;
     private bool disposed;
 
-    public ClayLayoutAdapter(ITextMeasurer text, ElementAspectRenderer? aspectRenderer = null)
+    /// <summary>Whether the persistent Clay context reported any non-idle transition on the last layout pass.</summary>
+    public bool HasActiveTransitions { get; private set; }
+
+    /// <summary>Configured capacity tier for this layout adapter.</summary>
+    public LayoutCapacity Capacity { get; }
+
+    internal uint ArenaMemoryBytes { get; }
+
+    public ClayLayoutAdapter(ITextMeasurer text, ElementAspectRenderer? aspectRenderer = null,
+        LayoutCapacity capacity = LayoutCapacity.Standard)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!OperatingSystem.IsWindows() || !Environment.Is64BitProcess ||
-            System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture !=
-            System.Runtime.InteropServices.Architecture.X64)
+            RuntimeInformation.ProcessArchitecture != Architecture.X64)
         {
             throw new PlatformNotSupportedException("This Clay trial requires a Windows x64 process.");
         }
 
+        (int authoredCap, int nativeMaxElements) = ResolveCapacity(capacity);
         this.text = text;
         this.aspectRenderer = aspectRenderer ?? new ElementAspectRenderer();
-        // Do not throw, allocate strings, or call application code across this native callback.
-        errorHandler = data => nativeError ??= data.errorType;
+        Capacity = capacity;
+        maxAuthoredElements = authoredCap;
         lock (NativeGate)
         {
             Clay_Context* previous = Clay.GetCurrentContext();
-            arena = Clay.CreateArena(Clay.MinMemorySize());
+            Clay.SetCurrentContext(null);
             try
             {
-                context = Clay.Initialize(arena, new(1, 1), errorHandler);
-                ThrowNativeError();
-                if (context == null)
+                Clay.SetMaxElementCount(nativeMaxElements);
+                Clay.SetMaxMeasureTextCacheWordCount(ArenaMaxMeasureTextCacheWordCount);
+                uint memorySize = Clay.MinMemorySize();
+                ArenaMemoryBytes = memorySize;
+                arena = Clay.CreateArena(memorySize);
+                try
                 {
-                    throw new InvalidOperationException("Clay returned no layout context.");
+                    activeNativeError = null;
+                    context = Clay.Initialize(arena, new(1, 1), &OnNativeError);
+                    ThrowNativeError();
+                    if (context == null)
+                    {
+                        throw new InvalidOperationException("Clay returned no layout context.");
+                    }
                 }
-            }
-            catch
-            {
-                arena.Dispose();
-                throw;
+                catch
+                {
+                    arena.Dispose();
+                    throw;
+                }
             }
             finally
             {
+                Clay.SetCurrentContext(null);
+                Clay.SetMaxElementCount(ClayDefaultMaxElementCount);
+                Clay.SetMaxMeasureTextCacheWordCount(ClayDefaultMaxMeasureTextCacheWordCount);
                 Clay.SetCurrentContext(previous);
             }
         }
+    }
+
+    private static (int AuthoredCap, int NativeMaxElements) ResolveCapacity(LayoutCapacity capacity) =>
+        capacity switch
+        {
+            // Native slots cover authored cap + up to 100 measurement clips + viewport root,
+            // with headroom for a full frame ID swap (2x hash map entries) and exit clones.
+            LayoutCapacity.Compact => (127, 512),
+            LayoutCapacity.Standard => (511, 2048),
+            LayoutCapacity.Large => (1023, 4096),
+            LayoutCapacity.ExtraLarge => (2047, 8192),
+            _ => throw new ArgumentOutOfRangeException(nameof(capacity), capacity, "Unknown layout capacity tier.")
+        };
+
+    // Do not throw, allocate strings, or call application code across this native callback.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnNativeError(Clay_ErrorData data)
+    {
+        activeNativeError ??= data.errorType;
     }
 
     /// <summary>
@@ -66,24 +126,32 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         Arrange(roots, width, height).Commands;
 
     /// <summary>Copy resting geometry/identity, then resolve aspect commands outside Clay's native scope.</summary>
-    public ElementFrame Arrange(IReadOnlyList<ElementDescription> roots, float width, float height)
+    public ElementFrame Arrange(IReadOnlyList<ElementDescription> roots, float width, float height) =>
+        Arrange(roots, width, height, 0f);
+
+    /// <summary>Copy geometry/identity with optional transition delta time, then resolve aspect commands outside Clay's native scope.</summary>
+    public ElementFrame Arrange(IReadOnlyList<ElementDescription> roots, float width, float height, float deltaTime)
     {
         CheckThread();
         ObjectDisposedException.ThrowIf(disposed, this);
         ArgumentNullException.ThrowIfNull(roots);
         Positive(width, nameof(width));
         Positive(height, nameof(height));
+        NonNegative(deltaTime, nameof(deltaTime));
 
         // Validate and run application measurement before entering any native layout scope.
         Dictionary<uint, string> identities = new() { [1] = "viewport" };
         List<Prepared> prepared = [];
         var budget = new PreparationBudget();
         Prepare(roots, "", prepared, identities, budget, depth: 0, columnWidthChain: true);
-        ElementFrame initial = ArrangePrepared(prepared, width, height);
         if (budget.DeferredWrapped.Count == 0)
         {
-            return ResolveAspects(prepared, initial);
+            ElementFrame single = ArrangePrepared(prepared, width, height, wrappedHeights: null, deltaTime);
+            return ResolveAspects(prepared, single);
         }
+
+        // Pass 1 resolves wrapped widths without advancing transitions.
+        ElementFrame initial = ArrangePrepared(prepared, width, height, wrappedHeights: null, deltaTime: 0f);
 
         // No native scope or current context is retained while calling the application's measurer.
         Dictionary<string, DrawRect> initialBounds =
@@ -103,7 +171,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
             wrappedHeights.Add(node.Id.id, outerHeight);
         }
 
-        ElementFrame final = ArrangePrepared(prepared, width, height, wrappedHeights);
+        ElementFrame final = ArrangePrepared(prepared, width, height, wrappedHeights, deltaTime);
         foreach (ArrangedElement element in final.Elements)
         {
             if (element.Options.Text is { Wrap: true } &&
@@ -119,7 +187,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
     }
 
     private ElementFrame ArrangePrepared(List<Prepared> prepared, float width, float height,
-        Dictionary<uint, float>? wrappedHeights = null)
+        Dictionary<uint, float>? wrappedHeights, float deltaTime)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         lock (NativeGate)
@@ -128,15 +196,12 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
             try
             {
                 Clay.SetCurrentContext(context);
-                nativeError = null;
-                // Geometry-only use retains no native input/scroll state. Reinitialize the same arena
-                // so removed measurement clips cannot accumulate in Clay 0.4.0's 100-entry array.
-                context = Clay.Initialize(arena, new(width, height), errorHandler);
-                ThrowNativeError();
-                if (context == null)
-                {
-                    throw new InvalidOperationException("Clay returned no layout context.");
-                }
+                activeNativeError = null;
+                Clay.SetLayoutDimensions(new(width, height));
+                // Geometry-only use retains no native scroll state. Clearing measurement clips
+                // each pass prevents accumulation in Clay's 100-entry array while keeping the
+                // persistent context and its transition state intact across frames.
+                Clay.ClearScrollContainers();
 
                 Clay.BeginLayout();
                 using (Clay.Element(new Clay_ElementId { id = 1, baseId = 1 }, new()
@@ -155,8 +220,9 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 }
 
                 // Clay paint output is deliberately ignored. Its storage never escapes this call.
-                Clay.EndLayout();
+                Clay.EndLayout(deltaTime);
                 ThrowNativeError();
+                HasActiveTransitions = Clay.HasActiveTransitions();
                 List<ArrangedElement> elements = [];
                 foreach (Prepared root in prepared)
                 {
@@ -212,9 +278,9 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
 
             string path = ElementPath.AppendElement(parentPath, node.Id, index);
             Clay_ElementId nativeId = ReserveId(path, identities);
-            if (++budget.AuthoredElements > 511)
+            if (++budget.AuthoredElements > maxAuthoredElements)
             {
-                throw new ArgumentException("The layout trial supports at most 511 authored elements.");
+                throw new ArgumentException($"The layout trial supports at most {maxAuthoredElements} authored elements.");
             }
 
             ElementOptions options = node.Options;
@@ -486,9 +552,9 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         }
     }
 
-    private void ThrowNativeError()
+    private static void ThrowNativeError()
     {
-        if (nativeError is { } error)
+        if (activeNativeError is { } error)
         {
             throw new InvalidOperationException($"Clay layout failed: {error}.");
         }
