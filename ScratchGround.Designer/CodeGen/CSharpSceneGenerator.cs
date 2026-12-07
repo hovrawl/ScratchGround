@@ -894,7 +894,9 @@ public static partial class CSharpSceneGenerator
                 {
                     if (!string.IsNullOrWhiteSpace(kvp.Key) && !string.IsNullOrWhiteSpace(kvp.Value))
                     {
-                        callArgs.Add($"{kvp.Key}: {kvp.Value}");
+                        callArgs.Add(kvp.Key.StartsWith("$arg", StringComparison.Ordinal)
+                            ? kvp.Value
+                            : $"{kvp.Key}: {kvp.Value}");
                     }
                 }
             }

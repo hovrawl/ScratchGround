@@ -2,6 +2,7 @@ using ScratchGround;
 using ScratchGround.Designer.Model;
 using ScratchGround.Designer.Project;
 using ScratchGround.Designer.Runtime;
+using ScratchGround.Designer.Widgets;
 
 namespace ScratchGround.Designer.Preview;
 
@@ -15,6 +16,7 @@ internal sealed record ComposedOverlay(
 internal sealed class PreviewComposer : IDisposable
 {
     public const string ViewportElementId = "preview-viewport";
+    public const int MaxWidgetRecursionDepth = 8;
     private const float ViewportMargin = 16f;
     private static readonly DrawColor ArtboardBorderColor = new(0.26f, 0.33f, 0.46f);
     private static readonly DrawColor SelectionBorderColor = new(0.32f, 0.72f, 1.00f, 0.96f);
@@ -80,29 +82,44 @@ internal sealed class PreviewComposer : IDisposable
     public static IReadOnlyList<ElementDescription> BuildDescriptions(
         SceneDocument document,
         PreviewRuntimeState? runtimeState = null,
-        LiveProjectAssemblyHost? liveAssemblyHost = null) =>
-        BuildDescriptions(document, out _, runtimeState, liveAssemblyHost, out _);
+        LiveProjectAssemblyHost? liveAssemblyHost = null,
+        PreviewWidgetResolver? widgetResolver = null) =>
+        BuildDescriptions(document, out _, runtimeState, liveAssemblyHost, out _, widgetResolver);
 
     public static IReadOnlyList<ElementDescription> BuildDescriptions(
         SceneDocument document,
         out IReadOnlyList<string> logicalPaths,
-        PreviewRuntimeState? runtimeState = null) =>
-        BuildDescriptions(document, out logicalPaths, runtimeState, liveAssemblyHost: null, out _);
+        PreviewRuntimeState? runtimeState = null,
+        PreviewWidgetResolver? widgetResolver = null) =>
+        BuildDescriptions(document, out logicalPaths, runtimeState, liveAssemblyHost: null, out _, widgetResolver);
 
     public static IReadOnlyList<ElementDescription> BuildDescriptions(
         SceneDocument document,
         out IReadOnlyList<string> logicalPaths,
         PreviewRuntimeState? runtimeState,
         LiveProjectAssemblyHost? liveAssemblyHost,
-        out HashSet<string> liveRenderedWidgetPaths)
+        out HashSet<string> liveRenderedWidgetPaths,
+        PreviewWidgetResolver? widgetResolver = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         var builder = new UiBuilder();
         List<string> paths = [];
         liveRenderedWidgetPaths = new HashSet<string>(StringComparer.Ordinal);
+        var activeWidgetStack = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < document.RootNodes.Count; i++)
         {
-            EmitNode(builder, document.RootNodes[i], string.Empty, i, paths, runtimeState, liveAssemblyHost, liveRenderedWidgetPaths);
+            EmitNode(
+                builder,
+                document.RootNodes[i],
+                string.Empty,
+                i,
+                paths,
+                runtimeState,
+                liveAssemblyHost,
+                liveRenderedWidgetPaths,
+                widgetResolver: widgetResolver,
+                activeWidgetStack: activeWidgetStack,
+                widgetDepth: 0);
         }
 
         logicalPaths = paths;
@@ -114,12 +131,25 @@ internal sealed class PreviewComposer : IDisposable
         out IReadOnlyList<string> logicalPaths,
         PreviewRuntimeState? runtimeState = null,
         LiveProjectAssemblyHost? liveAssemblyHost = null,
-        HashSet<string>? liveRenderedWidgetPaths = null)
+        HashSet<string>? liveRenderedWidgetPaths = null,
+        PreviewWidgetResolver? widgetResolver = null)
     {
         ArgumentNullException.ThrowIfNull(overlay);
         var builder = new UiBuilder();
         List<string> paths = [];
-        EmitNode(builder, overlay.Root, string.Empty, 0, paths, runtimeState, liveAssemblyHost, liveRenderedWidgetPaths);
+        var activeWidgetStack = new HashSet<string>(StringComparer.Ordinal);
+        EmitNode(
+            builder,
+            overlay.Root,
+            string.Empty,
+            0,
+            paths,
+            runtimeState,
+            liveAssemblyHost,
+            liveRenderedWidgetPaths,
+            widgetResolver: widgetResolver,
+            activeWidgetStack: activeWidgetStack,
+            widgetDepth: 0);
         logicalPaths = paths;
         return builder.Complete();
     }
@@ -195,7 +225,8 @@ internal sealed class PreviewComposer : IDisposable
         string? forceVisibleOverlayId = null,
         PreviewAnimationEngine? animationEngine = null,
         SurfaceAnimationSpec? activeSurfaceAnimation = null,
-        LiveProjectAssemblyHost? liveAssemblyHost = null)
+        LiveProjectAssemblyHost? liveAssemblyHost = null,
+        PreviewWidgetResolver? widgetResolver = null)
     {
         ArgumentNullException.ThrowIfNull(shellFrame);
         ArgumentNullException.ThrowIfNull(document);
@@ -245,7 +276,7 @@ internal sealed class PreviewComposer : IDisposable
             LastLiveAspectCommandCount = 0;
             ClayLayoutAdapter adapter = EnsureAdapter(measurer);
             IReadOnlyList<ElementDescription> descriptions = BuildDescriptions(
-                document, out IReadOnlyList<string> logicalPaths, runtimeState, liveAssemblyHost, out HashSet<string> liveRenderedWidgetPaths);
+                document, out IReadOnlyList<string> logicalPaths, runtimeState, liveAssemblyHost, out HashSet<string> liveRenderedWidgetPaths, widgetResolver);
             LastLiveWidgetCount = liveRenderedWidgetPaths.Count;
             ElementFrame arranged = adapter.Arrange(descriptions, Math.Max(1f, document.Artboard.Width), Math.Max(1f, document.Artboard.Height));
             RebuildPathMaps(arranged, logicalPaths);
@@ -285,7 +316,7 @@ internal sealed class PreviewComposer : IDisposable
                 }
 
                 IReadOnlyList<ElementDescription> overlayDescs = BuildOverlayDescriptions(
-                    overlay, out IReadOnlyList<string> overlayPaths, runtimeState, liveAssemblyHost, liveRenderedWidgetPaths);
+                    overlay, out IReadOnlyList<string> overlayPaths, runtimeState, liveAssemblyHost, liveRenderedWidgetPaths, widgetResolver);
                 if (overlayDescs.Count == 0)
                 {
                     continue;
@@ -433,9 +464,12 @@ internal sealed class PreviewComposer : IDisposable
     {
         clayPathToLogicalPath = BuildPathMap(arranged, logicalPaths);
         logicalPathToClayPath = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (KeyValuePair<string, string> pair in clayPathToLogicalPath)
+        int count = Math.Min(arranged.Elements.Count, logicalPaths.Count);
+        for (int i = 0; i < count; i++)
         {
-            logicalPathToClayPath[pair.Value] = pair.Key;
+            // Keep the first (root) Clay element for a logical path so selection guides
+            // surround the entire expanded widget rather than its last leaf descendant.
+            logicalPathToClayPath.TryAdd(logicalPaths[i], arranged.Elements[i].Path);
         }
     }
 
@@ -515,10 +549,15 @@ internal sealed class PreviewComposer : IDisposable
         string? itemVariableName = null,
         IReadOnlyDictionary<string, string>? itemValues = null,
         int? itemIndex = null,
-        string? idSuffix = null)
+        string? idSuffix = null,
+        PreviewWidgetResolver? widgetResolver = null,
+        HashSet<string>? activeWidgetStack = null,
+        int widgetDepth = 0,
+        string? ownerLogicalPathOverride = null)
     {
         string segment = SceneDocumentMutations.GetSegment(node, siblingIndex);
         string currentPath = SceneDocumentMutations.CombinePath(parentPath, segment);
+        string reportedPath = ownerLogicalPathOverride ?? currentPath;
         if (runtimeState is not null && !runtimeState.IsNodeVisible(node, currentPath))
         {
             return;
@@ -531,20 +570,70 @@ internal sealed class PreviewComposer : IDisposable
             ? null
             : (string.IsNullOrEmpty(idSuffix) ? effective.Id.Trim() : $"{effective.Id.Trim()}{idSuffix}");
 
-        if (effective.Widget is { } widget &&
-            liveAssemblyHost is { IsLoaded: true } &&
-            liveAssemblyHost.TryInvokeWidget(builder, widget, normalizedId, out int emittedCount, out _))
+        if (effective.Widget is { } widget)
         {
-            for (int e = 0; e < emittedCount; e++)
+            if (liveAssemblyHost is { IsLoaded: true } &&
+                liveAssemblyHost.TryInvokeWidget(builder, widget, normalizedId, out int emittedCount, out _))
             {
-                logicalPaths.Add(currentPath);
+                for (int e = 0; e < emittedCount; e++)
+                {
+                    logicalPaths.Add(reportedPath);
+                }
+
+                liveRenderedWidgetPaths?.Add(reportedPath);
+                return;
             }
 
-            liveRenderedWidgetPaths?.Add(currentPath);
-            return;
+            if (widgetResolver is not null &&
+                widgetDepth < MaxWidgetRecursionDepth &&
+                widgetResolver.TryResolve(widget, out string widgetKey, out WidgetDescriptor? descriptor, out WidgetImportResult? imported) &&
+                imported?.Document is { RootNodes.Count: > 0 } importedDoc &&
+                (activeWidgetStack is null || activeWidgetStack.Add(widgetKey)))
+            {
+                try
+                {
+                    PreviewRuntimeState nestedState = PreviewWidgetResolver.CreateNestedRuntimeState(
+                        imported,
+                        widget,
+                        runtimeState,
+                        itemVariableName,
+                        itemValues,
+                        itemIndex,
+                        descriptorAcceptsId: descriptor?.AcceptsId ?? true,
+                        callSiteId: effective.Id);
+                    string widgetSuffix = $"{idSuffix}-w{siblingIndex}";
+                    for (int r = 0; r < importedDoc.RootNodes.Count; r++)
+                    {
+                        EmitNode(
+                            builder,
+                            importedDoc.RootNodes[r],
+                            string.Empty,
+                            r,
+                            logicalPaths,
+                            nestedState,
+                            liveAssemblyHost,
+                            liveRenderedWidgetPaths,
+                            itemVariableName: null,
+                            itemValues: null,
+                            itemIndex: null,
+                            idSuffix: widgetSuffix,
+                            widgetResolver: widgetResolver,
+                            activeWidgetStack: activeWidgetStack,
+                            widgetDepth: widgetDepth + 1,
+                            ownerLogicalPathOverride: reportedPath);
+                    }
+
+                    liveRenderedWidgetPaths?.Add(reportedPath);
+                    return;
+                }
+                finally
+                {
+                    activeWidgetStack?.Remove(widgetKey);
+                }
+            }
         }
 
-        logicalPaths.Add(currentPath);
+        logicalPaths.Add(reportedPath);
 
         using (builder.OpenElement(normalizedId, effective.ToElementOptions()))
         {
@@ -572,7 +661,11 @@ internal sealed class PreviewComposer : IDisposable
                             varName,
                             sampleItem,
                             r,
-                            childSuffix);
+                            childSuffix,
+                            widgetResolver,
+                            activeWidgetStack,
+                            widgetDepth,
+                            ownerLogicalPathOverride);
                     }
                 }
             }
@@ -592,7 +685,11 @@ internal sealed class PreviewComposer : IDisposable
                         itemVariableName,
                         itemValues,
                         itemIndex,
-                        idSuffix);
+                        idSuffix,
+                        widgetResolver,
+                        activeWidgetStack,
+                        widgetDepth,
+                        ownerLogicalPathOverride);
                 }
             }
         }

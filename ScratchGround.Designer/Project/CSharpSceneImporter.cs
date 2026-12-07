@@ -872,13 +872,52 @@ public static class CSharpSceneImporter
             ? mAccess.Expression.ToString()
             : (!string.IsNullOrWhiteSpace(currentTypeName) ? currentTypeName : "Widgets");
 
+        bool hasPositionalId = positionalArgs.Count >= 2 &&
+                               TryEvalFriendlyId(positionalArgs[1], out string? posIdCheck) &&
+                               !string.IsNullOrWhiteSpace(posIdCheck);
+        var capturedArgs = new Dictionary<string, string>(StringComparer.Ordinal);
+        int argStart = hasPositionalId ? 2 : 1;
+        int capturedPosIdx = 0;
+        for (int a = argStart; a < positionalArgs.Count; a++)
+        {
+            string exprText = positionalArgs[a].ToString().Trim();
+            if (!string.IsNullOrWhiteSpace(exprText))
+            {
+                capturedArgs[$"$arg{capturedPosIdx}"] = exprText;
+                capturedPosIdx++;
+            }
+        }
+
+        foreach (KeyValuePair<string, ExpressionSyntax> kvp in namedArgs)
+        {
+            if (string.Equals(kvp.Key, "ui", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(kvp.Key, "builder", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(kvp.Key, "id", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string exprText = kvp.Value.ToString().Trim();
+            if (!string.IsNullOrWhiteSpace(exprText))
+            {
+                capturedArgs[kvp.Key] = exprText;
+            }
+        }
+
         node = new SceneNode
         {
             Id = id,
             Layout = new LayoutSpec { Direction = ElementDirection.Row, Width = SizeSpec.Fixed(140), Height = SizeSpec.Fixed(34), Padding = 6 },
             Background = new BackgroundSpec(new DrawColorSpec(0.14f, 0.22f, 0.36f, 0.9f), 6),
             Border = new BorderSpec(new DrawColorSpec(0.42f, 0.68f, 1f), 1, 6),
-            Widget = new WidgetInvocationSpec(declaringType, name, null, name, AcceptsUiBuilder: true, AcceptsId: stringArgs.Count > 0)
+            Widget = new WidgetInvocationSpec(
+                declaringType,
+                name,
+                null,
+                name,
+                AcceptsUiBuilder: true,
+                AcceptsId: hasPositionalId || namedArgs.ContainsKey("id"),
+                Arguments: capturedArgs.Count > 0 ? capturedArgs : null)
         };
         return true;
     }

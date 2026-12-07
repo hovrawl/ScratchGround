@@ -131,7 +131,8 @@ public sealed record WidgetInvocationSpec(
     string DisplayName = "",
     bool AcceptsUiBuilder = true,
     bool AcceptsId = true,
-    IReadOnlyDictionary<string, string>? Arguments = null);
+    IReadOnlyDictionary<string, string>? Arguments = null,
+    IReadOnlyDictionary<string, string>? MockValues = null);
 
 public enum StateValueKind
 {

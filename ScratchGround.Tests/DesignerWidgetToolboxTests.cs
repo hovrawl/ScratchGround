@@ -87,13 +87,14 @@ public sealed class DesignerWidgetToolboxTests
             SceneLoadResult loaded = SceneJsonSerializer.Deserialize(json);
             Assert.True(loaded.Succeeded);
 
-            // Live preview renders without error
+            // Live preview expands the discovered widget AST without error (no [Widget] placeholder fallback)
             var measurer = new StubMeasurer();
             using var shellAdapter = new ClayLayoutAdapter(measurer);
             ElementFrame shellFrame = shellAdapter.Arrange(scene.Describe(false, measurer), 1280, 780);
             ElementFrame presented = scene.PresentFrame(shellFrame);
             Assert.Null(scene.PreviewComposer.LastError);
-            Assert.Contains(presented.Commands, c => c is TextBoxCommand tb && tb.Text.Contains("[Widget] Status Pill", StringComparison.Ordinal));
+            Assert.True(scene.PreviewComposer.LastLiveWidgetCount >= 1);
+            Assert.DoesNotContain(presented.Commands, c => c is TextBoxCommand tb && tb.Text.Contains("[Widget] Status Pill", StringComparison.Ordinal));
 
             // C# codegen emits using directive and exact widget call
             string generated = CSharpSceneGenerator.Generate(

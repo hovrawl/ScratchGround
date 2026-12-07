@@ -181,6 +181,7 @@ public sealed class DesignerProjectShapeRoundTripTests
             Assert.True(scene.ShowShapeStudio);
             Assert.Contains(scene.Document.Shapes, s => s.EffectiveLayers.Any(l => l.Kind == ShapeLayerKind.Ellipse));
 
+            scene.NewBlankScene();
             Assert.True(scene.AttachProjectShape(0));
             Assert.NotNull(scene.SelectedNodePath);
             SceneNode? selected = SceneDocumentMutations.FindNodeByPath(scene.Document, scene.SelectedNodePath!);

@@ -63,6 +63,7 @@ internal sealed class DesignerScene : IDisposable
     private readonly RecentProjectsStore recentProjectsStore;
     private readonly DesignerEditing editing;
     private readonly PreviewComposer previewComposer = new();
+    private readonly PreviewWidgetResolver previewWidgetResolver = new();
     private readonly PreviewRuntimeState runtimeState = new();
     private readonly PreviewAnimationEngine animationEngine = new();
     private readonly ShapeStudioCanvas shapeStudio = new();
@@ -83,6 +84,7 @@ internal sealed class DesignerScene : IDisposable
     private string? currentFilePath;
     private bool isDirty;
     private bool showWelcomeScreen;
+    private bool hasOpenScene;
     private IReadOnlyList<RecentProjectEntry> recentProjects;
     private readonly Dictionary<DockPanelId, DockSide> dockPanelSides = new()
     {
@@ -163,6 +165,7 @@ internal sealed class DesignerScene : IDisposable
         recentProjectsStore = new RecentProjectsStore(recentProjectsFilePath);
         recentProjects = recentProjectsStore.Load();
         showWelcomeScreen = startOnWelcomeScreen && initialDocument is null;
+        hasOpenScene = !showWelcomeScreen;
         editing = new DesignerEditing(clipboard);
         document = initialDocument ?? (showWelcomeScreen ? SampleScenes.CreateBlankScene() : SampleScenes.CreateStarterScene());
         selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
@@ -204,6 +207,8 @@ internal sealed class DesignerScene : IDisposable
 
     internal bool ShowWelcomeScreen => showWelcomeScreen;
 
+    internal bool HasOpenScene => hasOpenScene;
+
     internal IReadOnlyList<RecentProjectEntry> RecentProjects => recentProjects;
 
     internal DockPanelId? ActiveLeftDockPanel => activeLeftPanel;
@@ -219,7 +224,7 @@ internal sealed class DesignerScene : IDisposable
         var result = new List<DockPanelId>();
         foreach (DockPanelId id in Enum.GetValues<DockPanelId>())
         {
-            if (id == DockPanelId.WidgetData && !IsEditingWidget)
+            if (id == DockPanelId.WidgetData && !IsWidgetDataPanelAvailable)
             {
                 continue;
             }
@@ -233,8 +238,13 @@ internal sealed class DesignerScene : IDisposable
         return result;
     }
 
+    internal bool IsWidgetDataPanelAvailable =>
+        IsEditingWidget ||
+        (activeProjectModel is { Properties.Count: > 0 }) ||
+        (SceneDocumentMutations.FindNodeByPath(document, selectedNodePath)?.Widget is not null);
+
     internal bool IsDockPanelActive(DockPanelId panel) =>
-        (panel != DockPanelId.WidgetData || IsEditingWidget) &&
+        (panel != DockPanelId.WidgetData || IsWidgetDataPanelAvailable) &&
         (activeLeftPanel == panel || activeRightPanel == panel);
 
     internal bool ShowCodePanel => IsDockPanelActive(DockPanelId.Code);
@@ -421,12 +431,19 @@ internal sealed class DesignerScene : IDisposable
             return AppendHierarchyOverlays(withEditors);
         }
 
-        runtimeState.SyncWithDocument(document);
         if (ShowShapeStudio)
         {
+            runtimeState.SyncWithDocument(document);
             return AppendHierarchyOverlays(
                 shapeStudio.ComposeIntoViewport(withEditors, PreviewComposer.ViewportElementId, GetSelectedShape()));
         }
+
+        if (!hasOpenScene)
+        {
+            return AppendHierarchyOverlays(withEditors);
+        }
+
+        runtimeState.SyncWithDocument(document);
 
         ElementFrame presented = previewComposer.PresentFrame(
             withEditors,
@@ -438,7 +455,8 @@ internal sealed class DesignerScene : IDisposable
             forceVisibleOverlayId: mode == DesignerMode.Design ? selectedOverlayId : null,
             animationEngine: animationEngine,
             activeSurfaceAnimation: GetSelectedSurfaceAnimation(),
-            liveAssemblyHost: liveAssemblyPreviewEnabled ? liveAssemblyHost : null);
+            liveAssemblyHost: liveAssemblyPreviewEnabled ? liveAssemblyHost : null,
+            widgetResolver: previewWidgetResolver);
 
         if (ShowAnimationStudio)
         {
@@ -946,6 +964,21 @@ internal sealed class DesignerScene : IDisposable
             string current = runtimeState.GetModelValue(propName) ?? "false";
             string next = string.Equals(current, "true", StringComparison.OrdinalIgnoreCase) ? "false" : "true";
             SetModelSampleValue(propName, next);
+            return;
+        }
+
+        if (action.StartsWith("widget-mock-toggle:", StringComparison.Ordinal))
+        {
+            string propName = action["widget-mock-toggle:".Length..];
+            string current = GetSelectedWidgetMockValue(propName) ?? "false";
+            string next = string.Equals(current, "true", StringComparison.OrdinalIgnoreCase) ? "false" : "true";
+            SetSelectedWidgetMockValue(propName, next);
+            return;
+        }
+
+        if (action == "widget-mock-reset")
+        {
+            ResetSelectedWidgetMockValues();
             return;
         }
 
@@ -1634,6 +1667,7 @@ internal sealed class DesignerScene : IDisposable
 
         document = result.Document;
         showWelcomeScreen = false;
+        hasOpenScene = true;
         history.Reset(document);
         currentFilePath = filePath;
         codeClassName = document.Name;
@@ -1818,15 +1852,23 @@ internal sealed class DesignerScene : IDisposable
 
     private void SyncModelSampleEditors()
     {
-        if (activeProjectModel is null)
+        if (activeProjectModel is not null)
         {
-            return;
+            foreach (ProjectModelProperty prop in activeProjectModel.Properties)
+            {
+                string val = runtimeState.GetModelValue(prop.Name) ?? prop.DefaultSampleValue;
+                editing.SyncValue($"model-sample:{prop.Name}", val);
+            }
         }
 
-        foreach (ProjectModelProperty prop in activeProjectModel.Properties)
+        if (ResolveSelectedWidgetImport(out SceneNode? selectedWidgetNode) is { BoundModel: { Properties.Count: > 0 } widgetModel } &&
+            selectedWidgetNode?.Widget is { } widgetSpec)
         {
-            string val = runtimeState.GetModelValue(prop.Name) ?? prop.DefaultSampleValue;
-            editing.SyncValue($"model-sample:{prop.Name}", val);
+            foreach (ProjectModelProperty prop in widgetModel.Properties)
+            {
+                string val = GetEffectiveWidgetMockValue(widgetSpec, prop);
+                editing.SyncValue($"widget-mock:{prop.Name}", val);
+            }
         }
     }
 
@@ -2013,6 +2055,13 @@ internal sealed class DesignerScene : IDisposable
         {
             string propName = fieldId["model-sample:".Length..];
             SetModelSampleValue(propName, rawValue);
+            return;
+        }
+
+        if (fieldId.StartsWith("widget-mock:", StringComparison.Ordinal))
+        {
+            string propName = fieldId["widget-mock:".Length..];
+            SetSelectedWidgetMockValue(propName, rawValue);
         }
     }
 
@@ -2764,15 +2813,40 @@ internal sealed class DesignerScene : IDisposable
 
             using (ui.OpenElement(PreviewComposer.ViewportElementId, new ElementOptions
             {
-                Layout = new ElementLayout
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Grow
-                },
+                Layout = !hasOpenScene && !ShowShapeStudio
+                    ? new ElementLayout(ElementDirection.Column, Padding: 24, Gap: 8)
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Grow
+                    }
+                    : new ElementLayout
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Grow
+                    },
                 Background = new ElementBackground(ViewportSurface, 8),
                 Border = new ElementBorder(PanelBorder, 1, 8),
                 Interaction = new ElementInteraction(PreviewComposer.ViewportElementId, 8)
-            })) { }
+            }))
+            {
+                if (!hasOpenScene && !ShowShapeStudio)
+                {
+                    using (ui.OpenElement("empty-scene-title", new ElementOptions
+                    {
+                        Layout = new ElementLayout { Width = ElementSize.Fit, Height = ElementSize.Fit },
+                        Text = new ElementText("No scene open", HeadingStyle, Foreground)
+                    })) { }
+
+                    string hint = projectWorkspace is not null && projectWorkspace.Scenes.Count > 1
+                        ? "Select a scene from the Project panel to open it."
+                        : "Select a scene from the Project panel or create a new scene.";
+                    using (ui.OpenElement("empty-scene-hint", new ElementOptions
+                    {
+                        Layout = new ElementLayout { Width = ElementSize.Fit, Height = ElementSize.Fit },
+                        Text = new ElementText(hint, SmallStyle, Muted)
+                    })) { }
+                }
+            }
 
             DescribeAnimationTransportBar(ui);
         }
@@ -4405,6 +4479,7 @@ internal sealed class DesignerScene : IDisposable
 
         IReadOnlyList<WidgetDescriptor> found = WidgetCatalogScanner.ScanDirectory(path);
         discoveredWidgets = found;
+        SyncPreviewWidgetResolver();
         lastScannedWidgetSource = path;
         statusMessage = found.Count > 0
             ? $"Discovered {found.Count} [UiWidget] method(s) in '{Path.GetFileName(path)}'."
@@ -4655,6 +4730,7 @@ internal sealed class DesignerScene : IDisposable
             imported.ModelParameterName,
             imported.Parameters,
             document,
+            hasOpenScene,
             selectedNodePath,
             selectedOverlayId,
             activeProjectScene,
@@ -4666,6 +4742,7 @@ internal sealed class DesignerScene : IDisposable
             parentSamples));
 
         document = imported.Document;
+        hasOpenScene = true;
         activeProjectScene = null;
         activeProjectModel = imported.BoundModel;
         selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
@@ -4853,6 +4930,7 @@ internal sealed class DesignerScene : IDisposable
     private void RestoreWidgetEditParent(WidgetEditSession session)
     {
         document = session.ParentDocument;
+        hasOpenScene = session.ParentHasOpenScene;
         selectedNodePath = session.ParentSelectedNodePath;
         selectedOverlayId = session.ParentSelectedOverlayId;
         activeProjectScene = session.ParentProjectScene;
@@ -4901,6 +4979,89 @@ internal sealed class DesignerScene : IDisposable
 
         editing.SyncValue($"model-sample:{propertyName}", value);
         statusMessage = $"Test value {propertyName} = \"{value}\"";
+    }
+
+    private void SyncPreviewWidgetResolver() =>
+        previewWidgetResolver.Update(projectWorkspace, discoveredWidgets);
+
+    private WidgetImportResult? ResolveSelectedWidgetImport(out SceneNode? selectedWidgetNode)
+    {
+        selectedWidgetNode = SceneDocumentMutations.FindNodeByPath(document, selectedNodePath);
+        if (selectedWidgetNode?.Widget is not { } widgetSpec)
+        {
+            return null;
+        }
+
+        return previewWidgetResolver.TryResolve(widgetSpec, out _, out WidgetImportResult? imported)
+            ? imported
+            : null;
+    }
+
+    private string GetEffectiveWidgetMockValue(WidgetInvocationSpec widgetSpec, ProjectModelProperty prop)
+    {
+        if (widgetSpec.MockValues is not null &&
+            widgetSpec.MockValues.TryGetValue(prop.Name, out string? explicitMock))
+        {
+            return explicitMock;
+        }
+
+        if (runtimeState.GetModelValue(prop.Name) is { } parentVal)
+        {
+            return parentVal;
+        }
+
+        return prop.DefaultSampleValue;
+    }
+
+    private string? GetSelectedWidgetMockValue(string propertyName)
+    {
+        if (ResolveSelectedWidgetImport(out SceneNode? selectedNode) is { BoundModel: { } model } &&
+            selectedNode?.Widget is { } widgetSpec)
+        {
+            ProjectModelProperty? prop = model.Properties.FirstOrDefault(p =>
+                string.Equals(p.Name, propertyName, StringComparison.Ordinal));
+            if (prop is not null)
+            {
+                return GetEffectiveWidgetMockValue(widgetSpec, prop);
+            }
+        }
+
+        return selectedNode?.Widget?.MockValues is not null &&
+               selectedNode.Widget.MockValues.TryGetValue(propertyName, out string? v)
+            ? v
+            : null;
+    }
+
+    private void SetSelectedWidgetMockValue(string propertyName, string value)
+    {
+        if (string.IsNullOrWhiteSpace(propertyName))
+        {
+            return;
+        }
+
+        MutateSelected(n =>
+        {
+            if (n.Widget is null)
+            {
+                return n;
+            }
+
+            var nextMocks = n.Widget.MockValues is not null
+                ? new Dictionary<string, string>(n.Widget.MockValues, StringComparer.Ordinal)
+                : new Dictionary<string, string>(StringComparer.Ordinal);
+            nextMocks[propertyName] = value;
+            return n with { Widget = n.Widget with { MockValues = nextMocks } };
+        });
+
+        editing.SyncValue($"widget-mock:{propertyName}", value);
+        statusMessage = $"Widget mock {propertyName} = \"{value}\"";
+    }
+
+    private void ResetSelectedWidgetMockValues()
+    {
+        MutateSelected(n => n.Widget is null ? n : n with { Widget = n.Widget with { MockValues = null } });
+        SyncModelSampleEditors();
+        statusMessage = "Reset selected widget mock values to defaults.";
     }
 
     private void DescribeWidgetDataPanel(UiBuilder ui)
@@ -4952,7 +5113,9 @@ internal sealed class DesignerScene : IDisposable
             }
         }
 
-        if (SceneDocumentMutations.FindNodeByPath(document, selectedNodePath)?.Widget is { } selectedNestedWidget)
+        bool renderedAnyMockSection = false;
+        SceneNode? selectedNode = SceneDocumentMutations.FindNodeByPath(document, selectedNodePath);
+        if (selectedNode?.Widget is { } selectedNestedWidget)
         {
             using (ui.OpenElement("wd-selected-widget", new ElementOptions
             {
@@ -4973,46 +5136,98 @@ internal sealed class DesignerScene : IDisposable
 
                 DescribeSmallButton(ui, "wd-edit-into", "Edit Into ->", "widget-edit-selected", 92, AccentFill);
             }
+
+            WidgetImportResult? selectedImport = ResolveSelectedWidgetImport(out _);
+            if (selectedImport?.BoundModel is { Properties.Count: > 0 } selectedWidgetModel)
+            {
+                renderedAnyMockSection = true;
+                using (ui.OpenElement("wd-wmock-hdr-row", new ElementOptions
+                {
+                    Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Fixed(22)
+                    }
+                }))
+                {
+                    using (ui.OpenElement("wd-wmock-hdr", new ElementOptions
+                    {
+                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                        Text = new ElementText($"WIDGET MOCK: {selectedWidgetModel.Name}", HeadingStyle, AccentBorder)
+                    })) { }
+
+                    if (selectedNestedWidget.MockValues is { Count: > 0 })
+                    {
+                        DescribeSmallButton(ui, "wd-mock-reset", "Reset", "widget-mock-reset", 54);
+                    }
+                }
+
+                for (int i = 0; i < selectedWidgetModel.Properties.Count && i < 12; i++)
+                {
+                    ProjectModelProperty prop = selectedWidgetModel.Properties[i];
+                    if (prop.Kind == ModelPropertyKind.Bool)
+                    {
+                        string val = GetEffectiveWidgetMockValue(selectedNestedWidget, prop);
+                        bool isTrue = string.Equals(val, "true", StringComparison.OrdinalIgnoreCase);
+                        DescribeToggleButton(
+                            ui,
+                            $"wd-wmock-bool-{i}",
+                            $"{prop.Name}: {(isTrue ? "true" : "false")}",
+                            $"widget-mock-toggle:{prop.Name}",
+                            isTrue,
+                            276);
+                    }
+                    else
+                    {
+                        DescribeEditorRow(ui, $"wd-wmock-prop-{i}", prop.Name, $"widget-mock:{prop.Name}");
+                    }
+                }
+            }
         }
 
-        if (activeProjectModel is null || activeProjectModel.Properties.Count == 0)
+        if (activeProjectModel is { Properties.Count: > 0 })
+        {
+            renderedAnyMockSection = true;
+            string paramLabel = IsEditingWidget
+                ? (ActiveWidgetModelParameterName is { } pName
+                    ? $"MODEL INTENT: {activeProjectModel.Name} ({pName})"
+                    : $"WIDGET PARAMETERS: {activeProjectModel.Name}")
+                : $"SCENE MODEL MOCK DATA: {activeProjectModel.Name}";
+            using (ui.OpenElement("wd-model-hdr", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+                Text = new ElementText(paramLabel, HeadingStyle, AccentBorder)
+            })) { }
+
+            for (int i = 0; i < activeProjectModel.Properties.Count && i < 12; i++)
+            {
+                ProjectModelProperty prop = activeProjectModel.Properties[i];
+                if (prop.Kind == ModelPropertyKind.Bool)
+                {
+                    string val = runtimeState.GetModelValue(prop.Name) ?? prop.DefaultSampleValue;
+                    bool isTrue = string.Equals(val, "true", StringComparison.OrdinalIgnoreCase);
+                    DescribeToggleButton(
+                        ui,
+                        $"wd-bool-{i}",
+                        $"{prop.Name}: {(isTrue ? "true" : "false")}",
+                        $"model-sample-toggle:{prop.Name}",
+                        isTrue,
+                        276);
+                }
+                else
+                {
+                    DescribeEditorRow(ui, $"wd-prop-{i}", prop.Name, $"model-sample:{prop.Name}");
+                }
+            }
+        }
+
+        if (!renderedAnyMockSection)
         {
             using (ui.OpenElement("wd-no-model", new ElementOptions
             {
                 Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(36) },
                 Text = new ElementText("No model parameters detected for this widget. Edit its visual hierarchy directly in the canvas.", BodyStyle, Muted, Wrap: true)
             })) { }
-            return;
-        }
-
-        string paramLabel = ActiveWidgetModelParameterName is { } pName
-            ? $"MODEL INTENT: {activeProjectModel.Name} ({pName})"
-            : $"WIDGET PARAMETERS: {activeProjectModel.Name}";
-        using (ui.OpenElement("wd-model-hdr", new ElementOptions
-        {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
-            Text = new ElementText(paramLabel, HeadingStyle, AccentBorder)
-        })) { }
-
-        for (int i = 0; i < activeProjectModel.Properties.Count && i < 12; i++)
-        {
-            ProjectModelProperty prop = activeProjectModel.Properties[i];
-            if (prop.Kind == ModelPropertyKind.Bool)
-            {
-                string val = runtimeState.GetModelValue(prop.Name) ?? prop.DefaultSampleValue;
-                bool isTrue = string.Equals(val, "true", StringComparison.OrdinalIgnoreCase);
-                DescribeToggleButton(
-                    ui,
-                    $"wd-bool-{i}",
-                    $"{prop.Name}: {(isTrue ? "true" : "false")}",
-                    $"model-sample-toggle:{prop.Name}",
-                    isTrue,
-                    276);
-            }
-            else
-            {
-                DescribeEditorRow(ui, $"wd-prop-{i}", prop.Name, $"model-sample:{prop.Name}");
-            }
         }
     }
 
@@ -5038,13 +5253,12 @@ internal sealed class DesignerScene : IDisposable
         {
             projectWorkspace = ProjectWorkspaceLoader.LoadFromDirectory(path);
             discoveredWidgets = projectWorkspace.Widgets;
+            SyncPreviewWidgetResolver();
             lastScannedWidgetSource = string.IsNullOrWhiteSpace(projectWorkspace.ProjectFilePath)
                 ? projectWorkspace.ProjectDirectory
                 : projectWorkspace.ProjectFilePath;
             codeNamespace = projectWorkspace.RootNamespace;
-            activeProjectScene = null;
-            activeProjectModel = null;
-            widgetEditStack.Clear();
+            ClearActiveScene();
             showWelcomeScreen = false;
             dockContextMenu = null;
             recentProjects = recentProjectsStore.RecordProject(
@@ -5064,6 +5278,16 @@ internal sealed class DesignerScene : IDisposable
             }
 
             string liveNote = liveAssemblyHost.IsLoaded ? ", live DLL loaded" : string.Empty;
+            if (projectWorkspace.Scenes.Count == 1)
+            {
+                string singleSceneName = projectWorkspace.Scenes[0].Name;
+                if (OpenProjectScene(singleSceneName))
+                {
+                    statusMessage = $"Loaded project '{projectWorkspace.ProjectName}' and opened '{singleSceneName}' ({projectWorkspace.Models.Count} model(s), {projectWorkspace.Widgets.Count} widget(s), {projectWorkspace.Shapes.Count} shape(s){liveNote}).";
+                    return true;
+                }
+            }
+
             statusMessage = $"Loaded project '{projectWorkspace.ProjectName}': {projectWorkspace.Scenes.Count} scene(s), {projectWorkspace.Models.Count} model(s), {projectWorkspace.Widgets.Count} widget(s), {projectWorkspace.Shapes.Count} shape(s){liveNote}.";
             return true;
         }
@@ -5092,6 +5316,7 @@ internal sealed class DesignerScene : IDisposable
         {
             projectWorkspace = ProjectWorkspaceLoader.LoadFromDirectory(target);
             discoveredWidgets = projectWorkspace.Widgets;
+            SyncPreviewWidgetResolver();
             activeProjectScene = prevSceneName is null ? null : projectWorkspace.FindScene(prevSceneName);
             activeProjectModel = prevModelName is null ? null : projectWorkspace.FindModel(prevModelName);
             runtimeState.SyncModelSchema(activeProjectModel);
@@ -5174,6 +5399,7 @@ internal sealed class DesignerScene : IDisposable
         }
 
         document = imported.Document;
+        hasOpenScene = true;
         activeProjectScene = scene;
         activeProjectModel = imported.BoundModel;
         currentFilePath = scene.SidecarJsonPath;
@@ -5540,11 +5766,23 @@ internal sealed class DesignerScene : IDisposable
 
         if (activeProjectModel is not null && activeProjectModel.Properties.Count > 0)
         {
-            using (ui.OpenElement("proj-props-hdr", new ElementOptions
+            using (ui.OpenElement("proj-props-hdr-row", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
-                Text = new ElementText($"MODEL: {activeProjectModel.Name} (click to cycle/bind)", HeadingStyle, Muted)
-            })) { }
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(22)
+                }
+            }))
+            {
+                using (ui.OpenElement("proj-props-hdr", new ElementOptions
+                {
+                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                    Text = new ElementText($"MODEL: {activeProjectModel.Name}", HeadingStyle, Muted)
+                })) { }
+
+                DescribeSmallButton(ui, "proj-edit-mocks", "Edit Mocks", "dock-tab:WidgetData", 76, AccentFill);
+            }
 
             for (int i = 0; i < activeProjectModel.Properties.Count && i < 6; i++)
             {
@@ -5807,7 +6045,7 @@ internal sealed class DesignerScene : IDisposable
 
     internal void ActivateDockPanel(DockPanelId panel)
     {
-        if (panel == DockPanelId.WidgetData && !IsEditingWidget)
+        if (panel == DockPanelId.WidgetData && !IsWidgetDataPanelAvailable)
         {
             return;
         }
@@ -5830,7 +6068,7 @@ internal sealed class DesignerScene : IDisposable
 
     internal void ToggleDockPanel(DockPanelId panel)
     {
-        if (panel == DockPanelId.WidgetData && !IsEditingWidget)
+        if (panel == DockPanelId.WidgetData && !IsWidgetDataPanelAvailable)
         {
             return;
         }
@@ -5950,11 +6188,37 @@ internal sealed class DesignerScene : IDisposable
         _ => panel.ToString().ToUpperInvariant()
     };
 
+    private void ClearActiveScene()
+    {
+        widgetEditStack.Clear();
+        activeProjectScene = null;
+        activeProjectModel = null;
+        hasOpenScene = false;
+        document = new SceneDocument
+        {
+            SchemaVersion = SceneDocument.CurrentSchemaVersion,
+            Name = string.Empty,
+            Artboard = document.Artboard,
+            RootNodes = []
+        };
+        selectedNodePath = null;
+        selectedOverlayId = null;
+        currentFilePath = null;
+        codeClassName = "GeneratedScene";
+        isDirty = false;
+        collapsedPaths.Clear();
+        hierarchyScrollRow = 0;
+        history.Reset(document, null);
+        runtimeState.ResetToInitial(document);
+        animationEngine.Reset(document, runtimeState);
+    }
+
     internal void NewBlankScene(string name = "UntitledScene")
     {
         widgetEditStack.Clear();
         activeProjectScene = null;
         activeProjectModel = null;
+        hasOpenScene = true;
         document = SampleScenes.CreateBlankScene(name);
         selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
         selectedOverlayId = null;
@@ -5977,6 +6241,7 @@ internal sealed class DesignerScene : IDisposable
         widgetEditStack.Clear();
         activeProjectScene = null;
         activeProjectModel = null;
+        hasOpenScene = true;
         document = SampleScenes.CreateStarterScene();
         selectedNodePath = document.RootNodes.Count > 0 ? SceneDocumentMutations.GetSegment(document.RootNodes[0], 0) : null;
         selectedOverlayId = null;
@@ -6149,6 +6414,7 @@ internal sealed class DesignerScene : IDisposable
         string? ModelParameterName,
         IReadOnlyList<WidgetParameterDescriptor> Parameters,
         SceneDocument ParentDocument,
+        bool ParentHasOpenScene,
         string? ParentSelectedNodePath,
         string? ParentSelectedOverlayId,
         ProjectSceneDescriptor? ParentProjectScene,
