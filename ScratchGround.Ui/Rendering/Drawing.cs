@@ -88,9 +88,9 @@ internal static class DrawingClipScope
     {
         ArgumentNullException.ThrowIfNull(commands);
         int depth = 0;
-        foreach (DrawCommand command in commands)
+        for (int index = 0; index < commands.Count; index++)
         {
-            switch (command)
+            switch (commands[index])
             {
                 case PushClipCommand clip:
                     DrawRect bounds = clip.Bounds;

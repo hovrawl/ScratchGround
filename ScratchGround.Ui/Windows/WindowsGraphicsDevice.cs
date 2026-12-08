@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Runtime.InteropServices;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Direct2D;
@@ -12,10 +13,14 @@ using Windows.Win32.System.Com;
 
 namespace ScratchGround;
 
-internal unsafe delegate void WindowsDeviceContextDraw(ID2D1DeviceContext* context);
+internal unsafe delegate void WindowsDeviceContextDraw<in TState>(TState state, ID2D1DeviceContext* context);
 
 internal sealed unsafe class WindowsGraphicsDevice : IDisposable
 {
+    internal const int D2dRecreateTargetHResult = unchecked((int)0x8899000C);
+    internal const int DxgiDeviceRemovedHResult = unchecked((int)0x887A0005);
+    internal const int DxgiDeviceResetHResult = unchecked((int)0x887A0007);
+
     private readonly WindowsComOwner owner = new();
 
     public WindowsGraphicsDevice()
@@ -53,6 +58,15 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
                 &context);
             Context = owner.Add(context);
 
+            ID2D1Factory* factory = null;
+            Context->GetFactory(&factory);
+            Factory = owner.Add(factory);
+
+            D2D1_COLOR_F defaultColor = default;
+            ID2D1SolidColorBrush* solidBrush = null;
+            Context->CreateSolidColorBrush(&defaultColor, null, &solidBrush);
+            SolidBrush = owner.Add(solidBrush);
+
             Guid compositionId = IDCompositionDevice.IID_Guid;
             void* compositionPointer = null;
             PInvoke.DCompositionCreateDevice2((IUnknown*)dxgiDevice, &compositionId, &compositionPointer)
@@ -67,7 +81,18 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
     }
 
     public ID2D1DeviceContext* Context { get; }
+    public ID2D1Factory* Factory { get; }
+    public ID2D1SolidColorBrush* SolidBrush { get; }
     public IDCompositionDevice* Composition { get; }
+
+    internal static bool IsDeviceLost(int hresult) =>
+        hresult is D2dRecreateTargetHResult or DxgiDeviceRemovedHResult or DxgiDeviceResetHResult;
+
+    public ID2D1SolidColorBrush* GetSolidBrush(D2D1_COLOR_F color)
+    {
+        SolidBrush->SetColor(&color);
+        return SolidBrush;
+    }
 
     public IDCompositionSurface* CreateSurface(int width, int height)
     {
@@ -81,16 +106,34 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         return surface;
     }
 
-    public void DrawIntoSurface(
-        IDCompositionSurface* surface, int width, int height, uint dpi, WindowsDeviceContextDraw draw)
+    public bool DrawIntoSurface<TState>(
+        IDCompositionSurface* surface, int width, int height, uint dpi, RECT? updateRect,
+        TState state, WindowsDeviceContextDraw<TState> draw)
     {
         Guid surfaceId = IDXGISurface.IID_Guid;
         Point offset;
         void* updatePointer = null;
-        surface->BeginDraw(null, &surfaceId, &updatePointer, &offset);
+        try
+        {
+            if (updateRect is { } rect)
+            {
+                surface->BeginDraw(&rect, &surfaceId, &updatePointer, &offset);
+            }
+            else
+            {
+                surface->BeginDraw(null, &surfaceId, &updatePointer, &offset);
+            }
+        }
+        catch (COMException exception) when (IsDeviceLost(exception.HResult))
+        {
+            return false;
+        }
+
         IDXGISurface* dxgiSurface = (IDXGISurface*)updatePointer;
         ID2D1Bitmap1* target = null;
         bool drawing = false;
+        bool pushedDirtyClip = false;
+        bool deviceLost = false;
 
         try
         {
@@ -111,22 +154,55 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
             Context->SetTarget((ID2D1Image*)target);
             Context->SetDpi(dpi, dpi);
             float scale = 96f / dpi;
-            var transform = new D2D_MATRIX_3X2_F { m11 = 1, m22 = 1, dx = offset.X * scale, dy = offset.Y * scale };
+            float offsetX = updateRect is { } partialRect ? offset.X - partialRect.left : offset.X;
+            float offsetY = updateRect is { } partialRectY ? offset.Y - partialRectY.top : offset.Y;
+            var transform = new D2D_MATRIX_3X2_F { m11 = 1, m22 = 1, dx = offsetX * scale, dy = offsetY * scale };
             Context->BeginDraw();
             drawing = true;
             Context->SetTransform(&transform);
+            if (updateRect is { } dirty)
+            {
+                var clipRect = new D2D_RECT_F
+                {
+                    left = dirty.left * scale,
+                    top = dirty.top * scale,
+                    right = dirty.right * scale,
+                    bottom = dirty.bottom * scale
+                };
+                Context->PushAxisAlignedClip(&clipRect, D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_ALIASED);
+                pushedDirtyClip = true;
+            }
+
             var transparent = new D2D1_COLOR_F { r = 0, g = 0, b = 0, a = 0 };
             Context->Clear(&transparent);
-            draw(Context);
+            draw(state, Context);
+        }
+        catch (COMException exception) when (IsDeviceLost(exception.HResult))
+        {
+            deviceLost = true;
         }
         finally
         {
             try
             {
+                if (pushedDirtyClip)
+                {
+                    pushedDirtyClip = false;
+                    Context->PopAxisAlignedClip();
+                }
+
                 if (drawing)
                 {
                     drawing = false;
-                    Context->EndDraw(null, null).ThrowOnFailure();
+                    HRESULT endResult = Context->EndDraw(null, null);
+                    if (IsDeviceLost(endResult.Value))
+                    {
+                        deviceLost = true;
+                    }
+                    else if (!deviceLost)
+                    {
+                        endResult.ThrowOnFailure();
+                    }
                 }
             }
             finally
@@ -149,32 +225,33 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
                         }
                         finally
                         {
-                            surface->EndDraw();
+                            try
+                            {
+                                surface->EndDraw();
+                            }
+                            catch (COMException exception) when (IsDeviceLost(exception.HResult))
+                            {
+                                deviceLost = true;
+                            }
                         }
                     }
                 }
             }
         }
+
+        return !deviceLost;
     }
 
     public void FillRoundedRectangle(ID2D1DeviceContext* context, DrawRect bounds, float radius, D2D1_COLOR_F color)
     {
-        ID2D1SolidColorBrush* brush = null;
-        context->CreateSolidColorBrush(&color, null, &brush);
-        try
+        ID2D1SolidColorBrush* brush = GetSolidBrush(color);
+        var rounded = new D2D1_ROUNDED_RECT
         {
-            var rounded = new D2D1_ROUNDED_RECT
-            {
-                rect = new D2D_RECT_F { left = bounds.X, top = bounds.Y, right = bounds.Right, bottom = bounds.Bottom },
-                radiusX = radius,
-                radiusY = radius
-            };
-            context->FillRoundedRectangle(&rounded, (ID2D1Brush*)brush);
-        }
-        finally
-        {
-            WindowsComOwner.Release(brush);
-        }
+            rect = new D2D_RECT_F { left = bounds.X, top = bounds.Y, right = bounds.Right, bottom = bounds.Bottom },
+            radiusX = radius,
+            radiusY = radius
+        };
+        context->FillRoundedRectangle(&rounded, (ID2D1Brush*)brush);
     }
 
     public void DrawLine(
@@ -191,18 +268,10 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
             throw new ArgumentOutOfRangeException(nameof(width), "Line width must be finite and positive.");
         }
 
-        ID2D1SolidColorBrush* brush = null;
-        context->CreateSolidColorBrush(&color, null, &brush);
-        try
-        {
-            var start = new D2D_POINT_2F { x = startX, y = startY };
-            var end = new D2D_POINT_2F { x = endX, y = endY };
-            context->DrawLine(start, end, (ID2D1Brush*)brush, width, null);
-        }
-        finally
-        {
-            WindowsComOwner.Release(brush);
-        }
+        ID2D1SolidColorBrush* brush = GetSolidBrush(color);
+        var start = new D2D_POINT_2F { x = startX, y = startY };
+        var end = new D2D_POINT_2F { x = endX, y = endY };
+        context->DrawLine(start, end, (ID2D1Brush*)brush, width, null);
     }
 
     public void DrawEllipse(
@@ -235,30 +304,12 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
 
         if (fill is { } fillColor)
         {
-            ID2D1SolidColorBrush* fillBrush = null;
-            context->CreateSolidColorBrush(&fillColor, null, &fillBrush);
-            try
-            {
-                context->FillEllipse(&ellipse, (ID2D1Brush*)fillBrush);
-            }
-            finally
-            {
-                WindowsComOwner.Release(fillBrush);
-            }
+            context->FillEllipse(&ellipse, (ID2D1Brush*)GetSolidBrush(fillColor));
         }
 
         if (stroke is { } strokeColor && strokeWidth > 0)
         {
-            ID2D1SolidColorBrush* strokeBrush = null;
-            context->CreateSolidColorBrush(&strokeColor, null, &strokeBrush);
-            try
-            {
-                context->DrawEllipse(&ellipse, (ID2D1Brush*)strokeBrush, strokeWidth, null);
-            }
-            finally
-            {
-                WindowsComOwner.Release(strokeBrush);
-            }
+            context->DrawEllipse(&ellipse, (ID2D1Brush*)GetSolidBrush(strokeColor), strokeWidth, null);
         }
     }
 
@@ -283,15 +334,11 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
             throw new ArgumentOutOfRangeException(nameof(path), "Stroke width must be finite and non-negative.");
         }
 
-        ID2D1Factory* factory = null;
         ID2D1PathGeometry* geometry = null;
         ID2D1GeometrySink* sink = null;
-        ID2D1SolidColorBrush* fillBrush = null;
-        ID2D1SolidColorBrush* strokeBrush = null;
         try
         {
-            context->GetFactory(&factory);
-            factory->CreatePathGeometry(&geometry);
+            Factory->CreatePathGeometry(&geometry);
             geometry->Open(&sink);
             sink->SetFillMode(path.FillRule == PathFillRule.NonZero
                 ? D2D1_FILL_MODE.D2D1_FILL_MODE_WINDING
@@ -374,23 +421,18 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
 
             if (fill is { } fillColor)
             {
-                context->CreateSolidColorBrush(&fillColor, null, &fillBrush);
-                context->FillGeometry((ID2D1Geometry*)geometry, (ID2D1Brush*)fillBrush, null);
+                context->FillGeometry((ID2D1Geometry*)geometry, (ID2D1Brush*)GetSolidBrush(fillColor), null);
             }
 
             if (stroke is { } strokeColor && path.StrokeWidth > 0)
             {
-                context->CreateSolidColorBrush(&strokeColor, null, &strokeBrush);
-                context->DrawGeometry((ID2D1Geometry*)geometry, (ID2D1Brush*)strokeBrush, path.StrokeWidth, null);
+                context->DrawGeometry((ID2D1Geometry*)geometry, (ID2D1Brush*)GetSolidBrush(strokeColor), path.StrokeWidth, null);
             }
         }
         finally
         {
-            WindowsComOwner.Release(strokeBrush);
-            WindowsComOwner.Release(fillBrush);
             WindowsComOwner.Release(sink);
             WindowsComOwner.Release(geometry);
-            WindowsComOwner.Release(factory);
         }
     }
 
@@ -406,28 +448,25 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
 
     public void FillRoundedBorder(ID2D1DeviceContext* context, InsideBorderGeometry geometry, D2D1_COLOR_F color)
     {
-        ID2D1Factory* factory = null;
         ID2D1RoundedRectangleGeometry* outer = null;
         ID2D1RoundedRectangleGeometry* inner = null;
         ID2D1GeometryGroup* ring = null;
-        ID2D1SolidColorBrush* brush = null;
         try
         {
-            context->GetFactory(&factory);
             D2D1_ROUNDED_RECT outerBounds = Rounded(geometry.OuterBounds, geometry.OuterRadius);
-            factory->CreateRoundedRectangleGeometry(&outerBounds, &outer);
-            context->CreateSolidColorBrush(&color, null, &brush);
+            Factory->CreateRoundedRectangleGeometry(&outerBounds, &outer);
+            ID2D1SolidColorBrush* brush = GetSolidBrush(color);
 
             if (geometry.InnerBounds is { } innerBounds)
             {
                 D2D1_ROUNDED_RECT innerRectangle = Rounded(innerBounds, geometry.InnerRadius);
-                factory->CreateRoundedRectangleGeometry(&innerRectangle, &inner);
+                Factory->CreateRoundedRectangleGeometry(&innerRectangle, &inner);
                 ID2D1Geometry** geometries = stackalloc ID2D1Geometry*[2]
                 {
                     (ID2D1Geometry*)outer,
                     (ID2D1Geometry*)inner
                 };
-                factory->CreateGeometryGroup(D2D1_FILL_MODE.D2D1_FILL_MODE_ALTERNATE, geometries, 2, &ring);
+                Factory->CreateGeometryGroup(D2D1_FILL_MODE.D2D1_FILL_MODE_ALTERNATE, geometries, 2, &ring);
                 context->FillGeometry((ID2D1Geometry*)ring, (ID2D1Brush*)brush, null);
             }
             else
@@ -437,11 +476,9 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         }
         finally
         {
-            WindowsComOwner.Release(brush);
             WindowsComOwner.Release(ring);
             WindowsComOwner.Release(inner);
             WindowsComOwner.Release(outer);
-            WindowsComOwner.Release(factory);
         }
     }
 

@@ -35,6 +35,12 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
     private readonly ITextMeasurer text;
     private readonly ElementAspectRenderer aspectRenderer;
     private readonly int maxAuthoredElements;
+    private readonly Dictionary<uint, string> identitiesScratch = [];
+    private readonly List<Prepared> preparedScratch = [];
+    private readonly PreparationBudget budgetScratch = new();
+    private readonly Dictionary<string, ArrangedElement> elementsByPathScratch = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DrawRect> initialBoundsScratch = new(StringComparer.Ordinal);
+    private readonly Dictionary<uint, float> wrappedHeightsScratch = [];
     private ClayArenaHandle arena;
     private Clay_Context* context;
     private bool disposed;
@@ -140,50 +146,70 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         NonNegative(deltaTime, nameof(deltaTime));
 
         // Validate and run application measurement before entering any native layout scope.
-        Dictionary<uint, string> identities = new() { [1] = "viewport" };
-        List<Prepared> prepared = [];
-        var budget = new PreparationBudget();
-        Prepare(roots, "", prepared, identities, budget, depth: 0, columnWidthChain: true);
-        if (budget.DeferredWrapped.Count == 0)
+        identitiesScratch.Clear();
+        identitiesScratch[1] = "viewport";
+        preparedScratch.Clear();
+        budgetScratch.Reset();
+        try
         {
-            ElementFrame single = ArrangePrepared(prepared, width, height, wrappedHeights: null, deltaTime);
-            return ResolveAspects(prepared, single);
-        }
-
-        // Pass 1 resolves wrapped widths without advancing transitions.
-        ElementFrame initial = ArrangePrepared(prepared, width, height, wrappedHeights: null, deltaTime: 0f);
-
-        // No native scope or current context is retained while calling the application's measurer.
-        Dictionary<string, DrawRect> initialBounds =
-            initial.Elements.ToDictionary(element => element.Path, element => element.Bounds);
-        Dictionary<uint, float> wrappedHeights = [];
-        foreach (Prepared node in budget.DeferredWrapped)
-        {
-            ElementText label = node.Options.Text!;
-            float contentWidth = initialBounds[node.Path].Width - 2 * node.Options.Layout.Padding;
-            Positive(contentWidth, "wrapped content width");
-            TextSize measured =
-                ((ITextLayoutMeasurer)text).Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth));
-            NonNegative(measured.Width, "measured width");
-            NonNegative(measured.Height, "measured height");
-            float outerHeight = measured.Height + 2 * node.Options.Layout.Padding;
-            NonNegative(outerHeight, "measured outer height");
-            wrappedHeights.Add(node.Id.id, outerHeight);
-        }
-
-        ElementFrame final = ArrangePrepared(prepared, width, height, wrappedHeights, deltaTime);
-        foreach (ArrangedElement element in final.Elements)
-        {
-            if (element.Options.Text is { Wrap: true } &&
-                (element.Options.Layout.Width.Mode is ElementSizeMode.Fit or ElementSizeMode.Grow) &&
-                element.Bounds.Width != initialBounds[element.Path].Width)
+            Prepare(roots, "", preparedScratch, identitiesScratch, budgetScratch, depth: 0, columnWidthChain: true);
+            if (budgetScratch.DeferredWrapped.Count == 0)
             {
-                throw new InvalidOperationException(
-                    "Wrapped text changed width after height measurement; this layout requires unsupported width/height negotiation.");
+                ElementFrame single = ArrangePrepared(preparedScratch, width, height, wrappedHeights: null, deltaTime);
+                return ResolveAspects(preparedScratch, single);
             }
-        }
 
-        return ResolveAspects(prepared, final);
+            // Pass 1 resolves wrapped widths without advancing transitions.
+            ElementFrame initial = ArrangePrepared(preparedScratch, width, height, wrappedHeights: null, deltaTime: 0f);
+
+            // No native scope or current context is retained while calling the application's measurer.
+            initialBoundsScratch.Clear();
+            for (int index = 0; index < initial.Elements.Count; index++)
+            {
+                ArrangedElement element = initial.Elements[index];
+                initialBoundsScratch.Add(element.Path, element.Bounds);
+            }
+
+            wrappedHeightsScratch.Clear();
+            for (int index = 0; index < budgetScratch.DeferredWrapped.Count; index++)
+            {
+                Prepared node = budgetScratch.DeferredWrapped[index];
+                ElementText label = node.Options.Text!;
+                float contentWidth = initialBoundsScratch[node.Path].Width - 2 * node.Options.Layout.Padding;
+                Positive(contentWidth, "wrapped content width");
+                TextSize measured =
+                    ((ITextLayoutMeasurer)text).Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth));
+                NonNegative(measured.Width, "measured width");
+                NonNegative(measured.Height, "measured height");
+                float outerHeight = measured.Height + 2 * node.Options.Layout.Padding;
+                NonNegative(outerHeight, "measured outer height");
+                wrappedHeightsScratch.Add(node.Id.id, outerHeight);
+            }
+
+            ElementFrame final = ArrangePrepared(preparedScratch, width, height, wrappedHeightsScratch, deltaTime);
+            for (int index = 0; index < final.Elements.Count; index++)
+            {
+                ArrangedElement element = final.Elements[index];
+                if (element.Options.Text is { Wrap: true } &&
+                    (element.Options.Layout.Width.Mode is ElementSizeMode.Fit or ElementSizeMode.Grow) &&
+                    element.Bounds.Width != initialBoundsScratch[element.Path].Width)
+                {
+                    throw new InvalidOperationException(
+                        "Wrapped text changed width after height measurement; this layout requires unsupported width/height negotiation.");
+                }
+            }
+
+            return ResolveAspects(preparedScratch, final);
+        }
+        finally
+        {
+            identitiesScratch.Clear();
+            preparedScratch.Clear();
+            budgetScratch.Reset();
+            elementsByPathScratch.Clear();
+            initialBoundsScratch.Clear();
+            wrappedHeightsScratch.Clear();
+        }
     }
 
     private ElementFrame ArrangePrepared(List<Prepared> prepared, float width, float height,
@@ -438,13 +464,18 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
 
     private ElementFrame ResolveAspects(IReadOnlyList<Prepared> prepared, ElementFrame frame)
     {
-        Dictionary<string, ArrangedElement> elements = frame.Elements.ToDictionary(
-            element => element.Path, StringComparer.Ordinal);
-        List<DrawCommand> commands = [];
-        List<DrawCommandSource> commandSources = [];
-        foreach (Prepared root in prepared)
+        elementsByPathScratch.Clear();
+        for (int index = 0; index < frame.Elements.Count; index++)
         {
-            ResolveAspects(root, elements, commands, commandSources);
+            ArrangedElement element = frame.Elements[index];
+            elementsByPathScratch.Add(element.Path, element);
+        }
+
+        List<DrawCommand> commands = new(frame.Elements.Count * 2);
+        List<DrawCommandSource> commandSources = new(frame.Elements.Count * 2);
+        for (int index = 0; index < prepared.Count; index++)
+        {
+            ResolveAspects(prepared[index], elementsByPathScratch, commands, commandSources);
         }
 
         return frame with
@@ -461,9 +492,9 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         AppendCommands(aspectRenderer.CreateBackgroundCommands(element), node.Path, commands, commandSources);
         AppendCommands(aspectRenderer.CreateUnderlayCommands(element), node.Path, commands, commandSources);
         AppendCommands(aspectRenderer.CreateTextCommands(element), node.Path, commands, commandSources);
-        foreach (Prepared child in node.Children)
+        for (int index = 0; index < node.Children.Count; index++)
         {
-            ResolveAspects(child, elements, commands, commandSources);
+            ResolveAspects(node.Children[index], elements, commands, commandSources);
         }
 
         AppendCommands(aspectRenderer.CreateBorderCommands(element), node.Path, commands, commandSources);
@@ -474,8 +505,9 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         List<DrawCommand> commands, List<DrawCommandSource> commandSources)
     {
         ArgumentNullException.ThrowIfNull(aspectCommands);
-        foreach (DrawCommand command in aspectCommands)
+        for (int index = 0; index < aspectCommands.Count; index++)
         {
+            DrawCommand command = aspectCommands[index];
             ArgumentNullException.ThrowIfNull(command);
             commands.Add(command);
             commandSources.Add(new(elementPath));
@@ -589,6 +621,13 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         public int AuthoredElements;
         public int MeasurementClips;
         public List<Prepared> DeferredWrapped { get; } = [];
+
+        public void Reset()
+        {
+            AuthoredElements = 0;
+            MeasurementClips = 0;
+            DeferredWrapped.Clear();
+        }
     }
 
     private sealed record Measurement(Clay_ElementId Id, float Width);

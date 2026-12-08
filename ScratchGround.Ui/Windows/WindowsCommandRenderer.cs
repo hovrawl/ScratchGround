@@ -11,81 +11,93 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
     private readonly Dictionary<PixelImage, LinkedListNode<(PixelImage Key, nint Bitmap)>> bitmapCache =
         new(ReferenceEqualityComparer.Instance);
     private readonly LinkedList<(PixelImage Key, nint Bitmap)> bitmapLru = new();
+    private readonly RenderCommandBuffer commandBuffer = new();
     private bool disposed;
+
     public void Draw(IReadOnlyList<DrawCommand> commands, ID2D1DeviceContext* context)
     {
-        DrawingClipScope.Validate(commands);
+        commandBuffer.Encode(commands);
+        Draw(commandBuffer.Commands, context);
+    }
+
+    public void Draw(ReadOnlySpan<RenderCommand> commands, ID2D1DeviceContext* context)
+    {
         int clipDepth = 0;
         try
         {
-            foreach (DrawCommand command in commands)
+            for (int index = 0; index < commands.Length; index++)
             {
-                switch (command)
+                ref readonly RenderCommand command = ref commands[index];
+                switch (command.Kind)
                 {
-                    case RoundedRectangleCommand rounded:
-                        devices.FillRoundedRectangle(context, rounded.Bounds, rounded.Radius, NativeColor(rounded.Color));
+                    case RenderCommandKind.RoundedRectangle:
+                        devices.FillRoundedRectangle(context, command.Bounds, command.Scalar1,
+                            NativeColor(command.PrimaryColor));
                         break;
 
-                    case RoundedBorderCommand border:
-                        if (InsideBorderGeometry.Create(border.Bounds, border.Radius, border.Width) is { } geometry)
+                    case RenderCommandKind.RoundedBorder:
+                        if (InsideBorderGeometry.Create(command.Bounds, command.Scalar1, command.Scalar2)
+                            is { } geometry)
                         {
-                            devices.FillRoundedBorder(context, geometry, NativeColor(border.Color));
+                            devices.FillRoundedBorder(context, geometry, NativeColor(command.PrimaryColor));
                         }
 
                         break;
 
-                    case LineSegmentCommand line:
-                        devices.DrawLine(context, line.StartX, line.StartY, line.EndX, line.EndY,
-                            line.Width, NativeColor(line.Color));
+                    case RenderCommandKind.LineSegment:
+                        devices.DrawLine(context, command.Bounds.X, command.Bounds.Y,
+                            command.Bounds.Width, command.Bounds.Height,
+                            command.Scalar1, NativeColor(command.PrimaryColor));
                         break;
 
-                    case EllipseCommand ellipse:
-                        devices.DrawEllipse(context, ellipse.Bounds,
-                            ellipse.Fill is { } eFill ? NativeColor(eFill) : null,
-                            ellipse.Stroke is { } eStroke ? NativeColor(eStroke) : null,
-                            ellipse.StrokeWidth);
+                    case RenderCommandKind.Ellipse:
+                        devices.DrawEllipse(context, command.Bounds,
+                            command.HasPrimary ? NativeColor(command.PrimaryColor) : null,
+                            command.HasSecondary ? NativeColor(command.SecondaryColor) : null,
+                            command.Scalar1);
                         break;
 
-                    case PathCommand path:
-                        devices.DrawPath(context, path,
-                            path.Fill is { } pFill ? NativeColor(pFill) : null,
-                            path.Stroke is { } pStroke ? NativeColor(pStroke) : null);
+                    case RenderCommandKind.Path:
+                        devices.DrawPath(context, (PathCommand)command.Payload!,
+                            command.HasPrimary ? NativeColor(command.PrimaryColor) : null,
+                            command.HasSecondary ? NativeColor(command.SecondaryColor) : null);
                         break;
 
-                    case PushClipCommand clip:
+                    case RenderCommandKind.PushClip:
                         var nativeClip = new D2D_RECT_F
                         {
-                            left = clip.Bounds.X,
-                            top = clip.Bounds.Y,
-                            right = clip.Bounds.Right,
-                            bottom = clip.Bounds.Bottom
+                            left = command.Bounds.X,
+                            top = command.Bounds.Y,
+                            right = command.Bounds.Right,
+                            bottom = command.Bounds.Bottom
                         };
                         context->PushAxisAlignedClip(&nativeClip,
                             D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                         clipDepth++;
                         break;
 
-                    case PopClipCommand:
+                    case RenderCommandKind.PopClip:
                         context->PopAxisAlignedClip();
                         clipDepth--;
                         break;
 
-                    case ImageCommand image:
-                        DrawImage(context, image);
+                    case RenderCommandKind.Image:
+                        DrawImage(context, command.Bounds, (PixelImage)command.Payload!);
                         break;
 
-                    case TextBoxCommand label:
-                        text.DrawInBox(context, label.Text, label.Style,
-                            label.Bounds.X, label.Bounds.Y, label.Bounds.Width, label.Bounds.Height,
-                            label.Wrap, label.Color);
+                    case RenderCommandKind.TextBox:
+                        text.DrawInBox(context, devices.SolidBrush, (string)command.Payload!, command.TextStyle!.Value,
+                            command.Bounds.X, command.Bounds.Y, command.Bounds.Width, command.Bounds.Height,
+                            command.Wrap, command.PrimaryColor);
                         break;
 
-                    case TextEditorCommand editor:
-                        TextEditorAppearance appearance = editor.Snapshot.Appearance;
-                        devices.FillRoundedRectangle(context, editor.Bounds, appearance.CornerRadius,
+                    case RenderCommandKind.TextEditor:
+                        var snapshot = (TextEditorSnapshot)command.Payload!;
+                        TextEditorAppearance appearance = snapshot.Appearance;
+                        devices.FillRoundedRectangle(context, command.Bounds, appearance.CornerRadius,
                             NativeColor(appearance.BackgroundColor));
-                        DrawRect borderBounds = editor.Bounds;
-                        DrawColor borderColor = editor.Snapshot.Focused
+                        DrawRect borderBounds = command.Bounds;
+                        DrawColor borderColor = snapshot.Focused
                             ? appearance.FocusBorderColor
                             : appearance.BorderColor;
                         if (InsideBorderGeometry.Create(borderBounds, appearance.CornerRadius, appearance.BorderWidth)
@@ -94,7 +106,7 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
                             devices.FillRoundedBorder(context, editorBorder, NativeColor(borderColor));
                         }
 
-                        text.DrawEditor(context, editor.Bounds, editor.Snapshot);
+                        text.DrawEditor(context, devices.SolidBrush, command.Bounds, snapshot);
                         break;
 
                     default:
@@ -112,16 +124,15 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
         }
     }
 
-    private void DrawImage(ID2D1DeviceContext* context, ImageCommand command)
+    private void DrawImage(ID2D1DeviceContext* context, DrawRect bounds, PixelImage image)
     {
-        ArgumentNullException.ThrowIfNull(command.Image);
-        DrawRect bounds = command.Bounds;
+        ArgumentNullException.ThrowIfNull(image);
         if (!float.IsFinite(bounds.X) || !float.IsFinite(bounds.Y) ||
             !float.IsFinite(bounds.Width) || !float.IsFinite(bounds.Height) ||
             bounds.Width < 0 || bounds.Height < 0 ||
             !float.IsFinite(bounds.Right) || !float.IsFinite(bounds.Bottom))
         {
-            throw new ArgumentOutOfRangeException(nameof(command), "Image bounds must be finite and non-negative.");
+            throw new ArgumentOutOfRangeException(nameof(bounds), "Image bounds must be finite and non-negative.");
         }
 
         if (bounds.Width == 0 || bounds.Height == 0)
@@ -129,7 +140,7 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
             return;
         }
 
-        ID2D1Bitmap1* bitmap = GetOrCreateBitmap(context, command.Image);
+        ID2D1Bitmap1* bitmap = GetOrCreateBitmap(context, image);
         var destination = new D2D_RECT_F
         {
             left = bounds.X, top = bounds.Y, right = bounds.Right, bottom = bounds.Bottom

@@ -22,7 +22,17 @@ public static class ElementPresentation
             throw new ArgumentOutOfRangeException(nameof(offsetY), offsetY, "Translation must be finite.");
         }
 
-        if (!frame.Elements.Any(element => element.Path == elementPath))
+        bool found = false;
+        for (int index = 0; index < frame.Elements.Count; index++)
+        {
+            if (frame.Elements[index].Path == elementPath)
+            {
+                found = true;
+                break;
+            }
+        }
+
+        if (!found)
         {
             throw new ArgumentException($"The frame does not contain element path '{elementPath}'.",
                 nameof(elementPath));
@@ -34,16 +44,23 @@ public static class ElementPresentation
                 "Command provenance must align with the frame's drawing commands before presentation transforms can be applied.");
         }
 
-        ArrangedElement[] elements = frame.Elements
-            .Select(element => IsInSubtree(element.Path, elementPath)
+        var elements = new ArrangedElement[frame.Elements.Count];
+        for (int index = 0; index < elements.Length; index++)
+        {
+            ArrangedElement element = frame.Elements[index];
+            elements[index] = IsInSubtree(element.Path, elementPath)
                 ? element with { Bounds = Translate(element.Bounds, offsetX, offsetY) }
-                : element)
-            .ToArray();
-        DrawCommand[] commands = frame.Commands
-            .Select((command, index) => IsInSubtree(frame.CommandSources[index].ElementPath, elementPath)
+                : element;
+        }
+
+        var commands = new DrawCommand[frame.Commands.Count];
+        for (int index = 0; index < commands.Length; index++)
+        {
+            DrawCommand command = frame.Commands[index];
+            commands[index] = IsInSubtree(frame.CommandSources[index].ElementPath, elementPath)
                 ? Translate(command, offsetX, offsetY)
-                : command)
-            .ToArray();
+                : command;
+        }
 
         return frame with
         {
@@ -62,10 +79,28 @@ public static class ElementPresentation
         }
 
         ValidateBounds(targetBounds, nameof(targetBounds));
-        ArrangedElement root = frame.Elements.SingleOrDefault(element => element.Path == elementPath)
-                               ?? throw new ArgumentException(
-                                   $"The frame does not contain element path '{elementPath}'.",
-                                   nameof(elementPath));
+        ArrangedElement? root = null;
+        for (int index = 0; index < frame.Elements.Count; index++)
+        {
+            ArrangedElement candidate = frame.Elements[index];
+            if (candidate.Path == elementPath)
+            {
+                if (root is not null)
+                {
+                    throw new InvalidOperationException("Sequence contains more than one matching element");
+                }
+
+                root = candidate;
+            }
+        }
+
+        if (root is null)
+        {
+            throw new ArgumentException(
+                $"The frame does not contain element path '{elementPath}'.",
+                nameof(elementPath));
+        }
+
         DrawRect sourceBounds = root.Bounds;
         ValidateBounds(sourceBounds, nameof(frame));
         if (sourceBounds.Width == 0 || sourceBounds.Height == 0)
@@ -89,18 +124,26 @@ public static class ElementPresentation
         }
 
         float metricScale = Math.Min(scaleX, scaleY);
-        ArrangedElement[] elements = frame.Elements
-            .Select(element => IsInSubtree(element.Path, elementPath)
+        var elements = new ArrangedElement[frame.Elements.Count];
+        for (int index = 0; index < elements.Length; index++)
+        {
+            ArrangedElement element = frame.Elements[index];
+            elements[index] = IsInSubtree(element.Path, elementPath)
                 ? MapElement(element, sourceBounds, targetBounds, scaleX, scaleY, metricScale,
                     element.Path == elementPath)
-                : element)
-            .ToArray();
-        DrawCommand[] commands = frame.Commands
-            .Select((command, index) => IsInSubtree(frame.CommandSources[index].ElementPath, elementPath)
+                : element;
+        }
+
+        var commands = new DrawCommand[frame.Commands.Count];
+        for (int index = 0; index < commands.Length; index++)
+        {
+            DrawCommand command = frame.Commands[index];
+            string sourcePath = frame.CommandSources[index].ElementPath;
+            commands[index] = IsInSubtree(sourcePath, elementPath)
                 ? MapCommand(command, sourceBounds, targetBounds, scaleX, scaleY, metricScale,
-                    frame.CommandSources[index].ElementPath == elementPath)
-                : command)
-            .ToArray();
+                    sourcePath == elementPath)
+                : command;
+        }
 
         return frame with
         {
@@ -110,7 +153,10 @@ public static class ElementPresentation
     }
 
     private static bool IsInSubtree(string path, string rootPath) =>
-        path == rootPath || path.StartsWith(rootPath + "/", StringComparison.Ordinal);
+        string.Equals(path, rootPath, StringComparison.Ordinal) ||
+        (path.Length > rootPath.Length &&
+         path[rootPath.Length] == '/' &&
+         path.AsSpan(0, rootPath.Length).SequenceEqual(rootPath.AsSpan()));
 
     private static ArrangedElement MapElement(ArrangedElement element, DrawRect sourceBounds, DrawRect targetBounds,
         float scaleX, float scaleY, float metricScale, bool isRoot)

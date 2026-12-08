@@ -163,17 +163,18 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
     }
 
     public void DrawInBox(
-        ID2D1DeviceContext* context, string text, TextStyle style,
+        ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, string text, TextStyle style,
         float x, float y, float width, float height, bool wrap, DrawColor color)
     {
         ArgumentNullException.ThrowIfNull(text);
         Positive(width, nameof(width));
         Positive(height, nameof(height));
         CachedLayout cached = GetCached(text, style, width, height, wrap, !wrap);
-        Draw(context, cached, x, y, NativeColor(color));
+        Draw(context, brush, cached, x, y, NativeColor(color));
     }
 
-    public void DrawEditor(ID2D1DeviceContext* context, DrawRect bounds, TextEditorSnapshot snapshot)
+    public void DrawEditor(
+        ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, DrawRect bounds, TextEditorSnapshot snapshot)
     {
         TextEditorAppearance appearance = snapshot.Appearance;
         float width = Math.Max(1, bounds.Width - 2 * appearance.HorizontalInset -
@@ -196,24 +197,24 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         {
             if (snapshot.Focused && snapshot.SelectionLength > 0)
             {
-                FillSelection(context, snapshot, shape, originX, originY);
+                FillSelection(context, brush, snapshot, shape, originX, originY);
             }
 
             if (snapshot.Text.Length > 0)
             {
                 CachedLayout cached = GetCached(snapshot.Text, snapshot.Style, shape.MaxWidth, Unconstrained,
                     shape.Wrap, false);
-                Draw(context, cached, originX, originY, NativeColor(appearance.TextColor));
+                Draw(context, brush, cached, originX, originY, NativeColor(appearance.TextColor));
             }
 
             if (snapshot.CaretVisible)
             {
-                DrawCaret(context, snapshot, shape, originX, originY, appearance.CaretColor);
+                DrawCaret(context, brush, snapshot, shape, originX, originY, appearance.CaretColor);
             }
 
             if (snapshot.MultiLine)
             {
-                DrawScrollThumb(context, snapshot, shape, bounds, appearance);
+                DrawScrollThumb(context, brush, snapshot, shape, bounds, appearance);
             }
         }
         finally
@@ -315,7 +316,8 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         return format;
     }
 
-    private static void Draw(ID2D1DeviceContext* context, CachedLayout cached, float x, float y, D2D1_COLOR_F color)
+    private static void Draw(
+        ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, CachedLayout cached, float x, float y, D2D1_COLOR_F color)
     {
         context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE.D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         float dpiX;
@@ -323,53 +325,38 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         context->GetDpi(&dpiX, &dpiY);
         x = Align(x, dpiX / 96f);
         y = AlignBaseline(y, cached.Baseline, dpiY / 96f);
-        ID2D1SolidColorBrush* brush = null;
-        context->CreateSolidColorBrush(&color, null, &brush);
-        try
-        {
-            context->DrawTextLayout(
-                new D2D_POINT_2F { x = x, y = y },
-                cached.LayoutPtr,
-                (ID2D1Brush*)brush,
-                D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_CLIP
-                | D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
-                | D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
-        }
-        finally
-        {
-            WindowsComOwner.Release(brush);
-        }
+        brush->SetColor(&color);
+        context->DrawTextLayout(
+            new D2D_POINT_2F { x = x, y = y },
+            cached.LayoutPtr,
+            (ID2D1Brush*)brush,
+            D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_CLIP
+            | D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
+            | D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
     }
 
     private void FillSelection(
-        ID2D1DeviceContext* context, TextEditorSnapshot snapshot, TextShape shape, float originX, float originY)
+        ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, TextEditorSnapshot snapshot, TextShape shape,
+        float originX, float originY)
     {
         D2D1_COLOR_F color = NativeColor(snapshot.Appearance.SelectionColor);
-        ID2D1SolidColorBrush* brush = null;
-        context->CreateSolidColorBrush(&color, null, &brush);
-        try
+        brush->SetColor(&color);
+        foreach (TextRect selection in RangeRects(
+                     snapshot.Text, snapshot.Style, shape, snapshot.SelectionStart, snapshot.SelectionLength))
         {
-            foreach (TextRect selection in RangeRects(
-                         snapshot.Text, snapshot.Style, shape, snapshot.SelectionStart, snapshot.SelectionLength))
+            var rect = new D2D_RECT_F
             {
-                var rect = new D2D_RECT_F
-                {
-                    left = originX + selection.Left,
-                    top = originY + selection.Top,
-                    right = originX + selection.Left + selection.Width,
-                    bottom = originY + selection.Top + selection.Height
-                };
-                context->FillRectangle(&rect, (ID2D1Brush*)brush);
-            }
-        }
-        finally
-        {
-            WindowsComOwner.Release(brush);
+                left = originX + selection.Left,
+                top = originY + selection.Top,
+                right = originX + selection.Left + selection.Width,
+                bottom = originY + selection.Top + selection.Height
+            };
+            context->FillRectangle(&rect, (ID2D1Brush*)brush);
         }
     }
 
     private void DrawCaret(
-        ID2D1DeviceContext* context, TextEditorSnapshot snapshot, TextShape shape,
+        ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, TextEditorSnapshot snapshot, TextShape shape,
         float originX, float originY, DrawColor color)
     {
         CaretPosition caret = CaretAt(snapshot.Text, snapshot.Style, shape, snapshot.CaretIndex,
@@ -387,20 +374,12 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             bottom = originY + caret.Y + caret.Height
         };
         D2D1_COLOR_F nativeColor = NativeColor(color);
-        ID2D1SolidColorBrush* brush = null;
-        context->CreateSolidColorBrush(&nativeColor, null, &brush);
-        try
-        {
-            context->FillRectangle(&rect, (ID2D1Brush*)brush);
-        }
-        finally
-        {
-            WindowsComOwner.Release(brush);
-        }
+        brush->SetColor(&nativeColor);
+        context->FillRectangle(&rect, (ID2D1Brush*)brush);
     }
 
     private void DrawScrollThumb(
-        ID2D1DeviceContext* context, TextEditorSnapshot snapshot, TextShape shape,
+        ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, TextEditorSnapshot snapshot, TextShape shape,
         DrawRect bounds, TextEditorAppearance appearance)
     {
         float trackHeight = Math.Max(0, bounds.Height - 2 * appearance.VerticalInset);
@@ -425,16 +404,8 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             bottom = thumbY + thumbHeight
         };
         D2D1_COLOR_F color = NativeColor(appearance.ScrollbarColor);
-        ID2D1SolidColorBrush* brush = null;
-        context->CreateSolidColorBrush(&color, null, &brush);
-        try
-        {
-            context->FillRectangle(&rect, (ID2D1Brush*)brush);
-        }
-        finally
-        {
-            WindowsComOwner.Release(brush);
-        }
+        brush->SetColor(&color);
+        context->FillRectangle(&rect, (ID2D1Brush*)brush);
     }
 
     private static (float Baseline, float[] Tops, float[] Heights) ReadLines(IDWriteTextLayout* layout)

@@ -28,6 +28,9 @@ namespace ScratchGround;
 public sealed unsafe class WindowsUiHost : IDisposable
 {
     private const uint AnimationTimerId = 1;
+    private const uint InvalidateMessageOffset = 1;
+    private const uint CompositorTickMessageOffset = 2;
+    private const uint CompositorFallbackMessageOffset = 3;
     private int nextGlobalHotKeyId = 2;
     private int activeGlobalHotKeyId;
     private const uint AnimationIntervalMilliseconds = 16;
@@ -55,15 +58,19 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private WindowsGraphicsDevice? devices;
     private WindowsTextService? text;
     private WindowsCommandRenderer? renderer;
+    private WindowsCompositorClock? compositorClock;
     private ClayLayoutAdapter? layout;
     private ElementFrame? frame;
+    private IReadOnlyList<DrawCommand>? previousRenderedCommands;
     private uint dpi;
+    private bool surfaceInitialized;
     private bool classRegistered;
     private bool presentationClassRegistered;
     private bool running;
     private bool suppressQuit;
     private bool invalidationPosted;
     private bool animationTimerActive;
+    private bool compositorClockActive;
     private bool caretBlinkTimerActive;
     private uint surfaceAnimationTimerId;
     private uint nextSurfaceAnimationTimerId = FirstSurfaceAnimationTimerId;
@@ -162,6 +169,14 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 previousSurface = surface;
                 surface = replacementSurface;
                 replacementSurface = null;
+                surfaceInitialized = false;
+                previousRenderedCommands = null;
+            }
+
+            if (dpi != newDpi)
+            {
+                surfaceInitialized = false;
+                previousRenderedCommands = null;
             }
 
             bounds = newBounds;
@@ -249,6 +264,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             CreatePresentationWindow();
 
+            compositorClock = new WindowsCompositorClock(
+                window,
+                PInvoke.WM_APP + CompositorTickMessageOffset,
+                PInvoke.WM_APP + CompositorFallbackMessageOffset);
             devices = new WindowsGraphicsDevice();
             text = new WindowsTextService();
             renderer = new WindowsCommandRenderer(devices, text);
@@ -316,38 +335,38 @@ public sealed unsafe class WindowsUiHost : IDisposable
             IReadOnlyList<ElementDescription> descriptions = build(text!);
             RenderFrame(descriptions);
         }
+    }
 
-        void BuildCompositionTree()
-        {
-            IDCompositionTarget* newTarget = null;
-            devices!.Composition->CreateTargetForHwnd(
-                presentationWindow.IsNull ? window : presentationWindow,
-                options.Topmost,
-                &newTarget);
-            target = newTarget;
-            IDCompositionVisual* newVisual = null;
-            devices.Composition->CreateVisual(&newVisual);
-            visual = newVisual;
-            surface = devices.CreateSurface(bounds.Width, bounds.Height);
-            IDCompositionEffectGroup* effect = null;
-            devices.Composition->CreateEffectGroup(&effect);
-            surfaceEffect = effect;
-            IDCompositionScaleTransform* scale = null;
-            devices.Composition->CreateScaleTransform(&scale);
-            surfaceScale = scale;
-            scale->SetCenterX(bounds.Width / 2f);
-            scale->SetCenterY(bounds.Height / 2f);
-            scale->SetScaleX(1);
-            scale->SetScaleY(1);
-            visual->SetContent((IUnknown*)surface);
-            visual->SetEffect((IDCompositionEffect*)effect);
-            visual->SetTransform((IDCompositionTransform*)scale);
-            int inset = PresentationPaddingPixels(dpi);
-            visual->SetOffsetX(inset);
-            visual->SetOffsetY(inset);
-            target->SetRoot(visual);
-            devices.Composition->Commit();
-        }
+    private void BuildCompositionTree()
+    {
+        IDCompositionTarget* newTarget = null;
+        devices!.Composition->CreateTargetForHwnd(
+            presentationWindow.IsNull ? window : presentationWindow,
+            options.Topmost,
+            &newTarget);
+        target = newTarget;
+        IDCompositionVisual* newVisual = null;
+        devices.Composition->CreateVisual(&newVisual);
+        visual = newVisual;
+        surface = devices.CreateSurface(bounds.Width, bounds.Height);
+        IDCompositionEffectGroup* effect = null;
+        devices.Composition->CreateEffectGroup(&effect);
+        surfaceEffect = effect;
+        IDCompositionScaleTransform* scale = null;
+        devices.Composition->CreateScaleTransform(&scale);
+        surfaceScale = scale;
+        scale->SetCenterX(bounds.Width / 2f);
+        scale->SetCenterY(bounds.Height / 2f);
+        scale->SetScaleX(1);
+        scale->SetScaleY(1);
+        visual->SetContent((IUnknown*)surface);
+        visual->SetEffect((IDCompositionEffect*)effect);
+        visual->SetTransform((IDCompositionTransform*)scale);
+        int inset = PresentationPaddingPixels(dpi);
+        visual->SetOffsetX(inset);
+        visual->SetOffsetY(inset);
+        target->SetRoot(visual);
+        devices.Composition->Commit();
     }
 
     /// <summary>Coalesces a frame request into one UI-thread message; it never starts a render loop.</summary>
@@ -360,7 +379,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             return;
         }
 
-        uint message = PInvoke.WM_APP + 1;
+        uint message = PInvoke.WM_APP + InvalidateMessageOffset;
         if (!PInvoke.PostMessage(window, message, default, default))
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Posting a frame request failed.");
@@ -1247,23 +1266,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                         return default;
                     }
 
-                    if (callbacks?.HasActiveAnimations?.Invoke() == true)
-                    {
-                        (double elapsedSeconds, double deltaSeconds) =
-                            animationTiming.Sample(clock.Elapsed.TotalSeconds);
-                        if (callbacks.AdvanceAnimationFrame is not null)
-                        {
-                            callbacks.AdvanceAnimationFrame(elapsedSeconds, deltaSeconds);
-                        }
-                        else
-                        {
-                            callbacks!.AdvanceAnimations!(elapsedSeconds);
-                        }
-
-                        Invalidate();
-                    }
-
-                    SynchronizeAnimationTimer();
+                    HandleAnimationTick();
                     return default;
                 }
 
@@ -1279,10 +1282,27 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 }
             }
 
-            if (message == PInvoke.WM_APP + 1)
+            if (message == PInvoke.WM_APP + InvalidateMessageOffset)
             {
                 invalidationPosted = false;
                 RenderPendingFrame();
+                return default;
+            }
+
+            if (message == PInvoke.WM_APP + CompositorTickMessageOffset)
+            {
+                if (compositorClock?.TryConsumeTick() == true && compositorClockActive)
+                {
+                    HandleAnimationTick();
+                }
+
+                return default;
+            }
+
+            if (message == PInvoke.WM_APP + CompositorFallbackMessageOffset)
+            {
+                compositorClockActive = false;
+                SynchronizeAnimationTimer();
                 return default;
             }
 
@@ -1590,6 +1610,27 @@ public sealed unsafe class WindowsUiHost : IDisposable
         DispatchInput(CreateInput(WindowsUiInputKind.FocusLost, -1, -1, null));
     }
 
+    private void HandleAnimationTick()
+    {
+        if (callbacks?.HasActiveAnimations?.Invoke() == true)
+        {
+            (double elapsedSeconds, double deltaSeconds) =
+                animationTiming.Sample(clock.Elapsed.TotalSeconds);
+            if (callbacks.AdvanceAnimationFrame is not null)
+            {
+                callbacks.AdvanceAnimationFrame(elapsedSeconds, deltaSeconds);
+            }
+            else
+            {
+                callbacks!.AdvanceAnimations!(elapsedSeconds);
+            }
+
+            Invalidate();
+        }
+
+        SynchronizeAnimationTimer();
+    }
+
     private void SynchronizeAnimationTimer()
     {
         if (window.IsNull || callbacks?.HasActiveAnimations is null)
@@ -1598,13 +1639,21 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
 
         bool shouldRun = callbacks.HasActiveAnimations();
-        if (shouldRun == animationTimerActive)
+        bool isRunning = compositorClockActive || animationTimerActive;
+        if (shouldRun == isRunning)
         {
             return;
         }
 
         if (shouldRun)
         {
+            if (compositorClock?.Start() == true)
+            {
+                animationTiming.Start(clock.Elapsed.TotalSeconds);
+                compositorClockActive = true;
+                return;
+            }
+
             if (PInvoke.SetTimer(window, AnimationTimerId, AnimationIntervalMilliseconds, null) == 0)
             {
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "Starting the UI animation timer failed.");
@@ -1663,6 +1712,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
     private void StopAnimationTimer(HWND hwnd)
     {
+        if (compositorClockActive)
+        {
+            compositorClockActive = false;
+            compositorClock?.Stop();
+        }
+
         if (!animationTimerActive)
         {
             return;
@@ -1749,10 +1804,98 @@ public sealed unsafe class WindowsUiHost : IDisposable
         float height = bounds.Height * 96f / dpi;
         ElementFrame arranged = layout!.Arrange(descriptions, width, height);
         frame = callbacks?.PresentFrame?.Invoke(arranged) ?? arranged;
-        devices!.DrawIntoSurface(surface!, bounds.Width, bounds.Height, dpi,
-            context => renderer!.Draw(frame.Commands, context));
-        UpdateSurfacePresentation(commitWhenUnchanged: true);
+        DirtyRegionResult dirty = surfaceInitialized
+            ? FrameDirtyRegion.Compute(previousRenderedCommands, frame.Commands, bounds.Width, bounds.Height, dpi)
+            : DirtyRegionResult.FullSurface;
+
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            if (dirty.Kind != DirtyRegionKind.Unchanged)
+            {
+                RECT? updateRect = dirty.Kind == DirtyRegionKind.Partial
+                    ? new RECT
+                    {
+                        left = dirty.Rect.Left,
+                        top = dirty.Rect.Top,
+                        right = dirty.Rect.Right,
+                        bottom = dirty.Rect.Bottom
+                    }
+                    : null;
+
+                bool drawn = devices!.DrawIntoSurface(
+                    surface!,
+                    bounds.Width,
+                    bounds.Height,
+                    dpi,
+                    updateRect,
+                    (Renderer: renderer!, Commands: frame.Commands),
+                    static (state, context) => state.Renderer.Draw(state.Commands, context));
+
+                if (!drawn)
+                {
+                    if (attempt == 0)
+                    {
+                        RecoverGraphicsDevice();
+                        dirty = DirtyRegionResult.FullSurface;
+                        continue;
+                    }
+
+                    throw new InvalidOperationException("Graphics device recovery failed after device loss.");
+                }
+
+                surfaceInitialized = true;
+                previousRenderedCommands = frame.Commands;
+            }
+
+            try
+            {
+                UpdateSurfacePresentation(commitWhenUnchanged: true);
+            }
+            catch (COMException exception) when (attempt == 0 && WindowsGraphicsDevice.IsDeviceLost(exception.HResult))
+            {
+                RecoverGraphicsDevice();
+                dirty = DirtyRegionResult.FullSurface;
+                continue;
+            }
+
+            break;
+        }
+
         SynchronizeAnimationTimer();
+    }
+
+    private void RecoverGraphicsDevice()
+    {
+        IDCompositionScaleTransform* ownedScale = surfaceScale;
+        surfaceScale = null;
+        WindowsComOwner.Release(ownedScale);
+        IDCompositionEffectGroup* ownedEffect = surfaceEffect;
+        surfaceEffect = null;
+        WindowsComOwner.Release(ownedEffect);
+        IDCompositionSurface* ownedSurface = surface;
+        surface = null;
+        WindowsComOwner.Release(ownedSurface);
+        IDCompositionVisual* ownedVisual = visual;
+        visual = null;
+        WindowsComOwner.Release(ownedVisual);
+        IDCompositionTarget* ownedTarget = target;
+        target = null;
+        WindowsComOwner.Release(ownedTarget);
+        ReleaseSurfaceAnimations(surfaceAnimations);
+        surfaceAnimations.Clear();
+        activeSurfaceAnimation = null;
+        surfacePresentation = null;
+        surfaceInitialized = false;
+        previousRenderedCommands = null;
+
+        renderer?.Dispose();
+        renderer = null;
+        devices?.Dispose();
+        devices = null;
+
+        devices = new WindowsGraphicsDevice();
+        renderer = new WindowsCommandRenderer(devices, text!);
+        BuildCompositionTree();
     }
 
     private Func<ITextLayoutMeasurer, IReadOnlyList<ElementDescription>>? describe;
@@ -1791,6 +1934,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 }
             });
         }
+
+        Attempt(() => compositorClock?.Dispose());
+        compositorClock = null;
+        compositorClockActive = false;
 
         if (!window.IsNull)
         {

@@ -24,6 +24,9 @@ CoCreateInstance
 CoInitializeEx
 CoTaskMemFree
 CoUninitialize
+CreateEvent
+ResetEvent
+SetEvent
 CLSCTX
 CREATESTRUCTW
 EmptyClipboard
