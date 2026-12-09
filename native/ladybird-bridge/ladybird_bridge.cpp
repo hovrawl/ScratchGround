@@ -1,0 +1,743 @@
+#include "ladybird_bridge.h"
+
+#include <AK/ByteString.h>
+#include <AK/LexicalPath.h>
+#include <AK/Optional.h>
+#include <AK/OwnPtr.h>
+#include <AK/ScopeGuard.h>
+#include <AK/String.h>
+#include <AK/StringView.h>
+#include <AK/Utf16String.h>
+#include <AK/Vector.h>
+#include <LibCore/EventLoop.h>
+#include <LibGfx/Bitmap.h>
+#include <LibGfx/Cursor.h>
+#include <LibGfx/SharedImageBuffer.h>
+#include <LibGfx/SystemTheme.h>
+#include <LibMain/Main.h>
+#include <LibURL/Parser.h>
+#include <LibURL/URL.h>
+#include <LibWebCommon/Page/InputEvent.h>
+#include <LibWebCommon/UIEvents/KeyCode.h>
+#include <LibWebCommon/UIEvents/MouseButton.h>
+#include <LibWebCommon/WebView/Utilities.h>
+#include <LibWebView/Application.h>
+#include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/PageBackingStores.h>
+#include <LibWebView/URL.h>
+
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <time.h>
+#include <vector>
+
+// AK/Windows.h must be included after all other headers.
+#include <AK/Windows.h>
+
+namespace {
+
+thread_local std::string g_last_error;
+
+void set_last_error(std::string message)
+{
+    g_last_error = std::move(message);
+}
+
+void clear_last_error()
+{
+    g_last_error.clear();
+}
+
+class BridgeApplication final : public WebView::Application {
+    WEB_VIEW_APPLICATION(BridgeApplication)
+
+private:
+    explicit BridgeApplication(Optional<ByteString> ladybird_bin_dir)
+        : WebView::Application(move(ladybird_bin_dir))
+    {
+    }
+
+    virtual bool should_coordinate_browser_process() const override { return false; }
+    virtual bool captures_browser_crashes() const override { return false; }
+};
+
+class BridgeWebView final : public WebView::HeadlessWebView {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    static ErrorOr<NonnullOwnPtr<BridgeWebView>> try_create(
+        Core::AnonymousBuffer theme,
+        Web::DevicePixelSize viewport_size,
+        double device_pixel_ratio,
+        lb_view_t* owner)
+    {
+        auto view = adopt_own(*new BridgeWebView(move(theme), viewport_size, device_pixel_ratio, owner));
+        TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible));
+        view->set_presents_from_cpu_memory(true);
+        return view;
+    }
+
+    void resize_viewport(Web::DevicePixelSize size, double device_pixel_ratio)
+    {
+        if (device_pixel_ratio > 0.0)
+            m_device_pixel_ratio = device_pixel_ratio;
+        reset_viewport_size(size);
+    }
+
+    void detach_owner()
+    {
+        m_owner = nullptr;
+    }
+
+private:
+    BridgeWebView(
+        Core::AnonymousBuffer theme,
+        Web::DevicePixelSize viewport_size,
+        double device_pixel_ratio,
+        lb_view_t* owner);
+
+    virtual void did_accept_presented_backing_store(i32 bitmap_id, Gfx::IntRect damage_rect) override;
+
+    void copy_current_frame();
+
+    lb_view_t* m_owner { nullptr };
+};
+
+} // namespace
+
+struct lb_engine {
+    std::thread thread;
+    std::mutex state_mutex;
+    std::condition_variable ready_cv;
+    bool ready { false };
+    bool init_ok { false };
+    std::string init_error;
+
+    RefPtr<Core::WeakEventLoopReference> event_loop;
+    Core::AnonymousBuffer theme;
+    std::atomic<bool> shutting_down { false };
+};
+
+struct lb_view {
+    lb_engine_t* engine { nullptr };
+    OwnPtr<BridgeWebView> web_view;
+
+    std::mutex callback_mutex;
+    lb_view_callbacks_t callbacks {};
+    bool callbacks_enabled { true };
+
+    std::mutex frame_mutex;
+    std::vector<uint8_t> frame_rgba;
+    int32_t frame_width { 0 };
+    int32_t frame_height { 0 };
+    uint64_t frame_generation { 0 };
+};
+
+namespace {
+
+void convert_bitmap_to_rgba(Gfx::Bitmap const& bitmap, std::vector<uint8_t>& out_rgba)
+{
+    int const width = bitmap.width();
+    int const height = bitmap.height();
+    size_t const required_bytes = static_cast<size_t>(width) * static_cast<size_t>(height) * 4u;
+    out_rgba.resize(required_bytes);
+
+    auto const format = bitmap.format();
+    bool const red_is_low_byte = format == Gfx::BitmapFormat::RGBA8888 || format == Gfx::BitmapFormat::RGBx8888;
+    bool const opaque = format == Gfx::BitmapFormat::BGRx8888 || format == Gfx::BitmapFormat::RGBx8888;
+
+    uint8_t* dst = out_rgba.data();
+    for (int y = 0; y < height; ++y) {
+        auto const* src = bitmap.scanline(y);
+        for (int x = 0; x < width; ++x) {
+            u32 const pixel = src[x];
+            uint8_t const b0 = static_cast<uint8_t>(pixel & 0xffu);
+            uint8_t const b1 = static_cast<uint8_t>((pixel >> 8) & 0xffu);
+            uint8_t const b2 = static_cast<uint8_t>((pixel >> 16) & 0xffu);
+            uint8_t const b3 = opaque ? 255u : static_cast<uint8_t>((pixel >> 24) & 0xffu);
+
+            *dst++ = red_is_low_byte ? b0 : b2;
+            *dst++ = b1;
+            *dst++ = red_is_low_byte ? b2 : b0;
+            *dst++ = b3;
+        }
+    }
+}
+
+BridgeWebView::BridgeWebView(
+    Core::AnonymousBuffer theme,
+    Web::DevicePixelSize viewport_size,
+    double device_pixel_ratio,
+    lb_view_t* owner)
+    : HeadlessWebView(move(theme), viewport_size)
+    , m_owner(owner)
+{
+    if (device_pixel_ratio > 0.0)
+        m_device_pixel_ratio = device_pixel_ratio;
+
+    on_url_change = [this](URL::URL const& url) {
+        if (!m_owner)
+            return;
+        lb_view_callbacks_t cb {};
+        {
+            std::lock_guard lock(m_owner->callback_mutex);
+            if (!m_owner->callbacks_enabled || !m_owner->callbacks.on_url_changed)
+                return;
+            cb = m_owner->callbacks;
+        }
+        auto url_bs = url.serialize().to_byte_string();
+        cb.on_url_changed(cb.user_data, url_bs.characters());
+    };
+
+    on_title_change = [this](Utf16String const& title) {
+        if (!m_owner)
+            return;
+        lb_view_callbacks_t cb {};
+        {
+            std::lock_guard lock(m_owner->callback_mutex);
+            if (!m_owner->callbacks_enabled || !m_owner->callbacks.on_title_changed)
+                return;
+            cb = m_owner->callbacks;
+        }
+        auto utf8_bs = title.to_utf8().to_byte_string();
+        cb.on_title_changed(cb.user_data, utf8_bs.characters());
+    };
+
+    on_loading_state_change = [this](bool is_loading) {
+        if (!m_owner)
+            return;
+        lb_view_callbacks_t cb {};
+        {
+            std::lock_guard lock(m_owner->callback_mutex);
+            if (!m_owner->callbacks_enabled || !m_owner->callbacks.on_loading_changed)
+                return;
+            cb = m_owner->callbacks;
+        }
+        cb.on_loading_changed(cb.user_data, is_loading ? 1 : 0);
+    };
+
+    on_cursor_change = [this](Gfx::Cursor const& cursor) {
+        if (!m_owner)
+            return;
+        lb_view_callbacks_t cb {};
+        {
+            std::lock_guard lock(m_owner->callback_mutex);
+            if (!m_owner->callbacks_enabled || !m_owner->callbacks.on_cursor_changed)
+                return;
+            cb = m_owner->callbacks;
+        }
+        int32_t standard_cursor = static_cast<int32_t>(Gfx::StandardCursor::Arrow);
+        if (auto const* std_cursor = cursor.get_pointer<Gfx::StandardCursor>())
+            standard_cursor = static_cast<int32_t>(*std_cursor);
+        cb.on_cursor_changed(cb.user_data, standard_cursor);
+    };
+}
+
+void BridgeWebView::did_accept_presented_backing_store(i32, Gfx::IntRect)
+{
+    copy_current_frame();
+}
+
+void BridgeWebView::copy_current_frame()
+{
+    if (!m_owner)
+        return;
+
+    auto frame = backing_stores().displayed_frame();
+    if (!frame.has_value() || !frame->shared_image_buffer)
+        return;
+
+    auto bitmap = frame->shared_image_buffer->bitmap_if_present();
+    if (!bitmap || bitmap->width() <= 0 || bitmap->height() <= 0)
+        return;
+
+    int32_t width = 0;
+    int32_t height = 0;
+    uint64_t generation = 0;
+    {
+        std::lock_guard lock(m_owner->frame_mutex);
+        convert_bitmap_to_rgba(*bitmap, m_owner->frame_rgba);
+        m_owner->frame_width = bitmap->width();
+        m_owner->frame_height = bitmap->height();
+        m_owner->frame_generation += 1;
+        width = m_owner->frame_width;
+        height = m_owner->frame_height;
+        generation = m_owner->frame_generation;
+    }
+
+    lb_view_callbacks_t cb {};
+    {
+        std::lock_guard lock(m_owner->callback_mutex);
+        if (!m_owner->callbacks_enabled || !m_owner->callbacks.on_frame)
+            return;
+        cb = m_owner->callbacks;
+    }
+    cb.on_frame(cb.user_data, width, height, generation);
+}
+
+bool dispatch_async(lb_engine_t* engine, Function<void()> task)
+{
+    if (!engine || engine->shutting_down.load() || !engine->event_loop)
+        return false;
+    return engine->event_loop->deferred_invoke(move(task));
+}
+
+template<typename Fn>
+bool dispatch_sync(lb_engine_t* engine, Fn&& fn)
+{
+    if (!engine || engine->shutting_down.load() || !engine->event_loop)
+        return false;
+
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false;
+
+    bool queued = engine->event_loop->deferred_invoke([&] {
+        fn();
+        {
+            std::lock_guard lock(m);
+            done = true;
+        }
+        cv.notify_one();
+    });
+
+    if (!queued)
+        return false;
+
+    std::unique_lock lock(m);
+    cv.wait(lock, [&] { return done; });
+    return true;
+}
+
+} // namespace
+
+extern "C" {
+
+LB_API const char* lb_last_error(void)
+{
+    return g_last_error.c_str();
+}
+
+LB_API lb_engine_t* lb_engine_create(const char* ladybird_bin_dir, int32_t temporary_profile)
+{
+    clear_last_error();
+
+    if (!ladybird_bin_dir || ladybird_bin_dir[0] == '\0') {
+        set_last_error("ladybird_bin_dir must be a non-empty directory path");
+        return nullptr;
+    }
+
+    std::string bin_dir_str(ladybird_bin_dir);
+    auto* engine = new lb_engine();
+
+    engine->thread = std::thread([engine, bin_dir_str = std::move(bin_dir_str), temporary_profile]() {
+        _tzset();
+        windows_init();
+        ScopeGuard shutdown_windows_guard { [] { windows_shutdown(); } };
+
+        OwnPtr<BridgeApplication> app;
+        auto startup = [&]() -> ErrorOr<void> {
+            std::string exe_arg = bin_dir_str + "\\ladybird.exe";
+            std::vector<std::string> arg_storage;
+            arg_storage.push_back(exe_arg);
+            if (temporary_profile != 0)
+                arg_storage.push_back("--temporary-profile");
+
+            std::vector<char*> argv_ptrs;
+            Vector<StringView> arg_views;
+            argv_ptrs.reserve(arg_storage.size() + 1);
+            for (auto& s : arg_storage) {
+                argv_ptrs.push_back(s.data());
+                arg_views.append(StringView { s.data(), s.size() });
+            }
+            argv_ptrs.push_back(nullptr);
+
+            Main::Arguments arguments {
+                .argc = static_cast<int>(arg_storage.size()),
+                .argv = argv_ptrs.data(),
+                .strings = arg_views.span(),
+            };
+
+            ByteString bin_dir_bs(bin_dir_str.data(), bin_dir_str.size());
+            app = TRY(BridgeApplication::create(arguments, Optional<ByteString> { move(bin_dir_bs) }));
+
+            auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+            engine->theme = TRY(Gfx::load_system_theme(theme_path.string()));
+            engine->event_loop = Core::EventLoop::current_weak();
+            return {};
+        }();
+
+        if (startup.is_error()) {
+            auto formatted = ByteString::formatted("{}", startup.error());
+            {
+                std::lock_guard lock(engine->state_mutex);
+                engine->init_ok = false;
+                engine->init_error.assign(formatted.characters(), formatted.length());
+                engine->ready = true;
+            }
+            engine->ready_cv.notify_one();
+            return;
+        }
+
+        {
+            std::lock_guard lock(engine->state_mutex);
+            engine->init_ok = true;
+            engine->ready = true;
+        }
+        engine->ready_cv.notify_one();
+
+        (void)app->execute();
+
+        app = nullptr;
+    });
+
+    {
+        std::unique_lock lock(engine->state_mutex);
+        engine->ready_cv.wait(lock, [&] { return engine->ready; });
+        if (!engine->init_ok) {
+            set_last_error(engine->init_error);
+            lock.unlock();
+            if (engine->thread.joinable())
+                engine->thread.join();
+            delete engine;
+            return nullptr;
+        }
+    }
+
+    return engine;
+}
+
+LB_API void lb_engine_destroy(lb_engine_t* engine)
+{
+    if (!engine)
+        return;
+
+    bool expected = false;
+    if (engine->shutting_down.compare_exchange_strong(expected, true)) {
+        if (engine->event_loop) {
+            engine->event_loop->deferred_invoke([] {
+                Core::EventLoop::current().quit(0);
+            });
+        }
+    }
+
+    if (engine->thread.joinable())
+        engine->thread.join();
+
+    delete engine;
+}
+
+LB_API lb_view_t* lb_view_create(
+    lb_engine_t* engine,
+    int32_t width,
+    int32_t height,
+    double device_pixel_ratio,
+    const lb_view_callbacks_t* callbacks)
+{
+    clear_last_error();
+
+    if (!engine || engine->shutting_down.load()) {
+        set_last_error("Invalid or shutting-down engine");
+        return nullptr;
+    }
+
+    int32_t const clamped_w = std::max<int32_t>(1, width);
+    int32_t const clamped_h = std::max<int32_t>(1, height);
+    double const clamped_dpr = device_pixel_ratio > 0.0 ? device_pixel_ratio : 1.0;
+
+    auto* view = new lb_view();
+    view->engine = engine;
+    if (callbacks)
+        view->callbacks = *callbacks;
+
+    bool ok = false;
+    std::string error_msg;
+    bool dispatched = dispatch_sync(engine, [&] {
+        auto result = BridgeWebView::try_create(
+            engine->theme,
+            Web::DevicePixelSize { clamped_w, clamped_h },
+            clamped_dpr,
+            view);
+        if (result.is_error()) {
+            auto formatted = ByteString::formatted("{}", result.error());
+            error_msg.assign(formatted.characters(), formatted.length());
+            ok = false;
+            return;
+        }
+        view->web_view = result.release_value();
+        ok = true;
+    });
+
+    if (!dispatched || !ok) {
+        set_last_error(error_msg.empty() ? "Failed to dispatch view creation" : error_msg);
+        delete view;
+        return nullptr;
+    }
+
+    return view;
+}
+
+LB_API void lb_view_destroy(lb_view_t* view)
+{
+    if (!view)
+        return;
+
+    {
+        std::lock_guard lock(view->callback_mutex);
+        view->callbacks_enabled = false;
+        view->callbacks = {};
+    }
+
+    if (view->engine && !view->engine->shutting_down.load()) {
+        dispatch_sync(view->engine, [&] {
+            if (view->web_view) {
+                view->web_view->detach_owner();
+                view->web_view = nullptr;
+            }
+        });
+    }
+
+    delete view;
+}
+
+LB_API void lb_view_load_url(lb_view_t* view, const char* url_utf8)
+{
+    if (!view || !url_utf8)
+        return;
+    std::string url_copy(url_utf8);
+    dispatch_async(view->engine, [view, url_copy = std::move(url_copy)]() {
+        if (!view->web_view)
+            return;
+        StringView sv { url_copy.data(), url_copy.size() };
+        auto parsed = URL::Parser::basic_parse(sv);
+        if (!parsed.has_value())
+            parsed = WebView::sanitize_url(sv);
+        if (parsed.has_value())
+            view->web_view->load_from_browser_ui(*parsed);
+    });
+}
+
+LB_API void lb_view_load_html(lb_view_t* view, const char* html_utf8)
+{
+    if (!view || !html_utf8)
+        return;
+    std::string html_copy(html_utf8);
+    dispatch_async(view->engine, [view, html_copy = std::move(html_copy)]() {
+        if (!view->web_view)
+            return;
+        view->web_view->load_html(StringView { html_copy.data(), html_copy.size() });
+    });
+}
+
+LB_API void lb_view_reload(lb_view_t* view)
+{
+    if (!view)
+        return;
+    dispatch_async(view->engine, [view]() {
+        if (view->web_view)
+            view->web_view->reload();
+    });
+}
+
+LB_API void lb_view_stop(lb_view_t* view)
+{
+    if (!view)
+        return;
+    dispatch_async(view->engine, [view]() {
+        if (view->web_view)
+            view->web_view->stop_loading();
+    });
+}
+
+LB_API void lb_view_go_back(lb_view_t* view)
+{
+    if (!view)
+        return;
+    dispatch_async(view->engine, [view]() {
+        if (view->web_view)
+            view->web_view->traverse_the_history_by_delta(-1);
+    });
+}
+
+LB_API void lb_view_go_forward(lb_view_t* view)
+{
+    if (!view)
+        return;
+    dispatch_async(view->engine, [view]() {
+        if (view->web_view)
+            view->web_view->traverse_the_history_by_delta(1);
+    });
+}
+
+LB_API void lb_view_resize(lb_view_t* view, int32_t width, int32_t height, double device_pixel_ratio)
+{
+    if (!view)
+        return;
+    int32_t const clamped_w = std::max<int32_t>(1, width);
+    int32_t const clamped_h = std::max<int32_t>(1, height);
+    dispatch_async(view->engine, [view, clamped_w, clamped_h, device_pixel_ratio]() {
+        if (view->web_view)
+            view->web_view->resize_viewport(Web::DevicePixelSize { clamped_w, clamped_h }, device_pixel_ratio);
+    });
+}
+
+LB_API void lb_view_set_focus(lb_view_t* view, int32_t focused)
+{
+    if (!view)
+        return;
+    bool const is_focused = focused != 0;
+    dispatch_async(view->engine, [view, is_focused]() {
+        if (view->web_view)
+            view->web_view->set_has_system_focus(is_focused);
+    });
+}
+
+LB_API void lb_view_mouse_event(
+    lb_view_t* view,
+    int32_t type,
+    int32_t x,
+    int32_t y,
+    int32_t button,
+    int32_t buttons,
+    int32_t modifiers,
+    int32_t click_count)
+{
+    if (!view)
+        return;
+    dispatch_async(view->engine, [view, type, x, y, button, buttons, modifiers, click_count]() {
+        if (!view->web_view)
+            return;
+        Web::MouseEvent event {};
+        switch (type) {
+        case LB_MOUSE_DOWN:
+            event.type = Web::MouseEvent::Type::MouseDown;
+            break;
+        case LB_MOUSE_UP:
+            event.type = Web::MouseEvent::Type::MouseUp;
+            break;
+        case LB_MOUSE_LEAVE:
+            event.type = Web::MouseEvent::Type::MouseLeave;
+            break;
+        case LB_MOUSE_MOVE:
+        default:
+            event.type = Web::MouseEvent::Type::MouseMove;
+            break;
+        }
+        event.position = Web::DevicePixelPoint { x, y };
+        event.screen_position = event.position;
+        event.button = static_cast<Web::UIEvents::MouseButton>(button);
+        event.buttons = static_cast<Web::UIEvents::MouseButton>(buttons);
+        event.modifiers = static_cast<Web::UIEvents::KeyModifier>(modifiers);
+        event.click_count = click_count;
+        view->web_view->enqueue_input_event(move(event));
+    });
+}
+
+LB_API void lb_view_wheel_event(
+    lb_view_t* view,
+    int32_t x,
+    int32_t y,
+    double delta_x,
+    double delta_y,
+    int32_t buttons,
+    int32_t modifiers)
+{
+    if (!view)
+        return;
+    dispatch_async(view->engine, [view, x, y, delta_x, delta_y, buttons, modifiers]() {
+        if (!view->web_view)
+            return;
+        Web::MouseEvent event {};
+        event.type = Web::MouseEvent::Type::MouseWheel;
+        event.position = Web::DevicePixelPoint { x, y };
+        event.screen_position = event.position;
+        event.button = Web::UIEvents::MouseButton::None;
+        event.buttons = static_cast<Web::UIEvents::MouseButton>(buttons);
+        event.modifiers = static_cast<Web::UIEvents::KeyModifier>(modifiers);
+        event.wheel_delta_x = delta_x;
+        event.wheel_delta_y = delta_y;
+        event.wheel_tick_120ths_x = Web::wheel_tick_120ths_from_pixel_delta(delta_x, Web::WheelDeltaPrecision::Discrete);
+        event.wheel_tick_120ths_y = Web::wheel_tick_120ths_from_pixel_delta(delta_y, Web::WheelDeltaPrecision::Discrete);
+        event.wheel_delta_precision = Web::WheelDeltaPrecision::Discrete;
+        view->web_view->enqueue_input_event(move(event));
+    });
+}
+
+LB_API void lb_view_key_event(
+    lb_view_t* view,
+    int32_t is_down,
+    uint32_t key_code,
+    uint32_t code_point,
+    int32_t modifiers,
+    int32_t repeat,
+    int32_t should_insert_text)
+{
+    if (!view)
+        return;
+    dispatch_async(view->engine, [view, is_down, key_code, code_point, modifiers, repeat, should_insert_text]() {
+        if (!view->web_view)
+            return;
+        Web::KeyEvent event {};
+        event.type = is_down != 0 ? Web::KeyEvent::Type::KeyDown : Web::KeyEvent::Type::KeyUp;
+        event.key = static_cast<Web::UIEvents::KeyCode>(key_code);
+        event.physical_key = event.key;
+        event.code_point = code_point;
+        event.modifiers = static_cast<Web::UIEvents::KeyModifier>(modifiers);
+        event.repeat = repeat != 0;
+        event.should_insert_text = should_insert_text != 0;
+        view->web_view->enqueue_input_event(move(event));
+    });
+}
+
+LB_API int32_t lb_view_get_frame_info(
+    lb_view_t* view,
+    int32_t* out_width,
+    int32_t* out_height,
+    uint64_t* out_generation)
+{
+    if (!view)
+        return 0;
+    std::lock_guard lock(view->frame_mutex);
+    if (view->frame_generation == 0 || view->frame_width <= 0 || view->frame_height <= 0)
+        return 0;
+    if (out_width)
+        *out_width = view->frame_width;
+    if (out_height)
+        *out_height = view->frame_height;
+    if (out_generation)
+        *out_generation = view->frame_generation;
+    return 1;
+}
+
+LB_API int32_t lb_view_copy_frame_rgba(
+    lb_view_t* view,
+    uint8_t* dst_buffer,
+    int32_t dst_capacity_bytes,
+    int32_t* out_width,
+    int32_t* out_height,
+    uint64_t* out_generation)
+{
+    if (!view || !dst_buffer || dst_capacity_bytes <= 0)
+        return 0;
+    std::lock_guard lock(view->frame_mutex);
+    if (view->frame_generation == 0 || view->frame_rgba.empty())
+        return 0;
+    if (static_cast<size_t>(dst_capacity_bytes) < view->frame_rgba.size())
+        return 0;
+
+    std::memcpy(dst_buffer, view->frame_rgba.data(), view->frame_rgba.size());
+    if (out_width)
+        *out_width = view->frame_width;
+    if (out_height)
+        *out_height = view->frame_height;
+    if (out_generation)
+        *out_generation = view->frame_generation;
+    return 1;
+}
+
+} // extern "C"

@@ -4,3 +4,6 @@
 [submodule "starling"]
 	path = starling
 	url = https://github.com/voltern-org/starling.git
+[submodule "ladybird"]
+	path = ladybird
+	url = https://github.com/LadybirdBrowser/ladybird.git

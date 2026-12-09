@@ -7,3 +7,6 @@
 .vs/
 *.user
 *.suo
+
+# Native bridge build output
+native/*/build/
