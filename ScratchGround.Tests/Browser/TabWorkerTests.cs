@@ -23,10 +23,21 @@ public sealed class TabWorkerTests
         Assert.Null(snapshot.ErrorMessage);
         Assert.Equal("https://example.com/", snapshot.Url);
         Assert.Equal("Page https://example.com/", snapshot.Title);
-        Assert.NotNull(snapshot.Frame);
-        Assert.Equal(2, snapshot.Frame!.Width);
-        Assert.Equal(2, snapshot.Frame.Height);
+        Assert.Equal(1L, snapshot.FrameGeneration);
+        Assert.Equal(2, snapshot.FrameWidth);
+        Assert.Equal(2, snapshot.FrameHeight);
         Assert.Equal(1, fake.RenderCount);
+
+        var surface = new PixelSurface();
+        long observedFrameGen = 0;
+        Assert.True(worker.TryUpdateFrame(surface, ref observedFrameGen, out PixelImage? frame));
+        Assert.NotNull(frame);
+        Assert.Equal(2, frame!.Width);
+        Assert.Equal(2, frame.Height);
+        Assert.Equal(1L, observedFrameGen);
+        Assert.Equal(1UL, surface.Version);
+        // Re-reading without a new render is a no-op.
+        Assert.False(worker.TryUpdateFrame(surface, ref observedFrameGen, out _));
     }
 
     [Fact]

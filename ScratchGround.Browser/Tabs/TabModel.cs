@@ -12,6 +12,9 @@ public sealed class TabModel : IAsyncDisposable
 
     private TabWorker? worker;
     private long lastObservedGeneration;
+    private long lastFrameGeneration;
+    private readonly PixelSurface frameSurface = new();
+    private PixelImage? currentFrame;
     private TabRenderSnapshot currentSnapshot = TabRenderSnapshot.Empty;
     private int lastViewportWidth = 1280;
     private int lastViewportHeight = 800;
@@ -70,7 +73,7 @@ public sealed class TabModel : IAsyncDisposable
 
     public PixelImage? DisplayFrame => LifecycleState == TabLifecycleState.Hibernated
         ? HibernationSnapshot?.LastPreviewFrame
-        : currentSnapshot.Frame;
+        : currentFrame ?? currentSnapshot.Frame;
 
     public IReadOnlyList<DrawCommand>? DisplayCommands => LifecycleState == TabLifecycleState.Hibernated
         ? null
@@ -130,6 +133,11 @@ public sealed class TabModel : IAsyncDisposable
 
         lastObservedGeneration = latest.Generation;
         currentSnapshot = latest;
+        if (worker.TryUpdateFrame(frameSurface, ref lastFrameGeneration, out PixelImage? updatedFrame))
+        {
+            currentFrame = updatedFrame;
+        }
+
         return true;
     }
 
@@ -236,16 +244,21 @@ public sealed class TabModel : IAsyncDisposable
 
         TabWorker? existingWorker = worker;
         BrowserPageState capturedState = BrowserPageState.Empty;
-        PixelImage? previewFrame = currentSnapshot.Frame;
+        PixelImage? previewFrame = currentFrame is not null
+            ? new PixelImage(currentFrame.Width, currentFrame.Height, currentFrame.Pixels)
+            : currentSnapshot.Frame;
 
         if (existingWorker is not null)
         {
             TabRenderSnapshot snap = existingWorker.LatestSnapshot;
-            previewFrame = snap.Frame ?? previewFrame;
+            previewFrame = existingWorker.CopyLatestFrameSnapshot() ?? snap.Frame ?? previewFrame;
             capturedState = await existingWorker.CaptureStateAsync(ct).ConfigureAwait(false);
             worker = null;
             await existingWorker.DisposeAsync().ConfigureAwait(false);
         }
+
+        currentFrame = null;
+        lastFrameGeneration = 0;
 
         string url = !string.IsNullOrWhiteSpace(capturedState.Url) ? capturedState.Url : currentSnapshot.Url;
         string title = !string.IsNullOrWhiteSpace(capturedState.Title) ? capturedState.Title : Title;
@@ -308,5 +321,6 @@ public sealed class TabModel : IAsyncDisposable
         IBrowserPageSession session = sessionFactory(lastViewportWidth, lastViewportHeight, lastDeviceScale);
         worker = new TabWorker(session, state, activeTickInterval, backgroundTickInterval, onSnapshotPublished: onSnapshotPublished);
         lastObservedGeneration = 0;
+        lastFrameGeneration = 0;
     }
 }

@@ -211,9 +211,7 @@ public sealed class StarlingPageSessionAdapter : IBrowserPageSession
     public async Task<RgbaFrame> RenderAsync(CancellationToken ct)
     {
         using var bitmap = await session.RenderAsync(ct).ConfigureAwait(false);
-        byte[] copy = new byte[bitmap.Rgba.Length];
-        Buffer.BlockCopy(bitmap.Rgba, 0, copy, 0, bitmap.Rgba.Length);
-        return new RgbaFrame(bitmap.Width, bitmap.Height, copy);
+        return new RgbaFrame(bitmap.Width, bitmap.Height, bitmap.Rgba);
     }
 
     public async Task<BrowserPageState> GetStateAsync(CancellationToken ct)

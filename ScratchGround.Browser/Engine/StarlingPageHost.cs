@@ -229,9 +229,7 @@ public sealed partial class StarlingPageHost : IBrowserPageSession
         LaidOutPage page = RequirePage();
         using RenderedBitmap bitmap = _session.RenderViewport(page, (float)_options.DeviceScaleFactor);
         MarkPainted(page);
-        byte[] copy = new byte[bitmap.Rgba.Length];
-        Buffer.BlockCopy(bitmap.Rgba, 0, copy, 0, bitmap.Rgba.Length);
-        return new RgbaFrame(bitmap.Width, bitmap.Height, copy);
+        return new RgbaFrame(bitmap.Width, bitmap.Height, bitmap.Rgba);
     }
 
     private IReadOnlyList<DrawCommand>? BuildDisplayCommandsCore()

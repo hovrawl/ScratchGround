@@ -22,7 +22,10 @@ public sealed record TabRenderSnapshot(
     string? NavigationStatus = null,
     IReadOnlyList<BrowserSelectionRect>? SelectionRects = null,
     string? SelectedText = null,
-    IReadOnlyList<DrawCommand>? DisplayCommands = null)
+    IReadOnlyList<DrawCommand>? DisplayCommands = null,
+    long FrameGeneration = 0,
+    int FrameWidth = 0,
+    int FrameHeight = 0)
 {
     public static TabRenderSnapshot Empty { get; } = new(
         Generation: 0,
@@ -40,7 +43,10 @@ public sealed record TabRenderSnapshot(
         NavigationStatus: null,
         SelectionRects: [],
         SelectedText: null,
-        DisplayCommands: null);
+        DisplayCommands: null,
+        FrameGeneration: 0,
+        FrameWidth: 0,
+        FrameHeight: 0);
 }
 
 public sealed class TabWorker : IAsyncDisposable
@@ -61,6 +67,14 @@ public sealed class TabWorker : IAsyncDisposable
     private readonly CancellationTokenSource workerCts = new();
     private readonly Task loopTask;
     private readonly object coalesceLock = new();
+    private readonly object frameLock = new();
+
+    private byte[] stagingBgra = [];
+    private byte[] publishedBgra = [];
+    private int publishedFrameWidth;
+    private int publishedFrameHeight;
+    private int publishedFrameByteLength;
+    private long publishedFrameGeneration;
 
     private TabLifecycleState lifecycleState;
     private bool hasLoadedPage;
@@ -103,6 +117,54 @@ public sealed class TabWorker : IAsyncDisposable
     public TabRenderSnapshot LatestSnapshot => Volatile.Read(ref latestSnapshot);
 
     public TabLifecycleState LifecycleState => (TabLifecycleState)Volatile.Read(ref UnsafeEnumAccess.AsInt(ref lifecycleState));
+
+    /// <summary>
+    /// Copies the latest premultiplied BGRA frame into a UI-thread <see cref="PixelSurface"/>
+    /// when a newer frame generation has been published. Returns <c>true</c> if the surface was updated.
+    /// </summary>
+    public bool TryUpdateFrame(PixelSurface surface, ref long lastFrameGeneration, out PixelImage? frame)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+
+        lock (frameLock)
+        {
+            if (publishedFrameGeneration == 0 ||
+                publishedFrameGeneration == lastFrameGeneration ||
+                publishedFrameWidth <= 0 ||
+                publishedFrameHeight <= 0 ||
+                publishedFrameByteLength <= 0)
+            {
+                frame = null;
+                return false;
+            }
+
+            Span<byte> dest = surface.BeginWrite(publishedFrameWidth, publishedFrameHeight);
+            publishedBgra.AsSpan(0, publishedFrameByteLength).CopyTo(dest);
+            frame = surface.Commit();
+            lastFrameGeneration = publishedFrameGeneration;
+            return true;
+        }
+    }
+
+    /// <summary>Creates an immutable <see cref="PixelImage"/> snapshot of the latest frame (e.g., for tab hibernation).</summary>
+    public PixelImage? CopyLatestFrameSnapshot()
+    {
+        lock (frameLock)
+        {
+            if (publishedFrameGeneration == 0 ||
+                publishedFrameWidth <= 0 ||
+                publishedFrameHeight <= 0 ||
+                publishedFrameByteLength <= 0)
+            {
+                return null;
+            }
+
+            return new PixelImage(
+                publishedFrameWidth,
+                publishedFrameHeight,
+                publishedBgra.AsSpan(0, publishedFrameByteLength));
+        }
+    }
 
     public void SetLifecycleState(TabLifecycleState newState)
     {
@@ -709,11 +771,44 @@ public sealed class TabWorker : IAsyncDisposable
         }
 
         RgbaFrame frame = await session.RenderAsync(ct).ConfigureAwait(false);
-        PixelImage image = PixelFrameConverter.ToPremultipliedBgra(frame);
+        long nextFrameGen = StoreConvertedFrame(frame);
         forceRenderOnVisible = false;
 
-        Publish(state, isLoading: false, errorMessage: null, frame: image, displayCommands: null);
+        Publish(
+            state,
+            isLoading: false,
+            errorMessage: null,
+            frame: null,
+            displayCommands: null,
+            frameGeneration: nextFrameGen,
+            frameWidth: frame.Width,
+            frameHeight: frame.Height);
         return true;
+    }
+
+    private long StoreConvertedFrame(RgbaFrame frame)
+    {
+        int requiredBytes = checked(frame.Width * frame.Height * 4);
+        if (stagingBgra.Length < requiredBytes)
+        {
+            stagingBgra = new byte[requiredBytes];
+        }
+
+        PixelFrameConverter.WritePremultipliedBgra(
+            frame.Width,
+            frame.Height,
+            frame.Rgba,
+            stagingBgra.AsSpan(0, requiredBytes));
+
+        lock (frameLock)
+        {
+            (publishedBgra, stagingBgra) = (stagingBgra, publishedBgra);
+            publishedFrameWidth = frame.Width;
+            publishedFrameHeight = frame.Height;
+            publishedFrameByteLength = requiredBytes;
+            publishedFrameGeneration++;
+            return publishedFrameGeneration;
+        }
     }
 
     private async Task RenderIfVisibleAsync(bool force, CancellationToken ct)
@@ -780,7 +875,15 @@ public sealed class TabWorker : IAsyncDisposable
             return;
         }
 
-        Publish(state, isLoading, errorMessage, current.Frame, current.DisplayCommands);
+        Publish(
+            state,
+            isLoading,
+            errorMessage,
+            current.Frame,
+            current.DisplayCommands,
+            current.FrameGeneration,
+            current.FrameWidth,
+            current.FrameHeight);
     }
 
     private static bool SelectionRectsEqual(
@@ -813,8 +916,12 @@ public sealed class TabWorker : IAsyncDisposable
         bool isLoading,
         string? errorMessage,
         PixelImage? frame,
-        IReadOnlyList<DrawCommand>? displayCommands = null)
+        IReadOnlyList<DrawCommand>? displayCommands = null,
+        long? frameGeneration = null,
+        int? frameWidth = null,
+        int? frameHeight = null)
     {
+        TabRenderSnapshot current = LatestSnapshot;
         var next = new TabRenderSnapshot(
             Generation: Interlocked.Increment(ref generation),
             Url: state.Url,
@@ -828,10 +935,13 @@ public sealed class TabWorker : IAsyncDisposable
             HistoryIndex: state.HistoryIndex,
             ErrorMessage: errorMessage,
             Frame: frame,
-            NavigationStatus: isLoading ? LatestSnapshot.NavigationStatus : null,
+            NavigationStatus: isLoading ? current.NavigationStatus : null,
             SelectionRects: state.SelectionRects ?? [],
             SelectedText: state.SelectedText,
-            DisplayCommands: displayCommands);
+            DisplayCommands: displayCommands,
+            FrameGeneration: frameGeneration ?? current.FrameGeneration,
+            FrameWidth: frameWidth ?? current.FrameWidth,
+            FrameHeight: frameHeight ?? current.FrameHeight);
         Volatile.Write(ref latestSnapshot, next);
         onSnapshotPublished?.Invoke();
     }
@@ -856,8 +966,8 @@ public sealed class TabWorker : IAsyncDisposable
         return new BrowserPageState(
             Url: snapshot.Url,
             Title: snapshot.Title,
-            ViewportWidth: snapshot.Frame?.Width ?? 0,
-            ViewportHeight: snapshot.Frame?.Height ?? 0,
+            ViewportWidth: snapshot.FrameWidth > 0 ? snapshot.FrameWidth : (snapshot.Frame?.Width ?? 0),
+            ViewportHeight: snapshot.FrameHeight > 0 ? snapshot.FrameHeight : (snapshot.Frame?.Height ?? 0),
             ScrollX: snapshot.ScrollX,
             ScrollY: snapshot.ScrollY,
             History: snapshot.History,
