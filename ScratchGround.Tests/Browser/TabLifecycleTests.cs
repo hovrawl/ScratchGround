@@ -35,16 +35,20 @@ public sealed class TabLifecycleTests
     }
 
     [Fact]
-    public async Task PauseAndResumeViaPaletteFreezeWithoutDisposingAndStopActivePollingWhenAllIdle()
+    public async Task PauseAndResumeViaPaletteFreezeWithoutDisposingAndIdleTabsDoNotPollUi()
     {
         var fake = new FakeBrowserPageSession();
+        int invalidateCount = 0;
         using var scene = new BrowserScene(
             new BrowserLaunchOptions(BrowserSessionMode.Minimal, "https://example.com/"),
-            sessionFactory: (_, _, _) => fake);
+            sessionFactory: (_, _, _) => fake,
+            requestInvalidate: () => Interlocked.Increment(ref invalidateCount));
 
         TabModel tab = scene.ActiveTab!;
         await tab.Worker!.FlushAsync();
-        Assert.True(scene.HasActiveAnimations);
+        tab.PollSnapshot();
+        Assert.False(scene.HasActiveAnimations);
+        Assert.True(Volatile.Read(ref invalidateCount) > 0, "Publishing a snapshot should request UI invalidation.");
 
         // Invoke Pause Tab through command palette
         scene.OpenCommandPalette("Pause Tab");
@@ -61,7 +65,7 @@ public sealed class TabLifecycleTests
         await tab.Worker.FlushAsync();
 
         Assert.Equal(TabLifecycleState.Active, tab.LifecycleState);
-        Assert.True(scene.HasActiveAnimations);
+        Assert.False(scene.HasActiveAnimations);
     }
 
     [Fact]

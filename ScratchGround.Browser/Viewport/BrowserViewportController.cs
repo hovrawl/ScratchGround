@@ -150,7 +150,7 @@ public sealed class BrowserViewportController
                 return false;
 
             case WindowsUiInputKind.KeyDown:
-                if (input.Key is { } key && TryMapDomKey(key, out string domKey))
+                if (input.Key is { } key && TryMapDomKey(key, input.Control || input.Alt, out string domKey))
                 {
                     activeWorker.PressKey(domKey, input.Shift, input.Control, input.Alt);
                     return true;
@@ -163,7 +163,10 @@ public sealed class BrowserViewportController
         }
     }
 
-    public static bool TryMapDomKey(WindowsUiKey key, out string domKey)
+    public static bool TryMapDomKey(WindowsUiKey key, out string domKey) =>
+        TryMapDomKey(key, hasCommandModifier: false, out domKey);
+
+    public static bool TryMapDomKey(WindowsUiKey key, bool hasCommandModifier, out string domKey)
     {
         domKey = key switch
         {
@@ -181,6 +184,22 @@ public sealed class BrowserViewportController
             WindowsUiKey.PageUp => "PageUp",
             WindowsUiKey.PageDown => "PageDown",
             WindowsUiKey.Space => " ",
+            WindowsUiKey.A when hasCommandModifier => "a",
+            WindowsUiKey.B when hasCommandModifier => "b",
+            WindowsUiKey.C when hasCommandModifier => "c",
+            WindowsUiKey.F when hasCommandModifier => "f",
+            WindowsUiKey.G when hasCommandModifier => "g",
+            WindowsUiKey.K when hasCommandModifier => "k",
+            WindowsUiKey.L when hasCommandModifier => "l",
+            WindowsUiKey.O when hasCommandModifier => "o",
+            WindowsUiKey.P when hasCommandModifier => "p",
+            WindowsUiKey.R when hasCommandModifier => "r",
+            WindowsUiKey.T when hasCommandModifier => "t",
+            WindowsUiKey.V when hasCommandModifier => "v",
+            WindowsUiKey.W when hasCommandModifier => "w",
+            WindowsUiKey.X when hasCommandModifier => "x",
+            WindowsUiKey.Y when hasCommandModifier => "y",
+            WindowsUiKey.Z when hasCommandModifier => "z",
             _ => string.Empty
         };
 

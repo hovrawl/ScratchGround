@@ -68,7 +68,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private bool presentationClassRegistered;
     private bool running;
     private bool suppressQuit;
-    private bool invalidationPosted;
+    private int invalidationPosted;
     private bool animationTimerActive;
     private bool compositorClockActive;
     private bool caretBlinkTimerActive;
@@ -374,7 +374,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     {
         ThrowIfDisposed();
         EnsureOwnerThread();
-        if (window.IsNull || invalidationPosted)
+        if (window.IsNull || Interlocked.Exchange(ref invalidationPosted, 1) != 0)
         {
             return;
         }
@@ -382,10 +382,30 @@ public sealed unsafe class WindowsUiHost : IDisposable
         uint message = PInvoke.WM_APP + InvalidateMessageOffset;
         if (!PInvoke.PostMessage(window, message, default, default))
         {
+            Volatile.Write(ref invalidationPosted, 0);
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Posting a frame request failed.");
         }
+    }
 
-        invalidationPosted = true;
+    /// <summary>Thread-safe coalesced frame request for background workers; no-ops if the host is closed or disposed.</summary>
+    public void PostInvalidate()
+    {
+        if (Volatile.Read(ref disposed))
+        {
+            return;
+        }
+
+        HWND hwnd = window;
+        if (hwnd.IsNull || Interlocked.Exchange(ref invalidationPosted, 1) != 0)
+        {
+            return;
+        }
+
+        uint message = PInvoke.WM_APP + InvalidateMessageOffset;
+        if (!PInvoke.PostMessage(hwnd, message, default, default))
+        {
+            Volatile.Write(ref invalidationPosted, 0);
+        }
     }
 
     /// <summary>Requests a normal close through the host's message queue.</summary>
@@ -1284,7 +1304,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             if (message == PInvoke.WM_APP + InvalidateMessageOffset)
             {
-                invalidationPosted = false;
+                Volatile.Write(ref invalidationPosted, 0);
                 RenderPendingFrame();
                 return default;
             }

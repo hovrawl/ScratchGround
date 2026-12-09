@@ -47,6 +47,7 @@ public sealed class BrowserScene : IDisposable
     private readonly ITextClipboard? clipboard;
     private readonly Func<int, int, bool> moveWindowByPixels;
     private readonly Action requestClose;
+    private readonly Action? requestInvalidate;
     private readonly List<TabModel> tabs = [];
     private readonly BrowserViewportController viewport = new();
     private readonly CommandPaletteState commandPalette = new();
@@ -70,13 +71,15 @@ public sealed class BrowserScene : IDisposable
         ITextClipboard? clipboard = null,
         Func<int, int, bool>? moveWindowByPixels = null,
         Action? requestClose = null,
+        Action? requestInvalidate = null,
         uint initialDpi = 96)
     {
         this.options = options ?? throw new ArgumentNullException(nameof(options));
-        this.sessionFactory = sessionFactory ?? ((w, h, s) => new StarlingPageHost(w, h, s));
         this.clipboard = clipboard;
+        this.sessionFactory = sessionFactory ?? ((w, h, s) => new StarlingPageSessionAdapter(w, h, s, clipboard));
         this.moveWindowByPixels = moveWindowByPixels ?? ((_, _) => false);
         this.requestClose = requestClose ?? (() => { });
+        this.requestInvalidate = requestInvalidate;
         currentDpi = initialDpi > 0 ? initialDpi : 96;
 
         CreateTab(this.options.ResolveStartUrl(), select: true);
@@ -188,7 +191,8 @@ public sealed class BrowserScene : IDisposable
         var tab = new TabModel(
             nextTabId++,
             sessionFactory,
-            initialState: select ? TabLifecycleState.Active : TabLifecycleState.BackgroundLive);
+            initialState: select ? TabLifecycleState.Active : TabLifecycleState.BackgroundLive,
+            onSnapshotPublished: requestInvalidate);
 
         if (viewport.ViewportBounds.Width > 0 && viewport.ViewportBounds.Height > 0)
         {
@@ -275,6 +279,7 @@ public sealed class BrowserScene : IDisposable
 
     public IReadOnlyList<ElementDescription> Describe(bool isMaximized, ITextLayoutMeasurer layout)
     {
+        PollAllTabSnapshots();
         lastEditorLayout = layout as ITextEditorLayout;
         var ui = new UiBuilder();
 
@@ -356,6 +361,11 @@ public sealed class BrowserScene : IDisposable
             tabRail.Advance(lastTimeSeconds);
         }
 
+        PollAllTabSnapshots();
+    }
+
+    private void PollAllTabSnapshots()
+    {
         foreach (TabModel tab in tabs)
         {
             tab.PollSnapshot();

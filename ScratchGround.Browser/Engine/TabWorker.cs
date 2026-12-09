@@ -46,7 +46,7 @@ public sealed record TabRenderSnapshot(
 public sealed class TabWorker : IAsyncDisposable
 {
     public static readonly TimeSpan DefaultActiveTickInterval = TimeSpan.FromMilliseconds(33);
-    public static readonly TimeSpan DefaultActiveIdleTickInterval = TimeSpan.FromMilliseconds(250);
+    public static readonly TimeSpan DefaultActiveIdleTickInterval = TimeSpan.FromMilliseconds(1000);
     public static readonly TimeSpan DefaultBackgroundTickInterval = TimeSpan.FromMilliseconds(300);
     public static readonly TimeSpan DefaultClickNavigationFeedbackDelay = TimeSpan.FromMilliseconds(60);
 
@@ -55,16 +55,18 @@ public sealed class TabWorker : IAsyncDisposable
     private readonly TimeSpan activeIdleTickInterval;
     private readonly TimeSpan backgroundTickInterval;
     private readonly TimeSpan clickNavigationFeedbackDelay;
+    private readonly Action? onSnapshotPublished;
     private readonly Channel<Func<CancellationToken, Task>> commands = Channel.CreateUnbounded<Func<CancellationToken, Task>>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private readonly CancellationTokenSource workerCts = new();
     private readonly Task loopTask;
-    private readonly object moveLock = new();
+    private readonly object coalesceLock = new();
 
     private TabLifecycleState lifecycleState;
     private bool hasLoadedPage;
     private bool forceRenderOnVisible;
     private bool lastHasActiveAnimations;
+    private TimeSpan currentActiveTickInterval;
     private BrowserPageState? pendingRenderState;
     private bool pendingForceRender;
     private long generation;
@@ -72,6 +74,11 @@ public sealed class TabWorker : IAsyncDisposable
     private double pendingMoveX;
     private double pendingMoveY;
     private bool moveQueued;
+    private int pendingResizeWidth;
+    private int pendingResizeHeight;
+    private bool resizeQueued;
+    private double pendingDeviceScale;
+    private bool deviceScaleQueued;
     private int disposed;
 
     public TabWorker(
@@ -79,14 +86,17 @@ public sealed class TabWorker : IAsyncDisposable
         TabLifecycleState initialState = TabLifecycleState.Active,
         TimeSpan? activeTickInterval = null,
         TimeSpan? backgroundTickInterval = null,
-        TimeSpan? clickNavigationFeedbackDelay = null)
+        TimeSpan? clickNavigationFeedbackDelay = null,
+        Action? onSnapshotPublished = null)
     {
         this.session = session ?? throw new ArgumentNullException(nameof(session));
         lifecycleState = initialState;
         this.activeTickInterval = activeTickInterval ?? DefaultActiveTickInterval;
         this.activeIdleTickInterval = activeTickInterval ?? DefaultActiveIdleTickInterval;
+        this.currentActiveTickInterval = this.activeTickInterval;
         this.backgroundTickInterval = backgroundTickInterval ?? DefaultBackgroundTickInterval;
         this.clickNavigationFeedbackDelay = clickNavigationFeedbackDelay ?? DefaultClickNavigationFeedbackDelay;
+        this.onSnapshotPublished = onSnapshotPublished;
         loopTask = Task.Run(RunLoopAsync);
     }
 
@@ -208,9 +218,32 @@ public sealed class TabWorker : IAsyncDisposable
             return;
         }
 
+        bool shouldEnqueue;
+        lock (coalesceLock)
+        {
+            pendingResizeWidth = cssWidth;
+            pendingResizeHeight = cssHeight;
+            shouldEnqueue = !resizeQueued;
+            resizeQueued = true;
+        }
+
+        if (!shouldEnqueue)
+        {
+            return;
+        }
+
         Enqueue(async ct =>
         {
-            BrowserPageState state = await session.ResizeAsync(cssWidth, cssHeight, ct).ConfigureAwait(false);
+            int targetWidth;
+            int targetHeight;
+            lock (coalesceLock)
+            {
+                targetWidth = pendingResizeWidth;
+                targetHeight = pendingResizeHeight;
+                resizeQueued = false;
+            }
+
+            BrowserPageState state = await session.ResizeAsync(targetWidth, targetHeight, ct).ConfigureAwait(false);
             if (hasLoadedPage)
             {
                 DeferRender(state, forceRender: true);
@@ -225,9 +258,29 @@ public sealed class TabWorker : IAsyncDisposable
             return;
         }
 
+        bool shouldEnqueue;
+        lock (coalesceLock)
+        {
+            pendingDeviceScale = scale;
+            shouldEnqueue = !deviceScaleQueued;
+            deviceScaleQueued = true;
+        }
+
+        if (!shouldEnqueue)
+        {
+            return;
+        }
+
         Enqueue(async ct =>
         {
-            BrowserPageState state = await session.SetDeviceScaleAsync(scale, ct).ConfigureAwait(false);
+            double targetScale;
+            lock (coalesceLock)
+            {
+                targetScale = pendingDeviceScale;
+                deviceScaleQueued = false;
+            }
+
+            BrowserPageState state = await session.SetDeviceScaleAsync(targetScale, ct).ConfigureAwait(false);
             if (hasLoadedPage)
             {
                 DeferRender(state, forceRender: true);
@@ -238,7 +291,7 @@ public sealed class TabWorker : IAsyncDisposable
     public void MovePointer(double x, double y)
     {
         bool shouldEnqueue;
-        lock (moveLock)
+        lock (coalesceLock)
         {
             pendingMoveX = x;
             pendingMoveY = y;
@@ -255,7 +308,7 @@ public sealed class TabWorker : IAsyncDisposable
         {
             double targetX;
             double targetY;
-            lock (moveLock)
+            lock (coalesceLock)
             {
                 targetX = pendingMoveX;
                 targetY = pendingMoveY;
@@ -467,6 +520,7 @@ public sealed class TabWorker : IAsyncDisposable
         {
             while (commands.Reader.TryRead(out Func<CancellationToken, Task>? command))
             {
+                currentActiveTickInterval = activeTickInterval;
                 long cmdStart = Stopwatch.GetTimestamp();
                 try
                 {
@@ -535,7 +589,7 @@ public sealed class TabWorker : IAsyncDisposable
             }
 
             TimeSpan interval = currentState == TabLifecycleState.Active
-                ? (lastHasActiveAnimations ? activeTickInterval : activeIdleTickInterval)
+                ? (lastHasActiveAnimations ? activeTickInterval : currentActiveTickInterval)
                 : backgroundTickInterval;
 
             bool hasCommand;
@@ -589,7 +643,16 @@ public sealed class TabWorker : IAsyncDisposable
         BrowserPageState state = await session.AdvanceAsync(elapsedMs: null, ct).ConfigureAwait(false);
         if (lifecycleState == TabLifecycleState.Active)
         {
-            await PublishStateAndMaybeRenderAsync(state, forceRender: forceRenderOnVisible, ct).ConfigureAwait(false);
+            bool rendered = await PublishStateAndMaybeRenderAsync(state, forceRender: forceRenderOnVisible, ct).ConfigureAwait(false);
+            if (rendered || state.HasActiveAnimations)
+            {
+                currentActiveTickInterval = activeTickInterval;
+            }
+            else if (currentActiveTickInterval < activeIdleTickInterval)
+            {
+                double nextMs = Math.Min(activeIdleTickInterval.TotalMilliseconds, currentActiveTickInterval.TotalMilliseconds * 2.0);
+                currentActiveTickInterval = TimeSpan.FromMilliseconds(nextMs);
+            }
         }
         else
         {
@@ -619,7 +682,7 @@ public sealed class TabWorker : IAsyncDisposable
         await PublishStateAndMaybeRenderAsync(state, forceRender: force, ct).ConfigureAwait(false);
     }
 
-    private async Task PublishStateAndMaybeRenderAsync(BrowserPageState state, bool forceRender, CancellationToken ct)
+    private async Task<bool> PublishStateAndMaybeRenderAsync(BrowserPageState state, bool forceRender, CancellationToken ct)
     {
         lastHasActiveAnimations = state.HasActiveAnimations;
 
@@ -627,14 +690,14 @@ public sealed class TabWorker : IAsyncDisposable
         {
             forceRenderOnVisible = true;
             PublishMetadataOnly(state, isLoading: false, errorMessage: null);
-            return;
+            return false;
         }
 
         bool needsRender = forceRender || forceRenderOnVisible || await session.NeedsRenderAsync(ct).ConfigureAwait(false);
         if (!needsRender)
         {
             PublishMetadataOnly(state, isLoading: false, errorMessage: null);
-            return;
+            return false;
         }
 
         IReadOnlyList<DrawCommand>? displayCommands = await session.BuildDisplayCommandsAsync(ct).ConfigureAwait(false);
@@ -642,7 +705,7 @@ public sealed class TabWorker : IAsyncDisposable
         {
             forceRenderOnVisible = false;
             Publish(state, isLoading: false, errorMessage: null, frame: null, displayCommands: displayCommands);
-            return;
+            return true;
         }
 
         RgbaFrame frame = await session.RenderAsync(ct).ConfigureAwait(false);
@@ -650,6 +713,7 @@ public sealed class TabWorker : IAsyncDisposable
         forceRenderOnVisible = false;
 
         Publish(state, isLoading: false, errorMessage: null, frame: image, displayCommands: null);
+        return true;
     }
 
     private async Task RenderIfVisibleAsync(bool force, CancellationToken ct)
@@ -675,6 +739,7 @@ public sealed class TabWorker : IAsyncDisposable
             NavigationStatus = navigationStatus ?? (string.IsNullOrWhiteSpace(url) ? "Navigating…" : $"Navigating to {url}…")
         };
         Volatile.Write(ref latestSnapshot, next);
+        onSnapshotPublished?.Invoke();
     }
 
     private void PublishError(string url, string message)
@@ -689,6 +754,7 @@ public sealed class TabWorker : IAsyncDisposable
             NavigationStatus = null
         };
         Volatile.Write(ref latestSnapshot, next);
+        onSnapshotPublished?.Invoke();
     }
 
     private void PublishMetadataOnly(BrowserPageState state, bool isLoading, string? errorMessage)
@@ -767,6 +833,7 @@ public sealed class TabWorker : IAsyncDisposable
             SelectedText: state.SelectedText,
             DisplayCommands: displayCommands);
         Volatile.Write(ref latestSnapshot, next);
+        onSnapshotPublished?.Invoke();
     }
 
     private static string ResolveTitle(BrowserPageState state)

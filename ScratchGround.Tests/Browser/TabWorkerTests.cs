@@ -193,6 +193,36 @@ public sealed class TabWorkerTests
         Assert.Equal(1, moveCount);
         Assert.Contains("Move:50,100", fake.Operations);
     }
+
+    [Fact]
+    public async Task ResizeCoalescesRapidWindowResizesToLatestDimensions()
+    {
+        var fake = new FakeBrowserPageSession();
+        int publishCount = 0;
+        await using var worker = new TabWorker(
+            fake,
+            TabLifecycleState.Active,
+            activeTickInterval: TimeSpan.FromMilliseconds(500),
+            backgroundTickInterval: TimeSpan.FromMilliseconds(500),
+            onSnapshotPublished: () => Interlocked.Increment(ref publishCount));
+
+        var navGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fake.NavigateGate = navGate;
+        worker.Navigate("https://example.com/");
+
+        for (int i = 1; i <= 20; i++)
+        {
+            worker.Resize(800 + i * 10, 600 + i * 5);
+        }
+
+        navGate.SetResult();
+        await worker.FlushAsync();
+
+        int resizeCount = fake.Operations.Count(op => op.StartsWith("Resize:", StringComparison.Ordinal));
+        Assert.Equal(1, resizeCount);
+        Assert.Contains("Resize:1000x700", fake.Operations);
+        Assert.True(Volatile.Read(ref publishCount) > 0);
+    }
 }
 
 internal sealed class FakeBrowserPageSession : IBrowserPageSession

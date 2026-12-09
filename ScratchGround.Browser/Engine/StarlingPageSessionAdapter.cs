@@ -1,3 +1,4 @@
+using ScratchGround;
 using Starling.Common;
 using Starling.Engine;
 
@@ -6,9 +7,15 @@ namespace ScratchGround.Browser.Engine;
 public sealed class StarlingPageSessionAdapter : IBrowserPageSession
 {
     private readonly PageSession session;
+    private readonly ITextClipboard? clipboard;
 
-    public StarlingPageSessionAdapter(int initialWidth = 1280, int initialHeight = 800, double deviceScale = 1.0)
+    public StarlingPageSessionAdapter(
+        int initialWidth = 1280,
+        int initialHeight = 800,
+        double deviceScale = 1.0,
+        ITextClipboard? clipboard = null)
     {
+        this.clipboard = clipboard;
         var options = new RenderOptions(new ViewportSize(Math.Max(1, initialWidth), Math.Max(1, initialHeight)))
         {
             DeviceScaleFactor = Math.Max(0.25, deviceScale)
@@ -156,7 +163,25 @@ public sealed class StarlingPageSessionAdapter : IBrowserPageSession
     {
         try
         {
+            if (clipboard is not null && ctrl && !alt && !shift && key is "v" or "V")
+            {
+                if (clipboard.ReadText() is { } osText)
+                {
+                    session.Clipboard.WriteText(osText);
+                }
+            }
+
+            long clipboardChangeBefore = session.Clipboard.ChangeCount;
             PageState state = await session.PressKeyAsync(key, shift, ctrl, alt, meta: false, ct).ConfigureAwait(false);
+
+            if (clipboard is not null && session.Clipboard.ChangeCount != clipboardChangeBefore)
+            {
+                if (session.Clipboard.ReadText() is { } copiedText)
+                {
+                    clipboard.TryWriteText(copiedText);
+                }
+            }
+
             return MapState(state);
         }
         catch (NoPageLoadedException)

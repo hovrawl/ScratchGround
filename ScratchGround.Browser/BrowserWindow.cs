@@ -21,6 +21,7 @@ internal sealed class BrowserWindow : WindowsUiWindow
             clipboard: new WindowsTextClipboard(),
             moveWindowByPixels: MoveWindowByPixels,
             requestClose: Host.Close,
+            requestInvalidate: Host.PostInvalidate,
             initialDpi: configuration.Dpi);
     }
 

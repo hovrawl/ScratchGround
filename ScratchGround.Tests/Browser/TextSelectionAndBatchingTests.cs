@@ -160,6 +160,70 @@ public sealed class TextSelectionAndBatchingTests
         }
     }
 
+    [Fact]
+    public async Task StarlingPageSessionAdapter_LoadsLocalHtmlRendersFrameAndBridgesClipboard()
+    {
+        string tempFile = Path.Combine(Path.GetTempPath(), $"starling-session-test-{Guid.NewGuid():N}.html");
+        const string html = """
+            <!doctype html>
+            <html>
+            <head><title>PageSession Adapter Test</title></head>
+            <body style="margin: 20px; font-family: sans-serif;">
+              <h1>Hello PageSession</h1>
+              <input id="q" type="text" style="width: 240px; height: 28px;" />
+            </body>
+            </html>
+            """;
+        await File.WriteAllTextAsync(tempFile, html);
+
+        try
+        {
+            var clipboard = new FakeClipboard();
+            clipboard.TryWriteText("from-os");
+            await using var adapter = new StarlingPageSessionAdapter(640, 480, 1.0, clipboard);
+            string fileUrl = new Uri(tempFile).AbsoluteUri;
+
+            BrowserPageResult nav = await adapter.NavigateAsync(fileUrl, CancellationToken.None);
+            Assert.True(nav.IsOk, nav.ErrorMessage);
+            Assert.Equal("PageSession Adapter Test", nav.State!.Title);
+
+            RgbaFrame frame = await adapter.RenderAsync(CancellationToken.None);
+            Assert.Equal(640, frame.Width);
+            Assert.Equal(480, frame.Height);
+            Assert.Equal(640 * 480 * 4, frame.Rgba.Length);
+
+            // Focus the text input via Tab, type text, paste from OS clipboard, select all, and copy back to OS clipboard.
+            await adapter.PressKeyAsync("Tab", shift: false, ctrl: false, alt: false, CancellationToken.None);
+            await adapter.TypeTextAsync("hi-", CancellationToken.None);
+            await adapter.PressKeyAsync("v", shift: false, ctrl: true, alt: false, CancellationToken.None);
+            await adapter.PressKeyAsync("a", shift: false, ctrl: true, alt: false, CancellationToken.None);
+            await adapter.PressKeyAsync("c", shift: false, ctrl: true, alt: false, CancellationToken.None);
+
+            Assert.Equal("hi-from-os", clipboard.Text);
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
+    }
+
+    [Fact]
+    public void ViewportController_MapsModifiedLetterShortcutsButNotPlainLetters()
+    {
+        Assert.False(ScratchGround.Browser.Viewport.BrowserViewportController.TryMapDomKey(WindowsUiKey.C, hasCommandModifier: false, out _));
+        Assert.True(ScratchGround.Browser.Viewport.BrowserViewportController.TryMapDomKey(WindowsUiKey.C, hasCommandModifier: true, out string copyKey));
+        Assert.Equal("c", copyKey);
+
+        Assert.True(ScratchGround.Browser.Viewport.BrowserViewportController.TryMapDomKey(WindowsUiKey.V, hasCommandModifier: true, out string pasteKey));
+        Assert.Equal("v", pasteKey);
+
+        Assert.True(ScratchGround.Browser.Viewport.BrowserViewportController.TryMapDomKey(WindowsUiKey.A, hasCommandModifier: true, out string selectAllKey));
+        Assert.Equal("a", selectAllKey);
+    }
+
     private sealed class FakeClipboard : ITextClipboard
     {
         public string? Text { get; private set; }

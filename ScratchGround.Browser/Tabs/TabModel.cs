@@ -8,6 +8,7 @@ public sealed class TabModel : IAsyncDisposable
     private readonly Func<int, int, double, IBrowserPageSession> sessionFactory;
     private readonly TimeSpan? activeTickInterval;
     private readonly TimeSpan? backgroundTickInterval;
+    private readonly Action? onSnapshotPublished;
 
     private TabWorker? worker;
     private long lastObservedGeneration;
@@ -21,12 +22,14 @@ public sealed class TabModel : IAsyncDisposable
         Func<int, int, double, IBrowserPageSession> sessionFactory,
         TabLifecycleState initialState = TabLifecycleState.Active,
         TimeSpan? activeTickInterval = null,
-        TimeSpan? backgroundTickInterval = null)
+        TimeSpan? backgroundTickInterval = null,
+        Action? onSnapshotPublished = null)
     {
         Id = id;
         this.sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
         this.activeTickInterval = activeTickInterval;
         this.backgroundTickInterval = backgroundTickInterval;
+        this.onSnapshotPublished = onSnapshotPublished;
         LifecycleState = initialState;
 
         if (initialState != TabLifecycleState.Hibernated)
@@ -81,7 +84,7 @@ public sealed class TabModel : IAsyncDisposable
         ? null
         : currentSnapshot.SelectedText;
 
-    public bool NeedsPolling => LifecycleState is TabLifecycleState.Active or TabLifecycleState.BackgroundLive || IsLoading;
+    public bool NeedsPolling => IsLoading;
 
     public string Monogram
     {
@@ -303,7 +306,7 @@ public sealed class TabModel : IAsyncDisposable
     private void CreateWorker(TabLifecycleState state)
     {
         IBrowserPageSession session = sessionFactory(lastViewportWidth, lastViewportHeight, lastDeviceScale);
-        worker = new TabWorker(session, state, activeTickInterval, backgroundTickInterval);
+        worker = new TabWorker(session, state, activeTickInterval, backgroundTickInterval, onSnapshotPublished: onSnapshotPublished);
         lastObservedGeneration = 0;
     }
 }
