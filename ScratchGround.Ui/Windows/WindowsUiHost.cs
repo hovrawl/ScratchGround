@@ -75,6 +75,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private uint surfaceAnimationTimerId;
     private uint nextSurfaceAnimationTimerId = FirstSurfaceAnimationTimerId;
     private bool trackingMouseLeave;
+    private bool pointerInsideClient;
+    private int lastPointerX;
+    private int lastPointerY;
+    private UiCursor? cursorOverride;
+    private UiCursor activeCursor = UiCursor.Default;
+    private readonly Dictionary<UiCursor, HCURSOR> cursorHandles = [];
     private bool hotKeyRegistered;
     private bool windowShown;
     private bool presentationWindowShown;
@@ -406,6 +412,23 @@ public sealed unsafe class WindowsUiHost : IDisposable
         {
             Volatile.Write(ref invalidationPosted, 0);
         }
+    }
+
+    /// <summary>
+    /// Sets or clears a host-level cursor override (for pointer-capture drags or non-UI-driven cursor updates).
+    /// Pass null to return to element-driven cursor resolution.
+    /// </summary>
+    public void SetCursorOverride(UiCursor? cursor)
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        if (cursorOverride == cursor)
+        {
+            return;
+        }
+
+        cursorOverride = cursor;
+        UpdateResolvedCursor(applyImmediately: true);
     }
 
     /// <summary>Requests a normal close through the host's message queue.</summary>
@@ -1193,13 +1216,29 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 return default;
             }
 
+            if (message == PInvoke.WM_SETCURSOR)
+            {
+                int hitTest = unchecked((short)(lParam.Value & 0xFFFF));
+                if (hitTest == PInvoke.HTCLIENT)
+                {
+                    ApplyCursor(activeCursor);
+                    return new LRESULT(1);
+                }
+
+                return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
+            }
+
             if (message == PInvoke.WM_MOUSEMOVE)
             {
                 TrackMouseLeave(hwnd);
                 int x = ClientX(lParam);
                 int y = ClientY(lParam);
+                pointerInsideClient = true;
+                lastPointerX = x;
+                lastPointerY = y;
                 string? path = frame?.HitTestPixels(x, y, dpi)?.Path;
                 DispatchInput(CreateInput(WindowsUiInputKind.PointerMoved, x, y, path));
+                UpdateResolvedCursor(applyImmediately: true);
                 return default;
             }
 
@@ -1222,6 +1261,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             if (message == PInvoke.WM_MOUSELEAVE)
             {
                 trackingMouseLeave = false;
+                pointerInsideClient = false;
                 DispatchInput(CreateInput(WindowsUiInputKind.PointerLeft, -1, -1, null));
                 return default;
             }
@@ -1881,7 +1921,72 @@ public sealed unsafe class WindowsUiHost : IDisposable
             break;
         }
 
+        UpdateResolvedCursor(applyImmediately: pointerInsideClient || cursorOverride.HasValue);
         SynchronizeAnimationTimer();
+    }
+
+    private void UpdateResolvedCursor(bool applyImmediately)
+    {
+        UiCursor next = cursorOverride
+            ?? (pointerInsideClient && frame is not null
+                ? frame.ResolveCursorPixels(lastPointerX, lastPointerY, dpi)
+                : UiCursor.Default);
+
+        bool changed = next != activeCursor;
+        activeCursor = next;
+
+        if (applyImmediately &&
+            !window.IsNull &&
+            (changed || cursorOverride.HasValue) &&
+            (pointerInsideClient || PInvoke.GetCapture().Value == window.Value))
+        {
+            ApplyCursor(activeCursor);
+        }
+    }
+
+    private void ApplyCursor(UiCursor cursor)
+    {
+        if (cursor == UiCursor.None)
+        {
+            PInvoke.SetCursor(default);
+            return;
+        }
+
+        PInvoke.SetCursor(GetStandardCursor(cursor));
+    }
+
+    private HCURSOR GetStandardCursor(UiCursor cursor)
+    {
+        if (cursorHandles.TryGetValue(cursor, out HCURSOR cached))
+        {
+            return cached;
+        }
+
+        PCWSTR resourceId = cursor switch
+        {
+            UiCursor.Pointer => PInvoke.IDC_HAND,
+            UiCursor.Text => PInvoke.IDC_IBEAM,
+            UiCursor.Crosshair => PInvoke.IDC_CROSS,
+            UiCursor.Move => PInvoke.IDC_SIZEALL,
+            UiCursor.NotAllowed => PInvoke.IDC_NO,
+            UiCursor.Wait => PInvoke.IDC_WAIT,
+            UiCursor.Progress => PInvoke.IDC_APPSTARTING,
+            UiCursor.Help => PInvoke.IDC_HELP,
+            UiCursor.ResizeHorizontal => PInvoke.IDC_SIZEWE,
+            UiCursor.ResizeVertical => PInvoke.IDC_SIZENS,
+            UiCursor.ResizeNwSe => PInvoke.IDC_SIZENWSE,
+            UiCursor.ResizeNeSw => PInvoke.IDC_SIZENESW,
+            _ => PInvoke.IDC_ARROW
+        };
+
+        HCURSOR loaded = PInvoke.LoadCursor(default, resourceId);
+        if (loaded.IsNull && cursor != UiCursor.Default)
+        {
+            loaded = PInvoke.LoadCursor(default, PInvoke.IDC_ARROW);
+        }
+
+        cursorHandles[cursor] = loaded;
+        return loaded;
     }
 
     private void RecoverGraphicsDevice()

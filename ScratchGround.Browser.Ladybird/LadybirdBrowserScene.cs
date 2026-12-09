@@ -1,6 +1,7 @@
 using ScratchGround;
 using ScratchGround.Browser.Ladybird.Engine;
 using ScratchGround.Browser.Ladybird.Native;
+using ScratchGround.Browser.Ladybird.Tabs;
 
 namespace ScratchGround.Browser.Ladybird;
 
@@ -11,25 +12,44 @@ internal sealed class LadybirdBrowserScene : IDisposable
     private static readonly DrawColor ChromeBorder = new(0.19f, 0.21f, 0.26f);
     private static readonly DrawColor ControlBg = new(0.16f, 0.18f, 0.23f);
     private static readonly DrawColor ViewportBg = new(0.10f, 0.11f, 0.14f);
+    private static readonly DrawColor RailBg = new(0.10f, 0.11f, 0.14f);
+    private static readonly DrawColor RailOverlayBg = new(0.09f, 0.10f, 0.14f, 0.84f);
+    private static readonly DrawColor RailActiveTabBg = new(0.19f, 0.27f, 0.40f);
+    private static readonly DrawColor RailOverlayActiveTabBg = new(0.20f, 0.30f, 0.46f, 0.90f);
+    private static readonly DrawColor RailTabBg = new(0.14f, 0.15f, 0.19f);
+    private static readonly DrawColor RailOverlayTabBg = new(0.14f, 0.16f, 0.21f, 0.78f);
+    private static readonly DrawColor RailLiveBorder = new(0.32f, 0.78f, 0.55f);
+    private static readonly DrawColor RailInactiveBorder = new(0.26f, 0.30f, 0.38f);
+    private static readonly DrawColor RailLoadingAccent = new(0.30f, 0.68f, 1.00f);
+    private static readonly DrawColor RailLoadingTrack = new(0.18f, 0.25f, 0.36f);
     private static readonly DrawColor Foreground = new(0.92f, 0.94f, 0.97f);
     private static readonly DrawColor MutedForeground = new(0.66f, 0.70f, 0.78f);
     private static readonly DrawColor AccentForeground = new(0.45f, 0.76f, 1.00f);
+
+    private static readonly string[] LoadingSpinnerFrames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
     private static readonly TextStyle ControlStyle = new("Segoe UI", 12f);
     private static readonly TextStyle AddressStyle = new("Segoe UI", 13f);
     private static readonly TextStyle StatusStyle = new("Segoe UI", 11f);
 
     private readonly LadybirdEngineHost engine;
-    private readonly LadybirdView view;
     private readonly ITextClipboard clipboard;
     private readonly Func<int, int, bool> moveWindowByPixels;
     private readonly Action requestInvalidate;
+    private readonly Action<UiCursor?> setCursorOverride;
+    private readonly string defaultNewTabUrl;
+
+    private readonly List<LadybirdTab> tabs = [];
+    private readonly TabRailState tabRail = new();
+    private int nextTabId = 1;
+    private int activeTabIndex = -1;
 
     private TextEditor addressEditor;
     private bool addressBarFocused;
     private bool caretVisible = true;
     private string lastSyncedUrl = string.Empty;
     private DrawRect addressBarBounds;
+    private DrawRect bodyBounds;
     private DrawRect viewportBounds;
     private ITextEditorLayout? lastEditorLayout;
 
@@ -39,14 +59,10 @@ internal sealed class LadybirdBrowserScene : IDisposable
     private int lastDragY;
 
     private uint currentDpi;
-    private int lastViewportDeviceWidth;
-    private int lastViewportDeviceHeight;
-    private double lastViewportScale;
-
-    private readonly PixelSurface viewportSurface = new();
-    private ulong lastPresentedGeneration;
-    private PixelImage? currentFrame;
-    private LadybirdViewState currentState;
+    private double lastTimeSeconds;
+    private int currentViewportDeviceWidth;
+    private int currentViewportDeviceHeight;
+    private double currentViewportScale;
 
     private int activeMouseButtons;
     private double lastPrimaryDownTime;
@@ -61,36 +77,44 @@ internal sealed class LadybirdBrowserScene : IDisposable
         ITextClipboard clipboard,
         Func<int, int, bool> moveWindowByPixels,
         Action requestInvalidate,
-        uint initialDpi)
+        Action<UiCursor?>? setCursorOverride = null,
+        uint initialDpi = 96)
     {
         this.clipboard = clipboard;
         this.moveWindowByPixels = moveWindowByPixels;
         this.requestInvalidate = requestInvalidate;
+        this.setCursorOverride = setCursorOverride ?? (_ => { });
+        defaultNewTabUrl = options.StartUrl;
         currentDpi = initialDpi > 0 ? initialDpi : 96;
 
         addressEditor = CreateAddressEditor(options.StartUrl);
         lastSyncedUrl = options.StartUrl;
 
         double scale = DpiToScale(currentDpi);
-        int initialW = Math.Max(1, (int)Math.Round(options.WidthDips * scale));
-        int initialH = Math.Max(1, (int)Math.Round(Math.Max(200, options.HeightDips - 62) * scale));
-        lastViewportDeviceWidth = initialW;
-        lastViewportDeviceHeight = initialH;
-        lastViewportScale = scale;
+        currentViewportDeviceWidth = Math.Max(1, (int)Math.Round(Math.Max(200, options.WidthDips - TabRailState.CollapsedWidthDips) * scale));
+        currentViewportDeviceHeight = Math.Max(1, (int)Math.Round(Math.Max(200, options.HeightDips - 62) * scale));
+        currentViewportScale = scale;
 
         engine = new LadybirdEngineHost(runtimeConfig, options.TemporaryProfile);
-        view = engine.CreateView(initialW, initialH, scale, onStateChanged: requestInvalidate);
-        view.SetFocus(true);
-        view.LoadUrl(options.StartUrl);
-        currentState = view.GetState();
+        CreateTab(options.StartUrl, select: true);
     }
 
+    public LadybirdTab? ActiveTab => activeTabIndex >= 0 && activeTabIndex < tabs.Count ? tabs[activeTabIndex] : null;
+
     public bool HasFocusedTextEditor => addressBarFocused;
+
+    public bool HasActiveAnimations => tabRail.IsAnimating || tabs.Any(tab => tab.IsLoading);
+
+    public void AdvanceAnimations(double elapsedSeconds)
+    {
+        lastTimeSeconds = Math.Max(lastTimeSeconds, elapsedSeconds);
+        tabRail.Advance(lastTimeSeconds);
+    }
 
     public IReadOnlyList<ElementDescription> Describe(bool isMaximized, ITextLayoutMeasurer layout)
     {
         lastEditorLayout = layout as ITextEditorLayout;
-        PollViewState();
+        PollAllTabs();
 
         var ui = new UiBuilder();
         using (ui.OpenElement("root", new()
@@ -104,7 +128,20 @@ internal sealed class LadybirdBrowserScene : IDisposable
         }))
         {
             DescribeToolbar(ui, isMaximized);
-            DescribeViewport(ui);
+
+            using (ui.OpenElement("body", new()
+            {
+                Layout = new(ElementDirection.Row)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Grow
+                }
+            }))
+            {
+                DescribeTabRail(ui);
+                DescribeViewport(ui);
+            }
+
             DescribeStatusBar(ui);
         }
 
@@ -114,6 +151,12 @@ internal sealed class LadybirdBrowserScene : IDisposable
     public ElementFrame PresentFrame(ElementFrame frame)
     {
         headerDragPath = frame.Elements.FirstOrDefault(e => e.Id == "header-drag-region")?.Path;
+
+        ArrangedElement? bodyElement = frame.Elements.FirstOrDefault(e => e.Id == "body");
+        if (bodyElement is not null)
+        {
+            bodyBounds = bodyElement.Bounds;
+        }
 
         ArrangedElement? addrElement = frame.Elements.FirstOrDefault(e => e.Id == "address-bar");
         if (addrElement is not null)
@@ -129,52 +172,85 @@ internal sealed class LadybirdBrowserScene : IDisposable
         if (vpElement is not null)
         {
             viewportBounds = vpElement.Bounds;
-            SyncViewportGeometry();
+            SyncActiveTabGeometry();
         }
 
-        if (addrElement is null || addressBarBounds.Width <= 0 || addressBarBounds.Height <= 0)
+        if (addrElement is not null && addressBarBounds.Width > 0 && addressBarBounds.Height > 0)
         {
-            return frame;
+            var commands = new List<DrawCommand>(frame.Commands.Count + 1);
+            var sources = new List<DrawCommandSource>(frame.CommandSources.Count + 1);
+            commands.AddRange(frame.Commands);
+            sources.AddRange(frame.CommandSources);
+
+            commands.Add(new TextEditorCommand(addressBarBounds, addressEditor.Snapshot(addressBarFocused && caretVisible)));
+            sources.Add(new DrawCommandSource(addrElement.Path));
+
+            frame = frame with
+            {
+                Commands = Array.AsReadOnly(commands.ToArray()),
+                CommandSources = Array.AsReadOnly(sources.ToArray())
+            };
         }
 
-        var commands = new List<DrawCommand>(frame.Commands.Count + 1);
-        var sources = new List<DrawCommandSource>(frame.CommandSources.Count + 1);
-        commands.AddRange(frame.Commands);
-        sources.AddRange(frame.CommandSources);
-
-        commands.Add(new TextEditorCommand(addressBarBounds, addressEditor.Snapshot(addressBarFocused && caretVisible)));
-        sources.Add(new DrawCommandSource(addrElement.Path));
-
-        return frame with
-        {
-            Commands = Array.AsReadOnly(commands.ToArray()),
-            CommandSources = Array.AsReadOnly(sources.ToArray())
-        };
+        frame = AddTabLoadingIndicators(frame);
+        frame = AddTabRailOverlay(frame);
+        return frame;
     }
 
     public void Activate(string? action)
     {
+        if (string.IsNullOrEmpty(action))
+        {
+            return;
+        }
+
         switch (action)
         {
             case "back":
-                view.GoBack();
-                break;
+                ActiveTab?.View.GoBack();
+                return;
 
             case "forward":
-                view.GoForward();
-                break;
+                ActiveTab?.View.GoForward();
+                return;
 
             case "reload-or-stop":
-                if (currentState.IsLoading)
+                if (ActiveTab is { } active)
                 {
-                    view.Stop();
-                }
-                else
-                {
-                    view.Reload();
+                    if (active.IsLoading)
+                    {
+                        active.View.Stop();
+                    }
+                    else
+                    {
+                        active.View.Reload();
+                    }
                 }
 
-                break;
+                return;
+
+            case "rail-toggle-pin":
+                tabRail.TogglePin(lastTimeSeconds);
+                requestInvalidate();
+                return;
+
+            case "tab-new":
+                CreateTab(defaultNewTabUrl, select: true);
+                SetAddressBarFocus(true, selectAll: true);
+                return;
+        }
+
+        if (action.StartsWith("tab-select:", StringComparison.Ordinal) &&
+            int.TryParse(action["tab-select:".Length..], out int selectIndex))
+        {
+            SelectTab(selectIndex);
+            return;
+        }
+
+        if (action.StartsWith("tab-close:", StringComparison.Ordinal) &&
+            int.TryParse(action["tab-close:".Length..], out int closeIndex))
+        {
+            CloseTab(closeIndex);
         }
     }
 
@@ -183,7 +259,12 @@ internal sealed class LadybirdBrowserScene : IDisposable
         if (input.Dpi > 0 && input.Dpi != currentDpi)
         {
             currentDpi = input.Dpi;
-            SyncViewportGeometry();
+            SyncActiveTabGeometry();
+        }
+
+        if (input.TimeSeconds > lastTimeSeconds)
+        {
+            lastTimeSeconds = input.TimeSeconds;
         }
 
         if (HandleWindowDrag(input))
@@ -211,8 +292,18 @@ internal sealed class LadybirdBrowserScene : IDisposable
         {
             activeMouseButtons = LadybirdNative.ButtonNone;
             SetAddressBarFocus(false);
-            view.SetFocus(false);
+            ActiveTab?.View.SetFocus(false);
             return true;
+        }
+
+        if (HandleTabRailPointer(input, out bool consumedByOverlay))
+        {
+            return true;
+        }
+
+        if (consumedByOverlay)
+        {
+            return false;
         }
 
         if (HandleAddressBarPointer(input))
@@ -237,34 +328,145 @@ internal sealed class LadybirdBrowserScene : IDisposable
         }
 
         disposed = true;
-        view.Dispose();
+        setCursorOverride(null);
+        foreach (LadybirdTab tab in tabs)
+        {
+            tab.Dispose();
+        }
+
+        tabs.Clear();
+        activeTabIndex = -1;
         engine.Dispose();
     }
 
-    private void PollViewState()
+    private LadybirdTab CreateTab(string url, bool select)
     {
-        currentState = view.GetState();
+        LadybirdView view = engine.CreateView(
+            currentViewportDeviceWidth,
+            currentViewportDeviceHeight,
+            currentViewportScale,
+            onStateChanged: requestInvalidate);
 
-        if (!addressBarFocused &&
-            !string.IsNullOrEmpty(currentState.Url) &&
-            !string.Equals(currentState.Url, lastSyncedUrl, StringComparison.Ordinal))
+        var tab = new LadybirdTab(
+            nextTabId++,
+            view,
+            currentViewportDeviceWidth,
+            currentViewportDeviceHeight,
+            currentViewportScale);
+
+        tabs.Add(tab);
+
+        if (select)
         {
-            lastSyncedUrl = currentState.Url;
-            addressEditor = CreateAddressEditor(currentState.Url);
-            if (lastEditorLayout is not null && addressBarBounds.Width > 0 && addressBarBounds.Height > 0)
-            {
-                addressEditor.SetBounds(addressBarBounds, lastEditorLayout);
-            }
+            SelectTab(tabs.Count - 1);
         }
 
-        if (view.TryUpdateFrame(viewportSurface, ref lastPresentedGeneration, out PixelImage? nextFrame) && nextFrame is not null)
+        if (!string.IsNullOrWhiteSpace(url))
         {
-            currentFrame = nextFrame;
+            view.LoadUrl(url);
+        }
+
+        requestInvalidate();
+        return tab;
+    }
+
+    private void SelectTab(int index)
+    {
+        if (index < 0 || index >= tabs.Count)
+        {
+            return;
+        }
+
+        if (activeTabIndex == index)
+        {
+            ActiveTab?.View.SetFocus(!addressBarFocused);
+            return;
+        }
+
+        if (ActiveTab is { } previous)
+        {
+            previous.View.SetFocus(false);
+        }
+
+        activeTabIndex = index;
+        activeMouseButtons = LadybirdNative.ButtonNone;
+
+        LadybirdTab next = tabs[index];
+        next.SyncGeometry(currentViewportDeviceWidth, currentViewportDeviceHeight, currentViewportScale);
+        next.View.SetFocus(!addressBarFocused);
+        SyncAddressBarToActiveTab(force: true);
+        requestInvalidate();
+    }
+
+    private void CloseTab(int index)
+    {
+        if (index < 0 || index >= tabs.Count)
+        {
+            return;
+        }
+
+        LadybirdTab closing = tabs[index];
+        tabs.RemoveAt(index);
+        closing.Dispose();
+
+        if (tabs.Count == 0)
+        {
+            activeTabIndex = -1;
+            CreateTab(defaultNewTabUrl, select: true);
+            return;
+        }
+
+        if (activeTabIndex > index)
+        {
+            activeTabIndex--;
+        }
+        else if (activeTabIndex >= tabs.Count)
+        {
+            activeTabIndex = tabs.Count - 1;
+        }
+
+        LadybirdTab active = tabs[activeTabIndex];
+        active.SyncGeometry(currentViewportDeviceWidth, currentViewportDeviceHeight, currentViewportScale);
+        active.View.SetFocus(!addressBarFocused);
+        SyncAddressBarToActiveTab(force: true);
+        requestInvalidate();
+    }
+
+    private void PollAllTabs()
+    {
+        foreach (LadybirdTab tab in tabs)
+        {
+            tab.Poll();
+        }
+
+        SyncAddressBarToActiveTab(force: false);
+    }
+
+    private void SyncAddressBarToActiveTab(bool force)
+    {
+        if (addressBarFocused && !force)
+        {
+            return;
+        }
+
+        string url = ActiveTab?.CurrentState.Url ?? string.Empty;
+        if (!force && (string.IsNullOrEmpty(url) || string.Equals(url, lastSyncedUrl, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        lastSyncedUrl = url;
+        addressEditor = CreateAddressEditor(url);
+        if (lastEditorLayout is not null && addressBarBounds.Width > 0 && addressBarBounds.Height > 0)
+        {
+            addressEditor.SetBounds(addressBarBounds, lastEditorLayout);
         }
     }
 
     private void DescribeToolbar(UiBuilder ui, bool isMaximized)
     {
+        bool isLoading = ActiveTab?.IsLoading ?? false;
+
         using (ui.OpenElement("toolbar", new()
         {
             Layout = new(ElementDirection.Row, Padding: 6, Gap: 6)
@@ -278,7 +480,7 @@ internal sealed class LadybirdBrowserScene : IDisposable
         {
             DescribeToolbarButton(ui, "nav-back", "←", "back");
             DescribeToolbarButton(ui, "nav-forward", "→", "forward");
-            DescribeToolbarButton(ui, "nav-reload", currentState.IsLoading ? "×" : "↻", "reload-or-stop");
+            DescribeToolbarButton(ui, "nav-reload", isLoading ? "×" : "↻", "reload-or-stop");
 
             using (ui.OpenElement("address-bar", new()
             {
@@ -286,7 +488,8 @@ internal sealed class LadybirdBrowserScene : IDisposable
                 {
                     Width = ElementSize.Grow,
                     Height = ElementSize.Fixed(28)
-                }
+                },
+                Cursor = UiCursor.Text
             }))
             {
             }
@@ -297,7 +500,8 @@ internal sealed class LadybirdBrowserScene : IDisposable
                 {
                     Width = ElementSize.Fixed(84),
                     Height = ElementSize.Fixed(28)
-                }
+                },
+                Cursor = UiCursor.Move
             }))
             {
                 using (ui.OpenElement("header-drag-label", new()
@@ -325,7 +529,8 @@ internal sealed class LadybirdBrowserScene : IDisposable
                 Height = ElementSize.Fixed(28)
             },
             Background = new(ControlBg, 4),
-            Interaction = new(action, 4)
+            Interaction = new(action, 4),
+            Cursor = UiCursor.Pointer
         }))
         {
             using (ui.OpenElement(id + "-label", new()
@@ -338,8 +543,407 @@ internal sealed class LadybirdBrowserScene : IDisposable
         }
     }
 
+    private void DescribeTabRail(UiBuilder ui)
+    {
+        using (ui.OpenElement("tab-rail", new()
+        {
+            Layout = new(ElementDirection.Column, Padding: 6, Gap: 6)
+            {
+                Width = ElementSize.Fixed(tabRail.LayoutWidthDips),
+                Height = ElementSize.Grow
+            },
+            Background = new(RailBg),
+            Border = new(ChromeBorder, 1),
+            Cursor = UiCursor.Default
+        }))
+        {
+            if (tabRail.IsPinned)
+            {
+                DescribePinnedRailContents(ui);
+            }
+            else
+            {
+                DescribeCollapsedRailContents(ui);
+            }
+        }
+    }
+
+    private void DescribeCollapsedRailContents(UiBuilder ui)
+    {
+        using (ui.OpenElement("rail-pin", new()
+        {
+            Layout = new(ElementDirection.Row, Padding: 6)
+            {
+                Width = ElementSize.Fixed(32),
+                Height = ElementSize.Fixed(28)
+            },
+            Background = new(ControlBg, 6),
+            Interaction = new("rail-toggle-pin", 6),
+            Cursor = UiCursor.Pointer
+        }))
+        {
+            using (ui.OpenElement("rail-pin-label", new()
+            {
+                Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fit },
+                Text = new("»", ControlStyle, Foreground)
+            }))
+            {
+            }
+        }
+
+        for (int i = 0; i < tabs.Count; i++)
+        {
+            LadybirdTab tab = tabs[i];
+            bool isActive = i == activeTabIndex;
+            bool isLoading = tab.IsLoading;
+            DrawColor bg = isActive ? RailActiveTabBg : RailTabBg;
+            DrawColor textColor = isLoading ? RailLoadingAccent : Foreground;
+            DrawColor badgeBorder = isLoading ? RailLoadingAccent : isActive ? RailLiveBorder : RailInactiveBorder;
+            string glyph = isLoading ? GetSpinnerGlyph(lastTimeSeconds) : tab.Monogram;
+
+            using (ui.OpenElement($"rail-tab-{tab.Id}", new()
+            {
+                Layout = new(ElementDirection.Row, Padding: 6)
+                {
+                    Width = ElementSize.Fixed(32),
+                    Height = ElementSize.Fixed(32)
+                },
+                Background = new(bg, 6),
+                Border = new(badgeBorder, isActive || isLoading ? 2 : 1, 6),
+                Interaction = new($"tab-select:{i}", 6),
+                Cursor = UiCursor.Pointer
+            }))
+            {
+                using (ui.OpenElement($"rail-tab-glyph-{tab.Id}", new()
+                {
+                    Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fit },
+                    Text = new(glyph, ControlStyle, textColor)
+                }))
+                {
+                }
+            }
+        }
+
+        using (ui.OpenElement("rail-new-tab", new()
+        {
+            Layout = new(ElementDirection.Row, Padding: 6)
+            {
+                Width = ElementSize.Fixed(32),
+                Height = ElementSize.Fixed(28)
+            },
+            Background = new(ControlBg, 6),
+            Interaction = new("tab-new", 6),
+            Cursor = UiCursor.Pointer
+        }))
+        {
+            using (ui.OpenElement("rail-new-tab-label", new()
+            {
+                Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fit },
+                Text = new("+", ControlStyle, Foreground)
+            }))
+            {
+            }
+        }
+    }
+
+    private void DescribePinnedRailContents(UiBuilder ui)
+    {
+        using (ui.OpenElement("rail-header", new()
+        {
+            Layout = new(ElementDirection.Row, Gap: 6)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(28)
+            }
+        }))
+        {
+            using (ui.OpenElement("rail-new-tab", new()
+            {
+                Layout = new(ElementDirection.Row, Padding: 6)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(28)
+                },
+                Background = new(ControlBg, 6),
+                Interaction = new("tab-new", 6),
+                Cursor = UiCursor.Pointer
+            }))
+            {
+                using (ui.OpenElement("rail-new-tab-label", new()
+                {
+                    Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fit },
+                    Text = new("+ New Tab", ControlStyle, Foreground)
+                }))
+                {
+                }
+            }
+
+            using (ui.OpenElement("rail-pin", new()
+            {
+                Layout = new(ElementDirection.Row, Padding: 6)
+                {
+                    Width = ElementSize.Fixed(28),
+                    Height = ElementSize.Fixed(28)
+                },
+                Background = new(ControlBg, 6),
+                Interaction = new("rail-toggle-pin", 6),
+                Cursor = UiCursor.Pointer
+            }))
+            {
+                using (ui.OpenElement("rail-pin-label", new()
+                {
+                    Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fit },
+                    Text = new("«", ControlStyle, Foreground)
+                }))
+                {
+                }
+            }
+        }
+
+        for (int i = 0; i < tabs.Count; i++)
+        {
+            LadybirdTab tab = tabs[i];
+            bool isActive = i == activeTabIndex;
+            bool isLoading = tab.IsLoading;
+            DrawColor rowBg = isActive ? RailActiveTabBg : RailTabBg;
+            DrawColor textColor = isLoading ? RailLoadingAccent : Foreground;
+            DrawColor rowBorder = isLoading ? RailLoadingAccent : isActive ? RailLiveBorder : RailInactiveBorder;
+            string label = FormatExpandedTabLabel(tab, lastTimeSeconds);
+
+            using (ui.OpenElement($"rail-tab-{tab.Id}", new()
+            {
+                Layout = new(ElementDirection.Row, Padding: 4, Gap: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(34)
+                },
+                Background = new(rowBg, 6),
+                Border = new(rowBorder, isActive || isLoading ? 1.5f : 0.75f, 6)
+            }))
+            {
+                using (ui.OpenElement($"rail-tab-select-{tab.Id}", new()
+                {
+                    Layout = new(ElementDirection.Row, Padding: 4)
+                    {
+                        Width = ElementSize.Grow,
+                        Height = ElementSize.Grow
+                    },
+                    Interaction = new($"tab-select:{i}", 4),
+                    Cursor = UiCursor.Pointer
+                }))
+                {
+                    using (ui.OpenElement($"rail-tab-title-{tab.Id}", new()
+                    {
+                        Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fit },
+                        Text = new(label, ControlStyle, textColor)
+                    }))
+                    {
+                    }
+                }
+
+                using (ui.OpenElement($"rail-tab-close-{tab.Id}", new()
+                {
+                    Layout = new(ElementDirection.Row, Padding: 4)
+                    {
+                        Width = ElementSize.Fixed(24),
+                        Height = ElementSize.Fixed(24)
+                    },
+                    Background = new(ControlBg, 4),
+                    Interaction = new($"tab-close:{i}", 4),
+                    Cursor = UiCursor.Pointer
+                }))
+                {
+                    using (ui.OpenElement($"rail-tab-close-label-{tab.Id}", new()
+                    {
+                        Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fit },
+                        Text = new("×", ControlStyle, MutedForeground)
+                    }))
+                    {
+                    }
+                }
+            }
+        }
+    }
+
+    private ElementFrame AddTabLoadingIndicators(ElementFrame frame)
+    {
+        if (!tabs.Any(t => t.IsLoading))
+        {
+            return frame;
+        }
+
+        var commands = frame.Commands.ToList();
+        var sources = frame.CommandSources.ToList();
+        bool added = false;
+
+        foreach (LadybirdTab tab in tabs)
+        {
+            if (!tab.IsLoading)
+            {
+                continue;
+            }
+
+            string id = $"rail-tab-{tab.Id}";
+            ArrangedElement? tabElement = frame.Elements.FirstOrDefault(e => e.Id == id);
+            if (tabElement is null || tabElement.Bounds.Width < 12f || tabElement.Bounds.Height < 10f)
+            {
+                continue;
+            }
+
+            AppendIndeterminateBar(commands, sources, tabElement.Path + "/loading", tabElement.Bounds, lastTimeSeconds, barHeight: 2.5f, atBottom: true, horizontalInset: 3f);
+            added = true;
+        }
+
+        if (!added)
+        {
+            return frame;
+        }
+
+        return frame with
+        {
+            Commands = Array.AsReadOnly(commands.ToArray()),
+            CommandSources = Array.AsReadOnly(sources.ToArray())
+        };
+    }
+
+    private ElementFrame AddTabRailOverlay(ElementFrame frame)
+    {
+        if (!tabRail.IsOverlayVisible || bodyBounds.Width < 100 || bodyBounds.Height < 80)
+        {
+            return frame;
+        }
+
+        var commands = frame.Commands.ToList();
+        var sources = frame.CommandSources.ToList();
+        var elements = frame.Elements.ToList();
+
+        float width = tabRail.VisualWidthDips;
+        var overlayRect = new DrawRect(bodyBounds.X, bodyBounds.Y, width, bodyBounds.Height);
+        const string overlayPath = "root/body/tab-rail-overlay";
+
+        commands.Add(new PushClipCommand(overlayRect));
+        sources.Add(new DrawCommandSource(overlayPath));
+
+        commands.Add(new RoundedRectangleCommand(overlayRect, 0f, RailOverlayBg));
+        sources.Add(new DrawCommandSource(overlayPath));
+
+        commands.Add(new RoundedBorderCommand(overlayRect, 0f, 1f, ChromeBorder));
+        sources.Add(new DrawCommandSource(overlayPath));
+
+        // Claim the cursor over the translucent rail so webpage cursors don't bleed through.
+        elements.Add(new ArrangedElement(
+            overlayPath,
+            "tab-rail-overlay",
+            overlayRect,
+            new ElementOptions { Cursor = UiCursor.Default }));
+
+        const float pad = 6f;
+        float contentWidth = Math.Max(32f, width - pad * 2f);
+        float y = overlayRect.Y + pad;
+
+        const float pinWidth = 28f;
+        var newTabRect = new DrawRect(overlayRect.X + pad, y, Math.Max(32f, contentWidth - pinWidth - 6f), 28f);
+        var pinRect = new DrawRect(overlayRect.X + pad + contentWidth - pinWidth, y, pinWidth, 28f);
+
+        AddOverlayButton(overlayPath + "/new-tab", "overlay-new-tab", "+ New Tab", "tab-new", newTabRect, ControlBg, Foreground);
+        AddOverlayButton(overlayPath + "/pin", "overlay-pin", "»", "rail-toggle-pin", pinRect, ControlBg, Foreground);
+        y += 34f;
+
+        for (int i = 0; i < tabs.Count; i++)
+        {
+            LadybirdTab tab = tabs[i];
+            if (y + 34f > overlayRect.Bottom - pad)
+            {
+                break;
+            }
+
+            bool isActive = i == activeTabIndex;
+            bool isLoading = tab.IsLoading;
+            var rowRect = new DrawRect(overlayRect.X + pad, y, contentWidth, 34f);
+            string rowPath = $"{overlayPath}/tab-{tab.Id}";
+            DrawColor rowBg = isActive ? RailOverlayActiveTabBg : RailOverlayTabBg;
+            DrawColor textColor = isLoading ? RailLoadingAccent : Foreground;
+            DrawColor rowBorder = isLoading ? RailLoadingAccent : isActive ? RailLiveBorder : RailInactiveBorder;
+
+            commands.Add(new RoundedRectangleCommand(rowRect, 6f, rowBg));
+            sources.Add(new DrawCommandSource(rowPath));
+            commands.Add(new RoundedBorderCommand(rowRect, 6f, isActive || isLoading ? 1.5f : 0.75f, rowBorder));
+            sources.Add(new DrawCommandSource(rowPath));
+
+            if (isLoading)
+            {
+                AppendIndeterminateBar(commands, sources, rowPath + "/loading", rowRect, lastTimeSeconds, barHeight: 2.5f, atBottom: true, horizontalInset: 4f);
+            }
+
+            var closeRect = new DrawRect(rowRect.Right - 28f, rowRect.Y + 5f, 24f, 24f);
+            var selectRect = new DrawRect(rowRect.X + 4f, rowRect.Y + 2f, Math.Max(20f, closeRect.X - rowRect.X - 8f), 30f);
+
+            string tabLabel = FormatExpandedTabLabel(tab, lastTimeSeconds);
+
+            commands.Add(new TextBoxCommand(
+                tabLabel,
+                ControlStyle,
+                new DrawRect(selectRect.X + 6f, selectRect.Y + 7f, Math.Max(10f, selectRect.Width - 10f), 18f),
+                false,
+                textColor));
+            sources.Add(new DrawCommandSource(rowPath));
+
+            elements.Add(new ArrangedElement(
+                rowPath + "/select",
+                $"overlay-tab-select-{tab.Id}",
+                selectRect,
+                new ElementOptions
+                {
+                    Interaction = new($"tab-select:{i}", 4f),
+                    Cursor = UiCursor.Pointer
+                }));
+
+            AddOverlayButton(rowPath + "/close", $"overlay-tab-close-{tab.Id}", "×", $"tab-close:{i}", closeRect, ControlBg, MutedForeground);
+
+            y += 40f;
+        }
+
+        commands.Add(new PopClipCommand());
+        sources.Add(new DrawCommandSource(overlayPath));
+
+        return frame with
+        {
+            Commands = Array.AsReadOnly(commands.ToArray()),
+            CommandSources = Array.AsReadOnly(sources.ToArray()),
+            Elements = Array.AsReadOnly(elements.ToArray())
+        };
+
+        void AddOverlayButton(string path, string id, string label, string action, DrawRect rect, DrawColor bg, DrawColor fg)
+        {
+            commands.Add(new RoundedRectangleCommand(rect, 4f, bg));
+            sources.Add(new DrawCommandSource(path));
+            commands.Add(new TextBoxCommand(
+                label,
+                ControlStyle,
+                new DrawRect(rect.X + 6f, rect.Y + 5f, Math.Max(8f, rect.Width - 12f), Math.Max(8f, rect.Height - 8f)),
+                false,
+                fg));
+            sources.Add(new DrawCommandSource(path));
+            elements.Add(new ArrangedElement(
+                path,
+                id,
+                rect,
+                new ElementOptions
+                {
+                    Interaction = new(action, 4f),
+                    Cursor = UiCursor.Pointer
+                }));
+        }
+    }
+
     private void DescribeViewport(UiBuilder ui)
     {
+        LadybirdTab? active = ActiveTab;
+        PixelImage? frame = active?.CurrentFrame;
+        UiCursor viewportCursor = active is not null
+            ? LadybirdInputMapper.MapStandardCursor(active.CurrentState.StandardCursor)
+            : UiCursor.Default;
+
         using (ui.OpenElement("viewport", new()
         {
             Layout = new(ElementDirection.Column)
@@ -348,7 +952,8 @@ internal sealed class LadybirdBrowserScene : IDisposable
                 Height = ElementSize.Grow
             },
             Background = new(ViewportBg),
-            Image = currentFrame is not null ? new ElementImage(currentFrame) : null
+            Image = frame is not null ? new ElementImage(frame) : null,
+            Cursor = viewportCursor
         }))
         {
         }
@@ -356,12 +961,15 @@ internal sealed class LadybirdBrowserScene : IDisposable
 
     private void DescribeStatusBar(UiBuilder ui)
     {
-        string leftStatus = currentState.IsLoading
-            ? $"Loading…  {currentState.Title}"
-            : currentState.Title;
-        string rightStatus = currentState.FrameGeneration > 0
-            ? $"{currentState.FrameWidth}×{currentState.FrameHeight} px  |  frame #{currentState.FrameGeneration}"
-            : "Waiting for first frame…";
+        LadybirdTab? active = ActiveTab;
+        LadybirdViewState state = active?.CurrentState ?? default;
+        string leftStatus = state.IsLoading
+            ? $"Loading…  {active?.DisplayTitle ?? string.Empty}"
+            : active?.DisplayTitle ?? string.Empty;
+        string tabCountText = tabs.Count == 1 ? "1 tab" : $"{tabs.Count} tabs";
+        string rightStatus = state.FrameGeneration > 0
+            ? $"{tabCountText}  |  {state.FrameWidth}×{state.FrameHeight} px  |  frame #{state.FrameGeneration}"
+            : $"{tabCountText}  |  Waiting for first frame…";
 
         using (ui.OpenElement("status-bar", new()
         {
@@ -377,7 +985,7 @@ internal sealed class LadybirdBrowserScene : IDisposable
             using (ui.OpenElement("status-left", new()
             {
                 Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fit },
-                Text = new(leftStatus, StatusStyle, currentState.IsLoading ? AccentForeground : MutedForeground)
+                Text = new(leftStatus, StatusStyle, state.IsLoading ? AccentForeground : MutedForeground)
             }))
             {
             }
@@ -392,7 +1000,7 @@ internal sealed class LadybirdBrowserScene : IDisposable
         }
     }
 
-    private void SyncViewportGeometry()
+    private void SyncActiveTabGeometry()
     {
         if (viewportBounds.Width <= 0 || viewportBounds.Height <= 0)
         {
@@ -403,15 +1011,48 @@ internal sealed class LadybirdBrowserScene : IDisposable
         int devW = Math.Max(1, (int)Math.Round(viewportBounds.Width * scale));
         int devH = Math.Max(1, (int)Math.Round(viewportBounds.Height * scale));
 
-        if (devW != lastViewportDeviceWidth ||
-            devH != lastViewportDeviceHeight ||
-            Math.Abs(scale - lastViewportScale) > 0.001)
+        currentViewportDeviceWidth = devW;
+        currentViewportDeviceHeight = devH;
+        currentViewportScale = scale;
+        ActiveTab?.SyncGeometry(devW, devH, scale);
+    }
+
+    private bool HandleTabRailPointer(WindowsUiInputEvent input, out bool consumedByOverlay)
+    {
+        consumedByOverlay = false;
+
+        if (input.Kind == WindowsUiInputKind.PointerLeft)
         {
-            lastViewportDeviceWidth = devW;
-            lastViewportDeviceHeight = devH;
-            lastViewportScale = scale;
-            view.Resize(devW, devH, scale);
+            if (tabRail.OnPointerLeftWindow(lastTimeSeconds))
+            {
+                return true;
+            }
+
+            return false;
         }
+
+        if (input.Kind is not (WindowsUiInputKind.PointerMoved or WindowsUiInputKind.PointerDown or WindowsUiInputKind.PointerUp or WindowsUiInputKind.PointerWheel))
+        {
+            return false;
+        }
+
+        double scale = DpiToScale(input.Dpi > 0 ? input.Dpi : currentDpi);
+        float dipX = (float)(input.ClientX / scale);
+        float dipY = (float)(input.ClientY / scale);
+
+        bool railChanged = false;
+        if (input.Kind == WindowsUiInputKind.PointerMoved)
+        {
+            railChanged = tabRail.UpdatePointer(dipX, dipY, bodyBounds, lastTimeSeconds);
+        }
+
+        if (tabRail.ContainsOverlayPoint(dipX, dipY, bodyBounds))
+        {
+            consumedByOverlay = true;
+            return railChanged;
+        }
+
+        return railChanged;
     }
 
     private bool HandleWindowDrag(WindowsUiInputEvent input)
@@ -428,6 +1069,7 @@ internal sealed class LadybirdBrowserScene : IDisposable
                     draggingWindow = true;
                     lastDragX = input.ClientX;
                     lastDragY = input.ClientY;
+                    setCursorOverride(UiCursor.Move);
                     return true;
                 }
 
@@ -446,6 +1088,7 @@ internal sealed class LadybirdBrowserScene : IDisposable
             case WindowsUiInputKind.PointerUp when draggingWindow:
             case WindowsUiInputKind.PointerCaptureLost when draggingWindow:
                 draggingWindow = false;
+                setCursorOverride(null);
                 return true;
 
             default:
@@ -466,21 +1109,52 @@ internal sealed class LadybirdBrowserScene : IDisposable
             return true;
         }
 
+        if (input.Control && !input.Alt && key == WindowsUiKey.T)
+        {
+            CreateTab(defaultNewTabUrl, select: true);
+            SetAddressBarFocus(true, selectAll: true);
+            return true;
+        }
+
+        if (input.Control && !input.Alt && key == WindowsUiKey.W)
+        {
+            if (activeTabIndex >= 0)
+            {
+                CloseTab(activeTabIndex);
+            }
+
+            return true;
+        }
+
+        if (input.Control && !input.Alt && key == WindowsUiKey.B)
+        {
+            tabRail.TogglePin(lastTimeSeconds);
+            return true;
+        }
+
+        if (input.Control && !input.Alt && key == WindowsUiKey.Tab && tabs.Count > 1)
+        {
+            int delta = input.Shift ? -1 : 1;
+            int nextIndex = (activeTabIndex + delta + tabs.Count) % tabs.Count;
+            SelectTab(nextIndex);
+            return true;
+        }
+
         if (input.Control && !input.Alt && key == WindowsUiKey.R)
         {
-            view.Reload();
+            ActiveTab?.View.Reload();
             return true;
         }
 
         if (input.Alt && !input.Control && key == WindowsUiKey.Left)
         {
-            view.GoBack();
+            ActiveTab?.View.GoBack();
             return true;
         }
 
         if (input.Alt && !input.Control && key == WindowsUiKey.Right)
         {
-            view.GoForward();
+            ActiveTab?.View.GoForward();
             return true;
         }
 
@@ -555,11 +1229,12 @@ internal sealed class LadybirdBrowserScene : IDisposable
                     lastSyncedUrl = target;
                     addressEditor = CreateAddressEditor(target);
                     SetAddressBarFocus(false);
-                    view.LoadUrl(target);
+                    ActiveTab?.View.LoadUrl(target);
                     return true;
 
                 case WindowsUiKey.Escape:
-                    addressEditor = CreateAddressEditor(string.IsNullOrEmpty(currentState.Url) ? lastSyncedUrl : currentState.Url);
+                    string currentUrl = ActiveTab?.CurrentState.Url ?? string.Empty;
+                    addressEditor = CreateAddressEditor(string.IsNullOrEmpty(currentUrl) ? lastSyncedUrl : currentUrl);
                     SetAddressBarFocus(false);
                     return true;
 
@@ -591,6 +1266,12 @@ internal sealed class LadybirdBrowserScene : IDisposable
 
     private void ForwardViewportInput(WindowsUiInputEvent input)
     {
+        LadybirdView? view = ActiveTab?.View;
+        if (view is null)
+        {
+            return;
+        }
+
         int modifiers = LadybirdInputMapper.MapModifiers(input.Shift, input.Control, input.Alt);
 
         switch (input.Kind)
@@ -779,8 +1460,58 @@ internal sealed class LadybirdBrowserScene : IDisposable
             addressEditor.SelectAll();
         }
 
-        view.SetFocus(!focused);
+        ActiveTab?.View.SetFocus(!focused);
         requestInvalidate();
+    }
+
+    private static string GetSpinnerGlyph(double timeSeconds)
+    {
+        int index = (int)Math.Floor(Math.Max(0, timeSeconds) * 10.0) % LoadingSpinnerFrames.Length;
+        return LoadingSpinnerFrames[index];
+    }
+
+    private static string FormatExpandedTabLabel(LadybirdTab tab, double timeSeconds)
+    {
+        string prefix = tab.IsLoading ? $"{GetSpinnerGlyph(timeSeconds)} " : string.Empty;
+        string title = tab.DisplayTitle;
+        const int maxLen = 22;
+        if (title.Length > maxLen)
+        {
+            title = title[..(maxLen - 1)] + "…";
+        }
+
+        return prefix + title;
+    }
+
+    private static void AppendIndeterminateBar(
+        List<DrawCommand> commands,
+        List<DrawCommandSource> sources,
+        string sourcePath,
+        DrawRect container,
+        double timeSeconds,
+        float barHeight,
+        bool atBottom,
+        float horizontalInset)
+    {
+        float trackX = container.X + horizontalInset;
+        float trackWidth = container.Width - horizontalInset * 2f;
+        if (trackWidth <= 6f)
+        {
+            return;
+        }
+
+        float trackY = atBottom ? container.Bottom - barHeight - 1f : container.Y + 1f;
+        var trackRect = new DrawRect(trackX, trackY, trackWidth, barHeight);
+        commands.Add(new RoundedRectangleCommand(trackRect, barHeight / 2f, RailLoadingTrack));
+        sources.Add(new DrawCommandSource(sourcePath));
+
+        float segmentWidth = Math.Max(8f, trackWidth * 0.34f);
+        double cycle = (Math.Max(0, timeSeconds) / 1.15) % 1.0;
+        float travel = trackWidth - segmentWidth;
+        float segX = trackX + (float)(cycle * travel);
+        var segRect = new DrawRect(segX, trackY, segmentWidth, barHeight);
+        commands.Add(new RoundedRectangleCommand(segRect, barHeight / 2f, RailLoadingAccent));
+        sources.Add(new DrawCommandSource(sourcePath));
     }
 
     private static double DpiToScale(uint dpi) => dpi > 0 ? dpi / 96.0 : 1.0;
@@ -789,21 +1520,19 @@ internal sealed class LadybirdBrowserScene : IDisposable
     {
         switch (key)
         {
-            case WindowsUiKey.A: editorKey = TextEditorKey.A; return true;
-            case WindowsUiKey.C: editorKey = TextEditorKey.C; return true;
-            case WindowsUiKey.X: editorKey = TextEditorKey.X; return true;
-            case WindowsUiKey.V: editorKey = TextEditorKey.V; return true;
-            case WindowsUiKey.Z: editorKey = TextEditorKey.Z; return true;
-            case WindowsUiKey.Y: editorKey = TextEditorKey.Y; return true;
             case WindowsUiKey.Left: editorKey = TextEditorKey.Left; return true;
             case WindowsUiKey.Right: editorKey = TextEditorKey.Right; return true;
             case WindowsUiKey.Home: editorKey = TextEditorKey.Home; return true;
             case WindowsUiKey.End: editorKey = TextEditorKey.End; return true;
             case WindowsUiKey.Backspace: editorKey = TextEditorKey.Backspace; return true;
             case WindowsUiKey.Delete: editorKey = TextEditorKey.Delete; return true;
-            default:
-                editorKey = default;
-                return false;
+            case WindowsUiKey.A: editorKey = TextEditorKey.A; return true;
+            case WindowsUiKey.C: editorKey = TextEditorKey.C; return true;
+            case WindowsUiKey.V: editorKey = TextEditorKey.V; return true;
+            case WindowsUiKey.X: editorKey = TextEditorKey.X; return true;
+            case WindowsUiKey.Z: editorKey = TextEditorKey.Z; return true;
+            case WindowsUiKey.Y: editorKey = TextEditorKey.Y; return true;
+            default: editorKey = default; return false;
         }
     }
 
@@ -813,14 +1542,16 @@ internal sealed class LadybirdBrowserScene : IDisposable
             initialText,
             AddressStyle,
             multiLine: false,
-            appearance: TextEditorAppearance.Default with
-            {
-                BackgroundColor = new DrawColor(0.08f, 0.09f, 0.13f),
-                BorderColor = new DrawColor(0.24f, 0.28f, 0.36f),
-                FocusBorderColor = new DrawColor(0.38f, 0.64f, 0.96f),
-                CornerRadius = 5f,
-                HorizontalInset = 8f,
-                VerticalInset = 4f
-            });
+            appearance: new TextEditorAppearance(
+                TextColor: Foreground,
+                BackgroundColor: ControlBg,
+                BorderColor: ChromeBorder,
+                FocusBorderColor: AccentForeground,
+                SelectionColor: new DrawColor(0.24f, 0.56f, 0.96f, 0.45f),
+                CaretColor: Foreground,
+                CornerRadius: 4f,
+                BorderWidth: 1f,
+                HorizontalInset: 8f,
+                VerticalInset: 4f));
     }
 }

@@ -70,27 +70,12 @@ public sealed record ElementFrame(
         {
             ArrangedElement element = Elements[index];
             if (element.Options.Interaction is not ElementInteraction interaction ||
-                !Contains(element.Bounds, x, y))
+                !ContainsRounded(element.Bounds, interaction.Radius, x, y))
             {
                 continue;
             }
 
-            DrawRect bounds = element.Bounds;
-            float radius = Math.Clamp(interaction.Radius, 0, Math.Min(bounds.Width, bounds.Height) / 2);
-            if (radius == 0)
-            {
-                return element;
-            }
-
-            // Use double intermediates so squaring large logical distances does not overflow.
-            double nearestX = Math.Clamp((double)x, (double)bounds.X + radius, (double)bounds.Right - radius);
-            double nearestY = Math.Clamp((double)y, (double)bounds.Y + radius, (double)bounds.Bottom - radius);
-            double dx = x - nearestX;
-            double dy = y - nearestY;
-            if (dx * dx + dy * dy <= (double)radius * radius)
-            {
-                return element;
-            }
+            return element;
         }
 
         return null;
@@ -107,6 +92,68 @@ public sealed record ElementFrame(
         return HitTest(x * 96f / dpi, y * 96f / dpi);
     }
 
+    /// <summary>
+    /// Resolves the semantic cursor at a logical point by walking elements in reverse paint order
+    /// and returning the first non-null <see cref="ElementOptions.Cursor"/> whose bounds contain the point.
+    /// Falls back to <see cref="UiCursor.Default"/>.
+    /// </summary>
+    public UiCursor ResolveCursor(float x, float y)
+    {
+        if (!float.IsFinite(x) || !float.IsFinite(y) || !Contains(Viewport, x, y))
+        {
+            return UiCursor.Default;
+        }
+
+        for (int index = Elements.Count - 1; index >= 0; index--)
+        {
+            ArrangedElement element = Elements[index];
+            if (element.Options.Cursor is not UiCursor cursor)
+            {
+                continue;
+            }
+
+            float radius = element.Options.Interaction?.Radius ?? element.Options.Background?.Radius ?? 0f;
+            if (ContainsRounded(element.Bounds, radius, x, y))
+            {
+                return cursor;
+            }
+        }
+
+        return UiCursor.Default;
+    }
+
+    /// <summary>Converts signed client pixels to fractional logical units and resolves the cursor.</summary>
+    public UiCursor ResolveCursorPixels(int x, int y, uint dpi)
+    {
+        if (dpi == 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(dpi), dpi, "DPI must be greater than zero.");
+        }
+
+        return ResolveCursor(x * 96f / dpi, y * 96f / dpi);
+    }
+
     private static bool Contains(DrawRect bounds, float x, float y) =>
         x >= bounds.X && x < bounds.Right && y >= bounds.Y && y < bounds.Bottom;
+
+    private static bool ContainsRounded(DrawRect bounds, float requestedRadius, float x, float y)
+    {
+        if (!Contains(bounds, x, y))
+        {
+            return false;
+        }
+
+        float radius = Math.Clamp(requestedRadius, 0, Math.Min(bounds.Width, bounds.Height) / 2);
+        if (radius == 0)
+        {
+            return true;
+        }
+
+        // Use double intermediates so squaring large logical distances does not overflow.
+        double nearestX = Math.Clamp((double)x, (double)bounds.X + radius, (double)bounds.Right - radius);
+        double nearestY = Math.Clamp((double)y, (double)bounds.Y + radius, (double)bounds.Bottom - radius);
+        double dx = x - nearestX;
+        double dy = y - nearestY;
+        return dx * dx + dy * dy <= (double)radius * radius;
+    }
 }

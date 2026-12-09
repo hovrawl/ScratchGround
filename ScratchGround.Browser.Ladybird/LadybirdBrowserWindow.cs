@@ -23,6 +23,7 @@ internal sealed class LadybirdBrowserWindow : WindowsUiWindow
             clipboard: new WindowsTextClipboard(),
             moveWindowByPixels: MoveWindowByPixels,
             requestInvalidate: Host.PostInvalidate,
+            setCursorOverride: Host.SetCursorOverride,
             initialDpi: configuration.Dpi);
     }
 
@@ -54,7 +55,10 @@ internal sealed class LadybirdBrowserWindow : WindowsUiWindow
 
     protected override bool IsTextEditorFocused() => scene.HasFocusedTextEditor;
 
-    protected override bool HasActiveAnimations() => false;
+    protected override bool HasActiveAnimations() => scene.HasActiveAnimations;
+
+    protected override void AdvanceAnimations(double elapsedSeconds, double deltaSeconds) =>
+        scene.AdvanceAnimations(elapsedSeconds);
 
     protected override bool OnInput(WindowsUiInputEvent input) => scene.HandleInput(input);
 

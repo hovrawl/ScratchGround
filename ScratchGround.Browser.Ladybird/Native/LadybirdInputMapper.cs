@@ -116,6 +116,28 @@ public static class LadybirdInputMapper
         };
     }
 
+    /// <summary>
+    /// Maps Ladybird's <c>Gfx::StandardCursor</c> enum integer value
+    /// (defined in <c>Libraries/LibGfx/Cursor.h</c>) to <see cref="UiCursor"/>.
+    /// </summary>
+    public static UiCursor MapStandardCursor(int standardCursor) => standardCursor switch
+    {
+        1 => UiCursor.None,            // Hidden
+        3 => UiCursor.Crosshair,       // Crosshair
+        4 => UiCursor.Text,            // IBeam
+        5 or 9 => UiCursor.ResizeHorizontal, // ResizeHorizontal / ResizeColumn
+        6 or 10 => UiCursor.ResizeVertical,  // ResizeVertical / ResizeRow
+        7 => UiCursor.ResizeNwSe,      // ResizeDiagonalTLBR
+        8 => UiCursor.ResizeNeSw,      // ResizeDiagonalBLTR
+        11 or 13 or 14 or 15 or 16 => UiCursor.Pointer, // Hand / OpenHand / Drag*
+        12 => UiCursor.Help,           // Help
+        17 => UiCursor.Move,           // Move
+        18 => UiCursor.Wait,           // Wait
+        19 => UiCursor.Progress,       // Progress
+        20 => UiCursor.NotAllowed,     // Disallowed
+        _ => UiCursor.Default          // None / Arrow / fallback
+    };
+
     public static string NormalizeUrl(string raw)
     {
         string trimmed = raw.Trim();

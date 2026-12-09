@@ -72,6 +72,25 @@ public interface IElementPaintAspect
 {
 }
 
+/// <summary>Platform-neutral semantic cursor shape for an element or host override.</summary>
+public enum UiCursor
+{
+    Default,
+    Pointer,
+    Text,
+    Crosshair,
+    Move,
+    NotAllowed,
+    Wait,
+    Progress,
+    Help,
+    ResizeHorizontal,
+    ResizeVertical,
+    ResizeNwSe,
+    ResizeNeSw,
+    None
+}
+
 /// <summary>Independent opt-in data; no native resources, behavior, or widget type.</summary>
 public sealed record ElementOptions
 {
@@ -84,6 +103,7 @@ public sealed record ElementOptions
     public ElementText? Text { get; init; }
     public TextEditorSnapshot? EditableText { get; init; }
     public ElementInteraction? Interaction { get; init; }
+    public UiCursor? Cursor { get; init; }
 
     /// <summary>Application-defined paint data, copied when assigned and ignored by default.</summary>
     public IReadOnlyList<IElementPaintAspect> PaintAspects

@@ -27,6 +27,26 @@ public sealed class LadybirdBridgeTests
     }
 
     [Theory]
+    [InlineData(0, UiCursor.Default)]   // None
+    [InlineData(1, UiCursor.None)]      // Hidden
+    [InlineData(2, UiCursor.Default)]   // Arrow
+    [InlineData(3, UiCursor.Crosshair)] // Crosshair
+    [InlineData(4, UiCursor.Text)]      // IBeam
+    [InlineData(5, UiCursor.ResizeHorizontal)]
+    [InlineData(6, UiCursor.ResizeVertical)]
+    [InlineData(7, UiCursor.ResizeNwSe)]
+    [InlineData(8, UiCursor.ResizeNeSw)]
+    [InlineData(11, UiCursor.Pointer)]  // Hand
+    [InlineData(17, UiCursor.Move)]     // Move
+    [InlineData(18, UiCursor.Wait)]     // Wait
+    [InlineData(19, UiCursor.Progress)] // Progress
+    [InlineData(20, UiCursor.NotAllowed)]
+    public void InputMapper_MapsLadybirdStandardCursors(int standardCursor, UiCursor expected)
+    {
+        Assert.Equal(expected, LadybirdInputMapper.MapStandardCursor(standardCursor));
+    }
+
+    [Theory]
     [InlineData("", "https://example.com")]
     [InlineData("example.com", "https://example.com")]
     [InlineData("http://example.com/a", "http://example.com/a")]
