@@ -1,0 +1,431 @@
+using System.Runtime.InteropServices;
+using ScratchGround;
+using ScratchGround.Browser.Ladybird.Native;
+
+namespace ScratchGround.Browser.Ladybird.Engine;
+
+public readonly record struct LadybirdViewState(
+    string Url,
+    string Title,
+    bool IsLoading,
+    int StandardCursor,
+    int FrameWidth,
+    int FrameHeight,
+    ulong FrameGeneration);
+
+public sealed class LadybirdView : IDisposable
+{
+    private readonly object stateLock = new();
+    private readonly object handleLock = new();
+    private readonly Action? onStateChanged;
+
+    // Rooted delegates passed to native code; kept alive until after lb_view_destroy returns.
+    private readonly LadybirdNative.OnFrameCallback onFrameDelegate;
+    private readonly LadybirdNative.OnStringCallback onUrlChangedDelegate;
+    private readonly LadybirdNative.OnStringCallback onTitleChangedDelegate;
+    private readonly LadybirdNative.OnIntCallback onLoadingChangedDelegate;
+    private readonly LadybirdNative.OnIntCallback onCursorChangedDelegate;
+
+    private nint handle;
+    private bool disposed;
+
+    private string url = string.Empty;
+    private string title = "New Tab";
+    private bool isLoading;
+    private int standardCursor;
+    private int frameWidth;
+    private int frameHeight;
+    private ulong frameGeneration;
+
+    // Reusable UI-thread scratch buffer for RGBA frame copy.
+    private byte[] rgbaScratch = [];
+
+    internal LadybirdView(
+        LadybirdEngineHost engine,
+        int widthPixels,
+        int heightPixels,
+        double devicePixelRatio,
+        Action? onStateChanged)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        this.onStateChanged = onStateChanged;
+
+        onFrameDelegate = HandleFrame;
+        onUrlChangedDelegate = HandleUrlChanged;
+        onTitleChangedDelegate = HandleTitleChanged;
+        onLoadingChangedDelegate = HandleLoadingChanged;
+        onCursorChangedDelegate = HandleCursorChanged;
+
+        var callbacks = new LadybirdNative.ViewCallbacks
+        {
+            UserData = nint.Zero,
+            OnFrame = Marshal.GetFunctionPointerForDelegate(onFrameDelegate),
+            OnUrlChanged = Marshal.GetFunctionPointerForDelegate(onUrlChangedDelegate),
+            OnTitleChanged = Marshal.GetFunctionPointerForDelegate(onTitleChangedDelegate),
+            OnLoadingChanged = Marshal.GetFunctionPointerForDelegate(onLoadingChangedDelegate),
+            OnCursorChanged = Marshal.GetFunctionPointerForDelegate(onCursorChangedDelegate)
+        };
+
+        int clampedW = Math.Max(1, widthPixels);
+        int clampedH = Math.Max(1, heightPixels);
+        double clampedDpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+
+        handle = LadybirdNative.lb_view_create(engine.Handle, clampedW, clampedH, clampedDpr, in callbacks);
+        if (handle == nint.Zero)
+        {
+            string error = LadybirdNative.GetLastError();
+            throw new InvalidOperationException(
+                string.IsNullOrWhiteSpace(error)
+                    ? "Failed to create Ladybird view."
+                    : $"Failed to create Ladybird view: {error}");
+        }
+    }
+
+    public LadybirdViewState GetState()
+    {
+        lock (stateLock)
+        {
+            return new LadybirdViewState(
+                url,
+                title,
+                isLoading,
+                standardCursor,
+                frameWidth,
+                frameHeight,
+                frameGeneration);
+        }
+    }
+
+    public void LoadUrl(string targetUrl)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetUrl);
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_load_url(h, targetUrl);
+        }
+    }
+
+    public void LoadHtml(string html)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_load_html(h, html);
+        }
+    }
+
+    public void Reload()
+    {
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_reload(h);
+        }
+    }
+
+    public void Stop()
+    {
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_stop(h);
+        }
+    }
+
+    public void GoBack()
+    {
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_go_back(h);
+        }
+    }
+
+    public void GoForward()
+    {
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_go_forward(h);
+        }
+    }
+
+    public void Resize(int widthPixels, int heightPixels, double devicePixelRatio)
+    {
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_resize(
+                h,
+                Math.Max(1, widthPixels),
+                Math.Max(1, heightPixels),
+                devicePixelRatio > 0 ? devicePixelRatio : 1.0);
+        }
+    }
+
+    public void SetFocus(bool focused)
+    {
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_set_focus(h, focused ? 1 : 0);
+        }
+    }
+
+    public void MouseEvent(
+        int type,
+        int xPixels,
+        int yPixels,
+        int button,
+        int buttons,
+        int modifiers,
+        int clickCount = 1)
+    {
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_mouse_event(h, type, xPixels, yPixels, button, buttons, modifiers, clickCount);
+        }
+    }
+
+    public void WheelEvent(
+        int xPixels,
+        int yPixels,
+        double deltaX,
+        double deltaY,
+        int buttons,
+        int modifiers)
+    {
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_wheel_event(h, xPixels, yPixels, deltaX, deltaY, buttons, modifiers);
+        }
+    }
+
+    public void KeyEvent(
+        bool isDown,
+        uint keyCode,
+        uint codePoint,
+        int modifiers,
+        bool repeat,
+        bool shouldInsertText)
+    {
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_key_event(
+                h,
+                isDown ? 1 : 0,
+                keyCode,
+                codePoint,
+                modifiers,
+                repeat ? 1 : 0,
+                shouldInsertText ? 1 : 0);
+        }
+    }
+
+    public bool TryCopyLatestFrame(ref ulong lastGeneration, out PixelImage? image)
+    {
+        image = null;
+        nint h = GetHandleOrZero();
+        if (h == nint.Zero)
+        {
+            return false;
+        }
+
+        if (LadybirdNative.lb_view_get_frame_info(h, out int width, out int height, out ulong generation) == 0)
+        {
+            return false;
+        }
+
+        if (generation == 0 || generation == lastGeneration || width <= 0 || height <= 0)
+        {
+            return false;
+        }
+
+        long requiredBytesLong = (long)width * height * 4L;
+        if (requiredBytesLong > int.MaxValue)
+        {
+            return false;
+        }
+
+        int requiredBytes = (int)requiredBytesLong;
+        if (rgbaScratch.Length < requiredBytes)
+        {
+            rgbaScratch = new byte[requiredBytes];
+        }
+
+        if (LadybirdNative.lb_view_copy_frame_rgba(
+                h,
+                rgbaScratch,
+                rgbaScratch.Length,
+                out int copiedW,
+                out int copiedH,
+                out ulong copiedGen) == 0)
+        {
+            // Frame may have resized between get_frame_info and copy; retry once with fresh size.
+            if (LadybirdNative.lb_view_get_frame_info(h, out width, out height, out generation) == 0 ||
+                width <= 0 || height <= 0)
+            {
+                return false;
+            }
+
+            requiredBytesLong = (long)width * height * 4L;
+            if (requiredBytesLong > int.MaxValue)
+            {
+                return false;
+            }
+
+            requiredBytes = (int)requiredBytesLong;
+            if (rgbaScratch.Length < requiredBytes)
+            {
+                rgbaScratch = new byte[requiredBytes];
+            }
+
+            if (LadybirdNative.lb_view_copy_frame_rgba(
+                    h,
+                    rgbaScratch,
+                    rgbaScratch.Length,
+                    out copiedW,
+                    out copiedH,
+                    out copiedGen) == 0)
+            {
+                return false;
+            }
+        }
+
+        if (copiedW <= 0 || copiedH <= 0)
+        {
+            return false;
+        }
+
+        image = PixelFrameConverter.ToPremultipliedBgra(copiedW, copiedH, rgbaScratch.AsSpan(0, copiedW * copiedH * 4));
+        lastGeneration = copiedGen;
+        return true;
+    }
+
+    public void Dispose()
+    {
+        nint toDestroy;
+        lock (handleLock)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            disposed = true;
+            toDestroy = handle;
+            handle = nint.Zero;
+        }
+
+        if (toDestroy != nint.Zero)
+        {
+            LadybirdNative.lb_view_destroy(toDestroy);
+        }
+
+        GC.KeepAlive(onFrameDelegate);
+        GC.KeepAlive(onUrlChangedDelegate);
+        GC.KeepAlive(onTitleChangedDelegate);
+        GC.KeepAlive(onLoadingChangedDelegate);
+        GC.KeepAlive(onCursorChangedDelegate);
+    }
+
+    private nint GetHandleOrZero()
+    {
+        lock (handleLock)
+        {
+            return disposed ? nint.Zero : handle;
+        }
+    }
+
+    private void HandleFrame(nint userData, int width, int height, ulong generation)
+    {
+        try
+        {
+            lock (stateLock)
+            {
+                frameWidth = width;
+                frameHeight = height;
+                frameGeneration = generation;
+            }
+
+            onStateChanged?.Invoke();
+        }
+        catch
+        {
+            // Never let managed exceptions escape a native callback.
+        }
+    }
+
+    private void HandleUrlChanged(nint userData, nint utf8Text)
+    {
+        try
+        {
+            string nextUrl = utf8Text == nint.Zero ? string.Empty : Marshal.PtrToStringUTF8(utf8Text) ?? string.Empty;
+            lock (stateLock)
+            {
+                url = nextUrl;
+            }
+
+            onStateChanged?.Invoke();
+        }
+        catch
+        {
+            // Never let managed exceptions escape a native callback.
+        }
+    }
+
+    private void HandleTitleChanged(nint userData, nint utf8Text)
+    {
+        try
+        {
+            string nextTitle = utf8Text == nint.Zero ? string.Empty : Marshal.PtrToStringUTF8(utf8Text) ?? string.Empty;
+            lock (stateLock)
+            {
+                title = string.IsNullOrWhiteSpace(nextTitle) ? "New Tab" : nextTitle;
+            }
+
+            onStateChanged?.Invoke();
+        }
+        catch
+        {
+            // Never let managed exceptions escape a native callback.
+        }
+    }
+
+    private void HandleLoadingChanged(nint userData, int loading)
+    {
+        try
+        {
+            lock (stateLock)
+            {
+                isLoading = loading != 0;
+            }
+
+            onStateChanged?.Invoke();
+        }
+        catch
+        {
+            // Never let managed exceptions escape a native callback.
+        }
+    }
+
+    private void HandleCursorChanged(nint userData, int cursor)
+    {
+        try
+        {
+            lock (stateLock)
+            {
+                standardCursor = cursor;
+            }
+        }
+        catch
+        {
+            // Never let managed exceptions escape a native callback.
+        }
+    }
+}

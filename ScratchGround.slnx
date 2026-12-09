@@ -13,4 +13,5 @@
   <Project Path="ScratchGround.Visualiser/ScratchGround.Visualiser.csproj" />
   <Project Path="ScratchGround.Designer/ScratchGround.Designer.csproj" />
   <Project Path="ScratchGround.Browser/ScratchGround.Browser.csproj" />
+  <Project Path="ScratchGround.Browser.Ladybird/ScratchGround.Browser.Ladybird.csproj" />
 </Solution>

@@ -1,0 +1,156 @@
+using ScratchGround;
+using ScratchGround.Browser.Ladybird;
+using ScratchGround.Browser.Ladybird.Engine;
+using ScratchGround.Browser.Ladybird.Native;
+
+namespace ScratchGround.Tests.Ladybird;
+
+public sealed class LadybirdBridgeTests
+{
+    [Fact]
+    public void InputMapper_MapsNavigationAndModifierKeysToLadybirdCodes()
+    {
+        Assert.Equal(0x08u, LadybirdInputMapper.MapKeyCode(WindowsUiKey.Backspace));
+        Assert.Equal(0x09u, LadybirdInputMapper.MapKeyCode(WindowsUiKey.Tab));
+        Assert.Equal(0x0Du, LadybirdInputMapper.MapKeyCode(WindowsUiKey.Enter));
+        Assert.Equal(0x1Bu, LadybirdInputMapper.MapKeyCode(WindowsUiKey.Escape));
+        Assert.Equal(0x25u, LadybirdInputMapper.MapKeyCode(WindowsUiKey.Left));
+        Assert.Equal(0x41u, LadybirdInputMapper.MapKeyCode(WindowsUiKey.A));
+        Assert.Equal(0x5Au, LadybirdInputMapper.MapKeyCode(WindowsUiKey.Z));
+
+        Assert.Equal((uint)'A', LadybirdInputMapper.MapCharacterKeyCode('a'));
+        Assert.Equal((uint)'9', LadybirdInputMapper.MapCharacterKeyCode('9'));
+        Assert.Equal(0x6Eu, LadybirdInputMapper.MapCharacterKeyCode('.'));
+
+        int mods = LadybirdInputMapper.MapModifiers(shift: true, control: true, alt: true);
+        Assert.Equal(LadybirdNative.ModShift | LadybirdNative.ModCtrl | LadybirdNative.ModAlt, mods);
+    }
+
+    [Theory]
+    [InlineData("", "https://example.com")]
+    [InlineData("example.com", "https://example.com")]
+    [InlineData("http://example.com/a", "http://example.com/a")]
+    [InlineData("https://ladybird.org", "https://ladybird.org")]
+    [InlineData("localhost:5000", "http://localhost:5000")]
+    [InlineData("about:blank", "about:blank")]
+    public void InputMapper_NormalizesUrls(string input, string expected)
+    {
+        Assert.Equal(expected, LadybirdInputMapper.NormalizeUrl(input));
+    }
+
+    [Fact]
+    public void PixelFrameConverter_ConvertsRgbaToPremultipliedBgra()
+    {
+        byte[] rgba =
+        [
+            30, 64, 175, 255,   // opaque blue (#1e40af)
+            200, 100, 50, 128,  // semi-transparent
+            255, 255, 255, 0    // fully transparent
+        ];
+
+        PixelImage image = PixelFrameConverter.ToPremultipliedBgra(3, 1, rgba);
+
+        Assert.Equal(3, image.Width);
+        Assert.Equal(1, image.Height);
+
+        ReadOnlySpan<byte> px = image.Pixels;
+        // Pixel 0: BGRA = (175, 64, 30, 255)
+        Assert.Equal(175, px[0]);
+        Assert.Equal(64, px[1]);
+        Assert.Equal(30, px[2]);
+        Assert.Equal(255, px[3]);
+
+        // Pixel 1: premultiplied with alpha 128
+        Assert.Equal((byte)((50 * 128 + 127) / 255), px[4]);
+        Assert.Equal((byte)((100 * 128 + 127) / 255), px[5]);
+        Assert.Equal((byte)((200 * 128 + 127) / 255), px[6]);
+        Assert.Equal(128, px[7]);
+
+        // Pixel 2: transparent -> zeroed channels
+        Assert.Equal(0, px[8]);
+        Assert.Equal(0, px[9]);
+        Assert.Equal(0, px[10]);
+        Assert.Equal(0, px[11]);
+    }
+
+    [Fact]
+    public void LaunchOptions_ParsesFlagsAndPositionalUrl()
+    {
+        LaunchOptions opts = LaunchOptions.Parse([
+            "ladybird.org",
+            "--width=1440",
+            "--height=900",
+            "--temp-profile"
+        ]);
+
+        Assert.Equal("https://ladybird.org", opts.StartUrl);
+        Assert.Equal(1440, opts.WidthDips);
+        Assert.Equal(900, opts.HeightDips);
+        Assert.True(opts.TemporaryProfile);
+    }
+
+    [Fact]
+    public void ManagedBridge_RendersHtmlAndResizesWhenNativeBinariesPresent()
+    {
+        if (!LadybirdRuntimePaths.TryResolve(out LadybirdRuntimeConfig config))
+        {
+            return;
+        }
+
+        using var frameSignal = new ManualResetEventSlim(false);
+        using var engine = new LadybirdEngineHost(config, temporaryProfile: true);
+        using LadybirdView view = engine.CreateView(
+            640,
+            480,
+            1.0,
+            onStateChanged: () => frameSignal.Set());
+
+        view.LoadHtml(
+            "<!doctype html><html><head><title>Managed Bridge OK</title></head>" +
+            "<body style='margin:0;background:#1e40af;color:#fff'><h1>Hello</h1></body></html>");
+
+        ulong lastGen = 0;
+        PixelImage? initialFrame = null;
+        DateTime deadline = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < deadline)
+        {
+            frameSignal.Wait(TimeSpan.FromMilliseconds(250));
+            frameSignal.Reset();
+
+            if (view.TryCopyLatestFrame(ref lastGen, out PixelImage? candidate) &&
+                candidate is { Width: 640, Height: 480 })
+            {
+                int idx = ((candidate.Height - 10) * candidate.Width + (candidate.Width - 10)) * 4;
+                ReadOnlySpan<byte> px = candidate.Pixels;
+                // BGRA for #1e40af -> B=175, G=64, R=30, A=255
+                if (px[idx] > 140 && px[idx + 2] < 60 && px[idx + 3] == 255)
+                {
+                    initialFrame = candidate;
+                    break;
+                }
+            }
+        }
+
+        Assert.NotNull(initialFrame);
+        Assert.Equal("Managed Bridge OK", view.GetState().Title);
+
+        // Live resize to 800x600
+        view.Resize(800, 600, 1.0);
+        PixelImage? resizedFrame = null;
+        DateTime resizeDeadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < resizeDeadline)
+        {
+            frameSignal.Wait(TimeSpan.FromMilliseconds(250));
+            frameSignal.Reset();
+
+            if (view.TryCopyLatestFrame(ref lastGen, out PixelImage? candidate) &&
+                candidate is { Width: 800, Height: 600 })
+            {
+                resizedFrame = candidate;
+                break;
+            }
+        }
+
+        Assert.NotNull(resizedFrame);
+    }
+}

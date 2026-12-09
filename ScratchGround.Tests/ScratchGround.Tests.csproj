@@ -27,6 +27,7 @@
     <ProjectReference Include="..\ScratchGround.Designer\ScratchGround.Designer.csproj" />
     <ProjectReference Include="..\Scratch.Library\Scratch.Library.csproj" />
     <ProjectReference Include="..\ScratchGround.Browser\ScratchGround.Browser.csproj" />
+    <ProjectReference Include="..\ScratchGround.Browser.Ladybird\ScratchGround.Browser.Ladybird.csproj" />
   </ItemGroup>
 
   <ItemGroup>
