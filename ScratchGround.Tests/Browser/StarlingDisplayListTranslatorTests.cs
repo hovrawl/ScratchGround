@@ -2,6 +2,7 @@ using ScratchGround;
 using ScratchGround.Browser;
 using ScratchGround.Browser.Engine;
 using Starling.Common.Image;
+using Starling.Common.Text;
 using Starling.Css.Values;
 using Starling.Layout;
 using Starling.Layout.Text;
@@ -25,7 +26,7 @@ public sealed class StarlingDisplayListTranslatorTests
             BaselineY = 190,
             FontSize = 16,
             Color = new CssColor(17, 17, 17, 255),
-            Font = new FontSpec(["sans-serif"], Bold: true, Italic: false, Variations: [])
+            Font = new FontSpec(["sans-serif"], new FontSelection(700f, 100f, FontStyleRequest.Normal), Variations: [])
         });
         list.Add(new DrawTextDecoration
         {
@@ -38,7 +39,7 @@ public sealed class StarlingDisplayListTranslatorTests
             Style = TextDecorationStyleKind.Solid,
             Thickness = 1.5,
             UnderlineOffset = 0,
-            Font = new FontSpec(["sans-serif"], Bold: false, Italic: false, Variations: [])
+            Font = new FontSpec(["sans-serif"], FontSelection.Default, Variations: [])
         });
         list.Add(new StrokeSegments(0, 110, 5, 115, 10, 105, new CssColor(0, 0, 0, 255), 1.5));
 

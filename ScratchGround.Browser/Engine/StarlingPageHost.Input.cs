@@ -331,7 +331,7 @@ public sealed partial class StarlingPageHost
             }
             else if (!cancelled && alt && shift && !ctrl)
             {
-                HtmlAccessKeys.Trigger(page.Document, key);
+                HtmlAccessKeys.Trigger(page.Document, key, Dispatch);
             }
 
             Dispatch(target, input.Create("keyup"));
@@ -488,61 +488,6 @@ public sealed partial class StarlingPageHost
         return list;
     }
 
-    private bool TryRepaintHover(LaidOutPage page, Element? target)
-    {
-        if (target is null)
-        {
-            return true;
-        }
-
-        if (FindBox(page.Root) is not InlineBox { IsInlineSplitPiece: false, Style: { } original, Children.Count: > 0 } box)
-        {
-            return false;
-        }
-
-        foreach (Box child in box.Children)
-        {
-            if (child is not TextBox { TextNode: { } text } || text.ParentElement != target || child.Style != original)
-            {
-                return false;
-            }
-        }
-
-        if (page.Style.ComputeHoverDecoration(target, original, _frameTimeMs) is not { } decoration)
-        {
-            return false;
-        }
-
-        if (ReferenceEquals(decoration, original))
-        {
-            _hoverPaintStyles.Remove(box);
-        }
-        else
-        {
-            _hoverPaintStyles[box] = decoration;
-        }
-
-        return true;
-
-        Box? FindBox(Box current)
-        {
-            if (current.Element == target)
-            {
-                return current;
-            }
-
-            foreach (Box child in current.Children)
-            {
-                if (FindBox(child) is { } found)
-                {
-                    return found;
-                }
-            }
-
-            return null;
-        }
-    }
-
     private ComputedStyle? HoverPaintStyle(Box box)
         => _hoverPaintStyles.GetValueOrDefault(box is TextBox { Parent: { } parent } ? parent : box);
 
@@ -567,8 +512,8 @@ public sealed partial class StarlingPageHost
             PointerEvent down = pointer.Pointer("pointerdown", (short)pointer.Button, _heldButtons, BoundaryInit, null);
             Dispatch(target, down);
             _preventMouseEvents = down.DefaultPrevented;
-            HtmlPopover.LightDismiss(document, target, pointerDown: true);
-            HtmlDialog.LightDismiss(document, rawHit, pointerDown: true);
+            HtmlPopover.LightDismiss(document, target, pointerDown: true, Dispatch);
+            HtmlDialog.LightDismiss(document, rawHit, pointerDown: true, Dispatch);
         }
         else
         {
@@ -654,8 +599,8 @@ public sealed partial class StarlingPageHost
             if (last)
             {
                 Dispatch(target, pointer.Pointer("pointerup", (short)pointer.Button, 0, BoundaryInit, null));
-                HtmlPopover.LightDismiss(document, target, pointerDown: false);
-                HtmlDialog.LightDismiss(document, rawHit, pointerDown: false);
+                HtmlPopover.LightDismiss(document, target, pointerDown: false, Dispatch);
+                HtmlDialog.LightDismiss(document, rawHit, pointerDown: false, Dispatch);
             }
             else
             {
@@ -815,9 +760,10 @@ public sealed partial class StarlingPageHost
         if (method == "post")
         {
             var post = new FormPost(Encoding.UTF8.GetBytes(encoded), "application/x-www-form-urlencoded");
+            var initiator = RequirePage().InitiatorFor(submitter ?? form);
             return await LoadInteractiveAsync(
                 $"post {actionUrl}",
-                onFirstPaint => _session.PostInteractiveAsync(actionUrl, post, _options, onFirstPaint, ct),
+                onFirstPaint => _session.PostInteractiveAsync(actionUrl, post, initiator, _options, onFirstPaint, ct),
                 ct).ConfigureAwait(false);
         }
 
@@ -894,7 +840,7 @@ public sealed partial class StarlingPageHost
         Dispatch(target, down);
         if (key.Key == "Escape" && !down.DefaultPrevented)
         {
-            _ = HtmlPopover.CloseRequest(document) || HtmlDialog.CloseRequest(document);
+            _ = HtmlPopover.CloseRequest(document, Dispatch) || HtmlDialog.CloseRequest(document, Dispatch);
         }
 
         return (target, down.DefaultPrevented);
@@ -988,22 +934,13 @@ public sealed partial class StarlingPageHost
             return;
         }
 
-        Element? old = doc.FocusedElement;
-        doc.FocusedElement = target;
-        if (old is not null)
-        {
-            Dispatch(old, new FocusEvent("blur") { RelatedTarget = target });
-            Dispatch(old, new FocusEvent("focusout", new EventInit(Bubbles: true)) { RelatedTarget = target });
-        }
+        HtmlFocus.FocusFromUser(target, FocusTrigger.Pointer, Dispatch);
 
         if (HtmlFormControls.IsTextControl(target))
         {
             int end = HtmlFormControls.Value(target).Length;
             HtmlFormControls.SetSelectionRange(target, end, end, "none");
         }
-
-        Dispatch(target, new FocusEvent("focus") { RelatedTarget = old });
-        Dispatch(target, new FocusEvent("focusin", new EventInit(Bubbles: true)) { RelatedTarget = old });
     }
 
     private void EditText(Element target, string text, string inputType)
@@ -1078,7 +1015,9 @@ public sealed partial class StarlingPageHost
             scroll.OffsetX,
             scroll.OffsetY,
             page.ScrollOffsetLookup,
-            page.StickyShiftLookup);
+            page.StickyShiftLookup,
+            HoverPaintStyle,
+            index: null);
     }
 
     private static Element? Target(Box? box)

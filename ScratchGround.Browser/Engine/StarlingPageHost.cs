@@ -36,14 +36,12 @@ public sealed partial class StarlingPageHost : IBrowserPageSession
     // Layout & render dirtiness tracking
     private int _domMutationGeneration;
     private int _lastLayoutGeneration = -1;
-    private int _hoverPaintVersion;
     private Element? _lastLayoutHovered;
     private Element? _lastLayoutFocused;
     private ViewportSize _lastLayoutViewport;
     private LaidOutPage? _lastPaintedPage;
     private int _lastPaintedDisplayListVersion = -1;
     private int _lastPaintedScrollVersion = -1;
-    private int _lastPaintedHoverVersion = -1;
     private ViewportSize _lastPaintedViewport;
     private double _lastPaintedScale;
 
@@ -149,14 +147,8 @@ public sealed partial class StarlingPageHost : IBrowserPageSession
             LaidOutPage page = _page;
 
             long pumpStart = Stopwatch.GetTimestamp();
-            page.Scripting?.PumpFrame(_frameTimeMs);
+            page.Scripting?.PumpFrame(_frameTimeMs, page.Viewport.Height);
             var scrollState = page.ScrollState;
-            var scroll = scrollState.Root;
-            page.Scripting?.UpdateIntersectionObservations(
-                scroll.OffsetX,
-                scroll.OffsetY,
-                page.Viewport.Width,
-                page.Viewport.Height);
             long pumpMs = (long)Stopwatch.GetElapsedTime(pumpStart).TotalMilliseconds;
 
             long animStart = Stopwatch.GetTimestamp();
@@ -214,7 +206,6 @@ public sealed partial class StarlingPageHost : IBrowserPageSession
 
         if (_page.DisplayListVersion != _lastPaintedDisplayListVersion ||
             _page.ScrollState.OffsetVersion != _lastPaintedScrollVersion ||
-            _hoverPaintVersion != _lastPaintedHoverVersion ||
             _options.Viewport != _lastPaintedViewport ||
             Math.Abs(_options.DeviceScaleFactor - _lastPaintedScale) > 0.001)
         {
@@ -229,7 +220,6 @@ public sealed partial class StarlingPageHost : IBrowserPageSession
         _lastPaintedPage = page;
         _lastPaintedDisplayListVersion = page.DisplayListVersion;
         _lastPaintedScrollVersion = page.ScrollState.OffsetVersion;
-        _lastPaintedHoverVersion = _hoverPaintVersion;
         _lastPaintedViewport = _options.Viewport;
         _lastPaintedScale = _options.DeviceScaleFactor;
     }
@@ -430,15 +420,6 @@ public sealed partial class StarlingPageHost : IBrowserPageSession
 
         if (sameGeneration && sameFocus && sameViewport && sameHover)
         {
-            return;
-        }
-
-        if (sameGeneration && sameFocus && sameViewport && !sameHover &&
-            TryRepaintHover(page, _lastLayoutHovered) &&
-            TryRepaintHover(page, hovered))
-        {
-            _lastLayoutHovered = hovered;
-            _hoverPaintVersion++;
             return;
         }
 

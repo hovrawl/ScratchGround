@@ -108,8 +108,8 @@ public sealed class StarlingDisplayListTranslator
                     EmitBoxShadow(commands, shadow, scrollX, scrollY, currentTransform, currentOpacity, vpWidth, vpHeight);
                     break;
 
-                case FillGradient gradient:
-                    EmitGradientFallback(commands, gradient, scrollX, scrollY, currentTransform, currentOpacity, vpWidth, vpHeight);
+                case DrawBackgroundLayer backgroundLayer:
+                    EmitBackgroundLayer(commands, backgroundLayer, scrollX, scrollY, currentTransform, currentOpacity, vpWidth, vpHeight);
                     break;
 
                 case DrawImage drawImage:
@@ -326,9 +326,9 @@ public sealed class StarlingDisplayListTranslator
         commands.Add(new RoundedRectangleCommand(rect, radius, color));
     }
 
-    private static void EmitGradientFallback(
+    private void EmitBackgroundLayer(
         List<DrawCommand> commands,
-        FillGradient gradient,
+        DrawBackgroundLayer layer,
         double scrollX,
         double scrollY,
         Affine2D transform,
@@ -336,13 +336,17 @@ public sealed class StarlingDisplayListTranslator
         float vpWidth,
         float vpHeight)
     {
-        if (gradient.Gradient.Stops.Count == 0)
+        switch (layer.Image)
         {
-            return;
-        }
+            case BackgroundTileImage.Gradient gradient when gradient.Value.Stops.Count > 0:
+                CssColor stopColor = gradient.Value.Stops[0].Color;
+                EmitFillRect(commands, layer.PaintingArea, layer.Radii, stopColor, scrollX, scrollY, transform, opacity, vpWidth, vpHeight);
+                break;
 
-        CssColor stopColor = gradient.Gradient.Stops[0].Color;
-        EmitFillRect(commands, gradient.Bounds, gradient.Radii, stopColor, scrollX, scrollY, transform, opacity, vpWidth, vpHeight);
+            case BackgroundTileImage.Raster raster:
+                EmitImage(commands, new DrawImage(layer.PaintingArea, raster.Source), scrollX, scrollY, transform, vpWidth, vpHeight);
+                break;
+        }
     }
 
     private void EmitImage(
@@ -415,7 +419,7 @@ public sealed class StarlingDisplayListTranslator
         }
 
         string family = ResolveFontFamily(font.Families);
-        int weight = font.Bold ? 700 : 400;
+        int weight = Math.Clamp((int)Math.Round(font.Selection.Weight), 100, 900);
         var style = new TextStyle(family, size, weight);
         commands.Add(new TextBoxCommand(text, style, new DrawRect(dipX, dipTop, boxWidth, boxHeight), Wrap: false, color));
     }
