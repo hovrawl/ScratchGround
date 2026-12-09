@@ -8,9 +8,18 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
 {
     private const int MaxCachedBitmaps = 64;
 
-    private readonly Dictionary<PixelImage, LinkedListNode<(PixelImage Key, nint Bitmap)>> bitmapCache =
+    private sealed class CachedBitmapEntry(object key, nint bitmap, int width, int height, ulong version)
+    {
+        public object Key { get; } = key;
+        public nint Bitmap { get; set; } = bitmap;
+        public int Width { get; set; } = width;
+        public int Height { get; set; } = height;
+        public ulong Version { get; set; } = version;
+    }
+
+    private readonly Dictionary<object, LinkedListNode<CachedBitmapEntry>> bitmapCache =
         new(ReferenceEqualityComparer.Instance);
-    private readonly LinkedList<(PixelImage Key, nint Bitmap)> bitmapLru = new();
+    private readonly LinkedList<CachedBitmapEntry> bitmapLru = new();
     private readonly RenderCommandBuffer commandBuffer = new();
     private bool disposed;
 
@@ -151,13 +160,57 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
 
     private ID2D1Bitmap1* GetOrCreateBitmap(ID2D1DeviceContext* context, PixelImage image)
     {
-        if (bitmapCache.TryGetValue(image, out LinkedListNode<(PixelImage Key, nint Bitmap)>? existing))
+        object cacheKey = image.CacheKey;
+        if (bitmapCache.TryGetValue(cacheKey, out LinkedListNode<CachedBitmapEntry>? existing))
         {
             bitmapLru.Remove(existing);
             bitmapLru.AddFirst(existing);
-            return (ID2D1Bitmap1*)existing.Value.Bitmap;
+            CachedBitmapEntry entry = existing.Value;
+
+            if (entry.Version == image.Version && entry.Width == image.Width && entry.Height == image.Height)
+            {
+                return (ID2D1Bitmap1*)entry.Bitmap;
+            }
+
+            if (entry.Width == image.Width && entry.Height == image.Height)
+            {
+                var existingBitmap = (ID2D1Bitmap1*)entry.Bitmap;
+                fixed (byte* pixels = image.Pixels)
+                {
+                    existingBitmap->CopyFromMemory(null, pixels, (uint)image.Stride);
+                }
+
+                entry.Version = image.Version;
+                return existingBitmap;
+            }
+
+            WindowsComOwner.Release(entry.Bitmap);
+            ID2D1Bitmap1* resizedBitmap = CreateNativeBitmap(context, image);
+            entry.Bitmap = (nint)resizedBitmap;
+            entry.Width = image.Width;
+            entry.Height = image.Height;
+            entry.Version = image.Version;
+            return resizedBitmap;
         }
 
+        ID2D1Bitmap1* bitmap = CreateNativeBitmap(context, image);
+        var node = new LinkedListNode<CachedBitmapEntry>(
+            new CachedBitmapEntry(cacheKey, (nint)bitmap, image.Width, image.Height, image.Version));
+        bitmapLru.AddFirst(node);
+        bitmapCache[cacheKey] = node;
+
+        while (bitmapLru.Count > MaxCachedBitmaps && bitmapLru.Last is { } oldest)
+        {
+            bitmapLru.RemoveLast();
+            bitmapCache.Remove(oldest.Value.Key);
+            WindowsComOwner.Release(oldest.Value.Bitmap);
+        }
+
+        return bitmap;
+    }
+
+    private static ID2D1Bitmap1* CreateNativeBitmap(ID2D1DeviceContext* context, PixelImage image)
+    {
         var properties = new D2D1_BITMAP_PROPERTIES1
         {
             pixelFormat = new D2D1_PIXEL_FORMAT
@@ -176,17 +229,6 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
                 pixels, (uint)image.Stride, &properties, &bitmap);
         }
 
-        var node = new LinkedListNode<(PixelImage Key, nint Bitmap)>((image, (nint)bitmap));
-        bitmapLru.AddFirst(node);
-        bitmapCache[image] = node;
-
-        while (bitmapLru.Count > MaxCachedBitmaps && bitmapLru.Last is { } oldest)
-        {
-            bitmapLru.RemoveLast();
-            bitmapCache.Remove(oldest.Value.Key);
-            WindowsComOwner.Release(oldest.Value.Bitmap);
-        }
-
         return bitmap;
     }
 
@@ -198,9 +240,9 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
         }
 
         disposed = true;
-        foreach ((_, nint bitmap) in bitmapLru)
+        foreach (CachedBitmapEntry entry in bitmapLru)
         {
-            WindowsComOwner.Release(bitmap);
+            WindowsComOwner.Release(entry.Bitmap);
         }
 
         bitmapLru.Clear();

@@ -109,6 +109,7 @@ public sealed class LadybirdBridgeTests
             "<!doctype html><html><head><title>Managed Bridge OK</title></head>" +
             "<body style='margin:0;background:#1e40af;color:#fff'><h1>Hello</h1></body></html>");
 
+        var surface = new PixelSurface();
         ulong lastGen = 0;
         PixelImage? initialFrame = null;
         DateTime deadline = DateTime.UtcNow.AddSeconds(20);
@@ -117,7 +118,7 @@ public sealed class LadybirdBridgeTests
             frameSignal.Wait(TimeSpan.FromMilliseconds(250));
             frameSignal.Reset();
 
-            if (view.TryCopyLatestFrame(ref lastGen, out PixelImage? candidate) &&
+            if (view.TryUpdateFrame(surface, ref lastGen, out PixelImage? candidate) &&
                 candidate is { Width: 640, Height: 480 })
             {
                 int idx = ((candidate.Height - 10) * candidate.Width + (candidate.Width - 10)) * 4;
@@ -132,9 +133,11 @@ public sealed class LadybirdBridgeTests
         }
 
         Assert.NotNull(initialFrame);
+        Assert.Same(surface, initialFrame.CacheKey);
         Assert.Equal("Managed Bridge OK", view.GetState().Title);
 
-        // Live resize to 800x600
+        // Live resize to 800x600 (coalesced via lb_view_resize)
+        view.Resize(700, 500, 1.0);
         view.Resize(800, 600, 1.0);
         PixelImage? resizedFrame = null;
         DateTime resizeDeadline = DateTime.UtcNow.AddSeconds(10);
@@ -143,7 +146,7 @@ public sealed class LadybirdBridgeTests
             frameSignal.Wait(TimeSpan.FromMilliseconds(250));
             frameSignal.Reset();
 
-            if (view.TryCopyLatestFrame(ref lastGen, out PixelImage? candidate) &&
+            if (view.TryUpdateFrame(surface, ref lastGen, out PixelImage? candidate) &&
                 candidate is { Width: 800, Height: 600 })
             {
                 resizedFrame = candidate;
@@ -152,5 +155,7 @@ public sealed class LadybirdBridgeTests
         }
 
         Assert.NotNull(resizedFrame);
+        Assert.Same(surface, resizedFrame.CacheKey);
+        Assert.True(resizedFrame.Version > initialFrame.Version);
     }
 }

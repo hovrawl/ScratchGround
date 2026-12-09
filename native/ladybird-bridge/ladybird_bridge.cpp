@@ -132,39 +132,90 @@ struct lb_view {
     bool callbacks_enabled { true };
 
     std::mutex frame_mutex;
-    std::vector<uint8_t> frame_rgba;
+    std::vector<uint8_t> frame_bgra;
+    std::vector<uint8_t> staging_bgra;
     int32_t frame_width { 0 };
     int32_t frame_height { 0 };
     uint64_t frame_generation { 0 };
+
+    std::mutex resize_mutex;
+    int32_t pending_resize_width { 0 };
+    int32_t pending_resize_height { 0 };
+    double pending_resize_dpr { 1.0 };
+    bool resize_scheduled { false };
 };
 
 namespace {
 
-void convert_bitmap_to_rgba(Gfx::Bitmap const& bitmap, std::vector<uint8_t>& out_rgba)
+void convert_bitmap_to_premultiplied_bgra(Gfx::Bitmap const& bitmap, std::vector<uint8_t>& out_bgra)
 {
     int const width = bitmap.width();
     int const height = bitmap.height();
-    size_t const required_bytes = static_cast<size_t>(width) * static_cast<size_t>(height) * 4u;
-    out_rgba.resize(required_bytes);
+    size_t const row_bytes = static_cast<size_t>(width) * 4u;
+    size_t const required_bytes = row_bytes * static_cast<size_t>(height);
+    out_bgra.resize(required_bytes);
 
     auto const format = bitmap.format();
-    bool const red_is_low_byte = format == Gfx::BitmapFormat::RGBA8888 || format == Gfx::BitmapFormat::RGBx8888;
-    bool const opaque = format == Gfx::BitmapFormat::BGRx8888 || format == Gfx::BitmapFormat::RGBx8888;
+    auto const alpha_type = bitmap.alpha_type();
+    uint8_t* dst = out_bgra.data();
 
-    uint8_t* dst = out_rgba.data();
+    // Fast path 1: already premultiplied BGRA8888.
+    if (format == Gfx::BitmapFormat::BGRA8888 && alpha_type == Gfx::AlphaType::Premultiplied) {
+        if (bitmap.pitch() == row_bytes) {
+            std::memcpy(dst, bitmap.scanline_u8(0), required_bytes);
+        } else {
+            for (int y = 0; y < height; ++y)
+                std::memcpy(dst + static_cast<size_t>(y) * row_bytes, bitmap.scanline_u8(y), row_bytes);
+        }
+        return;
+    }
+
+    // Fast path 2: opaque BGRx8888 — preserve BGR and force alpha to 0xFF.
+    if (format == Gfx::BitmapFormat::BGRx8888) {
+        for (int y = 0; y < height; ++y) {
+            auto const* src = bitmap.scanline(y);
+            auto* dst_row = reinterpret_cast<u32*>(dst + static_cast<size_t>(y) * row_bytes);
+            for (int x = 0; x < width; ++x)
+                dst_row[x] = src[x] | 0xff000000u;
+        }
+        return;
+    }
+
+    // General path: RGBA8888, RGBx8888, or unpremultiplied BGRA8888.
+    bool const red_is_low_byte = format == Gfx::BitmapFormat::RGBA8888 || format == Gfx::BitmapFormat::RGBx8888;
+    bool const opaque = format == Gfx::BitmapFormat::RGBx8888;
+    bool const needs_premultiply = !opaque && alpha_type == Gfx::AlphaType::Unpremultiplied;
+
     for (int y = 0; y < height; ++y) {
         auto const* src = bitmap.scanline(y);
+        uint8_t* dst_row = dst + static_cast<size_t>(y) * row_bytes;
         for (int x = 0; x < width; ++x) {
             u32 const pixel = src[x];
             uint8_t const b0 = static_cast<uint8_t>(pixel & 0xffu);
             uint8_t const b1 = static_cast<uint8_t>((pixel >> 8) & 0xffu);
             uint8_t const b2 = static_cast<uint8_t>((pixel >> 16) & 0xffu);
-            uint8_t const b3 = opaque ? 255u : static_cast<uint8_t>((pixel >> 24) & 0xffu);
+            uint8_t const a = opaque ? 255u : static_cast<uint8_t>((pixel >> 24) & 0xffu);
 
-            *dst++ = red_is_low_byte ? b0 : b2;
-            *dst++ = b1;
-            *dst++ = red_is_low_byte ? b2 : b0;
-            *dst++ = b3;
+            uint8_t b = red_is_low_byte ? b2 : b0;
+            uint8_t g = b1;
+            uint8_t r = red_is_low_byte ? b0 : b2;
+
+            if (needs_premultiply && a != 255u) {
+                if (a == 0u) {
+                    b = 0u;
+                    g = 0u;
+                    r = 0u;
+                } else {
+                    b = static_cast<uint8_t>((static_cast<uint32_t>(b) * a + 127u) / 255u);
+                    g = static_cast<uint8_t>((static_cast<uint32_t>(g) * a + 127u) / 255u);
+                    r = static_cast<uint8_t>((static_cast<uint32_t>(r) * a + 127u) / 255u);
+                }
+            }
+
+            dst_row[x * 4 + 0] = b;
+            dst_row[x * 4 + 1] = g;
+            dst_row[x * 4 + 2] = r;
+            dst_row[x * 4 + 3] = a;
         }
     }
 }
@@ -256,17 +307,18 @@ void BridgeWebView::copy_current_frame()
     if (!bitmap || bitmap->width() <= 0 || bitmap->height() <= 0)
         return;
 
-    int32_t width = 0;
-    int32_t height = 0;
+    // Convert into engine-thread staging buffer outside frame_mutex so UI copies never stall on conversion.
+    convert_bitmap_to_premultiplied_bgra(*bitmap, m_owner->staging_bgra);
+
+    int32_t width = bitmap->width();
+    int32_t height = bitmap->height();
     uint64_t generation = 0;
     {
         std::lock_guard lock(m_owner->frame_mutex);
-        convert_bitmap_to_rgba(*bitmap, m_owner->frame_rgba);
-        m_owner->frame_width = bitmap->width();
-        m_owner->frame_height = bitmap->height();
+        m_owner->frame_bgra.swap(m_owner->staging_bgra);
+        m_owner->frame_width = width;
+        m_owner->frame_height = height;
         m_owner->frame_generation += 1;
-        width = m_owner->frame_width;
-        height = m_owner->frame_height;
         generation = m_owner->frame_generation;
     }
 
@@ -580,10 +632,41 @@ LB_API void lb_view_resize(lb_view_t* view, int32_t width, int32_t height, doubl
         return;
     int32_t const clamped_w = std::max<int32_t>(1, width);
     int32_t const clamped_h = std::max<int32_t>(1, height);
-    dispatch_async(view->engine, [view, clamped_w, clamped_h, device_pixel_ratio]() {
+
+    bool should_dispatch = false;
+    {
+        std::lock_guard lock(view->resize_mutex);
+        view->pending_resize_width = clamped_w;
+        view->pending_resize_height = clamped_h;
+        view->pending_resize_dpr = device_pixel_ratio;
+        if (!view->resize_scheduled) {
+            view->resize_scheduled = true;
+            should_dispatch = true;
+        }
+    }
+
+    if (!should_dispatch)
+        return;
+
+    bool queued = dispatch_async(view->engine, [view]() {
+        int32_t target_w = 1;
+        int32_t target_h = 1;
+        double target_dpr = 1.0;
+        {
+            std::lock_guard lock(view->resize_mutex);
+            target_w = view->pending_resize_width;
+            target_h = view->pending_resize_height;
+            target_dpr = view->pending_resize_dpr;
+            view->resize_scheduled = false;
+        }
         if (view->web_view)
-            view->web_view->resize_viewport(Web::DevicePixelSize { clamped_w, clamped_h }, device_pixel_ratio);
+            view->web_view->resize_viewport(Web::DevicePixelSize { target_w, target_h }, target_dpr);
     });
+
+    if (!queued) {
+        std::lock_guard lock(view->resize_mutex);
+        view->resize_scheduled = false;
+    }
 }
 
 LB_API void lb_view_set_focus(lb_view_t* view, int32_t focused)
@@ -714,6 +797,32 @@ LB_API int32_t lb_view_get_frame_info(
     return 1;
 }
 
+LB_API int32_t lb_view_copy_frame_bgra(
+    lb_view_t* view,
+    uint8_t* dst_buffer,
+    int32_t dst_capacity_bytes,
+    int32_t* out_width,
+    int32_t* out_height,
+    uint64_t* out_generation)
+{
+    if (!view || !dst_buffer || dst_capacity_bytes <= 0)
+        return 0;
+    std::lock_guard lock(view->frame_mutex);
+    if (view->frame_generation == 0 || view->frame_bgra.empty())
+        return 0;
+    if (static_cast<size_t>(dst_capacity_bytes) < view->frame_bgra.size())
+        return 0;
+
+    std::memcpy(dst_buffer, view->frame_bgra.data(), view->frame_bgra.size());
+    if (out_width)
+        *out_width = view->frame_width;
+    if (out_height)
+        *out_height = view->frame_height;
+    if (out_generation)
+        *out_generation = view->frame_generation;
+    return 1;
+}
+
 LB_API int32_t lb_view_copy_frame_rgba(
     lb_view_t* view,
     uint8_t* dst_buffer,
@@ -725,12 +834,19 @@ LB_API int32_t lb_view_copy_frame_rgba(
     if (!view || !dst_buffer || dst_capacity_bytes <= 0)
         return 0;
     std::lock_guard lock(view->frame_mutex);
-    if (view->frame_generation == 0 || view->frame_rgba.empty())
+    if (view->frame_generation == 0 || view->frame_bgra.empty())
         return 0;
-    if (static_cast<size_t>(dst_capacity_bytes) < view->frame_rgba.size())
+    size_t const byte_count = view->frame_bgra.size();
+    if (static_cast<size_t>(dst_capacity_bytes) < byte_count)
         return 0;
 
-    std::memcpy(dst_buffer, view->frame_rgba.data(), view->frame_rgba.size());
+    uint8_t const* src = view->frame_bgra.data();
+    for (size_t i = 0; i < byte_count; i += 4) {
+        dst_buffer[i + 0] = src[i + 2];
+        dst_buffer[i + 1] = src[i + 1];
+        dst_buffer[i + 2] = src[i + 0];
+        dst_buffer[i + 3] = src[i + 3];
+    }
     if (out_width)
         *out_width = view->frame_width;
     if (out_height)

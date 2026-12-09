@@ -196,6 +196,15 @@ internal static class LadybirdNative
         out ulong outGeneration);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int lb_view_copy_frame_bgra(
+        nint view,
+        ref byte dstBuffer,
+        int dstCapacityBytes,
+        out int outWidth,
+        out int outHeight,
+        out ulong outGeneration);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int lb_view_copy_frame_rgba(
         nint view,
         [Out] byte[] dstBuffer,

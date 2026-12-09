@@ -117,10 +117,21 @@ LB_API void lb_view_key_event(
     int32_t repeat,
     int32_t should_insert_text);
 
-// Thread-safe RGBA8888 frame snapshot retrieval.
+// Thread-safe frame snapshot retrieval.
 // Returns 1 if a frame is available, 0 otherwise.
 LB_API int32_t lb_view_get_frame_info(
     lb_view_t* view,
+    int32_t* out_width,
+    int32_t* out_height,
+    uint64_t* out_generation);
+
+// Copies the latest premultiplied BGRA8888 frame into dst_buffer (requires width * height * 4 bytes).
+// Matches Direct2D DXGI_FORMAT_B8G8R8A8_UNORM + D2D1_ALPHA_MODE_PREMULTIPLIED directly without swizzling.
+// Returns 1 on success, 0 if no frame is available or dst_capacity_bytes is too small.
+LB_API int32_t lb_view_copy_frame_bgra(
+    lb_view_t* view,
+    uint8_t* dst_buffer,
+    int32_t dst_capacity_bytes,
     int32_t* out_width,
     int32_t* out_height,
     uint64_t* out_generation);

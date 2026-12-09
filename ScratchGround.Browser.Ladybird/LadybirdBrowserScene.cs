@@ -43,6 +43,7 @@ internal sealed class LadybirdBrowserScene : IDisposable
     private int lastViewportDeviceHeight;
     private double lastViewportScale;
 
+    private readonly PixelSurface viewportSurface = new();
     private ulong lastPresentedGeneration;
     private PixelImage? currentFrame;
     private LadybirdViewState currentState;
@@ -256,7 +257,7 @@ internal sealed class LadybirdBrowserScene : IDisposable
             }
         }
 
-        if (view.TryCopyLatestFrame(ref lastPresentedGeneration, out PixelImage? nextFrame) && nextFrame is not null)
+        if (view.TryUpdateFrame(viewportSurface, ref lastPresentedGeneration, out PixelImage? nextFrame) && nextFrame is not null)
         {
             currentFrame = nextFrame;
         }

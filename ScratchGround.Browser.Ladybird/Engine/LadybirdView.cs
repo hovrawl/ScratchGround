@@ -37,8 +37,8 @@ public sealed class LadybirdView : IDisposable
     private int frameHeight;
     private ulong frameGeneration;
 
-    // Reusable UI-thread scratch buffer for RGBA frame copy.
-    private byte[] rgbaScratch = [];
+    // Reusable UI-thread scratch buffer for standalone PixelImage copies.
+    private byte[] bgraScratch = [];
 
     internal LadybirdView(
         LadybirdEngineHost engine,
@@ -227,6 +227,81 @@ public sealed class LadybirdView : IDisposable
         }
     }
 
+    /// <summary>
+    /// Copies the latest premultiplied BGRA8888 frame directly into a reusable <see cref="PixelSurface"/>
+    /// with zero per-frame managed array allocations or pixel swizzling.
+    /// </summary>
+    public bool TryUpdateFrame(PixelSurface surface, ref ulong lastGeneration, out PixelImage? image)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        image = null;
+        nint h = GetHandleOrZero();
+        if (h == nint.Zero)
+        {
+            return false;
+        }
+
+        if (LadybirdNative.lb_view_get_frame_info(h, out int width, out int height, out ulong generation) == 0)
+        {
+            return false;
+        }
+
+        if (generation == 0 || generation == lastGeneration || width <= 0 || height <= 0)
+        {
+            return false;
+        }
+
+        if ((long)width * height > int.MaxValue / 4)
+        {
+            return false;
+        }
+
+        Span<byte> dst = surface.BeginWrite(width, height);
+        if (LadybirdNative.lb_view_copy_frame_bgra(
+                h,
+                ref MemoryMarshal.GetReference(dst),
+                dst.Length,
+                out int copiedW,
+                out int copiedH,
+                out ulong copiedGen) == 0)
+        {
+            // Frame may have resized between get_frame_info and copy; retry once with fresh size.
+            if (LadybirdNative.lb_view_get_frame_info(h, out width, out height, out generation) == 0 ||
+                width <= 0 || height <= 0 ||
+                (long)width * height > int.MaxValue / 4)
+            {
+                return false;
+            }
+
+            dst = surface.BeginWrite(width, height);
+            if (LadybirdNative.lb_view_copy_frame_bgra(
+                    h,
+                    ref MemoryMarshal.GetReference(dst),
+                    dst.Length,
+                    out copiedW,
+                    out copiedH,
+                    out copiedGen) == 0)
+            {
+                return false;
+            }
+        }
+
+        if (copiedW <= 0 || copiedH <= 0)
+        {
+            return false;
+        }
+
+        if (copiedW != width || copiedH != height)
+        {
+            // Frame shrank between get_frame_info and copy; bytes are already at the start of the buffer.
+            surface.BeginWrite(copiedW, copiedH);
+        }
+
+        image = surface.Commit();
+        lastGeneration = copiedGen;
+        return true;
+    }
+
     public bool TryCopyLatestFrame(ref ulong lastGeneration, out PixelImage? image)
     {
         image = null;
@@ -253,15 +328,15 @@ public sealed class LadybirdView : IDisposable
         }
 
         int requiredBytes = (int)requiredBytesLong;
-        if (rgbaScratch.Length < requiredBytes)
+        if (bgraScratch.Length < requiredBytes)
         {
-            rgbaScratch = new byte[requiredBytes];
+            bgraScratch = new byte[requiredBytes];
         }
 
-        if (LadybirdNative.lb_view_copy_frame_rgba(
+        if (LadybirdNative.lb_view_copy_frame_bgra(
                 h,
-                rgbaScratch,
-                rgbaScratch.Length,
+                ref MemoryMarshal.GetArrayDataReference(bgraScratch),
+                bgraScratch.Length,
                 out int copiedW,
                 out int copiedH,
                 out ulong copiedGen) == 0)
@@ -280,15 +355,15 @@ public sealed class LadybirdView : IDisposable
             }
 
             requiredBytes = (int)requiredBytesLong;
-            if (rgbaScratch.Length < requiredBytes)
+            if (bgraScratch.Length < requiredBytes)
             {
-                rgbaScratch = new byte[requiredBytes];
+                bgraScratch = new byte[requiredBytes];
             }
 
-            if (LadybirdNative.lb_view_copy_frame_rgba(
+            if (LadybirdNative.lb_view_copy_frame_bgra(
                     h,
-                    rgbaScratch,
-                    rgbaScratch.Length,
+                    ref MemoryMarshal.GetArrayDataReference(bgraScratch),
+                    bgraScratch.Length,
                     out copiedW,
                     out copiedH,
                     out copiedGen) == 0)
@@ -302,7 +377,7 @@ public sealed class LadybirdView : IDisposable
             return false;
         }
 
-        image = PixelFrameConverter.ToPremultipliedBgra(copiedW, copiedH, rgbaScratch.AsSpan(0, copiedW * copiedH * 4));
+        image = new PixelImage(copiedW, copiedH, bgraScratch.AsSpan(0, copiedW * copiedH * 4));
         lastGeneration = copiedGen;
         return true;
     }

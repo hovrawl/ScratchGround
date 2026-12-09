@@ -92,4 +92,58 @@ public class LibraryImageTests
         Assert.Equal(bounds, original.Bounds);
         Assert.Equal(bounds, Assert.Single(frame.Elements).Bounds);
     }
+
+    [Fact]
+    public void PixelSurfaceReusesBackingStoreAndSignalsDirtyRegionsOnCommit()
+    {
+        var surface = new PixelSurface();
+        Assert.Throws<InvalidOperationException>(() => surface.Commit());
+
+        Span<byte> firstWrite = surface.BeginWrite(2, 2);
+        firstWrite.Fill(255);
+        PixelImage first = surface.Commit();
+
+        Assert.Equal(2, first.Width);
+        Assert.Equal(2, first.Height);
+        Assert.Equal(16, first.Pixels.Length);
+        Assert.Equal(1ul, first.Version);
+        Assert.Same(surface, first.CacheKey);
+
+        // Same frame reference -> FrameDirtyRegion reports Unchanged.
+        var bounds = new DrawRect(0, 0, 100, 100);
+        IReadOnlyList<DrawCommand> frame1 = [new ImageCommand(bounds, first)];
+        DirtyRegionResult unchanged = FrameDirtyRegion.Compute(frame1, [new ImageCommand(bounds, first)], 200, 200, 96);
+        Assert.Equal(DirtyRegionKind.Unchanged, unchanged.Kind);
+
+        // New commit on the same PixelSurface -> same CacheKey, incremented Version, FrameDirtyRegion detects change.
+        Span<byte> secondWrite = surface.BeginWrite(2, 2);
+        secondWrite[0] = 10;
+        secondWrite[1] = 20;
+        secondWrite[2] = 30;
+        secondWrite[3] = 255;
+        PixelImage second = surface.Commit();
+
+        Assert.Same(surface, second.CacheKey);
+        Assert.Equal(2ul, second.Version);
+        Assert.NotSame(first, second);
+        Assert.Equal(10, second.Pixels[0]);
+
+        DirtyRegionResult changed = FrameDirtyRegion.Compute(frame1, [new ImageCommand(bounds, second)], 200, 200, 96);
+        Assert.Equal(DirtyRegionKind.Partial, changed.Kind);
+
+        // Shrinking reuses the buffer and exposes only the active byte slice.
+        Span<byte> shrunkWrite = surface.BeginWrite(1, 1);
+        Assert.Equal(4, shrunkWrite.Length);
+        shrunkWrite[0] = 42;
+        shrunkWrite[1] = 43;
+        shrunkWrite[2] = 44;
+        shrunkWrite[3] = 255;
+        PixelImage shrunk = surface.Commit();
+
+        Assert.Equal(1, shrunk.Width);
+        Assert.Equal(1, shrunk.Height);
+        Assert.Equal(4, shrunk.Pixels.Length);
+        Assert.Equal(42, shrunk.Pixels[0]);
+        Assert.Equal(3ul, shrunk.Version);
+    }
 }
