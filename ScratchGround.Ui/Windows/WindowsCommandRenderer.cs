@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Windows.Win32.Graphics.Direct2D;
 using Windows.Win32.Graphics.Direct2D.Common;
 using Windows.Win32.Graphics.Dxgi.Common;
@@ -7,6 +8,7 @@ namespace ScratchGround;
 internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice devices, WindowsTextService text) : IDisposable
 {
     private const int MaxCachedBitmaps = 64;
+    private const int MaxCachedSharedTextures = 16;
 
     private sealed class CachedBitmapEntry(object key, nint bitmap, int width, int height, ulong version)
     {
@@ -17,9 +19,25 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
         public ulong Version { get; set; } = version;
     }
 
+    private readonly record struct SharedTextureCacheKey(object Surface, ulong TextureId);
+
+    private sealed class CachedSharedTextureEntry(
+        SharedTextureCacheKey key,
+        nint bitmap,
+        int textureWidth,
+        int textureHeight)
+    {
+        public SharedTextureCacheKey Key { get; } = key;
+        public nint Bitmap { get; } = bitmap;
+        public int TextureWidth { get; } = textureWidth;
+        public int TextureHeight { get; } = textureHeight;
+    }
+
     private readonly Dictionary<object, LinkedListNode<CachedBitmapEntry>> bitmapCache =
         new(ReferenceEqualityComparer.Instance);
     private readonly LinkedList<CachedBitmapEntry> bitmapLru = new();
+    private readonly Dictionary<SharedTextureCacheKey, LinkedListNode<CachedSharedTextureEntry>> sharedTextureCache = [];
+    private readonly LinkedList<CachedSharedTextureEntry> sharedTextureLru = new();
     private readonly RenderCommandBuffer commandBuffer = new();
     private bool disposed;
 
@@ -94,6 +112,10 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
                         DrawImage(context, command.Bounds, (PixelImage)command.Payload!);
                         break;
 
+                    case RenderCommandKind.SharedTexture:
+                        DrawSharedTexture(context, command.Bounds, (SharedTextureFrame)command.Payload!);
+                        break;
+
                     case RenderCommandKind.TextBox:
                         text.DrawInBox(context, devices.SolidBrush, (string)command.Payload!, command.TextStyle!.Value,
                             command.Bounds.X, command.Bounds.Y, command.Bounds.Width, command.Bounds.Height,
@@ -156,6 +178,100 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
         };
         context->DrawBitmap((ID2D1Bitmap*)bitmap, &destination, 1,
             D2D1_INTERPOLATION_MODE.D2D1_INTERPOLATION_MODE_LINEAR, null, null);
+    }
+
+    private void DrawSharedTexture(ID2D1DeviceContext* context, DrawRect bounds, SharedTextureFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        if (!float.IsFinite(bounds.X) || !float.IsFinite(bounds.Y) ||
+            !float.IsFinite(bounds.Width) || !float.IsFinite(bounds.Height) ||
+            bounds.Width < 0 || bounds.Height < 0 ||
+            !float.IsFinite(bounds.Right) || !float.IsFinite(bounds.Bottom))
+        {
+            throw new ArgumentOutOfRangeException(nameof(bounds), "Shared texture bounds must be finite and non-negative.");
+        }
+
+        if (bounds.Width == 0 || bounds.Height == 0)
+        {
+            return;
+        }
+
+        CachedSharedTextureEntry? entry = GetOrCreateSharedTextureBitmap(context, frame);
+        if (entry is null || entry.Bitmap == 0)
+        {
+            return;
+        }
+
+        float srcWidth = Math.Min(frame.Width, entry.TextureWidth);
+        float srcHeight = Math.Min(frame.Height, entry.TextureHeight);
+        if (srcWidth <= 0 || srcHeight <= 0)
+        {
+            return;
+        }
+
+        var destination = new D2D_RECT_F
+        {
+            left = bounds.X, top = bounds.Y, right = bounds.Right, bottom = bounds.Bottom
+        };
+        var source = new D2D_RECT_F
+        {
+            left = 0, top = 0, right = srcWidth, bottom = srcHeight
+        };
+        context->DrawBitmap((ID2D1Bitmap*)entry.Bitmap, &destination, 1,
+            D2D1_INTERPOLATION_MODE.D2D1_INTERPOLATION_MODE_LINEAR, &source, null);
+    }
+
+    private CachedSharedTextureEntry? GetOrCreateSharedTextureBitmap(ID2D1DeviceContext* context, SharedTextureFrame frame)
+    {
+        if (frame.TextureId != 0)
+        {
+            var key = new SharedTextureCacheKey(frame.Owner, frame.TextureId);
+            if (sharedTextureCache.TryGetValue(key, out LinkedListNode<CachedSharedTextureEntry>? existing))
+            {
+                sharedTextureLru.Remove(existing);
+                sharedTextureLru.AddFirst(existing);
+                return existing.Value;
+            }
+        }
+
+        nint sharedHandle = frame.Owner.SharedHandle;
+        if (sharedHandle == 0)
+        {
+            return null;
+        }
+
+        if (!devices.TryCreateBitmapFromSharedHandle(
+                context,
+                sharedHandle,
+                frame.Format,
+                out ID2D1Bitmap1* bitmap,
+                out int textureWidth,
+                out int textureHeight,
+                out int hresult))
+        {
+            if (WindowsGraphicsDevice.IsDeviceLost(hresult))
+            {
+                throw new COMException("Graphics device lost while opening shared texture.", hresult);
+            }
+
+            frame.Owner.RecordOpenFailure(hresult);
+            return null;
+        }
+
+        var cacheKey = new SharedTextureCacheKey(frame.Owner, frame.TextureId != 0 ? frame.TextureId : frame.Version);
+        var created = new CachedSharedTextureEntry(cacheKey, (nint)bitmap, textureWidth, textureHeight);
+        var node = new LinkedListNode<CachedSharedTextureEntry>(created);
+        sharedTextureLru.AddFirst(node);
+        sharedTextureCache[cacheKey] = node;
+
+        while (sharedTextureLru.Count > MaxCachedSharedTextures && sharedTextureLru.Last is { } oldest)
+        {
+            sharedTextureLru.RemoveLast();
+            sharedTextureCache.Remove(oldest.Value.Key);
+            WindowsComOwner.Release(oldest.Value.Bitmap);
+        }
+
+        return created;
     }
 
     private ID2D1Bitmap1* GetOrCreateBitmap(ID2D1DeviceContext* context, PixelImage image)
@@ -247,6 +363,14 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
 
         bitmapLru.Clear();
         bitmapCache.Clear();
+
+        foreach (CachedSharedTextureEntry entry in sharedTextureLru)
+        {
+            WindowsComOwner.Release(entry.Bitmap);
+        }
+
+        sharedTextureLru.Clear();
+        sharedTextureCache.Clear();
     }
 
     private static D2D1_COLOR_F NativeColor(DrawColor color) => new()

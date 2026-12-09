@@ -131,12 +131,27 @@ struct lb_view {
     lb_view_callbacks_t callbacks {};
     bool callbacks_enabled { true };
 
+    struct GpuTextureEntry {
+        void const* buffer_ptr { nullptr };
+        HANDLE raw_handle { nullptr };
+        int32_t width { 0 };
+        int32_t height { 0 };
+        uint64_t texture_id { 0 };
+    };
+
     std::mutex frame_mutex;
     std::vector<uint8_t> frame_bgra;
     std::vector<uint8_t> staging_bgra;
+    HANDLE gpu_shared_handle { nullptr };
+    uint64_t gpu_texture_id { 0 };
+    bool frame_is_gpu { false };
     int32_t frame_width { 0 };
     int32_t frame_height { 0 };
     uint64_t frame_generation { 0 };
+
+    // Accessed only on the engine thread.
+    std::vector<GpuTextureEntry> gpu_texture_entries;
+    uint64_t next_gpu_texture_id { 1 };
 
     std::mutex resize_mutex;
     int32_t pending_resize_width { 0 };
@@ -294,6 +309,43 @@ void BridgeWebView::did_accept_presented_backing_store(i32, Gfx::IntRect)
     copy_current_frame();
 }
 
+void notify_frame(lb_view_t* owner, int32_t width, int32_t height, uint64_t generation)
+{
+    lb_view_callbacks_t cb {};
+    {
+        std::lock_guard lock(owner->callback_mutex);
+        if (!owner->callbacks_enabled || !owner->callbacks.on_frame)
+            return;
+        cb = owner->callbacks;
+    }
+    cb.on_frame(cb.user_data, width, height, generation);
+}
+
+uint64_t resolve_gpu_texture_id(
+    lb_view_t* owner,
+    void const* buffer_ptr,
+    HANDLE raw_handle,
+    int32_t width,
+    int32_t height)
+{
+    for (auto const& entry : owner->gpu_texture_entries) {
+        if (entry.buffer_ptr == buffer_ptr && entry.raw_handle == raw_handle && entry.width == width && entry.height == height)
+            return entry.texture_id;
+    }
+
+    // Evict stale entries from previous viewport dimensions to keep the map tiny.
+    owner->gpu_texture_entries.erase(
+        std::remove_if(owner->gpu_texture_entries.begin(), owner->gpu_texture_entries.end(),
+            [width, height](auto const& entry) { return entry.width != width || entry.height != height; }),
+        owner->gpu_texture_entries.end());
+    if (owner->gpu_texture_entries.size() >= 8)
+        owner->gpu_texture_entries.erase(owner->gpu_texture_entries.begin());
+
+    uint64_t const id = owner->next_gpu_texture_id++;
+    owner->gpu_texture_entries.push_back({ buffer_ptr, raw_handle, width, height, id });
+    return id;
+}
+
 void BridgeWebView::copy_current_frame()
 {
     if (!m_owner)
@@ -302,6 +354,38 @@ void BridgeWebView::copy_current_frame()
     auto frame = backing_stores().displayed_frame();
     if (!frame.has_value() || !frame->shared_image_buffer)
         return;
+
+#ifdef USE_DIRECTX
+    if (auto const* d3d_handle = frame->shared_image_buffer->windows_d3d_handle()) {
+        HANDLE src_handle = static_cast<HANDLE>(d3d_handle->shared_handle.native());
+        int32_t const tex_width = d3d_handle->size.width();
+        int32_t const tex_height = d3d_handle->size.height();
+        int32_t const width = frame->size.width() > 0 ? std::min(frame->size.width(), tex_width) : tex_width;
+        int32_t const height = frame->size.height() > 0 ? std::min(frame->size.height(), tex_height) : tex_height;
+        if (src_handle && width > 0 && height > 0) {
+            HANDLE dup_handle = nullptr;
+            if (DuplicateHandle(GetCurrentProcess(), src_handle, GetCurrentProcess(), &dup_handle, 0, FALSE, DUPLICATE_SAME_ACCESS) && dup_handle) {
+                uint64_t const texture_id = resolve_gpu_texture_id(m_owner, frame->shared_image_buffer, src_handle, tex_width, tex_height);
+                uint64_t generation = 0;
+                {
+                    std::lock_guard lock(m_owner->frame_mutex);
+                    if (m_owner->gpu_shared_handle)
+                        CloseHandle(m_owner->gpu_shared_handle);
+                    m_owner->gpu_shared_handle = dup_handle;
+                    m_owner->gpu_texture_id = texture_id;
+                    m_owner->frame_is_gpu = true;
+                    m_owner->frame_bgra.clear();
+                    m_owner->frame_width = width;
+                    m_owner->frame_height = height;
+                    m_owner->frame_generation += 1;
+                    generation = m_owner->frame_generation;
+                }
+                notify_frame(m_owner, width, height, generation);
+                return;
+            }
+        }
+    }
+#endif
 
     auto bitmap = frame->shared_image_buffer->bitmap_if_present();
     if (!bitmap || bitmap->width() <= 0 || bitmap->height() <= 0)
@@ -315,6 +399,12 @@ void BridgeWebView::copy_current_frame()
     uint64_t generation = 0;
     {
         std::lock_guard lock(m_owner->frame_mutex);
+        if (m_owner->gpu_shared_handle) {
+            CloseHandle(m_owner->gpu_shared_handle);
+            m_owner->gpu_shared_handle = nullptr;
+        }
+        m_owner->gpu_texture_id = 0;
+        m_owner->frame_is_gpu = false;
         m_owner->frame_bgra.swap(m_owner->staging_bgra);
         m_owner->frame_width = width;
         m_owner->frame_height = height;
@@ -322,14 +412,7 @@ void BridgeWebView::copy_current_frame()
         generation = m_owner->frame_generation;
     }
 
-    lb_view_callbacks_t cb {};
-    {
-        std::lock_guard lock(m_owner->callback_mutex);
-        if (!m_owner->callbacks_enabled || !m_owner->callbacks.on_frame)
-            return;
-        cb = m_owner->callbacks;
-    }
-    cb.on_frame(cb.user_data, width, height, generation);
+    notify_frame(m_owner, width, height, generation);
 }
 
 bool dispatch_async(lb_engine_t* engine, Function<void()> task)
@@ -554,6 +637,14 @@ LB_API void lb_view_destroy(lb_view_t* view)
         });
     }
 
+    {
+        std::lock_guard lock(view->frame_mutex);
+        if (view->gpu_shared_handle) {
+            CloseHandle(view->gpu_shared_handle);
+            view->gpu_shared_handle = nullptr;
+        }
+    }
+
     delete view;
 }
 
@@ -680,6 +771,17 @@ LB_API void lb_view_set_focus(lb_view_t* view, int32_t focused)
     });
 }
 
+LB_API void lb_view_set_gpu_presentation(lb_view_t* view, int32_t enabled)
+{
+    if (!view)
+        return;
+    bool const presents_from_cpu = enabled == 0;
+    dispatch_async(view->engine, [view, presents_from_cpu]() {
+        if (view->web_view)
+            view->web_view->set_presents_from_cpu_memory(presents_from_cpu);
+    });
+}
+
 LB_API void lb_view_mouse_event(
     lb_view_t* view,
     int32_t type,
@@ -797,6 +899,52 @@ LB_API int32_t lb_view_get_frame_info(
     return 1;
 }
 
+LB_API int32_t lb_view_get_frame_kind(lb_view_t* view)
+{
+    if (!view)
+        return LB_FRAME_NONE;
+    std::lock_guard lock(view->frame_mutex);
+    if (view->frame_generation == 0 || view->frame_width <= 0 || view->frame_height <= 0)
+        return LB_FRAME_NONE;
+    if (view->frame_is_gpu && view->gpu_shared_handle)
+        return LB_FRAME_GPU_D3D_HANDLE;
+    if (!view->frame_bgra.empty())
+        return LB_FRAME_CPU_BGRA;
+    return LB_FRAME_NONE;
+}
+
+LB_API int32_t lb_view_acquire_gpu_frame(
+    lb_view_t* view,
+    void** out_shared_handle,
+    uint64_t* out_texture_id,
+    int32_t* out_width,
+    int32_t* out_height,
+    uint64_t* out_generation)
+{
+    if (!view || !out_shared_handle)
+        return 0;
+    *out_shared_handle = nullptr;
+
+    std::lock_guard lock(view->frame_mutex);
+    if (view->frame_generation == 0 || !view->frame_is_gpu || !view->gpu_shared_handle)
+        return 0;
+
+    HANDLE dup_handle = nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), view->gpu_shared_handle, GetCurrentProcess(), &dup_handle, 0, FALSE, DUPLICATE_SAME_ACCESS) || !dup_handle)
+        return 0;
+
+    *out_shared_handle = dup_handle;
+    if (out_texture_id)
+        *out_texture_id = view->gpu_texture_id;
+    if (out_width)
+        *out_width = view->frame_width;
+    if (out_height)
+        *out_height = view->frame_height;
+    if (out_generation)
+        *out_generation = view->frame_generation;
+    return 1;
+}
+
 LB_API int32_t lb_view_copy_frame_bgra(
     lb_view_t* view,
     uint8_t* dst_buffer,
@@ -808,7 +956,7 @@ LB_API int32_t lb_view_copy_frame_bgra(
     if (!view || !dst_buffer || dst_capacity_bytes <= 0)
         return 0;
     std::lock_guard lock(view->frame_mutex);
-    if (view->frame_generation == 0 || view->frame_bgra.empty())
+    if (view->frame_generation == 0 || view->frame_is_gpu || view->frame_bgra.empty())
         return 0;
     if (static_cast<size_t>(dst_capacity_bytes) < view->frame_bgra.size())
         return 0;
@@ -834,7 +982,7 @@ LB_API int32_t lb_view_copy_frame_rgba(
     if (!view || !dst_buffer || dst_capacity_bytes <= 0)
         return 0;
     std::lock_guard lock(view->frame_mutex);
-    if (view->frame_generation == 0 || view->frame_bgra.empty())
+    if (view->frame_generation == 0 || view->frame_is_gpu || view->frame_bgra.empty())
         return 0;
     size_t const byte_count = view->frame_bgra.size();
     if (static_cast<size_t>(dst_capacity_bytes) < byte_count)

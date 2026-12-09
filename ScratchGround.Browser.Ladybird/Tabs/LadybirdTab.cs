@@ -5,11 +5,13 @@ namespace ScratchGround.Browser.Ladybird.Tabs;
 
 internal sealed class LadybirdTab : IDisposable
 {
-    private readonly PixelSurface surface = new();
+    private readonly SharedTextureSurface gpuSurface = new();
+    private readonly PixelSurface cpuSurface = new();
     private ulong lastPresentedGeneration;
     private int lastDeviceWidth;
     private int lastDeviceHeight;
     private double lastDeviceScale;
+    private bool gpuFallbackTriggered;
     private bool disposed;
 
     public LadybirdTab(int id, LadybirdView view, int initialDeviceWidth, int initialDeviceHeight, double initialScale)
@@ -19,13 +21,16 @@ internal sealed class LadybirdTab : IDisposable
         lastDeviceWidth = initialDeviceWidth;
         lastDeviceHeight = initialDeviceHeight;
         lastDeviceScale = initialScale;
+        View.SetGpuPresentation(true);
         CurrentState = view.GetState();
     }
 
     public int Id { get; }
     public LadybirdView View { get; }
     public LadybirdViewState CurrentState { get; private set; }
+    public SharedTextureFrame? CurrentGpuFrame { get; private set; }
     public PixelImage? CurrentFrame { get; private set; }
+    public bool IsUsingGpuPresentation { get; private set; }
 
     public bool IsLoading => CurrentState.IsLoading;
 
@@ -89,10 +94,31 @@ internal sealed class LadybirdTab : IDisposable
             return;
         }
 
+        if (!gpuFallbackTriggered && gpuSurface.HasOpenFailure)
+        {
+            gpuFallbackTriggered = true;
+            gpuSurface.Clear();
+            CurrentGpuFrame = null;
+            IsUsingGpuPresentation = false;
+            View.SetGpuPresentation(false);
+        }
+
         CurrentState = View.GetState();
-        if (View.TryUpdateFrame(surface, ref lastPresentedGeneration, out PixelImage? nextFrame) && nextFrame is not null)
+        if (!gpuFallbackTriggered &&
+            View.TryUpdateGpuFrame(gpuSurface, ref lastPresentedGeneration, out SharedTextureFrame? nextGpuFrame) &&
+            nextGpuFrame is not null)
+        {
+            CurrentGpuFrame = nextGpuFrame;
+            CurrentFrame = null;
+            IsUsingGpuPresentation = true;
+            return;
+        }
+
+        if (View.TryUpdateFrame(cpuSurface, ref lastPresentedGeneration, out PixelImage? nextFrame) && nextFrame is not null)
         {
             CurrentFrame = nextFrame;
+            CurrentGpuFrame = null;
+            IsUsingGpuPresentation = false;
         }
     }
 
@@ -124,6 +150,7 @@ internal sealed class LadybirdTab : IDisposable
         }
 
         disposed = true;
+        gpuSurface.Dispose();
         View.Dispose();
     }
 }

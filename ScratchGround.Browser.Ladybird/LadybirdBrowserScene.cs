@@ -939,7 +939,8 @@ internal sealed class LadybirdBrowserScene : IDisposable
     private void DescribeViewport(UiBuilder ui)
     {
         LadybirdTab? active = ActiveTab;
-        PixelImage? frame = active?.CurrentFrame;
+        SharedTextureFrame? gpuFrame = active?.CurrentGpuFrame;
+        PixelImage? cpuFrame = gpuFrame is null ? active?.CurrentFrame : null;
         UiCursor viewportCursor = active is not null
             ? LadybirdInputMapper.MapStandardCursor(active.CurrentState.StandardCursor)
             : UiCursor.Default;
@@ -952,7 +953,8 @@ internal sealed class LadybirdBrowserScene : IDisposable
                 Height = ElementSize.Grow
             },
             Background = new(ViewportBg),
-            Image = frame is not null ? new ElementImage(frame) : null,
+            Image = cpuFrame is not null ? new ElementImage(cpuFrame) : null,
+            SharedTexture = gpuFrame is not null ? new ElementSharedTexture(gpuFrame) : null,
             Cursor = viewportCursor
         }))
         {
@@ -967,8 +969,9 @@ internal sealed class LadybirdBrowserScene : IDisposable
             ? $"Loading…  {active?.DisplayTitle ?? string.Empty}"
             : active?.DisplayTitle ?? string.Empty;
         string tabCountText = tabs.Count == 1 ? "1 tab" : $"{tabs.Count} tabs";
+        string pipelineMode = active?.IsUsingGpuPresentation == true ? "GPU" : "CPU";
         string rightStatus = state.FrameGeneration > 0
-            ? $"{tabCountText}  |  {state.FrameWidth}×{state.FrameHeight} px  |  frame #{state.FrameGeneration}"
+            ? $"{tabCountText}  |  {pipelineMode}  |  {state.FrameWidth}×{state.FrameHeight} px  |  frame #{state.FrameGeneration}"
             : $"{tabCountText}  |  Waiting for first frame…";
 
         using (ui.OpenElement("status-bar", new()

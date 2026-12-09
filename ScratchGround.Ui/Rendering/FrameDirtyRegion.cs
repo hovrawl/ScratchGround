@@ -166,6 +166,9 @@ internal static class FrameDirtyRegion
             case ImageCommand image:
                 return TryInflateRect(image.Bounds, AntialiasMarginDips, out left, out top, out right, out bottom);
 
+            case SharedTextureCommand texture:
+                return TryInflateRect(texture.Bounds, AntialiasMarginDips, out left, out top, out right, out bottom);
+
             case TextBoxCommand label:
                 return TryInflateRect(label.Bounds, AntialiasMarginDips, out left, out top, out right, out bottom);
 

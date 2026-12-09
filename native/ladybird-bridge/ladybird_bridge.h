@@ -44,6 +44,12 @@ typedef enum lb_key_modifier {
     LB_MOD_KEYPAD = 1 << 4,
 } lb_key_modifier_t;
 
+typedef enum lb_frame_kind {
+    LB_FRAME_NONE = 0,
+    LB_FRAME_CPU_BGRA = 1,
+    LB_FRAME_GPU_D3D_HANDLE = 2,
+} lb_frame_kind_t;
+
 typedef struct lb_view_callbacks {
     void* user_data;
     void (*on_frame)(void* user_data, int32_t width, int32_t height, uint64_t frame_generation);
@@ -88,6 +94,11 @@ LB_API void lb_view_go_forward(lb_view_t* view);
 LB_API void lb_view_resize(lb_view_t* view, int32_t width, int32_t height, double device_pixel_ratio);
 LB_API void lb_view_set_focus(lb_view_t* view, int32_t focused);
 
+// Switches between GPU shared-texture presentation (enabled != 0) and CPU shared-memory presentation (enabled == 0).
+// When GPU presentation is enabled on Windows, frames are exposed as DXGI_FORMAT_R8G8B8A8_UNORM premultiplied
+// shared NT handles via lb_view_acquire_gpu_frame().
+LB_API void lb_view_set_gpu_presentation(lb_view_t* view, int32_t enabled);
+
 // Input
 LB_API void lb_view_mouse_event(
     lb_view_t* view,
@@ -121,6 +132,21 @@ LB_API void lb_view_key_event(
 // Returns 1 if a frame is available, 0 otherwise.
 LB_API int32_t lb_view_get_frame_info(
     lb_view_t* view,
+    int32_t* out_width,
+    int32_t* out_height,
+    uint64_t* out_generation);
+
+// Returns the kind of the latest presented frame (lb_frame_kind_t).
+LB_API int32_t lb_view_get_frame_kind(lb_view_t* view);
+
+// Acquires a duplicated Windows NT HANDLE to the latest D3D12/D3D11 shared texture
+// (DXGI_FORMAT_R8G8B8A8_UNORM, premultiplied alpha).
+// Caller owns *out_shared_handle and MUST close it with CloseHandle() when done.
+// Returns 1 on success, 0 if no GPU frame is currently available.
+LB_API int32_t lb_view_acquire_gpu_frame(
+    lb_view_t* view,
+    void** out_shared_handle,
+    uint64_t* out_texture_id,
     int32_t* out_width,
     int32_t* out_height,
     uint64_t* out_generation);

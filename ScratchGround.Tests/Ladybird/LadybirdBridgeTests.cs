@@ -177,5 +177,61 @@ public sealed class LadybirdBridgeTests
         Assert.NotNull(resizedFrame);
         Assert.Same(surface, resizedFrame.CacheKey);
         Assert.True(resizedFrame.Version > initialFrame.Version);
+
+        // Switch live to zero-copy GPU shared-texture presentation and open the D3D12 handle via Direct2D.
+        using var gpuSurface = new SharedTextureSurface();
+        view.SetGpuPresentation(true);
+        view.Resize(804, 604, 1.0);
+        SharedTextureFrame? gpuFrame = null;
+        DateTime gpuDeadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < gpuDeadline)
+        {
+            frameSignal.Wait(TimeSpan.FromMilliseconds(250));
+            frameSignal.Reset();
+
+            if (view.TryUpdateGpuFrame(gpuSurface, ref lastGen, out SharedTextureFrame? candidate) &&
+                candidate is { Width: 804, Height: 604 })
+            {
+                gpuFrame = candidate;
+                break;
+            }
+        }
+
+        Assert.NotNull(gpuFrame);
+        Assert.Equal(804, gpuFrame.Width);
+        Assert.Equal(604, gpuFrame.Height);
+        Assert.True(gpuFrame.TextureId > 0);
+        Assert.Equal(SharedTextureFormat.R8G8B8A8Premultiplied, gpuFrame.Format);
+
+        using var graphicsDevice = new WindowsGraphicsDevice();
+        bool opened = graphicsDevice.TryValidateSharedTextureHandle(
+            gpuSurface.SharedHandle,
+            gpuFrame.Format,
+            out int texWidth,
+            out int texHeight,
+            out int hr);
+        Assert.True(opened, $"Expected Direct2D to open Ladybird's D3D shared handle, got HRESULT 0x{hr:X8}");
+        Assert.True(texWidth >= 804, $"Expected backing texture width >= 804, got {texWidth}");
+        Assert.True(texHeight >= 604, $"Expected backing texture height >= 604, got {texHeight}");
+    }
+
+    [Fact]
+    public void SharedTextureCommand_DirtyRegionDetectsVersionChanges()
+    {
+        using var surface = new SharedTextureSurface();
+        var frame1 = new SharedTextureFrame(surface, textureId: 1, width: 640, height: 480, SharedTextureFormat.R8G8B8A8Premultiplied, version: 1);
+        var frame2 = new SharedTextureFrame(surface, textureId: 1, width: 640, height: 480, SharedTextureFormat.R8G8B8A8Premultiplied, version: 2);
+
+        DrawRect bounds = new(10, 20, 200, 150);
+        DrawCommand[] cmd1 = [new SharedTextureCommand(bounds, frame1)];
+        DrawCommand[] cmd1Same = [new SharedTextureCommand(bounds, frame1)];
+        DrawCommand[] cmd2 = [new SharedTextureCommand(bounds, frame2)];
+
+        DirtyRegionResult unchanged = FrameDirtyRegion.Compute(cmd1, cmd1Same, 800, 600, 96);
+        Assert.Equal(DirtyRegionKind.Unchanged, unchanged.Kind);
+
+        DirtyRegionResult changed = FrameDirtyRegion.Compute(cmd1, cmd2, 800, 600, 96);
+        Assert.Equal(DirtyRegionKind.Partial, changed.Kind);
+        Assert.True(changed.Rect.Width > 0 && changed.Rect.Height > 0);
     }
 }

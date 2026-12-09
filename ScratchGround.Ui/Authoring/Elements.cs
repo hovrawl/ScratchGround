@@ -41,6 +41,9 @@ public sealed record ElementText(string Content, TextStyle Style, DrawColor Colo
 /// <summary>Paint-only image stretched to the element bounds; does not supply an intrinsic layout size.</summary>
 public sealed record ElementImage(PixelImage Image);
 
+/// <summary>Paint-only zero-copy GPU shared texture stretched to the element bounds; does not supply an intrinsic layout size.</summary>
+public sealed record ElementSharedTexture(SharedTextureFrame Texture);
+
 /// <summary>Strongly-typed interaction command pairing an action name with an optional typed payload.</summary>
 public readonly record struct UiAction(string Name, object? Payload = null)
 {
@@ -100,6 +103,7 @@ public sealed record ElementOptions
     public ElementBackground? Background { get; init; }
     public ElementBorder? Border { get; init; }
     public ElementImage? Image { get; init; }
+    public ElementSharedTexture? SharedTexture { get; init; }
     public ElementText? Text { get; init; }
     public TextEditorSnapshot? EditableText { get; init; }
     public ElementInteraction? Interaction { get; init; }

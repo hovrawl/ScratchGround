@@ -228,6 +228,75 @@ public sealed class LadybirdView : IDisposable
     }
 
     /// <summary>
+    /// Enables or disables GPU shared-texture presentation for this view.
+    /// </summary>
+    public void SetGpuPresentation(bool enabled)
+    {
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_set_gpu_presentation(h, enabled ? 1 : 0);
+        }
+    }
+
+    /// <summary>
+    /// Acquires the latest Windows D3D shared GPU texture handle into <paramref name="surface"/>
+    /// with zero CPU pixel copies. Returns false if no new GPU frame is available.
+    /// </summary>
+    public bool TryUpdateGpuFrame(SharedTextureSurface surface, ref ulong lastGeneration, out SharedTextureFrame? frame)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        frame = null;
+        nint h = GetHandleOrZero();
+        if (h == nint.Zero)
+        {
+            return false;
+        }
+
+        if (LadybirdNative.lb_view_get_frame_kind(h) != LadybirdNative.FrameKindGpuD3dHandle)
+        {
+            return false;
+        }
+
+        if (LadybirdNative.lb_view_get_frame_info(h, out int width, out int height, out ulong generation) == 0)
+        {
+            return false;
+        }
+
+        if (generation == 0 || generation == lastGeneration || width <= 0 || height <= 0)
+        {
+            return false;
+        }
+
+        if (LadybirdNative.lb_view_acquire_gpu_frame(
+                h,
+                out nint sharedHandle,
+                out ulong textureId,
+                out int gpuWidth,
+                out int gpuHeight,
+                out ulong gpuGen) == 0 ||
+            sharedHandle == nint.Zero)
+        {
+            return false;
+        }
+
+        if (gpuWidth <= 0 || gpuHeight <= 0)
+        {
+            surface.Clear();
+            return false;
+        }
+
+        frame = surface.Update(
+            sharedHandle,
+            textureId,
+            gpuWidth,
+            gpuHeight,
+            SharedTextureFormat.R8G8B8A8Premultiplied);
+        lastGeneration = gpuGen;
+        return true;
+    }
+
+    /// <summary>
     /// Copies the latest premultiplied BGRA8888 frame directly into a reusable <see cref="PixelSurface"/>
     /// with zero per-frame managed array allocations or pixel swizzling.
     /// </summary>

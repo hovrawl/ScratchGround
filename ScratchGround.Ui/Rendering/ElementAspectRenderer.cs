@@ -16,6 +16,11 @@ public class ElementAspectRenderer
     public virtual IReadOnlyList<DrawCommand> CreateUnderlayCommands(ArrangedElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
+        if (element.Options.SharedTexture is { } sharedTexture)
+        {
+            return [new SharedTextureCommand(element.Bounds, sharedTexture.Texture)];
+        }
+
         return element.Options.Image is { } image
             ? [new ImageCommand(element.Bounds, image.Image)]
             : Array.Empty<DrawCommand>();

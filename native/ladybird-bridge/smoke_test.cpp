@@ -1,5 +1,9 @@
 #include "ladybird_bridge.h"
 
+#ifdef _WIN32
+#    include <windows.h>
+#endif
+
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -151,6 +155,46 @@ int main(int argc, char** argv)
         lb_view_destroy(view);
         lb_engine_destroy(engine);
         return 1;
+    }
+
+    // Test GPU shared-handle presentation
+    std::printf("[smoke] Enabling GPU shared-texture presentation...\n");
+    uint64_t pre_gpu_gen = 0;
+    {
+        std::lock_guard lock(state.mutex);
+        pre_gpu_gen = state.generation;
+    }
+    lb_view_set_gpu_presentation(view, 1);
+    lb_view_resize(view, 804, 604, 1.0);
+    bool got_gpu_frame = false;
+    auto gpu_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (std::chrono::steady_clock::now() < gpu_deadline) {
+        {
+            std::unique_lock lock(state.mutex);
+            state.cv.wait_until(lock, gpu_deadline, [&] { return state.generation > pre_gpu_gen; });
+            pre_gpu_gen = state.generation;
+        }
+        if (lb_view_get_frame_kind(view) == LB_FRAME_GPU_D3D_HANDLE) {
+            void* shared_handle = nullptr;
+            uint64_t texture_id = 0;
+            int32_t gw = 0, gh = 0;
+            uint64_t ggen = 0;
+            if (lb_view_acquire_gpu_frame(view, &shared_handle, &texture_id, &gw, &gh, &ggen) && shared_handle != nullptr) {
+                std::printf("[smoke] GPU frame #%llu: %dx%d texture_id=%llu handle=%p\n",
+                    static_cast<unsigned long long>(ggen), gw, gh,
+                    static_cast<unsigned long long>(texture_id), shared_handle);
+#ifdef _WIN32
+                CloseHandle(static_cast<HANDLE>(shared_handle));
+#endif
+                got_gpu_frame = true;
+                break;
+            }
+        }
+    }
+
+    if (!got_gpu_frame) {
+        std::fprintf(stderr, "[smoke] Warning: did not receive GPU shared handle (kind=%d); CPU fallback still works.\n",
+            lb_view_get_frame_kind(view));
     }
 
     std::printf("[smoke] Shutting down cleanly...\n");

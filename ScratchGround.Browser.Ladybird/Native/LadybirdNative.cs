@@ -26,6 +26,10 @@ internal static class LadybirdNative
     public const int ModSuper = 1 << 3;
     public const int ModKeypad = 1 << 4;
 
+    public const int FrameKindNone = 0;
+    public const int FrameKindCpuBgra = 1;
+    public const int FrameKindGpuD3dHandle = 2;
+
     private static readonly object InitLock = new();
     private static bool resolverRegistered;
     private static nint loadedBridgeHandle;
@@ -158,6 +162,9 @@ internal static class LadybirdNative
     public static extern void lb_view_set_focus(nint view, int focused);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void lb_view_set_gpu_presentation(nint view, int enabled);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void lb_view_mouse_event(
         nint view,
         int type,
@@ -191,6 +198,18 @@ internal static class LadybirdNative
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int lb_view_get_frame_info(
         nint view,
+        out int outWidth,
+        out int outHeight,
+        out ulong outGeneration);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int lb_view_get_frame_kind(nint view);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int lb_view_acquire_gpu_frame(
+        nint view,
+        out nint outSharedHandle,
+        out ulong outTextureId,
         out int outWidth,
         out int outHeight,
         out ulong outGeneration);

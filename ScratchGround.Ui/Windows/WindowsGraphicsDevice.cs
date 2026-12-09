@@ -43,6 +43,13 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
             owner.Add(d3dDevice);
             owner.Add(d3dContext);
 
+            Guid d3dDevice1Id = ID3D11Device1.IID_Guid;
+            ID3D11Device1* d3dDevice1 = null;
+            if (d3dDevice->QueryInterface(&d3dDevice1Id, (void**)&d3dDevice1).Succeeded && d3dDevice1 is not null)
+            {
+                D3dDevice1 = owner.Add(d3dDevice1);
+            }
+
             Guid dxgiDeviceId = IDXGIDevice.IID_Guid;
             IDXGIDevice* dxgiDevice = null;
             d3dDevice->QueryInterface(&dxgiDeviceId, (void**)&dxgiDevice).ThrowOnFailure();
@@ -80,6 +87,7 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         }
     }
 
+    public ID3D11Device1* D3dDevice1 { get; }
     public ID2D1DeviceContext* Context { get; }
     public ID2D1Factory* Factory { get; }
     public ID2D1SolidColorBrush* SolidBrush { get; }
@@ -92,6 +100,107 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
     {
         SolidBrush->SetColor(&color);
         return SolidBrush;
+    }
+
+    public bool TryCreateBitmapFromSharedHandle(
+        ID2D1DeviceContext* context,
+        nint sharedHandle,
+        SharedTextureFormat format,
+        out ID2D1Bitmap1* bitmap,
+        out int textureWidth,
+        out int textureHeight,
+        out int hresult)
+    {
+        bitmap = null;
+        textureWidth = 0;
+        textureHeight = 0;
+        hresult = 0;
+
+        if (D3dDevice1 is null || sharedHandle == 0)
+        {
+            hresult = unchecked((int)0x80004001); // E_NOTIMPL
+            return false;
+        }
+
+        ID3D11Texture2D* texture = null;
+        IDXGISurface* dxgiSurface = null;
+        try
+        {
+            Guid textureId = ID3D11Texture2D.IID_Guid;
+            void* texturePointer = null;
+            D3dDevice1->OpenSharedResource1(new HANDLE(sharedHandle), &textureId, &texturePointer);
+            texture = (ID3D11Texture2D*)texturePointer;
+            if (texture is null)
+            {
+                hresult = unchecked((int)0x80004005); // E_FAIL
+                return false;
+            }
+
+            D3D11_TEXTURE2D_DESC desc;
+            texture->GetDesc(&desc);
+            textureWidth = (int)desc.Width;
+            textureHeight = (int)desc.Height;
+
+            Guid dxgiSurfaceId = IDXGISurface.IID_Guid;
+            texture->QueryInterface(&dxgiSurfaceId, (void**)&dxgiSurface).ThrowOnFailure();
+            if (dxgiSurface is null)
+            {
+                hresult = unchecked((int)0x80004002); // E_NOINTERFACE
+                return false;
+            }
+
+            var properties = new D2D1_BITMAP_PROPERTIES1
+            {
+                pixelFormat = new D2D1_PIXEL_FORMAT
+                {
+                    format = format == SharedTextureFormat.R8G8B8A8Premultiplied
+                        ? DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM
+                        : DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode = D2D1_ALPHA_MODE.D2D1_ALPHA_MODE_PREMULTIPLIED
+                },
+                dpiX = 96,
+                dpiY = 96,
+                bitmapOptions = D2D1_BITMAP_OPTIONS.D2D1_BITMAP_OPTIONS_NONE
+            };
+
+            ID2D1Bitmap1* created = null;
+            context->CreateBitmapFromDxgiSurface(dxgiSurface, &properties, &created);
+            bitmap = created;
+            return bitmap is not null;
+        }
+        catch (COMException exception)
+        {
+            hresult = exception.HResult;
+            return false;
+        }
+        finally
+        {
+            WindowsComOwner.Release(dxgiSurface);
+            WindowsComOwner.Release(texture);
+        }
+    }
+
+    internal bool TryValidateSharedTextureHandle(
+        nint sharedHandle,
+        SharedTextureFormat format,
+        out int textureWidth,
+        out int textureHeight,
+        out int hresult)
+    {
+        if (!TryCreateBitmapFromSharedHandle(
+                Context,
+                sharedHandle,
+                format,
+                out ID2D1Bitmap1* bitmap,
+                out textureWidth,
+                out textureHeight,
+                out hresult))
+        {
+            return false;
+        }
+
+        WindowsComOwner.Release(bitmap);
+        return true;
     }
 
     public IDCompositionSurface* CreateSurface(int width, int height)

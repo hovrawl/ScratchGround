@@ -20,6 +20,7 @@ GetModuleHandle
 GetMonitorInfo
 OpenClipboard
 CloseClipboard
+CloseHandle
 CoCreateInstance
 CoInitializeEx
 CoTaskMemFree
@@ -130,7 +131,9 @@ IDCompositionSurface
 IDCompositionTarget
 IDCompositionVisual
 ID3D11Device
+ID3D11Device1
 ID3D11DeviceContext
+ID3D11Texture2D
 IDWriteFactory
 IDWriteInlineObject
 IDWriteTextFormat

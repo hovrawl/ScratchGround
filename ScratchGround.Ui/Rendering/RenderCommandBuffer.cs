@@ -12,6 +12,7 @@ internal enum RenderCommandKind : byte
     PushClip,
     PopClip,
     Image,
+    SharedTexture,
     TextBox,
     TextEditor
 }
@@ -162,6 +163,15 @@ internal sealed class RenderCommandBuffer
                         Kind = RenderCommandKind.Image,
                         Bounds = image.Bounds,
                         Payload = image.Image
+                    });
+                    break;
+
+                case SharedTextureCommand texture:
+                    commands.Add(new RenderCommand
+                    {
+                        Kind = RenderCommandKind.SharedTexture,
+                        Bounds = texture.Bounds,
+                        Payload = texture.Texture
                     });
                     break;
 
