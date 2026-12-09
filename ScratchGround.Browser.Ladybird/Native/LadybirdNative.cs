@@ -44,6 +44,9 @@ internal static class LadybirdNative
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void OnIntCallback(nint userData, int value);
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void OnNewTabCallback(nint userData, nint utf8Url, int activate);
+
     [StructLayout(LayoutKind.Sequential)]
     public struct ViewCallbacks
     {
@@ -53,6 +56,8 @@ internal static class LadybirdNative
         public nint OnTitleChanged;
         public nint OnLoadingChanged;
         public nint OnCursorChanged;
+        public nint OnHoveredUrlChanged;
+        public nint OnNewTabRequested;
     }
 
     public static void EnsureInitialized(LadybirdRuntimeConfig config)
@@ -163,6 +168,18 @@ internal static class LadybirdNative
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void lb_view_set_gpu_presentation(nint view, int enabled);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void lb_view_zoom_in(nint view);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void lb_view_zoom_out(nint view);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void lb_view_reset_zoom(nint view);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern double lb_view_get_zoom_level(nint view);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void lb_view_mouse_event(

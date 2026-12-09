@@ -21,7 +21,12 @@ internal sealed class LadybirdBrowserWindow : WindowsUiWindow
             configuration.LaunchOptions,
             configuration.RuntimeConfig,
             clipboard: new WindowsTextClipboard(),
-            moveWindowByPixels: MoveWindowByPixels,
+            getWindowBounds: () => windowState.CurrentBounds,
+            isWindowMaximized: () => windowState.IsMaximized,
+            setWindowBounds: SetWindowBounds,
+            toggleMaximize: ToggleMaximize,
+            capturePointer: Host.CapturePointer,
+            releasePointerCapture: Host.ReleasePointerCapture,
             requestInvalidate: Host.PostInvalidate,
             setCursorOverride: Host.SetCursorOverride,
             initialDpi: configuration.Dpi);
@@ -67,14 +72,17 @@ internal sealed class LadybirdBrowserWindow : WindowsUiWindow
 
     protected override void DisposeApplicationResources() => scene.Dispose();
 
-    private bool MoveWindowByPixels(int deltaX, int deltaY)
+    private bool SetWindowBounds(ScreenPixelRect newBounds)
     {
         if (windowState.IsMaximized)
         {
             return false;
         }
 
-        return windowState.MoveByPixels(deltaX, deltaY, Host.SetBounds);
+        WindowsMonitorInfo target = WindowsUiHost.MonitorAt(
+            newBounds.X + newBounds.Width / 2,
+            newBounds.Y + newBounds.Height / 2);
+        return windowState.SetRestoredBounds(newBounds, target.Dpi, Host.SetBounds);
     }
 
     private void ToggleMaximize()

@@ -46,13 +46,27 @@ public enum WindowsUiKey
     PageUp,
     PageDown,
     Backspace,
-    Delete
+    Delete,
+    F5,
+    OemPlus,
+    OemMinus,
+    D0,
+    D1,
+    D2,
+    D3,
+    D4,
+    D5,
+    D6,
+    D7,
+    D8,
+    D9
 }
 
 public enum WindowsUiPointerButton
 {
     Primary,
-    Secondary
+    Secondary,
+    Middle
 }
 
 /// <summary>Input delivered by the managed window host, using signed client pixels and a presented frame.</summary>

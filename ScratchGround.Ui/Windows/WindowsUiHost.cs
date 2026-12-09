@@ -91,6 +91,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private WindowsUiSurfaceAnimation? activeSurfaceAnimation;
     private bool disposed;
     private string? pressedPath;
+    private bool explicitPointerCapture;
     private Exception? callbackFailure;
     private WindowsUiHostCallbacks? callbacks;
     private readonly Stopwatch clock = new();
@@ -111,6 +112,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
     /// <summary>The monitor containing the current mouse cursor, or the nearest monitor.</summary>
     public static WindowsMonitorInfo CursorMonitor => WindowsMonitorQueries.AtCursor();
+
+    /// <summary>Current physical window bounds in virtual-desktop pixels.</summary>
+    public ScreenPixelRect Bounds => bounds;
+
+    /// <summary>Current effective window DPI.</summary>
+    public uint Dpi => dpi;
 
     /// <summary>Moves and resizes the active host using physical pixels and the destination monitor's DPI.</summary>
     public void SetBounds(ScreenPixelRect newBounds, uint newDpi)
@@ -429,6 +436,41 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         cursorOverride = cursor;
         UpdateResolvedCursor(applyImmediately: true);
+    }
+
+    /// <summary>
+    /// Explicitly captures mouse input to the host window (for application-owned drag or resize operations).
+    /// Call <see cref="ReleasePointerCapture"/> when the interaction ends; unexpected capture loss delivers
+    /// <see cref="WindowsUiInputKind.PointerCaptureLost"/>.
+    /// </summary>
+    public void CapturePointer()
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        if (window.IsNull || !running)
+        {
+            return;
+        }
+
+        explicitPointerCapture = true;
+        PInvoke.SetCapture(window);
+    }
+
+    /// <summary>Releases an explicit pointer capture acquired via <see cref="CapturePointer"/>.</summary>
+    public void ReleasePointerCapture()
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        if (!explicitPointerCapture)
+        {
+            return;
+        }
+
+        explicitPointerCapture = false;
+        if (!window.IsNull && pressedPath is null && PInvoke.GetCapture().Value == window.Value)
+        {
+            PInvoke.ReleaseCapture();
+        }
     }
 
     /// <summary>Requests a normal close through the host's message queue.</summary>
@@ -1157,6 +1199,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             }
 
             if (!surfaceAcceptsInput && message is PInvoke.WM_LBUTTONDOWN or PInvoke.WM_LBUTTONUP or
+                    PInvoke.WM_MBUTTONDOWN or PInvoke.WM_MBUTTONUP or
                     PInvoke.WM_RBUTTONDOWN or PInvoke.WM_RBUTTONUP or
                     PInvoke.WM_MOUSEMOVE or PInvoke.WM_MOUSELEAVE or PInvoke.WM_MOUSEWHEEL or
                     PInvoke.WM_MOUSEHWHEEL or
@@ -1188,7 +1231,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 int y = ClientY(lParam);
                 ArrangedElement? released = frame?.HitTestPixels(x, y, dpi);
                 DispatchInput(CreateInput(WindowsUiInputKind.PointerUp, x, y, released?.Path));
-                if (PInvoke.GetCapture().Value == hwnd.Value)
+                if (!explicitPointerCapture && PInvoke.GetCapture().Value == hwnd.Value)
                 {
                     PInvoke.ReleaseCapture();
                 }
@@ -1201,6 +1244,18 @@ public sealed unsafe class WindowsUiHost : IDisposable
                     return default;
                 }
 
+                return default;
+            }
+
+            if (message is PInvoke.WM_MBUTTONDOWN or PInvoke.WM_MBUTTONUP)
+            {
+                int x = ClientX(lParam);
+                int y = ClientY(lParam);
+                ArrangedElement? target = frame?.HitTestPixels(x, y, dpi);
+                WindowsUiInputKind kind = message == PInvoke.WM_MBUTTONDOWN
+                    ? WindowsUiInputKind.PointerDown
+                    : WindowsUiInputKind.PointerUp;
+                DispatchInput(CreateInput(kind, x, y, target?.Path, button: WindowsUiPointerButton.Middle));
                 return default;
             }
 
@@ -1268,9 +1323,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             if (message == PInvoke.WM_CAPTURECHANGED)
             {
-                if (pressedPath is not null)
+                if (pressedPath is not null || explicitPointerCapture)
                 {
                     pressedPath = null;
+                    explicitPointerCapture = false;
                     DispatchInput(CreateInput(WindowsUiInputKind.PointerCaptureLost, -1, -1, null));
                 }
 
@@ -1280,6 +1336,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             if (message == PInvoke.WM_KILLFOCUS)
             {
                 pressedPath = null;
+                explicitPointerCapture = false;
                 if (PInvoke.GetCapture().Value == hwnd.Value)
                 {
                     PInvoke.ReleaseCapture();
@@ -1845,6 +1902,19 @@ public sealed unsafe class WindowsUiHost : IDisposable
         VIRTUAL_KEY.VK_NEXT => WindowsUiKey.PageDown,
         VIRTUAL_KEY.VK_BACK => WindowsUiKey.Backspace,
         VIRTUAL_KEY.VK_DELETE => WindowsUiKey.Delete,
+        VIRTUAL_KEY.VK_F5 => WindowsUiKey.F5,
+        VIRTUAL_KEY.VK_OEM_PLUS or VIRTUAL_KEY.VK_ADD => WindowsUiKey.OemPlus,
+        VIRTUAL_KEY.VK_OEM_MINUS or VIRTUAL_KEY.VK_SUBTRACT => WindowsUiKey.OemMinus,
+        VIRTUAL_KEY.VK_0 or VIRTUAL_KEY.VK_NUMPAD0 => WindowsUiKey.D0,
+        VIRTUAL_KEY.VK_1 or VIRTUAL_KEY.VK_NUMPAD1 => WindowsUiKey.D1,
+        VIRTUAL_KEY.VK_2 or VIRTUAL_KEY.VK_NUMPAD2 => WindowsUiKey.D2,
+        VIRTUAL_KEY.VK_3 or VIRTUAL_KEY.VK_NUMPAD3 => WindowsUiKey.D3,
+        VIRTUAL_KEY.VK_4 or VIRTUAL_KEY.VK_NUMPAD4 => WindowsUiKey.D4,
+        VIRTUAL_KEY.VK_5 or VIRTUAL_KEY.VK_NUMPAD5 => WindowsUiKey.D5,
+        VIRTUAL_KEY.VK_6 or VIRTUAL_KEY.VK_NUMPAD6 => WindowsUiKey.D6,
+        VIRTUAL_KEY.VK_7 or VIRTUAL_KEY.VK_NUMPAD7 => WindowsUiKey.D7,
+        VIRTUAL_KEY.VK_8 or VIRTUAL_KEY.VK_NUMPAD8 => WindowsUiKey.D8,
+        VIRTUAL_KEY.VK_9 or VIRTUAL_KEY.VK_NUMPAD9 => WindowsUiKey.D9,
         _ => null
     };
 

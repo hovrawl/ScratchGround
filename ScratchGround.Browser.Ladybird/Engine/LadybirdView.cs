@@ -11,7 +11,9 @@ public readonly record struct LadybirdViewState(
     int StandardCursor,
     int FrameWidth,
     int FrameHeight,
-    ulong FrameGeneration);
+    ulong FrameGeneration,
+    string HoveredUrl = "",
+    double ZoomLevel = 1.0);
 
 public sealed class LadybirdView : IDisposable
 {
@@ -25,17 +27,21 @@ public sealed class LadybirdView : IDisposable
     private readonly LadybirdNative.OnStringCallback onTitleChangedDelegate;
     private readonly LadybirdNative.OnIntCallback onLoadingChangedDelegate;
     private readonly LadybirdNative.OnIntCallback onCursorChangedDelegate;
+    private readonly LadybirdNative.OnStringCallback onHoveredUrlChangedDelegate;
+    private readonly LadybirdNative.OnNewTabCallback onNewTabRequestedDelegate;
 
     private nint handle;
     private bool disposed;
 
     private string url = string.Empty;
     private string title = "New Tab";
+    private string hoveredUrl = string.Empty;
     private bool isLoading;
     private int standardCursor;
     private int frameWidth;
     private int frameHeight;
     private ulong frameGeneration;
+    private readonly Queue<(string Url, bool Activate)> pendingNewTabs = new();
 
     // Reusable UI-thread scratch buffer for standalone PixelImage copies.
     private byte[] bgraScratch = [];
@@ -55,6 +61,8 @@ public sealed class LadybirdView : IDisposable
         onTitleChangedDelegate = HandleTitleChanged;
         onLoadingChangedDelegate = HandleLoadingChanged;
         onCursorChangedDelegate = HandleCursorChanged;
+        onHoveredUrlChangedDelegate = HandleHoveredUrlChanged;
+        onNewTabRequestedDelegate = HandleNewTabRequested;
 
         var callbacks = new LadybirdNative.ViewCallbacks
         {
@@ -63,7 +71,9 @@ public sealed class LadybirdView : IDisposable
             OnUrlChanged = Marshal.GetFunctionPointerForDelegate(onUrlChangedDelegate),
             OnTitleChanged = Marshal.GetFunctionPointerForDelegate(onTitleChangedDelegate),
             OnLoadingChanged = Marshal.GetFunctionPointerForDelegate(onLoadingChangedDelegate),
-            OnCursorChanged = Marshal.GetFunctionPointerForDelegate(onCursorChangedDelegate)
+            OnCursorChanged = Marshal.GetFunctionPointerForDelegate(onCursorChangedDelegate),
+            OnHoveredUrlChanged = Marshal.GetFunctionPointerForDelegate(onHoveredUrlChangedDelegate),
+            OnNewTabRequested = Marshal.GetFunctionPointerForDelegate(onNewTabRequestedDelegate)
         };
 
         int clampedW = Math.Max(1, widthPixels);
@@ -83,6 +93,7 @@ public sealed class LadybirdView : IDisposable
 
     public LadybirdViewState GetState()
     {
+        double zoom = GetZoomLevel();
         lock (stateLock)
         {
             return new LadybirdViewState(
@@ -92,8 +103,26 @@ public sealed class LadybirdView : IDisposable
                 standardCursor,
                 frameWidth,
                 frameHeight,
-                frameGeneration);
+                frameGeneration,
+                hoveredUrl,
+                zoom);
         }
+    }
+
+    public bool TryDequeueNewTabRequest(out string targetUrl, out bool activate)
+    {
+        lock (stateLock)
+        {
+            if (pendingNewTabs.Count > 0)
+            {
+                (targetUrl, activate) = pendingNewTabs.Dequeue();
+                return true;
+            }
+        }
+
+        targetUrl = string.Empty;
+        activate = false;
+        return false;
     }
 
     public void LoadUrl(string targetUrl)
@@ -237,6 +266,39 @@ public sealed class LadybirdView : IDisposable
         {
             LadybirdNative.lb_view_set_gpu_presentation(h, enabled ? 1 : 0);
         }
+    }
+
+    public void ZoomIn()
+    {
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_zoom_in(h);
+        }
+    }
+
+    public void ZoomOut()
+    {
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_zoom_out(h);
+        }
+    }
+
+    public void ResetZoom()
+    {
+        nint h = GetHandleOrZero();
+        if (h != nint.Zero)
+        {
+            LadybirdNative.lb_view_reset_zoom(h);
+        }
+    }
+
+    public double GetZoomLevel()
+    {
+        nint h = GetHandleOrZero();
+        return h != nint.Zero ? LadybirdNative.lb_view_get_zoom_level(h) : 1.0;
     }
 
     /// <summary>
@@ -476,6 +538,8 @@ public sealed class LadybirdView : IDisposable
         GC.KeepAlive(onTitleChangedDelegate);
         GC.KeepAlive(onLoadingChangedDelegate);
         GC.KeepAlive(onCursorChangedDelegate);
+        GC.KeepAlive(onHoveredUrlChangedDelegate);
+        GC.KeepAlive(onNewTabRequestedDelegate);
     }
 
     private nint GetHandleOrZero()
@@ -562,10 +626,63 @@ public sealed class LadybirdView : IDisposable
     {
         try
         {
+            bool changed;
             lock (stateLock)
             {
+                changed = standardCursor != cursor;
                 standardCursor = cursor;
             }
+
+            if (changed)
+            {
+                onStateChanged?.Invoke();
+            }
+        }
+        catch
+        {
+            // Never let managed exceptions escape a native callback.
+        }
+    }
+
+    private void HandleHoveredUrlChanged(nint userData, nint utf8Text)
+    {
+        try
+        {
+            string nextHovered = utf8Text == nint.Zero ? string.Empty : Marshal.PtrToStringUTF8(utf8Text) ?? string.Empty;
+            bool changed;
+            lock (stateLock)
+            {
+                changed = !string.Equals(hoveredUrl, nextHovered, StringComparison.Ordinal);
+                hoveredUrl = nextHovered;
+            }
+
+            if (changed)
+            {
+                onStateChanged?.Invoke();
+            }
+        }
+        catch
+        {
+            // Never let managed exceptions escape a native callback.
+        }
+    }
+
+    private void HandleNewTabRequested(nint userData, nint utf8Url, int activate)
+    {
+        try
+        {
+            string nextUrl = utf8Url == nint.Zero ? string.Empty : Marshal.PtrToStringUTF8(utf8Url) ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(nextUrl))
+            {
+                return;
+            }
+
+            lock (stateLock)
+            {
+                pendingNewTabs.Enqueue((nextUrl, activate != 0));
+            }
+
+            onStateChanged?.Invoke();
         }
         catch
         {

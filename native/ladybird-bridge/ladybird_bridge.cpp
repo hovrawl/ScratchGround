@@ -17,6 +17,7 @@
 #include <LibMain/Main.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
@@ -64,6 +65,14 @@ private:
 
     virtual bool should_coordinate_browser_process() const override { return false; }
     virtual bool captures_browser_crashes() const override { return false; }
+
+    virtual void open_navigation_in_new_tab(
+        Web::HTML::PreparedNavigationDescriptor navigation,
+        Web::HTML::ActivateTab activate_tab,
+        WebView::ViewImplementation const* source_view) const override;
+
+    virtual Web::Clipboard::SystemClipboardItem clipboard_item() const override;
+    virtual void insert_clipboard_item(Web::Clipboard::SystemClipboardItem item) override;
 };
 
 class BridgeWebView final : public WebView::HeadlessWebView {
@@ -92,6 +101,11 @@ public:
     void detach_owner()
     {
         m_owner = nullptr;
+    }
+
+    lb_view_t* owner() const
+    {
+        return m_owner;
     }
 
 private:
@@ -158,6 +172,8 @@ struct lb_view {
     int32_t pending_resize_height { 0 };
     double pending_resize_dpr { 1.0 };
     bool resize_scheduled { false };
+
+    std::atomic<double> zoom_level { 1.0 };
 };
 
 namespace {
@@ -302,6 +318,129 @@ BridgeWebView::BridgeWebView(
             standard_cursor = static_cast<int32_t>(*std_cursor);
         cb.on_cursor_changed(cb.user_data, standard_cursor);
     };
+
+    on_link_hover = [this](URL::URL const& url) {
+        if (!m_owner)
+            return;
+        lb_view_callbacks_t cb {};
+        {
+            std::lock_guard lock(m_owner->callback_mutex);
+            if (!m_owner->callbacks_enabled || !m_owner->callbacks.on_hovered_url_changed)
+                return;
+            cb = m_owner->callbacks;
+        }
+        auto url_bs = url.serialize().to_byte_string();
+        cb.on_hovered_url_changed(cb.user_data, url_bs.characters());
+    };
+
+    on_link_unhover = [this]() {
+        if (!m_owner)
+            return;
+        lb_view_callbacks_t cb {};
+        {
+            std::lock_guard lock(m_owner->callback_mutex);
+            if (!m_owner->callbacks_enabled || !m_owner->callbacks.on_hovered_url_changed)
+                return;
+            cb = m_owner->callbacks;
+        }
+        cb.on_hovered_url_changed(cb.user_data, "");
+    };
+}
+
+void BridgeApplication::open_navigation_in_new_tab(
+    Web::HTML::PreparedNavigationDescriptor navigation,
+    Web::HTML::ActivateTab activate_tab,
+    WebView::ViewImplementation const* source_view) const
+{
+    auto const* bridge_view = dynamic_cast<BridgeWebView const*>(source_view);
+    lb_view_t* owner = bridge_view ? bridge_view->owner() : nullptr;
+    if (!owner)
+        return;
+
+    lb_view_callbacks_t cb {};
+    {
+        std::lock_guard lock(owner->callback_mutex);
+        if (!owner->callbacks_enabled || !owner->callbacks.on_new_tab_requested)
+            return;
+        cb = owner->callbacks;
+    }
+
+    auto url_bs = navigation.url.serialize().to_byte_string();
+    cb.on_new_tab_requested(cb.user_data, url_bs.characters(), activate_tab == Web::HTML::ActivateTab::Yes ? 1 : 0);
+}
+
+Web::Clipboard::SystemClipboardItem BridgeApplication::clipboard_item() const
+{
+    Web::Clipboard::SystemClipboardItem result;
+    if (!OpenClipboard(nullptr))
+        return WebView::Application::clipboard_item();
+
+    ScopeGuard close_guard([] { CloseClipboard(); });
+    HANDLE data = GetClipboardData(CF_UNICODETEXT);
+    if (!data)
+        return result;
+
+    auto const* wide = static_cast<wchar_t const*>(GlobalLock(data));
+    if (!wide)
+        return result;
+
+    ScopeGuard unlock_guard([data] { GlobalUnlock(data); });
+    int const wide_len = static_cast<int>(wcsnlen(wide, 4u * 1024u * 1024u));
+    if (wide_len <= 0)
+        return result;
+
+    int const utf8_len = WideCharToMultiByte(CP_UTF8, 0, wide, wide_len, nullptr, 0, nullptr, nullptr);
+    if (utf8_len <= 0)
+        return result;
+
+    std::string utf8(static_cast<size_t>(utf8_len), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide, wide_len, utf8.data(), utf8_len, nullptr, nullptr);
+
+    result.system_clipboard_representations.append(Web::Clipboard::SystemClipboardRepresentation {
+        .name = "text/plain"_string,
+        .data = ByteString { utf8.data(), utf8.size() },
+    });
+    return result;
+}
+
+void BridgeApplication::insert_clipboard_item(Web::Clipboard::SystemClipboardItem item)
+{
+    ByteString const* plain_text = nullptr;
+    for (auto const& rep : item.system_clipboard_representations) {
+        if (auto const* text = rep.data.get_pointer<ByteString>()) {
+            if (rep.name == "text/plain"sv) {
+                plain_text = text;
+                break;
+            }
+            if (!plain_text)
+                plain_text = text;
+        }
+    }
+
+    if (plain_text && OpenClipboard(nullptr)) {
+        ScopeGuard close_guard([] { CloseClipboard(); });
+        EmptyClipboard();
+        int const wide_len = plain_text->is_empty()
+            ? 0
+            : MultiByteToWideChar(CP_UTF8, 0, plain_text->characters(), static_cast<int>(plain_text->length()), nullptr, 0);
+        if (wide_len >= 0) {
+            HGLOBAL hmem = GlobalAlloc(GMEM_MOVEABLE, static_cast<size_t>(wide_len + 1) * sizeof(wchar_t));
+            if (hmem) {
+                if (auto* dst = static_cast<wchar_t*>(GlobalLock(hmem))) {
+                    if (wide_len > 0)
+                        MultiByteToWideChar(CP_UTF8, 0, plain_text->characters(), static_cast<int>(plain_text->length()), dst, wide_len);
+                    dst[wide_len] = L'\0';
+                    GlobalUnlock(hmem);
+                    if (!SetClipboardData(CF_UNICODETEXT, hmem))
+                        GlobalFree(hmem);
+                } else {
+                    GlobalFree(hmem);
+                }
+            }
+        }
+    }
+
+    WebView::Application::insert_clipboard_item(move(item));
 }
 
 void BridgeWebView::did_accept_presented_backing_store(i32, Gfx::IntRect)
@@ -780,6 +919,49 @@ LB_API void lb_view_set_gpu_presentation(lb_view_t* view, int32_t enabled)
         if (view->web_view)
             view->web_view->set_presents_from_cpu_memory(presents_from_cpu);
     });
+}
+
+LB_API void lb_view_zoom_in(lb_view_t* view)
+{
+    if (!view)
+        return;
+    dispatch_async(view->engine, [view]() {
+        if (view->web_view) {
+            view->web_view->zoom_in();
+            view->zoom_level.store(view->web_view->zoom_level(), std::memory_order_relaxed);
+        }
+    });
+}
+
+LB_API void lb_view_zoom_out(lb_view_t* view)
+{
+    if (!view)
+        return;
+    dispatch_async(view->engine, [view]() {
+        if (view->web_view) {
+            view->web_view->zoom_out();
+            view->zoom_level.store(view->web_view->zoom_level(), std::memory_order_relaxed);
+        }
+    });
+}
+
+LB_API void lb_view_reset_zoom(lb_view_t* view)
+{
+    if (!view)
+        return;
+    dispatch_async(view->engine, [view]() {
+        if (view->web_view) {
+            view->web_view->reset_zoom();
+            view->zoom_level.store(view->web_view->zoom_level(), std::memory_order_relaxed);
+        }
+    });
+}
+
+LB_API double lb_view_get_zoom_level(lb_view_t* view)
+{
+    if (!view)
+        return 1.0;
+    return view->zoom_level.load(std::memory_order_relaxed);
 }
 
 LB_API void lb_view_mouse_event(

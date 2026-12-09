@@ -10,6 +10,7 @@ public static class LadybirdInputMapper
     {
         WindowsUiPointerButton.Primary => LadybirdNative.ButtonPrimary,
         WindowsUiPointerButton.Secondary => LadybirdNative.ButtonSecondary,
+        WindowsUiPointerButton.Middle => LadybirdNative.ButtonMiddle,
         _ => LadybirdNative.ButtonNone
     };
 
@@ -70,6 +71,18 @@ public static class LadybirdInputMapper
         WindowsUiKey.X => 0x58,
         WindowsUiKey.Y => 0x59,
         WindowsUiKey.Z => 0x5A,
+        WindowsUiKey.D0 => 0x30,
+        WindowsUiKey.D1 => 0x31,
+        WindowsUiKey.D2 => 0x32,
+        WindowsUiKey.D3 => 0x33,
+        WindowsUiKey.D4 => 0x34,
+        WindowsUiKey.D5 => 0x35,
+        WindowsUiKey.D6 => 0x36,
+        WindowsUiKey.D7 => 0x37,
+        WindowsUiKey.D8 => 0x38,
+        WindowsUiKey.D9 => 0x39,
+        WindowsUiKey.OemPlus => 0x6A,
+        WindowsUiKey.OemMinus => 0x6B,
         _ => 0x00
     };
 

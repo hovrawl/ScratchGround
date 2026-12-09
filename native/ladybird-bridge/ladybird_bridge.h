@@ -57,6 +57,8 @@ typedef struct lb_view_callbacks {
     void (*on_title_changed)(void* user_data, const char* title_utf8);
     void (*on_loading_changed)(void* user_data, int32_t is_loading);
     void (*on_cursor_changed)(void* user_data, int32_t standard_cursor);
+    void (*on_hovered_url_changed)(void* user_data, const char* url_utf8);
+    void (*on_new_tab_requested)(void* user_data, const char* url_utf8, int32_t activate);
 } lb_view_callbacks_t;
 
 // Returns the last error message on the calling thread, or an empty string if none.
@@ -98,6 +100,12 @@ LB_API void lb_view_set_focus(lb_view_t* view, int32_t focused);
 // When GPU presentation is enabled on Windows, frames are exposed as DXGI_FORMAT_R8G8B8A8_UNORM premultiplied
 // shared NT handles via lb_view_acquire_gpu_frame().
 LB_API void lb_view_set_gpu_presentation(lb_view_t* view, int32_t enabled);
+
+// Zoom controls
+LB_API void lb_view_zoom_in(lb_view_t* view);
+LB_API void lb_view_zoom_out(lb_view_t* view);
+LB_API void lb_view_reset_zoom(lb_view_t* view);
+LB_API double lb_view_get_zoom_level(lb_view_t* view);
 
 // Input
 LB_API void lb_view_mouse_event(

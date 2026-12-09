@@ -234,4 +234,53 @@ public sealed class LadybirdBridgeTests
         Assert.Equal(DirtyRegionKind.Partial, changed.Kind);
         Assert.True(changed.Rect.Width > 0 && changed.Rect.Height > 0);
     }
+
+    [Theory]
+    [InlineData(0, 100, WindowResizeEdge.Left, UiCursor.ResizeHorizontal)]
+    [InlineData(799, 100, WindowResizeEdge.Right, UiCursor.ResizeHorizontal)]
+    [InlineData(100, 0, WindowResizeEdge.Top, UiCursor.ResizeVertical)]
+    [InlineData(100, 599, WindowResizeEdge.Bottom, UiCursor.ResizeVertical)]
+    [InlineData(2, 2, WindowResizeEdge.TopLeft, UiCursor.ResizeNwSe)]
+    [InlineData(798, 2, WindowResizeEdge.TopRight, UiCursor.ResizeNeSw)]
+    [InlineData(2, 598, WindowResizeEdge.BottomLeft, UiCursor.ResizeNeSw)]
+    [InlineData(798, 598, WindowResizeEdge.BottomRight, UiCursor.ResizeNwSe)]
+    [InlineData(400, 300, WindowResizeEdge.None, null)]
+    [InlineData(-1, 300, WindowResizeEdge.None, null)]
+    public void WindowState_HitTestResizeEdge_IdentifiesAllEdgesAndCursors(
+        int clientX,
+        int clientY,
+        WindowResizeEdge expectedEdge,
+        UiCursor? expectedCursor)
+    {
+        WindowResizeEdge edge = WindowState.HitTestResizeEdge(clientX, clientY, 800, 600, borderPixels: 6);
+        Assert.Equal(expectedEdge, edge);
+        Assert.Equal(expectedCursor, WindowState.CursorForResizeEdge(edge));
+    }
+
+    [Fact]
+    public void WindowState_ComputeResizedBounds_AnchorsOppositeEdgesAndClampsMinimum()
+    {
+        var start = new ScreenPixelRect(100, 200, 800, 600);
+
+        ScreenPixelRect grewRightBottom = WindowState.ComputeResizedBounds(
+            start, WindowResizeEdge.BottomRight, deltaScreenX: 50, deltaScreenY: 40, minWidthPixels: 480, minHeightPixels: 320);
+        Assert.Equal(new ScreenPixelRect(100, 200, 850, 640), grewRightBottom);
+
+        // Pulling left/top past minimum must clamp at min size while keeping right/bottom anchored.
+        ScreenPixelRect clampedLeftTop = WindowState.ComputeResizedBounds(
+            start, WindowResizeEdge.TopLeft, deltaScreenX: 600, deltaScreenY: 500, minWidthPixels: 480, minHeightPixels: 320);
+        Assert.Equal(new ScreenPixelRect(100 + 800 - 480, 200 + 600 - 320, 480, 320), clampedLeftTop);
+        Assert.Equal(start.X + start.Width, clampedLeftTop.X + clampedLeftTop.Width);
+        Assert.Equal(start.Y + start.Height, clampedLeftTop.Y + clampedLeftTop.Height);
+    }
+
+    [Fact]
+    public void InputMapper_MapsMiddleButtonAndZoomKeys()
+    {
+        Assert.Equal(4, LadybirdInputMapper.MapPointerButton(WindowsUiPointerButton.Middle));
+        Assert.Equal(0x6Au, LadybirdInputMapper.MapKeyCode(WindowsUiKey.OemPlus));
+        Assert.Equal(0x6Bu, LadybirdInputMapper.MapKeyCode(WindowsUiKey.OemMinus));
+        Assert.Equal(0x30u, LadybirdInputMapper.MapKeyCode(WindowsUiKey.D0));
+        Assert.Equal(0x39u, LadybirdInputMapper.MapKeyCode(WindowsUiKey.D9));
+    }
 }

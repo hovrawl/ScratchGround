@@ -32,14 +32,24 @@ internal sealed class LadybirdBrowserScene : IDisposable
     private static readonly TextStyle AddressStyle = new("Segoe UI", 13f);
     private static readonly TextStyle StatusStyle = new("Segoe UI", 11f);
 
+    private const float ResizeBorderDips = 6f;
+    private const float MinWindowWidthDips = 480f;
+    private const float MinWindowHeightDips = 320f;
+
     private readonly LadybirdEngineHost engine;
     private readonly ITextClipboard clipboard;
-    private readonly Func<int, int, bool> moveWindowByPixels;
+    private readonly Func<ScreenPixelRect> getWindowBounds;
+    private readonly Func<bool> isWindowMaximized;
+    private readonly Func<ScreenPixelRect, bool> setWindowBounds;
+    private readonly Action toggleMaximize;
+    private readonly Action capturePointer;
+    private readonly Action releasePointerCapture;
     private readonly Action requestInvalidate;
     private readonly Action<UiCursor?> setCursorOverride;
     private readonly string defaultNewTabUrl;
 
     private readonly List<LadybirdTab> tabs = [];
+    private readonly Stack<string> closedTabUrls = new();
     private readonly TabRailState tabRail = new();
     private int nextTabId = 1;
     private int activeTabIndex = -1;
@@ -48,15 +58,20 @@ internal sealed class LadybirdBrowserScene : IDisposable
     private bool addressBarFocused;
     private bool caretVisible = true;
     private string lastSyncedUrl = string.Empty;
+    private DrawRect toolbarBounds;
+    private DrawRect headerDragBounds;
     private DrawRect addressBarBounds;
     private DrawRect bodyBounds;
     private DrawRect viewportBounds;
     private ITextEditorLayout? lastEditorLayout;
 
-    private string? headerDragPath;
     private bool draggingWindow;
-    private int lastDragX;
-    private int lastDragY;
+    private WindowResizeEdge activeResizeEdge;
+    private WindowResizeEdge hoverResizeEdge;
+    private ScreenPixelRect interactionStartBounds;
+    private int interactionStartScreenX;
+    private int interactionStartScreenY;
+    private double lastHeaderClickTime = -1;
 
     private uint currentDpi;
     private double lastTimeSeconds;
@@ -75,13 +90,23 @@ internal sealed class LadybirdBrowserScene : IDisposable
         LaunchOptions options,
         LadybirdRuntimeConfig runtimeConfig,
         ITextClipboard clipboard,
-        Func<int, int, bool> moveWindowByPixels,
+        Func<ScreenPixelRect> getWindowBounds,
+        Func<bool> isWindowMaximized,
+        Func<ScreenPixelRect, bool> setWindowBounds,
+        Action toggleMaximize,
+        Action capturePointer,
+        Action releasePointerCapture,
         Action requestInvalidate,
         Action<UiCursor?>? setCursorOverride = null,
         uint initialDpi = 96)
     {
         this.clipboard = clipboard;
-        this.moveWindowByPixels = moveWindowByPixels;
+        this.getWindowBounds = getWindowBounds;
+        this.isWindowMaximized = isWindowMaximized;
+        this.setWindowBounds = setWindowBounds;
+        this.toggleMaximize = toggleMaximize;
+        this.capturePointer = capturePointer;
+        this.releasePointerCapture = releasePointerCapture;
         this.requestInvalidate = requestInvalidate;
         this.setCursorOverride = setCursorOverride ?? (_ => { });
         defaultNewTabUrl = options.StartUrl;
@@ -150,7 +175,8 @@ internal sealed class LadybirdBrowserScene : IDisposable
 
     public ElementFrame PresentFrame(ElementFrame frame)
     {
-        headerDragPath = frame.Elements.FirstOrDefault(e => e.Id == "header-drag-region")?.Path;
+        toolbarBounds = frame.Elements.FirstOrDefault(e => e.Id == "toolbar")?.Bounds ?? default;
+        headerDragBounds = frame.Elements.FirstOrDefault(e => e.Id == "header-drag-region")?.Bounds ?? default;
 
         ArrangedElement? bodyElement = frame.Elements.FirstOrDefault(e => e.Id == "body");
         if (bodyElement is not null)
@@ -267,7 +293,12 @@ internal sealed class LadybirdBrowserScene : IDisposable
             lastTimeSeconds = input.TimeSeconds;
         }
 
-        if (HandleWindowDrag(input))
+        if (HandleWindowResizeAndDrag(input))
+        {
+            return true;
+        }
+
+        if (HandleMiddleClickTabClose(input))
         {
             return true;
         }
@@ -290,6 +321,7 @@ internal sealed class LadybirdBrowserScene : IDisposable
 
         if (input.Kind == WindowsUiInputKind.FocusLost)
         {
+            EndWindowInteraction();
             activeMouseButtons = LadybirdNative.ButtonNone;
             SetAddressBarFocus(false);
             ActiveTab?.View.SetFocus(false);
@@ -328,7 +360,7 @@ internal sealed class LadybirdBrowserScene : IDisposable
         }
 
         disposed = true;
-        setCursorOverride(null);
+        EndWindowInteraction();
         foreach (LadybirdTab tab in tabs)
         {
             tab.Dispose();
@@ -406,6 +438,11 @@ internal sealed class LadybirdBrowserScene : IDisposable
         }
 
         LadybirdTab closing = tabs[index];
+        if (!string.IsNullOrWhiteSpace(closing.CurrentState.Url))
+        {
+            closedTabUrls.Push(closing.CurrentState.Url);
+        }
+
         tabs.RemoveAt(index);
         closing.Dispose();
 
@@ -434,9 +471,23 @@ internal sealed class LadybirdBrowserScene : IDisposable
 
     private void PollAllTabs()
     {
+        List<(string Url, bool Activate)>? pendingNewTabs = null;
         foreach (LadybirdTab tab in tabs)
         {
             tab.Poll();
+            while (tab.View.TryDequeueNewTabRequest(out string targetUrl, out bool activate))
+            {
+                pendingNewTabs ??= [];
+                pendingNewTabs.Add((targetUrl, activate));
+            }
+        }
+
+        if (pendingNewTabs is not null)
+        {
+            foreach ((string targetUrl, bool activate) in pendingNewTabs)
+            {
+                CreateTab(targetUrl, select: activate);
+            }
         }
 
         SyncAddressBarToActiveTab(force: false);
@@ -965,14 +1016,20 @@ internal sealed class LadybirdBrowserScene : IDisposable
     {
         LadybirdTab? active = ActiveTab;
         LadybirdViewState state = active?.CurrentState ?? default;
-        string leftStatus = state.IsLoading
-            ? $"Loading…  {active?.DisplayTitle ?? string.Empty}"
-            : active?.DisplayTitle ?? string.Empty;
+        bool showingHoveredUrl = !string.IsNullOrWhiteSpace(state.HoveredUrl);
+        string leftStatus = showingHoveredUrl
+            ? state.HoveredUrl
+            : state.IsLoading
+                ? $"Loading…  {active?.DisplayTitle ?? string.Empty}"
+                : active?.DisplayTitle ?? string.Empty;
         string tabCountText = tabs.Count == 1 ? "1 tab" : $"{tabs.Count} tabs";
         string pipelineMode = active?.IsUsingGpuPresentation == true ? "GPU" : "CPU";
+        string zoomSegment = Math.Abs(state.ZoomLevel - 1.0) > 0.01
+            ? $"{Math.Round(state.ZoomLevel * 100.0):0}%  |  "
+            : string.Empty;
         string rightStatus = state.FrameGeneration > 0
-            ? $"{tabCountText}  |  {pipelineMode}  |  {state.FrameWidth}×{state.FrameHeight} px  |  frame #{state.FrameGeneration}"
-            : $"{tabCountText}  |  Waiting for first frame…";
+            ? $"{zoomSegment}{tabCountText}  |  {pipelineMode}  |  {state.FrameWidth}×{state.FrameHeight} px  |  frame #{state.FrameGeneration}"
+            : $"{zoomSegment}{tabCountText}  |  Waiting for first frame…";
 
         using (ui.OpenElement("status-bar", new()
         {
@@ -988,7 +1045,7 @@ internal sealed class LadybirdBrowserScene : IDisposable
             using (ui.OpenElement("status-left", new()
             {
                 Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fit },
-                Text = new(leftStatus, StatusStyle, state.IsLoading ? AccentForeground : MutedForeground)
+                Text = new(leftStatus, StatusStyle, showingHoveredUrl || state.IsLoading ? AccentForeground : MutedForeground)
             }))
             {
             }
@@ -1058,46 +1115,180 @@ internal sealed class LadybirdBrowserScene : IDisposable
         return railChanged;
     }
 
-    private bool HandleWindowDrag(WindowsUiInputEvent input)
+    private bool HandleWindowResizeAndDrag(WindowsUiInputEvent input)
     {
+        double scale = DpiToScale(input.Dpi > 0 ? input.Dpi : currentDpi);
+        int borderPx = Math.Max(6, (int)Math.Round(ResizeBorderDips * scale));
+        ScreenPixelRect bounds = getWindowBounds();
+        bool maximized = isWindowMaximized();
+
         switch (input.Kind)
         {
             case WindowsUiInputKind.PointerDown when input.Button == WindowsUiPointerButton.Primary:
-                bool onHeader = headerDragPath is not null &&
-                                input.ElementPath is not null &&
-                                (input.ElementPath == headerDragPath ||
-                                 input.ElementPath.StartsWith(headerDragPath + "/", StringComparison.Ordinal));
-                if (onHeader)
+                if (!maximized)
+                {
+                    WindowResizeEdge edge = WindowState.HitTestResizeEdge(
+                        input.ClientX,
+                        input.ClientY,
+                        bounds.Width,
+                        bounds.Height,
+                        borderPx);
+                    if (edge != WindowResizeEdge.None)
+                    {
+                        activeResizeEdge = edge;
+                        hoverResizeEdge = edge;
+                        interactionStartBounds = bounds;
+                        interactionStartScreenX = bounds.X + input.ClientX;
+                        interactionStartScreenY = bounds.Y + input.ClientY;
+                        capturePointer();
+                        setCursorOverride(WindowState.CursorForResizeEdge(edge));
+                        return true;
+                    }
+                }
+
+                float dipX = (float)(input.ClientX / scale);
+                float dipY = (float)(input.ClientY / scale);
+                bool onHeaderDrag = ContainsPoint(headerDragBounds, dipX, dipY);
+                bool onEmptyToolbar = ContainsPoint(toolbarBounds, dipX, dipY) &&
+                                      input.ElementPath is null &&
+                                      !ContainsPoint(addressBarBounds, dipX, dipY);
+
+                if (onHeaderDrag || onEmptyToolbar)
+                {
+                    if (lastHeaderClickTime >= 0 && input.TimeSeconds - lastHeaderClickTime <= 0.4)
+                    {
+                        lastHeaderClickTime = -1;
+                        toggleMaximize();
+                        return true;
+                    }
+
+                    lastHeaderClickTime = input.TimeSeconds;
+                }
+
+                if (!maximized && (onHeaderDrag || onEmptyToolbar || input.Alt))
                 {
                     draggingWindow = true;
-                    lastDragX = input.ClientX;
-                    lastDragY = input.ClientY;
+                    hoverResizeEdge = WindowResizeEdge.None;
+                    interactionStartBounds = bounds;
+                    interactionStartScreenX = bounds.X + input.ClientX;
+                    interactionStartScreenY = bounds.Y + input.ClientY;
+                    capturePointer();
                     setCursorOverride(UiCursor.Move);
                     return true;
                 }
 
                 return false;
 
-            case WindowsUiInputKind.PointerMoved when draggingWindow:
-                int dx = input.ClientX - lastDragX;
-                int dy = input.ClientY - lastDragY;
-                if (dx != 0 || dy != 0)
+            case WindowsUiInputKind.PointerMoved when activeResizeEdge != WindowResizeEdge.None:
                 {
-                    moveWindowByPixels(dx, dy);
+                    int screenX = bounds.X + input.ClientX;
+                    int screenY = bounds.Y + input.ClientY;
+                    int dx = screenX - interactionStartScreenX;
+                    int dy = screenY - interactionStartScreenY;
+                    int minW = Math.Max(320, (int)Math.Round(MinWindowWidthDips * scale));
+                    int minH = Math.Max(240, (int)Math.Round(MinWindowHeightDips * scale));
+                    ScreenPixelRect resized = WindowState.ComputeResizedBounds(
+                        interactionStartBounds,
+                        activeResizeEdge,
+                        dx,
+                        dy,
+                        minW,
+                        minH);
+                    setWindowBounds(resized);
+                    return true;
                 }
 
-                return true;
+            case WindowsUiInputKind.PointerMoved when draggingWindow:
+                {
+                    int screenX = bounds.X + input.ClientX;
+                    int screenY = bounds.Y + input.ClientY;
+                    int dx = screenX - interactionStartScreenX;
+                    int dy = screenY - interactionStartScreenY;
+                    ScreenPixelRect moved = interactionStartBounds with
+                    {
+                        X = checked(interactionStartBounds.X + dx),
+                        Y = checked(interactionStartBounds.Y + dy)
+                    };
+                    setWindowBounds(moved);
+                    return true;
+                }
 
-            case WindowsUiInputKind.PointerUp when draggingWindow:
-            case WindowsUiInputKind.PointerCaptureLost when draggingWindow:
-                draggingWindow = false;
-                setCursorOverride(null);
+            case WindowsUiInputKind.PointerMoved:
+                {
+                    WindowResizeEdge edge = maximized
+                        ? WindowResizeEdge.None
+                        : WindowState.HitTestResizeEdge(input.ClientX, input.ClientY, bounds.Width, bounds.Height, borderPx);
+                    if (edge != hoverResizeEdge)
+                    {
+                        hoverResizeEdge = edge;
+                        setCursorOverride(WindowState.CursorForResizeEdge(edge));
+                    }
+
+                    return false;
+                }
+
+            case WindowsUiInputKind.PointerLeft:
+                if (hoverResizeEdge != WindowResizeEdge.None && activeResizeEdge == WindowResizeEdge.None && !draggingWindow)
+                {
+                    hoverResizeEdge = WindowResizeEdge.None;
+                    setCursorOverride(null);
+                }
+
+                return false;
+
+            case WindowsUiInputKind.PointerUp when draggingWindow || activeResizeEdge != WindowResizeEdge.None:
+            case WindowsUiInputKind.PointerCaptureLost when draggingWindow || activeResizeEdge != WindowResizeEdge.None:
+                EndWindowInteraction();
                 return true;
 
             default:
                 return false;
         }
     }
+
+    private void EndWindowInteraction()
+    {
+        bool wasInteracting = draggingWindow || activeResizeEdge != WindowResizeEdge.None;
+        draggingWindow = false;
+        activeResizeEdge = WindowResizeEdge.None;
+        hoverResizeEdge = WindowResizeEdge.None;
+        if (wasInteracting)
+        {
+            releasePointerCapture();
+        }
+
+        setCursorOverride(null);
+    }
+
+    private bool HandleMiddleClickTabClose(WindowsUiInputEvent input)
+    {
+        if (input.Kind != WindowsUiInputKind.PointerDown || input.Button != WindowsUiPointerButton.Middle)
+        {
+            return false;
+        }
+
+        if (input.PresentedFrame is null || string.IsNullOrEmpty(input.ElementPath))
+        {
+            return false;
+        }
+
+        ArrangedElement? target = input.PresentedFrame.FindElement(input.ElementPath);
+        string? action = target?.Options.Interaction?.Action;
+        if (action is not null &&
+            action.StartsWith("tab-select:", StringComparison.Ordinal) &&
+            int.TryParse(action["tab-select:".Length..], out int index))
+        {
+            CloseTab(index);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool ContainsPoint(DrawRect rect, float x, float y) =>
+        rect.Width > 0 && rect.Height > 0 &&
+        x >= rect.X && x < rect.Right &&
+        y >= rect.Y && y < rect.Bottom;
 
     private bool HandleGlobalShortcuts(WindowsUiInputEvent input)
     {
@@ -1112,7 +1303,17 @@ internal sealed class LadybirdBrowserScene : IDisposable
             return true;
         }
 
-        if (input.Control && !input.Alt && key == WindowsUiKey.T)
+        if (input.Control && input.Shift && !input.Alt && key == WindowsUiKey.T)
+        {
+            if (closedTabUrls.Count > 0)
+            {
+                CreateTab(closedTabUrls.Pop(), select: true);
+            }
+
+            return true;
+        }
+
+        if (input.Control && !input.Shift && !input.Alt && key == WindowsUiKey.T)
         {
             CreateTab(defaultNewTabUrl, select: true);
             SetAddressBarFocus(true, selectAll: true);
@@ -1143,9 +1344,46 @@ internal sealed class LadybirdBrowserScene : IDisposable
             return true;
         }
 
-        if (input.Control && !input.Alt && key == WindowsUiKey.R)
+        if ((input.Control && !input.Alt && key == WindowsUiKey.R) ||
+            (!input.Control && !input.Alt && !input.Shift && key == WindowsUiKey.F5))
         {
             ActiveTab?.View.Reload();
+            return true;
+        }
+
+        if (!addressBarFocused && !input.Control && !input.Alt && key == WindowsUiKey.Escape && ActiveTab?.IsLoading == true)
+        {
+            ActiveTab.View.Stop();
+            return true;
+        }
+
+        if (input.Control && !input.Alt && key == WindowsUiKey.OemPlus)
+        {
+            ActiveTab?.View.ZoomIn();
+            requestInvalidate();
+            return true;
+        }
+
+        if (input.Control && !input.Alt && key == WindowsUiKey.OemMinus)
+        {
+            ActiveTab?.View.ZoomOut();
+            requestInvalidate();
+            return true;
+        }
+
+        if (input.Control && !input.Alt && key == WindowsUiKey.D0)
+        {
+            ActiveTab?.View.ResetZoom();
+            requestInvalidate();
+            return true;
+        }
+
+        if (input.Control && !input.Alt && !input.Shift && key is >= WindowsUiKey.D1 and <= WindowsUiKey.D9 && tabs.Count > 0)
+        {
+            int targetIndex = key == WindowsUiKey.D9
+                ? tabs.Count - 1
+                : Math.Min(tabs.Count - 1, (int)(key - WindowsUiKey.D1));
+            SelectTab(targetIndex);
             return true;
         }
 
@@ -1366,6 +1604,21 @@ internal sealed class LadybirdBrowserScene : IDisposable
             case WindowsUiInputKind.PointerWheel:
                 if (TryMapToViewportDevicePixels(input.ClientX, input.ClientY, input.Dpi, out int wheelX, out int wheelY))
                 {
+                    if (input.Control && !input.HorizontalWheel && input.WheelDelta != 0)
+                    {
+                        if (input.WheelDelta > 0)
+                        {
+                            view.ZoomIn();
+                        }
+                        else
+                        {
+                            view.ZoomOut();
+                        }
+
+                        requestInvalidate();
+                        break;
+                    }
+
                     double notches = input.WheelDelta / 120.0;
                     double deltaX = input.HorizontalWheel ? notches * LadybirdInputMapper.WheelPixelsPerNotch : 0.0;
                     double deltaY = input.HorizontalWheel ? 0.0 : -notches * LadybirdInputMapper.WheelPixelsPerNotch;
