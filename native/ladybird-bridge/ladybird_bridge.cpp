@@ -1053,6 +1053,7 @@ LB_API void lb_view_key_event(
         event.type = is_down != 0 ? Web::KeyEvent::Type::KeyDown : Web::KeyEvent::Type::KeyUp;
         event.key = static_cast<Web::UIEvents::KeyCode>(key_code);
         event.physical_key = event.key;
+        event.unmodified_key = event.key;
         event.code_point = code_point;
         event.modifiers = static_cast<Web::UIEvents::KeyModifier>(modifiers);
         event.repeat = repeat != 0;
