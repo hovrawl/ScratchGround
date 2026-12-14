@@ -9,9 +9,9 @@ internal sealed class EmoterWindow : WindowsUiWindow
     private readonly RecentEmojiStore recentStore;
     private readonly WindowsTextClipboard clipboard;
     private readonly EmoterScene scene;
+    private readonly EmoterVisibility visibility = new();
     private EmojiShortcutHook? shortcutHook;
     private EmoterTrayIcon? trayIcon;
-    private bool isVisible;
     private bool suppressFocusLoss;
     private nint capturedTargetWindow;
 
@@ -37,13 +37,33 @@ internal sealed class EmoterWindow : WindowsUiWindow
     protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout) =>
         scene.Describe((ITextEditorLayout)layout);
 
-    protected override bool IsTextEditorFocused() => isVisible && scene.HasFocusedTextEditor;
+    protected override bool IsTextEditorFocused() => visibility.TargetVisible && scene.HasFocusedTextEditor;
 
-    private static readonly WindowsUiSurfacePresentation HiddenPresentation =
-        new(0, 0, 1, 1, 0, isVisible: false, acceptsInput: false);
+    protected override ElementFrame PresentFrame(ElementFrame arrangedFrame) =>
+        scene.PresentFrame(arrangedFrame);
 
     protected override WindowsUiSurfacePresentation PresentSurface() =>
-        isVisible ? WindowsUiSurfacePresentation.VisibleRest : HiddenPresentation;
+        visibility.CurrentPresentation;
+
+    protected override WindowsUiSurfaceAnimation? RequestSurfaceAnimation(double nowSeconds) =>
+        visibility.TakePendingAnimation(nowSeconds);
+
+    protected override void CompleteSurfaceAnimation(double nowSeconds)
+    {
+        visibility.CompleteAnimation(nowSeconds);
+        if (visibility.TargetVisible)
+        {
+            suppressFocusLoss = true;
+            try
+            {
+                Host.Activate();
+            }
+            finally
+            {
+                suppressFocusLoss = false;
+            }
+        }
+    }
 
     protected override void OnActivate(ArrangedElement element)
     {
@@ -57,7 +77,7 @@ internal sealed class EmoterWindow : WindowsUiWindow
     {
         if (input.Kind == WindowsUiInputKind.FocusLost)
         {
-            if (isVisible && !suppressFocusLoss)
+            if (visibility.TargetVisible && !visibility.IsAnimating && !suppressFocusLoss)
             {
                 Dismiss();
                 return true;
@@ -66,7 +86,7 @@ internal sealed class EmoterWindow : WindowsUiWindow
             return false;
         }
 
-        if (!isVisible)
+        if (!visibility.TargetVisible)
         {
             return false;
         }
@@ -91,7 +111,7 @@ internal sealed class EmoterWindow : WindowsUiWindow
 
     private void OnShortcutTriggered()
     {
-        if (isVisible)
+        if (visibility.TargetVisible)
         {
             Dismiss();
         }
@@ -111,9 +131,8 @@ internal sealed class EmoterWindow : WindowsUiWindow
         suppressFocusLoss = true;
         try
         {
-            isVisible = true;
+            visibility.RequestSummon();
             Host.SetBounds(bounds, dpi);
-            Host.Invalidate();
             Host.Activate();
         }
         finally
@@ -124,19 +143,19 @@ internal sealed class EmoterWindow : WindowsUiWindow
 
     private void Dismiss()
     {
-        if (!isVisible)
+        if (!visibility.IsVisible)
         {
             return;
         }
 
-        isVisible = false;
+        visibility.DismissImmediate();
         scene.OnDismissed();
         Host.Invalidate();
     }
 
     private void Quit()
     {
-        isVisible = false;
+        visibility.DismissImmediate();
         Host.Close();
     }
 
@@ -174,7 +193,7 @@ internal sealed class EmoterWindow : WindowsUiWindow
         suppressFocusLoss = true;
         try
         {
-            isVisible = false;
+            visibility.DismissImmediate();
             scene.OnDismissed();
             Host.Invalidate();
 
@@ -182,9 +201,8 @@ internal sealed class EmoterWindow : WindowsUiWindow
             if (outcome == EmojiInsertOutcome.CopiedFallback)
             {
                 scene.SetStatusNotice("Copied to clipboard (press Ctrl+V)");
-                isVisible = true;
+                visibility.RequestSummon();
                 Host.Invalidate();
-                Host.Activate();
             }
         }
         finally
@@ -200,7 +218,7 @@ internal sealed class EmoterWindow : WindowsUiWindow
             title: "ScratchGround Emoter",
             bounds: bounds,
             topmost: true,
-            presentationPaddingDips: 0,
+            presentationPaddingDips: 32,
             showInTaskbar: false);
     }
 

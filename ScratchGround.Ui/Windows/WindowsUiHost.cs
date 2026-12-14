@@ -2014,6 +2014,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             try
             {
+                StartRequestedSurfaceAnimation();
                 UpdateSurfacePresentation(commitWhenUnchanged: true);
             }
             catch (COMException exception) when (attempt == 0 && WindowsGraphicsDevice.IsDeviceLost(exception.HResult))

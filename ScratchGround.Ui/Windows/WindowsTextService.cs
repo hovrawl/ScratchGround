@@ -11,10 +11,11 @@ namespace ScratchGround;
 internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
 {
     private const float Unconstrained = TextShape.Unconstrained;
-    private const int CacheCapacity = 256;
+    private const int CacheCapacity = 2048;
     private IDWriteFactory* factory;
     private readonly string locale;
     private readonly Dictionary<TextStyle, nint> formats = [];
+    private readonly Dictionary<TextStyle, nint> trimmingSigns = [];
     private readonly WindowsTextLayoutCache<TextLayoutKey, CachedLayout> layouts;
 
     private readonly record struct TextLayoutKey(
@@ -226,6 +227,12 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
     public void Dispose()
     {
         layouts.Clear();
+        foreach (nint sign in trimmingSigns.Values)
+        {
+            WindowsComOwner.Release(sign);
+        }
+
+        trimmingSigns.Clear();
         foreach (nint format in formats.Values)
         {
             WindowsComOwner.Release(format);
@@ -261,16 +268,8 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
                 {
                     granularity = DWRITE_TRIMMING_GRANULARITY.DWRITE_TRIMMING_GRANULARITY_CHARACTER
                 };
-                IDWriteInlineObject* sign = null;
-                factory->CreateEllipsisTrimmingSign(format, &sign);
-                try
-                {
-                    layout->SetTrimming(&trimming, sign);
-                }
-                finally
-                {
-                    WindowsComOwner.Release(sign);
-                }
+                IDWriteInlineObject* sign = GetTrimmingSign(key.Style, format);
+                layout->SetTrimming(&trimming, sign);
             }
 
             (float baseline, float[] lineTops, float[] lineHeights) = ReadLines(layout);
@@ -314,6 +313,19 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
 
         formats[style] = (nint)format;
         return format;
+    }
+
+    private IDWriteInlineObject* GetTrimmingSign(TextStyle style, IDWriteTextFormat* format)
+    {
+        if (trimmingSigns.TryGetValue(style, out nint cached))
+        {
+            return (IDWriteInlineObject*)cached;
+        }
+
+        IDWriteInlineObject* sign = null;
+        factory->CreateEllipsisTrimmingSign(format, &sign);
+        trimmingSigns[style] = (nint)sign;
+        return sign;
     }
 
     private static void Draw(

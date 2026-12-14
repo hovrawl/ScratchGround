@@ -104,7 +104,7 @@ internal sealed class EmojiGridViewport
         return true;
     }
 
-    public bool ScrollByWheel(int wheelDelta, int totalItems, int rowsPerNotch = 2)
+    public bool ScrollByWheel(int wheelDelta, int totalItems, int rowsPerNotch = 3)
     {
         if (wheelDelta == 0 || totalItems <= 0)
         {

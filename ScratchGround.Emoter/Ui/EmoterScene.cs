@@ -22,11 +22,15 @@ internal readonly record struct EmoterCommand(EmoterCommandKind Kind, string? Gl
 
 internal sealed class EmoterScene
 {
-    public const float WindowWidth = 360;
-    public const float WindowHeight = 340;
+    public const float CardWidth = 360;
+    public const float CardHeight = 340;
+    public const float ShadowMargin = 16;
+    public const float WindowWidth = CardWidth + ShadowMargin * 2;
+    public const float WindowHeight = CardHeight + ShadowMargin * 2;
     public const int GridColumns = 8;
     public const int VisibleGridRows = 6;
 
+    private const float CardCornerRadius = 12;
     private const float RootPadding = 12;
     private const float RootGap = 8;
     private const float SearchHeight = 34;
@@ -38,8 +42,19 @@ internal sealed class EmoterScene
     private const float ScrollbarWidth = 5;
     private const float FooterHeight = 20;
 
+    private const string CardElementId = "emoter-card";
     private const string SearchElementId = "search-input";
     private const string EmojiActionPrefix = "emoji:";
+
+    private static readonly (float Spread, float OffsetY, float Alpha)[] ShadowLayers =
+    [
+        (14f, 6f, 0.045f),
+        (11f, 5f, 0.065f),
+        (8f, 4f, 0.085f),
+        (5f, 3f, 0.105f),
+        (3f, 2f, 0.120f),
+        (1.5f, 1f, 0.130f)
+    ];
 
     private static readonly DrawColor SurfaceColor = new(0.09f, 0.10f, 0.13f);
     private static readonly DrawColor SurfaceBorderColor = new(0.24f, 0.27f, 0.34f);
@@ -122,6 +137,11 @@ internal sealed class EmoterScene
     {
         searchEditor = CreateSearchEditor();
         searchEditor.SetFocused(true);
+        if (editorLayout is not null)
+        {
+            searchEditor.SetBounds(DefaultSearchBounds(), editorLayout);
+        }
+
         caretVisible = true;
         statusNotice = null;
         pendingCommand = EmoterCommand.None;
@@ -162,22 +182,78 @@ internal sealed class EmoterScene
 
         using (ui.OpenElement("emoter-root", new()
                {
-                   Layout = new(ElementDirection.Column, Padding: RootPadding, Gap: RootGap)
+                   Layout = new(ElementDirection.Column, Padding: ShadowMargin)
                    {
                        Width = ElementSize.Grow,
                        Height = ElementSize.Grow
-                   },
-                   Background = new(SurfaceColor, 12),
-                   Border = new(SurfaceBorderColor, 1)
+                   }
                }))
         {
-            DescribeSearchInput(ui);
-            DescribeSectionHeader(ui);
-            DescribeGridArea(ui, window);
-            DescribeFooter(ui);
+            using (ui.OpenElement(CardElementId, new()
+                   {
+                       Layout = new(ElementDirection.Column, Padding: RootPadding, Gap: RootGap)
+                       {
+                           Width = ElementSize.Grow,
+                           Height = ElementSize.Grow
+                       },
+                       Background = new(SurfaceColor, CardCornerRadius),
+                       Border = new(SurfaceBorderColor, 1, CardCornerRadius)
+                   }))
+            {
+                DescribeSearchInput(ui);
+                DescribeSectionHeader(ui);
+                DescribeGridArea(ui, window);
+                DescribeFooter(ui);
+            }
         }
 
         return ui.Complete();
+    }
+
+    public ElementFrame PresentFrame(ElementFrame arrangedFrame)
+    {
+        ArgumentNullException.ThrowIfNull(arrangedFrame);
+        SyncSearchBounds(arrangedFrame);
+
+        if (!TryFindElement(arrangedFrame, CardElementId, out ArrangedElement? card) || card is null)
+        {
+            return arrangedFrame;
+        }
+
+        int shadowCount = ShadowLayers.Length;
+        List<DrawCommand> commands = new(arrangedFrame.Commands.Count + shadowCount);
+        List<DrawCommandSource>? sources = arrangedFrame.CommandSources.Count == arrangedFrame.Commands.Count
+            ? new List<DrawCommandSource>(arrangedFrame.CommandSources.Count + shadowCount)
+            : null;
+
+        DrawRect cardBounds = card.Bounds;
+        for (int i = 0; i < shadowCount; i++)
+        {
+            (float spread, float offsetY, float alpha) = ShadowLayers[i];
+            DrawRect shadowRect = new(
+                cardBounds.X - spread,
+                cardBounds.Y - spread + offsetY,
+                cardBounds.Width + spread * 2f,
+                cardBounds.Height + spread * 2f);
+            commands.Add(new RoundedRectangleCommand(
+                shadowRect,
+                CardCornerRadius + spread * 0.75f,
+                new DrawColor(0f, 0f, 0f, alpha)));
+            sources?.Add(new DrawCommandSource(card.Path));
+        }
+
+        commands.AddRange(arrangedFrame.Commands);
+        if (sources is not null)
+        {
+            sources.AddRange(arrangedFrame.CommandSources);
+            return arrangedFrame with
+            {
+                Commands = commands.AsReadOnly(),
+                CommandSources = sources.AsReadOnly()
+            };
+        }
+
+        return arrangedFrame with { Commands = commands.AsReadOnly() };
     }
 
     public bool HandleInput(WindowsUiInputEvent input)
@@ -373,7 +449,7 @@ internal sealed class EmoterScene
         ElementBackground? background = isSelected
             ? new(CellSelectedBg, 6)
             : isHovered ? new(CellHoverBg, 6) : null;
-        ElementBorder? border = isSelected ? new(CellSelectedBorder, 1) : null;
+        ElementBorder? border = isSelected ? new(CellSelectedBorder, 1, 6) : null;
 
         using (ui.OpenElement($"cell-{index}", new()
                {
@@ -513,6 +589,21 @@ internal sealed class EmoterScene
             return false;
         }
 
+        if (input.PresentedFrame is not null &&
+            TryFindElement(input.PresentedFrame, CardElementId, out ArrangedElement? card) &&
+            card is not null)
+        {
+            LogicalPoint clickPoint = WindowsUiGeometry.ClientPixelsToDips(input.ClientX, input.ClientY, input.Dpi);
+            DrawRect cardBounds = card.Bounds;
+            bool insideCard = clickPoint.X >= cardBounds.X && clickPoint.X <= cardBounds.Right &&
+                              clickPoint.Y >= cardBounds.Y && clickPoint.Y <= cardBounds.Bottom;
+            if (!insideCard)
+            {
+                pendingCommand = EmoterCommand.Dismiss;
+                return true;
+            }
+        }
+
         if (IsSearchElement(input.ElementPath) && editorLayout is not null &&
             TryGetSearchBounds(input.PresentedFrame, out DrawRect bounds))
         {
@@ -542,6 +633,7 @@ internal sealed class EmoterScene
             return false;
         }
 
+        SyncSearchBounds(input.PresentedFrame);
         searchEditor.SetFocused(true);
         string previous = searchEditor.Text;
         bool handled = searchEditor.Character(input.Character, editorLayout);
@@ -626,6 +718,7 @@ internal sealed class EmoterScene
             return false;
         }
 
+        SyncSearchBounds(input.PresentedFrame);
         string previous = searchEditor.Text;
         bool handled = searchEditor.KeyDown(editorKey.Value, input.Control, input.Shift, editorLayout, clipboard);
         if (!handled)
@@ -703,6 +796,45 @@ internal sealed class EmoterScene
         WindowsUiKey.Y => TextEditorKey.Y,
         _ => null
     };
+
+    private void SyncSearchBounds(ElementFrame? frame)
+    {
+        if (editorLayout is null)
+        {
+            return;
+        }
+
+        if (TryGetSearchBounds(frame, out DrawRect bounds))
+        {
+            searchEditor.SetBounds(bounds, editorLayout);
+        }
+        else
+        {
+            searchEditor.SetBounds(DefaultSearchBounds(), editorLayout);
+        }
+    }
+
+    private static DrawRect DefaultSearchBounds() =>
+        new(ShadowMargin + RootPadding, ShadowMargin + RootPadding, CardWidth - RootPadding * 2f, SearchHeight);
+
+    private static bool TryFindElement(ElementFrame? frame, string localId, out ArrangedElement? element)
+    {
+        if (frame is not null)
+        {
+            for (int i = 0; i < frame.Elements.Count; i++)
+            {
+                ArrangedElement candidate = frame.Elements[i];
+                if (string.Equals(candidate.Id, localId, StringComparison.Ordinal))
+                {
+                    element = candidate;
+                    return true;
+                }
+            }
+        }
+
+        element = null;
+        return false;
+    }
 
     private static bool IsSearchElement(string? path) =>
         path is not null && (path == SearchElementId || path.EndsWith($"/{SearchElementId}", StringComparison.Ordinal));

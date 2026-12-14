@@ -133,6 +133,83 @@ public sealed class EmoterSceneAndViewportTests
         Assert.Contains(frame.Elements, e => e.Id == "empty-state");
     }
 
+    [Fact]
+    public void Scene_TypingBeforePointerEnters_KeepsHorizontalScrollAtZero()
+    {
+        TestTextLayout layout = new();
+        EmoterScene scene = new(EmojiCatalog.Default, new RecentEmojiStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json")), new DummyClipboard());
+        scene.SetEditorLayout(layout);
+        scene.ResetForSummon();
+
+        foreach (char ch in "fire")
+        {
+            Assert.True(scene.HandleInput(CharEvent(ch)));
+        }
+
+        IReadOnlyList<ElementDescription> description = scene.Describe(layout);
+        using ClayLayoutAdapter adapter = new(layout);
+        ElementFrame arranged = adapter.Arrange(description, EmoterScene.WindowWidth, EmoterScene.WindowHeight);
+        ElementFrame presented = scene.PresentFrame(arranged);
+
+        ArrangedElement searchElement = Assert.Single(presented.Elements, e => e.Id == "search-input");
+        Assert.NotNull(searchElement.Options.EditableText);
+        Assert.Equal("fire", searchElement.Options.EditableText!.Text);
+        Assert.Equal(0f, searchElement.Options.EditableText.HorizontalScroll);
+    }
+
+    [Fact]
+    public void Scene_PresentFrame_AddsDropShadowAndNoSquareWindowBorder()
+    {
+        TestTextLayout layout = new();
+        EmoterScene scene = new(EmojiCatalog.Default, new RecentEmojiStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json")), new DummyClipboard());
+        scene.ResetForSummon();
+
+        IReadOnlyList<ElementDescription> description = scene.Describe(layout);
+        using ClayLayoutAdapter adapter = new(layout);
+        ElementFrame arranged = adapter.Arrange(description, EmoterScene.WindowWidth, EmoterScene.WindowHeight);
+        ElementFrame presented = scene.PresentFrame(arranged);
+
+        ArrangedElement root = Assert.Single(presented.Elements, e => e.Id == "emoter-root");
+        Assert.Null(root.Options.Border);
+        Assert.Null(root.Options.Background);
+
+        ArrangedElement card = Assert.Single(presented.Elements, e => e.Id == "emoter-card");
+        Assert.NotNull(card.Options.Background);
+        Assert.NotNull(card.Options.Border);
+        Assert.Equal(card.Options.Background!.Radius, card.Options.Border!.Radius);
+
+        Assert.True(presented.Commands.Count > arranged.Commands.Count);
+        Assert.Equal(presented.Commands.Count, presented.CommandSources.Count);
+        Assert.IsType<RoundedRectangleCommand>(presented.Commands[0]);
+    }
+
+    [Fact]
+    public void Visibility_SummonAnimation_TransitionsFromHiddenToVisibleRest()
+    {
+        EmoterVisibility visibility = new();
+        Assert.False(visibility.TargetVisible);
+        Assert.False(visibility.CurrentPresentation.IsVisible);
+
+        visibility.RequestSummon();
+        Assert.True(visibility.TargetVisible);
+
+        WindowsUiSurfaceAnimation? animation = visibility.TakePendingAnimation(nowSeconds: 1.0);
+        Assert.NotNull(animation);
+        Assert.True(visibility.IsAnimating);
+        Assert.Null(visibility.TakePendingAnimation(nowSeconds: 1.01));
+        Assert.False(animation!.StartPresentation.IsVisible);
+        Assert.True(animation.EndPresentation.IsVisible);
+        Assert.True(animation.EndPresentation.AcceptsInput);
+
+        visibility.CompleteAnimation(nowSeconds: 1.0 + EmoterVisibility.SummonDurationSeconds);
+        Assert.False(visibility.IsAnimating);
+        Assert.Equal(WindowsUiSurfacePresentation.VisibleRest, visibility.CurrentPresentation);
+
+        visibility.DismissImmediate();
+        Assert.False(visibility.TargetVisible);
+        Assert.False(visibility.CurrentPresentation.IsVisible);
+    }
+
     private static WindowsUiInputEvent KeyEvent(WindowsUiKey key, bool control = false, bool shift = false) =>
         new(WindowsUiInputKind.KeyDown, null, null, key, 0, 0, 96, 0.1, Control: control, Shift: shift);
 

@@ -380,13 +380,16 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                         measured = new(0, 0);
                     }
                 }
-                else
+                else if (layout.Width.Mode != ElementSizeMode.Fixed || layout.Height.Mode != ElementSizeMode.Fixed)
                 {
                     measured = text.Measure(label.Content, label.Style);
                 }
 
-                NonNegative(measured.Value.Width, "measured width");
-                NonNegative(measured.Value.Height, "measured height");
+                if (measured is { } measuredSize)
+                {
+                    NonNegative(measuredSize.Width, "measured width");
+                    NonNegative(measuredSize.Height, "measured height");
+                }
             }
 
             Measurement? measurement = null;
