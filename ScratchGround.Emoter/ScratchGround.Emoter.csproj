@@ -33,4 +33,15 @@
     </AssemblyAttribute>
   </ItemGroup>
 
+  <ItemGroup>
+    <DirectPInvoke Include="Clay" />
+    <NativeLibrary Include="..\native\clay\win-x64\Clay.static.lib" />
+  </ItemGroup>
+
+  <Target Name="RemoveClayNativeFilesFromPublish" AfterTargets="ComputeFilesToPublish" Condition="'$(PublishAot)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'Clay.dll' or '%(Filename)%(Extension)' == 'Clay.lib' or '%(Filename)%(Extension)' == 'Clay.ilk' or '%(Filename)%(Extension)' == 'Clay.pdb'" />
+    </ItemGroup>
+  </Target>
+
 </Project>

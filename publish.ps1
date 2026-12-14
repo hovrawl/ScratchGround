@@ -135,9 +135,6 @@ foreach ($key in $targets) {
     if (-not (Test-Path -LiteralPath $exePath)) {
         throw "Expected executable was not produced: $exePath"
     }
-    if (-not (Test-Path -LiteralPath $clayDllPath)) {
-        throw "Expected native dependency was not produced: $clayDllPath"
-    }
 
     $displayOutput = if ($publishDir.StartsWith($repoRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
         $publishDir.Substring($repoRoot.Length).TrimStart('\', '/')
@@ -147,11 +144,16 @@ foreach ($key in $targets) {
     }
 
     $exeSizeMb = [math]::Round((Get-Item -LiteralPath $exePath).Length / 1MB, 2)
-    $claySizeMb = [math]::Round((Get-Item -LiteralPath $clayDllPath).Length / 1MB, 2)
+    $claySizeDisplay = if (Test-Path -LiteralPath $clayDllPath) {
+        [math]::Round((Get-Item -LiteralPath $clayDllPath).Length / 1MB, 2)
+    }
+    else {
+        'Embedded'
+    }
     $results.Add([pscustomobject]@{
         Project = $projectName
         ExeMB   = $exeSizeMb
-        ClayMB  = $claySizeMb
+        ClayMB  = $claySizeDisplay
         Output  = $displayOutput
     })
 

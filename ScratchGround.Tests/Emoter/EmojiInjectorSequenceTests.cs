@@ -32,6 +32,29 @@ public sealed class EmojiInjectorSequenceTests
     }
 
     [Fact]
+    public void BuildPasteInputs_EmitsCtrlDownVDownVUpCtrlUpWithInjectedMarker()
+    {
+        PasteInputStep[] steps = EmojiInjector.DescribePasteInputs();
+
+        Assert.Equal(4, steps.Length);
+        Assert.Equal((ushort)0x11, steps[0].VirtualKey); // VK_CONTROL
+        Assert.False(steps[0].IsKeyUp);
+        Assert.Equal(EmojiShortcutHook.InjectedMarker, steps[0].ExtraInfo);
+
+        Assert.Equal((ushort)'V', steps[1].VirtualKey);
+        Assert.False(steps[1].IsKeyUp);
+        Assert.Equal(EmojiShortcutHook.InjectedMarker, steps[1].ExtraInfo);
+
+        Assert.Equal((ushort)'V', steps[2].VirtualKey);
+        Assert.True(steps[2].IsKeyUp);
+        Assert.Equal(EmojiShortcutHook.InjectedMarker, steps[2].ExtraInfo);
+
+        Assert.Equal((ushort)0x11, steps[3].VirtualKey); // VK_CONTROL
+        Assert.True(steps[3].IsKeyUp);
+        Assert.Equal(EmojiShortcutHook.InjectedMarker, steps[3].ExtraInfo);
+    }
+
+    [Fact]
     public void TryInsert_WhenTargetWindowIsInvalid_FallsBackToClipboard()
     {
         FakeClipboard clipboard = new();

@@ -196,7 +196,7 @@ internal sealed class EmoterWindow : WindowsUiWindow
                 clipboard.TryWriteText(command.Glyph);
                 if (settingsStore.KeepOpen)
                 {
-                    scene.OnEmojiInsertedWhileOpen("Copied to clipboard");
+                    scene.OnEmojiInsertedWhileOpen(command.Glyph, "Copied to clipboard");
                     Host.Invalidate();
                 }
                 else
@@ -257,8 +257,15 @@ internal sealed class EmoterWindow : WindowsUiWindow
         try
         {
             EmojiInsertOutcome outcome = EmojiInjector.TryInsert(target, glyph, clipboard);
+            if (outcome == EmojiInsertOutcome.Injected)
+            {
+                // Give the target app a brief window to dequeue Ctrl+V before Emoter reclaims foreground focus.
+                Thread.Sleep(30);
+            }
+
             Host.Activate();
             scene.OnEmojiInsertedWhileOpen(
+                glyph,
                 outcome == EmojiInsertOutcome.CopiedFallback
                     ? "Copied to clipboard (press Ctrl+V)"
                     : null);

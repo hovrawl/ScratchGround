@@ -126,6 +126,8 @@ internal sealed class EmoterScene
     private List<EmojiMatch> matches = [];
     private int selectedIndex;
     private int hoveredIndex = -1;
+    private int lastPointerClientX = int.MinValue;
+    private int lastPointerClientY = int.MinValue;
     private string? hoveredAction;
     private double hoverElapsedSeconds;
     private bool tooltipVisible;
@@ -251,6 +253,7 @@ internal sealed class EmoterScene
         statusNotice = null;
         pendingCommand = EmoterCommand.None;
         ClearHoverAndTooltip();
+        ResetPointerTracking();
         hoveredAction = null;
         scrollbarHovered = false;
         isDraggingScrollbar = false;
@@ -271,6 +274,7 @@ internal sealed class EmoterScene
 
         viewMode = mode;
         ClearHoverAndTooltip();
+        ResetPointerTracking();
         hoveredAction = null;
         scrollbarHovered = false;
         isDraggingScrollbar = false;
@@ -311,12 +315,19 @@ internal sealed class EmoterScene
         }
     }
 
-    public void OnEmojiInsertedWhileOpen(string? notice = null)
+    public void OnEmojiInsertedWhileOpen(string insertedGlyph, string? notice = null)
     {
         statusNotice = string.IsNullOrWhiteSpace(notice) ? null : notice;
-        if (string.IsNullOrWhiteSpace(searchEditor.Text))
+        ClearHoverAndTooltip();
+        ResetPointerTracking();
+        RefreshMatches();
+
+        int newIndex = FindMatchIndex(insertedGlyph);
+        if (newIndex >= 0)
         {
-            RefreshMatches();
+            selectedIndex = newIndex;
+            viewport.EnsureIndexVisible(selectedIndex, matches.Count);
+            SyncHighlightTarget(animate: true);
         }
     }
 
@@ -325,6 +336,7 @@ internal sealed class EmoterScene
         searchEditor.SetFocused(false);
         searchEditor.ClearInteraction();
         ClearHoverAndTooltip();
+        ResetPointerTracking();
         hoveredAction = null;
         scrollbarHovered = false;
         isDraggingScrollbar = false;
@@ -665,6 +677,7 @@ internal sealed class EmoterScene
             case WindowsUiInputKind.PointerLeft:
                 bool hadHover = hoveredIndex >= 0 || tooltipVisible || scrollbarHovered || hoveredAction is not null;
                 ClearHoverAndTooltip();
+                ResetPointerTracking();
                 hoveredAction = null;
                 scrollbarHovered = false;
                 return hadHover;
@@ -1332,10 +1345,14 @@ internal sealed class EmoterScene
             changed = true;
         }
 
+        bool pointerMoved = input.ClientX != lastPointerClientX || input.ClientY != lastPointerClientY;
+        lastPointerClientX = input.ClientX;
+        lastPointerClientY = input.ClientY;
+
         int nextHovered = viewMode == EmoterViewMode.Picker && !overScrollbar
             ? ResolveEmojiIndex(input.PresentedFrame, input.ElementPath)
             : -1;
-        if (nextHovered != hoveredIndex)
+        if (pointerMoved && (nextHovered != hoveredIndex || (nextHovered >= 0 && nextHovered != selectedIndex)))
         {
             hoveredIndex = nextHovered;
             hoverElapsedSeconds = 0;
@@ -1400,7 +1417,6 @@ internal sealed class EmoterScene
         {
             selectedIndex = index;
             SyncHighlightTarget(animate: false);
-            pendingCommand = EmoterCommand.Insert(matches[index].Entry.Glyph);
             return true;
         }
 
@@ -1627,12 +1643,11 @@ internal sealed class EmoterScene
             SyncHighlightTarget(animate: true);
         }
 
-        bool hidTooltip = tooltipVisible;
-        tooltipVisible = false;
-        hoverElapsedSeconds = 0;
+        bool hadHoverOrTooltip = hoveredIndex >= 0 || tooltipVisible;
+        ClearHoverAndTooltip();
 
         bool scrolled = viewport.EnsureIndexVisible(selectedIndex, matches.Count);
-        if (selectionChanged || scrolled || hidTooltip)
+        if (selectionChanged || scrolled || hadHoverOrTooltip)
         {
             statusNotice = null;
             return true;
@@ -1684,6 +1699,25 @@ internal sealed class EmoterScene
         hoveredIndex = -1;
         hoverElapsedSeconds = 0;
         tooltipVisible = false;
+    }
+
+    private void ResetPointerTracking()
+    {
+        lastPointerClientX = int.MinValue;
+        lastPointerClientY = int.MinValue;
+    }
+
+    private int FindMatchIndex(string glyph)
+    {
+        for (int i = 0; i < matches.Count; i++)
+        {
+            if (string.Equals(matches[i].Entry.Glyph, glyph, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     private EmoterTheme ResolveTheme() =>

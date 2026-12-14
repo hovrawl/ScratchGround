@@ -581,6 +581,121 @@ public sealed class EmoterSceneAndViewportTests
         }
     }
 
+    [Fact]
+    public void Scene_HoverThenArrowKeyThenEnter_InsertsHighlightedSelectionAndIgnoresStationaryPointer()
+    {
+        TestTextLayout layout = new();
+        EmoterScene scene = new(
+            EmojiCatalog.Default,
+            new RecentEmojiStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json")),
+            new DummyClipboard());
+        scene.SetEditorLayout(layout);
+        scene.ResetForSummon();
+
+        using ClayLayoutAdapter adapter = new(layout);
+        ElementFrame frame = scene.PresentFrame(
+            adapter.Arrange(scene.Describe(layout), EmoterScene.WindowWidth, EmoterScene.WindowHeight));
+
+        ArrangedElement cell3 = Assert.Single(frame.Elements, e => e.Id == "cell-3");
+        int cx = (int)MathF.Round(cell3.Bounds.X + cell3.Bounds.Width * 0.5f);
+        int cy = (int)MathF.Round(cell3.Bounds.Y + cell3.Bounds.Height * 0.5f);
+
+        // Hover moves selection box to cell 3.
+        Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerMoved, cx, cy, cell3.Path, frame)));
+        Assert.Equal(3, scene.SelectedIndex);
+
+        // Arrow right moves selection box to cell 4 and clears hover/tooltip.
+        Assert.True(scene.HandleInput(KeyEvent(WindowsUiKey.Right)));
+        Assert.Equal(4, scene.SelectedIndex);
+
+        // A stationary synthetic PointerMoved at the old coordinates does not hijack selection back to cell 3.
+        Assert.False(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerMoved, cx, cy, cell3.Path, frame)));
+        Assert.Equal(4, scene.SelectedIndex);
+
+        // Enter inserts cell 4 — the exact emoji inside the selection box.
+        string expectedGlyph = scene.Matches[4].Entry.Glyph;
+        Assert.True(scene.HandleInput(KeyEvent(WindowsUiKey.Enter)));
+        EmoterCommand cmd = scene.TakePendingCommand();
+        Assert.Equal(EmoterCommandKind.Insert, cmd.Kind);
+        Assert.Equal(expectedGlyph, cmd.Glyph);
+    }
+
+    [Fact]
+    public void Scene_InsertWhileKeepOpen_FollowsInsertedEmojiToMostRecentIndex()
+    {
+        string recentsPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            RecentEmojiStore recents = new(recentsPath);
+            EmoterScene scene = new(EmojiCatalog.Default, recents, new DummyClipboard());
+            scene.SetEditorLayout(new TestTextLayout());
+            scene.ResetForSummon();
+
+            // Navigate to index 5 and insert it.
+            for (int i = 0; i < 5; i++)
+            {
+                Assert.True(scene.HandleInput(KeyEvent(WindowsUiKey.Right)));
+            }
+
+            Assert.Equal(5, scene.SelectedIndex);
+            string insertedGlyph = scene.Matches[5].Entry.Glyph;
+
+            recents.Record(insertedGlyph);
+            scene.OnEmojiInsertedWhileOpen(insertedGlyph);
+
+            // Inserted emoji moved to index 0 (most recent), and selection + highlight target follow it to index 0.
+            Assert.Equal(0, scene.SelectedIndex);
+            Assert.Equal(insertedGlyph, scene.SelectedEntry?.Glyph);
+            Assert.Equal(0f, scene.HighlightSpring.TargetX);
+            Assert.Equal(0f, scene.HighlightSpring.TargetY);
+
+            // Pressing Enter again inserts the emoji inside the selection box (index 0).
+            Assert.True(scene.HandleInput(KeyEvent(WindowsUiKey.Enter)));
+            EmoterCommand next = scene.TakePendingCommand();
+            Assert.Equal(EmoterCommandKind.Insert, next.Kind);
+            Assert.Equal(insertedGlyph, next.Glyph);
+        }
+        finally
+        {
+            if (File.Exists(recentsPath))
+            {
+                File.Delete(recentsPath);
+            }
+        }
+    }
+
+    [Fact]
+    public void Scene_ClickEmojiCell_InsertsOnlyOnceOnActivateNotPointerDown()
+    {
+        TestTextLayout layout = new();
+        EmoterScene scene = new(
+            EmojiCatalog.Default,
+            new RecentEmojiStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json")),
+            new DummyClipboard());
+        scene.SetEditorLayout(layout);
+        scene.ResetForSummon();
+
+        using ClayLayoutAdapter adapter = new(layout);
+        ElementFrame frame = scene.PresentFrame(
+            adapter.Arrange(scene.Describe(layout), EmoterScene.WindowWidth, EmoterScene.WindowHeight));
+
+        ArrangedElement cell2 = Assert.Single(frame.Elements, e => e.Id == "cell-2");
+        int cx = (int)MathF.Round(cell2.Bounds.X + cell2.Bounds.Width * 0.5f);
+        int cy = (int)MathF.Round(cell2.Bounds.Y + cell2.Bounds.Height * 0.5f);
+
+        // PointerDown selects the cell without emitting a duplicate Insert command.
+        Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerDown, cx, cy, cell2.Path, frame)));
+        Assert.Equal(2, scene.SelectedIndex);
+        Assert.Equal(EmoterCommandKind.None, scene.TakePendingCommand().Kind);
+
+        // ActivateAction (PointerUp on the same cell) emits Insert exactly once.
+        string expectedGlyph = scene.Matches[2].Entry.Glyph;
+        Assert.True(scene.ActivateAction(cell2.Options.Interaction?.Action));
+        EmoterCommand cmd = scene.TakePendingCommand();
+        Assert.Equal(EmoterCommandKind.Insert, cmd.Kind);
+        Assert.Equal(expectedGlyph, cmd.Glyph);
+    }
+
     private static WindowsUiInputEvent PointerEvent(
         WindowsUiInputKind kind,
         int x,
