@@ -68,6 +68,7 @@ internal sealed class EmoterScene
     private const float SettingRowPitch = SettingRowHeight + SettingRowGap;
     private const float ScrollbarWidth = 6;
     private const float ScrollbarHitMargin = 4;
+    private const float ScrollbarDragThreshold = 2;
     private const float FooterHeight = 20;
     public const double TooltipDelaySeconds = 0.40;
     private const float TooltipHeight = 24;
@@ -130,6 +131,8 @@ internal sealed class EmoterScene
     private bool tooltipVisible;
     private bool scrollbarHovered;
     private bool isDraggingScrollbar;
+    private bool scrollbarDragDirect;
+    private float scrollbarDragStartY;
     private float scrollbarDragGrabOffset;
     private DrawRect scrollbarTrackBounds;
     private bool caretVisible = true;
@@ -251,6 +254,7 @@ internal sealed class EmoterScene
         hoveredAction = null;
         scrollbarHovered = false;
         isDraggingScrollbar = false;
+        scrollbarDragDirect = false;
         selectedIndex = 0;
         viewport.Reset();
         settingsViewport.Reset();
@@ -270,6 +274,7 @@ internal sealed class EmoterScene
         hoveredAction = null;
         scrollbarHovered = false;
         isDraggingScrollbar = false;
+        scrollbarDragDirect = false;
         if (mode == EmoterViewMode.Settings)
         {
             searchEditor.SetFocused(false);
@@ -323,6 +328,7 @@ internal sealed class EmoterScene
         hoveredAction = null;
         scrollbarHovered = false;
         isDraggingScrollbar = false;
+        scrollbarDragDirect = false;
         pendingCommand = EmoterCommand.None;
     }
 
@@ -671,6 +677,7 @@ internal sealed class EmoterScene
                 if (isDraggingScrollbar)
                 {
                     isDraggingScrollbar = false;
+                    scrollbarDragDirect = false;
                     return true;
                 }
 
@@ -681,6 +688,7 @@ internal sealed class EmoterScene
                 if (isDraggingScrollbar)
                 {
                     isDraggingScrollbar = false;
+                    scrollbarDragDirect = false;
                     return true;
                 }
 
@@ -1282,7 +1290,17 @@ internal sealed class EmoterScene
                 scrollbarTrackBounds = liveTrack.Bounds;
             }
 
-            return UpdateScrollbarDrag(point.Y);
+            if (!scrollbarDragDirect)
+            {
+                if (MathF.Abs(point.Y - scrollbarDragStartY) < ScrollbarDragThreshold)
+                {
+                    return false;
+                }
+
+                scrollbarDragDirect = true;
+            }
+
+            return UpdateScrollbarDrag(point.Y, animate: false);
         }
 
         bool changed = false;
@@ -1417,21 +1435,24 @@ internal sealed class EmoterScene
         scrollbarTrackBounds = trackBounds;
         isDraggingScrollbar = true;
         scrollbarHovered = true;
+        scrollbarDragStartY = point.Y;
         ClearHoverAndTooltip();
 
         bool clickedThumb = point.Y >= thumbTop && point.Y <= thumbTop + thumbHeight;
         if (clickedThumb)
         {
+            scrollbarDragDirect = true;
             scrollbarDragGrabOffset = point.Y - thumbTop;
             return true;
         }
 
+        scrollbarDragDirect = false;
         scrollbarDragGrabOffset = thumbHeight * 0.5f;
-        UpdateScrollbarDrag(point.Y);
+        UpdateScrollbarDrag(point.Y, animate: true);
         return true;
     }
 
-    private bool UpdateScrollbarDrag(float pointerY)
+    private bool UpdateScrollbarDrag(float pointerY, bool animate)
     {
         EmojiGridViewport activeViewport = ActiveViewport;
         int itemCount = ActiveItemCount;
@@ -1447,7 +1468,7 @@ internal sealed class EmoterScene
         float fraction = thumbTravel > 0f
             ? Math.Clamp((pointerY - scrollbarDragGrabOffset - scrollbarTrackBounds.Y) / thumbTravel, 0f, 1f)
             : 0f;
-        return activeViewport.SetScrollFraction(fraction, itemCount, animate: false);
+        return activeViewport.SetScrollFraction(fraction, itemCount, animate);
     }
 
     private static bool IsPointInScrollbarHitRect(LogicalPoint point, DrawRect trackBounds) =>

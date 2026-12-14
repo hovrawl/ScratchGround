@@ -453,7 +453,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
 
         explicitPointerCapture = true;
-        PInvoke.SetCapture(window);
+        if (PInvoke.GetCapture().Value != window.Value)
+        {
+            PInvoke.SetCapture(window);
+        }
     }
 
     /// <summary>Releases an explicit pointer capture acquired via <see cref="CapturePointer"/>.</summary>
@@ -1358,7 +1361,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             if (message == PInvoke.WM_CAPTURECHANGED)
             {
-                if (pressedPath is not null || explicitPointerCapture)
+                if (lParam.Value != (nint)hwnd.Value && (pressedPath is not null || explicitPointerCapture))
                 {
                     pressedPath = null;
                     explicitPointerCapture = false;

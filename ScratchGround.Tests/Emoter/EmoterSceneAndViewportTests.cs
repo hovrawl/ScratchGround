@@ -301,7 +301,7 @@ public sealed class EmoterSceneAndViewportTests
     }
 
     [Fact]
-    public void Scene_ScrollbarClickAndDrag_ScrollsViewportDirectlyAndReleasesOnPointerUp()
+    public void Scene_ScrollbarTrackClickAnimatesAndDragTracksDirectlyUntilPointerUp()
     {
         TestTextLayout layout = new();
         EmoterScene scene = new(EmojiCatalog.Default, new RecentEmojiStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json")), new DummyClipboard());
@@ -317,19 +317,63 @@ public sealed class EmoterSceneAndViewportTests
         int midY = (int)MathF.Round(track.Bounds.Y + track.Bounds.Height * 0.5f);
         int topY = (int)MathF.Round(track.Bounds.Y + 2f);
 
+        // Clicking the track sets the target and animates smoothly rather than snapping immediately.
         Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerDown, trackX, nearBottomY, track.Path, frame, WindowsUiPointerButton.Primary)));
         Assert.True(scene.IsDraggingScrollbar);
         int maxScroll = scene.Viewport.MaxScrollRowFor(scene.Matches.Count);
-        Assert.True(scene.Viewport.CurrentScrollRows > maxScroll * 0.8f);
-        Assert.False(scene.Viewport.IsAnimating);
+        Assert.True(scene.Viewport.TargetScrollRows > maxScroll * 0.8f);
+        Assert.Equal(0f, scene.Viewport.CurrentScrollRows);
+        Assert.True(scene.Viewport.IsAnimating);
+        Assert.True(scene.HasActiveAnimations);
 
+        // Sub-threshold jitter does not cancel the smooth click animation.
+        Assert.False(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerMoved, trackX, nearBottomY - 1, track.Path, frame)));
+        Assert.True(scene.Viewport.IsAnimating);
+
+        // Advancing animation interpolates CurrentScrollRows toward TargetScrollRows.
+        scene.AdvanceAnimations(1.0 / 60.0);
+        Assert.True(scene.Viewport.CurrentScrollRows > 0f);
+        Assert.True(scene.Viewport.CurrentScrollRows < scene.Viewport.TargetScrollRows);
+
+        // Dragging past the threshold switches to immediate 1:1 tracking.
         Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerMoved, trackX, midY, track.Path, frame)));
         Assert.InRange(scene.Viewport.CurrentScrollRows, maxScroll * 0.35f, maxScroll * 0.65f);
+        Assert.False(scene.Viewport.IsAnimating);
 
         Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerMoved, trackX, topY, track.Path, frame)));
         Assert.Equal(0f, scene.Viewport.CurrentScrollRows);
 
         Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerUp, trackX, topY, track.Path, frame, WindowsUiPointerButton.Primary)));
+        Assert.False(scene.IsDraggingScrollbar);
+    }
+
+    [Fact]
+    public void Scene_ScrollbarThumbDrag_TracksDirectlyFromGrabOffset()
+    {
+        TestTextLayout layout = new();
+        EmoterScene scene = new(EmojiCatalog.Default, new RecentEmojiStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json")), new DummyClipboard());
+        scene.SetEditorLayout(layout);
+        scene.ResetForSummon();
+
+        using ClayLayoutAdapter adapter = new(layout);
+        ElementFrame frame = scene.PresentFrame(adapter.Arrange(scene.Describe(layout), EmoterScene.WindowWidth, EmoterScene.WindowHeight));
+        ArrangedElement thumb = Assert.Single(frame.Elements, e => e.Id == "scrollbar-thumb");
+        ArrangedElement track = Assert.Single(frame.Elements, e => e.Id == "scrollbar-track");
+
+        int thumbX = (int)MathF.Round(thumb.Bounds.X + thumb.Bounds.Width * 0.5f);
+        int thumbCenterY = (int)MathF.Round(thumb.Bounds.Y + thumb.Bounds.Height * 0.5f);
+        int midY = (int)MathF.Round(track.Bounds.Y + track.Bounds.Height * 0.5f);
+
+        Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerDown, thumbX, thumbCenterY, thumb.Path, frame, WindowsUiPointerButton.Primary)));
+        Assert.True(scene.IsDraggingScrollbar);
+        Assert.Equal(0f, scene.Viewport.CurrentScrollRows);
+
+        int maxScroll = scene.Viewport.MaxScrollRowFor(scene.Matches.Count);
+        Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerMoved, thumbX, midY, track.Path, frame)));
+        Assert.InRange(scene.Viewport.CurrentScrollRows, maxScroll * 0.35f, maxScroll * 0.65f);
+        Assert.False(scene.Viewport.IsAnimating);
+
+        Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerUp, thumbX, midY, track.Path, frame, WindowsUiPointerButton.Primary)));
         Assert.False(scene.IsDraggingScrollbar);
     }
 
