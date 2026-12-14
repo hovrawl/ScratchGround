@@ -1,8 +1,29 @@
 using ScratchGround.Emoter.Data;
 using ScratchGround.Emoter.Search;
 using ScratchGround.Emoter.Storage;
+using ScratchGround.Emoter.Windows;
 
 namespace ScratchGround.Emoter.Ui;
+
+internal enum EmoterViewMode
+{
+    Picker,
+    Settings
+}
+
+internal enum EmoterSettingId
+{
+    KeepOpen,
+    Theme,
+    OpenOnStartup,
+    Keybind
+}
+
+internal readonly record struct EmoterSettingDescriptor(
+    EmoterSettingId Id,
+    string Title,
+    string Subtitle,
+    bool IsImplemented);
 
 internal enum EmoterCommandKind
 {
@@ -29,6 +50,7 @@ internal sealed class EmoterScene
     public const float WindowHeight = CardHeight + ShadowMargin * 2;
     public const int GridColumns = 8;
     public const int VisibleGridRows = 6;
+    public const int VisibleSettingsRows = 3;
 
     private const float CardCornerRadius = 12;
     private const float RootPadding = 12;
@@ -38,80 +60,158 @@ internal sealed class EmoterScene
     private const float CellWidth = 39;
     private const float CellHeight = 36;
     private const float CellGap = 2;
+    private const float CellPitchX = CellWidth + CellGap;
     private const float RowPitch = CellHeight + CellGap;
     private const float GridHeight = VisibleGridRows * CellHeight + (VisibleGridRows - 1) * CellGap;
-    private const float ScrollbarWidth = 5;
+    private const float SettingRowHeight = 70;
+    private const float SettingRowGap = 8;
+    private const float SettingRowPitch = SettingRowHeight + SettingRowGap;
+    private const float ScrollbarWidth = 6;
+    private const float ScrollbarHitMargin = 4;
     private const float FooterHeight = 20;
+    public const double TooltipDelaySeconds = 0.40;
+    private const float TooltipHeight = 24;
+    private const float TooltipPaddingX = 8;
+    private const float TooltipCornerRadius = 6;
+    private const float TooltipGap = 6;
 
     private const string CardElementId = "emoter-card";
     private const string GridRowsElementId = "grid-rows";
+    private const string SettingsListElementId = "settings-list";
+    private const string ScrollbarTrackElementId = "scrollbar-track";
+    private const string ScrollbarThumbElementId = "scrollbar-thumb";
     private const string SearchElementId = "search-input";
     private const string EmojiActionPrefix = "emoji:";
+    public const string ToggleSettingsAction = "toggle-settings";
+    public const string KeepOpenSettingAction = "setting:keep-open";
+    public const string ThemeSystemAction = "setting:theme:system";
+    public const string ThemeLightAction = "setting:theme:light";
+    public const string ThemeDarkAction = "setting:theme:dark";
+
+    private static readonly EmoterSettingDescriptor[] SettingDescriptors =
+    [
+        new(EmoterSettingId.KeepOpen, "Keep open", "Stay open after inserting an emoji", IsImplemented: true),
+        new(EmoterSettingId.Theme, "Theme", "System follows Windows light or dark mode", IsImplemented: true),
+        new(EmoterSettingId.OpenOnStartup, "Open on startup", "Launch in the system tray at sign-in", IsImplemented: false),
+        new(EmoterSettingId.Keybind, "Keybind", "Global summon shortcut (Win+. / Win+;)", IsImplemented: false)
+    ];
 
     private static readonly (float Spread, float OffsetY, float Alpha)[] ShadowLayers = CreateShadowLayers();
-
-    private static readonly DrawColor SurfaceColor = new(0.09f, 0.10f, 0.13f);
-    private static readonly DrawColor SurfaceBorderColor = new(0.24f, 0.27f, 0.34f);
-    private static readonly DrawColor TextPrimary = new(0.94f, 0.95f, 0.98f);
-    private static readonly DrawColor TextMuted = new(0.60f, 0.65f, 0.74f);
-    private static readonly DrawColor AccentText = new(0.55f, 0.82f, 1.00f);
-    private static readonly DrawColor CellSelectedBg = new(0.22f, 0.36f, 0.56f, 0.90f);
-    private static readonly DrawColor CellSelectedBorder = new(0.48f, 0.74f, 1.00f);
-    private static readonly DrawColor CellHoverBg = new(0.18f, 0.21f, 0.28f, 0.85f);
-    private static readonly DrawColor ScrollbarTrackColor = new(0.14f, 0.16f, 0.20f);
-    private static readonly DrawColor ScrollbarThumbColor = new(0.42f, 0.48f, 0.58f);
 
     private static readonly TextStyle SearchStyle = new("Segoe UI", 14);
     private static readonly TextStyle SectionStyle = new("Segoe UI", 11, 600);
     private static readonly TextStyle EmojiStyle = new("Segoe UI Emoji", 20);
     private static readonly TextStyle FooterNameStyle = new("Segoe UI", 12, 600);
     private static readonly TextStyle FooterHintStyle = new("Segoe UI", 11);
+    private static readonly TextStyle TooltipStyle = new("Segoe UI", 11, 600);
     private static readonly TextStyle EmptyStateStyle = new("Segoe UI", 13);
-
-    private static readonly TextEditorAppearance SearchAppearance = new(
-        TextColor: TextPrimary,
-        BackgroundColor: new(0.06f, 0.07f, 0.09f),
-        BorderColor: new(0.24f, 0.27f, 0.34f),
-        FocusBorderColor: new(0.45f, 0.72f, 1.00f),
-        SelectionColor: new(0.25f, 0.50f, 0.90f, 0.65f),
-        CaretColor: TextPrimary,
-        CornerRadius: 7,
-        BorderWidth: 1,
-        HorizontalInset: 10,
-        VerticalInset: 7);
+    private static readonly TextStyle SettingsHeaderStyle = new("Segoe UI", 16, 600);
+    private static readonly TextStyle SettingTitleStyle = new("Segoe UI", 13, 600);
+    private static readonly TextStyle SettingSubtitleStyle = new("Segoe UI", 11);
+    private static readonly TextStyle ControlLabelStyle = new("Segoe UI", 11, 600);
 
     private readonly EmojiCatalog catalog;
     private readonly RecentEmojiStore recents;
+    private readonly EmoterSettingsStore settings;
+    private readonly Func<bool> isSystemLightTheme;
     private readonly ITextClipboard clipboard;
     private readonly EmojiGridViewport viewport = new(GridColumns, VisibleGridRows);
+    private readonly EmojiGridViewport settingsViewport = new(1, VisibleSettingsRows);
+    private readonly SelectionHighlightSpring highlightSpring = new();
+    private EmoterTheme theme;
+    private EmoterViewMode viewMode = EmoterViewMode.Picker;
     private TextEditor searchEditor;
     private ITextEditorLayout? editorLayout;
     private List<EmojiMatch> matches = [];
     private int selectedIndex;
     private int hoveredIndex = -1;
+    private string? hoveredAction;
+    private double hoverElapsedSeconds;
+    private bool tooltipVisible;
+    private bool scrollbarHovered;
+    private bool isDraggingScrollbar;
+    private float scrollbarDragGrabOffset;
+    private DrawRect scrollbarTrackBounds;
     private bool caretVisible = true;
     private string? statusNotice;
     private EmoterCommand pendingCommand;
     private GridWindow lastWindow;
+    private GridWindow lastSettingsWindow;
 
-    public bool HasActiveAnimations => viewport.IsAnimating;
+    private bool HasPendingTooltipDelay =>
+        viewMode == EmoterViewMode.Picker &&
+        hoveredIndex >= 0 && hoveredIndex < matches.Count && !tooltipVisible && !isDraggingScrollbar;
 
-    public bool AdvanceAnimations(double deltaSeconds) =>
-        viewport.Advance(deltaSeconds, matches.Count);
+    public bool HasActiveAnimations =>
+        viewMode == EmoterViewMode.Settings
+            ? settingsViewport.IsAnimating
+            : viewport.IsAnimating || highlightSpring.IsAnimating || HasPendingTooltipDelay;
+
+    public bool IsDraggingScrollbar => isDraggingScrollbar;
+
+    public bool IsTooltipVisible => tooltipVisible;
+
+    public string? TooltipText =>
+        viewMode == EmoterViewMode.Picker && tooltipVisible && hoveredIndex >= 0 && hoveredIndex < matches.Count
+            ? matches[hoveredIndex].Entry.Name
+            : null;
+
+    public SelectionHighlightSpring HighlightSpring => highlightSpring;
+
+    public EmoterViewMode ViewMode => viewMode;
+
+    public EmoterTheme ActiveTheme => theme;
+
+    public EmoterSettingsStore Settings => settings;
+
+    public EmojiGridViewport SettingsViewport => settingsViewport;
+
+    public int SettingsItemCount => SettingDescriptors.Length;
+
+    public bool AdvanceAnimations(double deltaSeconds)
+    {
+        if (viewMode == EmoterViewMode.Settings)
+        {
+            return settingsViewport.Advance(deltaSeconds, SettingDescriptors.Length);
+        }
+
+        bool changed = viewport.Advance(deltaSeconds, matches.Count);
+        if (highlightSpring.Advance(deltaSeconds))
+        {
+            changed = true;
+        }
+
+        if (HasPendingTooltipDelay)
+        {
+            hoverElapsedSeconds += Math.Clamp(deltaSeconds, 0.0, 0.05);
+            if (hoverElapsedSeconds >= TooltipDelaySeconds)
+            {
+                tooltipVisible = true;
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
 
     public EmoterScene(
         EmojiCatalog? catalog = null,
         RecentEmojiStore? recents = null,
-        ITextClipboard? clipboard = null)
+        ITextClipboard? clipboard = null,
+        EmoterSettingsStore? settings = null,
+        Func<bool>? isSystemLightTheme = null)
     {
         this.catalog = catalog ?? EmojiCatalog.Default;
         this.recents = recents ?? new RecentEmojiStore();
         this.clipboard = clipboard ?? new WindowsTextClipboard();
+        this.settings = settings ?? new EmoterSettingsStore();
+        this.isSystemLightTheme = isSystemLightTheme ?? WindowsThemeDetector.IsSystemLightTheme;
+        theme = ResolveTheme();
         searchEditor = CreateSearchEditor();
         RefreshMatches();
     }
 
-    public bool HasFocusedTextEditor => searchEditor.Focused;
+    public bool HasFocusedTextEditor => viewMode == EmoterViewMode.Picker && searchEditor.Focused;
 
     public string Query => searchEditor.Text;
 
@@ -133,10 +233,12 @@ internal sealed class EmoterScene
         return command;
     }
 
-    public void ResetForSummon()
+    public void ResetForSummon(EmoterViewMode initialView = EmoterViewMode.Picker)
     {
+        RefreshTheme();
+        viewMode = initialView;
         searchEditor = CreateSearchEditor();
-        searchEditor.SetFocused(true);
+        searchEditor.SetFocused(initialView == EmoterViewMode.Picker);
         if (editorLayout is not null)
         {
             searchEditor.SetBounds(DefaultSearchBounds(), editorLayout);
@@ -145,17 +247,82 @@ internal sealed class EmoterScene
         caretVisible = true;
         statusNotice = null;
         pendingCommand = EmoterCommand.None;
-        hoveredIndex = -1;
+        ClearHoverAndTooltip();
+        hoveredAction = null;
+        scrollbarHovered = false;
+        isDraggingScrollbar = false;
         selectedIndex = 0;
         viewport.Reset();
+        settingsViewport.Reset();
         RefreshMatches();
+        SyncHighlightTarget(animate: false);
+    }
+
+    public void SetViewMode(EmoterViewMode mode)
+    {
+        if (viewMode == mode)
+        {
+            return;
+        }
+
+        viewMode = mode;
+        ClearHoverAndTooltip();
+        hoveredAction = null;
+        scrollbarHovered = false;
+        isDraggingScrollbar = false;
+        if (mode == EmoterViewMode.Settings)
+        {
+            searchEditor.SetFocused(false);
+            searchEditor.ClearInteraction();
+            settingsViewport.Reset();
+        }
+        else
+        {
+            searchEditor.SetFocused(true);
+            caretVisible = true;
+            SyncHighlightTarget(animate: false);
+        }
+    }
+
+    public void RefreshTheme()
+    {
+        EmoterTheme resolved = ResolveTheme();
+        if (ReferenceEquals(resolved, theme))
+        {
+            return;
+        }
+
+        theme = resolved;
+        if (searchEditor is not null)
+        {
+            string currentText = searchEditor.Text;
+            bool wasFocused = searchEditor.Focused;
+            searchEditor = CreateSearchEditor(currentText);
+            searchEditor.SetFocused(wasFocused);
+            if (editorLayout is not null)
+            {
+                searchEditor.SetBounds(DefaultSearchBounds(), editorLayout);
+            }
+        }
+    }
+
+    public void OnEmojiInsertedWhileOpen(string? notice = null)
+    {
+        statusNotice = string.IsNullOrWhiteSpace(notice) ? null : notice;
+        if (string.IsNullOrWhiteSpace(searchEditor.Text))
+        {
+            RefreshMatches();
+        }
     }
 
     public void OnDismissed()
     {
         searchEditor.SetFocused(false);
         searchEditor.ClearInteraction();
-        hoveredIndex = -1;
+        ClearHoverAndTooltip();
+        hoveredAction = null;
+        scrollbarHovered = false;
+        isDraggingScrollbar = false;
         pendingCommand = EmoterCommand.None;
     }
 
@@ -179,6 +346,8 @@ internal sealed class EmoterScene
 
         GridWindow window = viewport.ComputeWindow(matches.Count);
         lastWindow = window;
+        GridWindow settingsWindow = settingsViewport.ComputeWindow(SettingDescriptors.Length);
+        lastSettingsWindow = settingsWindow;
         UiBuilder ui = new();
 
         using (ui.OpenElement("emoter-root", new()
@@ -197,13 +366,23 @@ internal sealed class EmoterScene
                            Width = ElementSize.Grow,
                            Height = ElementSize.Grow
                        },
-                       Background = new(SurfaceColor, CardCornerRadius),
-                       Border = new(SurfaceBorderColor, 1, CardCornerRadius)
+                       Background = new(theme.SurfaceColor, CardCornerRadius),
+                       Border = new(theme.SurfaceBorderColor, 1, CardCornerRadius)
                    }))
             {
-                DescribeSearchInput(ui);
-                DescribeSectionHeader(ui);
-                DescribeGridArea(ui, window);
+                if (viewMode == EmoterViewMode.Settings)
+                {
+                    DescribeSettingsHeader(ui);
+                    DescribeSettingsSectionHeader(ui);
+                    DescribeSettingsArea(ui, settingsWindow);
+                }
+                else
+                {
+                    DescribeSearchInput(ui);
+                    DescribeSectionHeader(ui);
+                    DescribeGridArea(ui, window);
+                }
+
                 DescribeFooter(ui);
             }
         }
@@ -214,7 +393,10 @@ internal sealed class EmoterScene
     public ElementFrame PresentFrame(ElementFrame arrangedFrame)
     {
         ArgumentNullException.ThrowIfNull(arrangedFrame);
-        SyncSearchBounds(arrangedFrame);
+        if (viewMode == EmoterViewMode.Picker)
+        {
+            SyncSearchBounds(arrangedFrame);
+        }
 
         if (!TryFindElement(arrangedFrame, CardElementId, out ArrangedElement? card) || card is null)
         {
@@ -222,18 +404,25 @@ internal sealed class EmoterScene
         }
 
         bool hasSources = arrangedFrame.CommandSources.Count == arrangedFrame.Commands.Count;
-        float scrollOffsetY = lastWindow.SubRowFraction > 0f ? -lastWindow.SubRowFraction * RowPitch : 0f;
-        ArrangedElement? gridRows = scrollOffsetY != 0f && hasSources &&
-            TryFindElement(arrangedFrame, GridRowsElementId, out ArrangedElement? foundGridRows)
-                ? foundGridRows
+        bool isSettings = viewMode == EmoterViewMode.Settings;
+        float scrollOffsetY = isSettings
+            ? (lastSettingsWindow.SubRowFraction > 0f ? -lastSettingsWindow.SubRowFraction * SettingRowPitch : 0f)
+            : (lastWindow.SubRowFraction > 0f ? -lastWindow.SubRowFraction * RowPitch : 0f);
+        bool hasHighlight = !isSettings && matches.Count > 0 && selectedIndex >= 0 && highlightSpring.HasTarget;
+        bool needScrollPass = hasSources && (scrollOffsetY != 0f || hasHighlight);
+        string scrollContainerId = isSettings ? SettingsListElementId : GridRowsElementId;
+        ArrangedElement? scrollContainer = needScrollPass &&
+            TryFindElement(arrangedFrame, scrollContainerId, out ArrangedElement? foundContainer)
+                ? foundContainer
                 : null;
-        string? gridRowsPath = gridRows?.Path;
-        DrawRect gridBounds = gridRows?.Bounds ?? default;
+        string? scrollContainerPath = scrollContainer?.Path;
+        DrawRect scrollBounds = scrollContainer?.Bounds ?? default;
 
         int shadowCount = ShadowLayers.Length;
-        List<DrawCommand> commands = new(arrangedFrame.Commands.Count + shadowCount + (gridRows is not null ? 2 : 0));
+        int extraCapacity = shadowCount + (scrollContainer is not null ? 4 : 0) + (TooltipText is not null ? 4 : 0);
+        List<DrawCommand> commands = new(arrangedFrame.Commands.Count + extraCapacity);
         List<DrawCommandSource>? sources = hasSources
-            ? new List<DrawCommandSource>(arrangedFrame.CommandSources.Count + shadowCount + (gridRows is not null ? 2 : 0))
+            ? new List<DrawCommandSource>(arrangedFrame.CommandSources.Count + extraCapacity)
             : null;
 
         DrawRect cardBounds = card.Bounds;
@@ -248,71 +437,157 @@ internal sealed class EmoterScene
             commands.Add(new RoundedRectangleCommand(
                 shadowRect,
                 CardCornerRadius + spread * 0.75f,
-                new DrawColor(0f, 0f, 0f, alpha)));
+                new DrawColor(0f, 0f, 0f, alpha * theme.ShadowAlphaScale)));
             sources?.Add(new DrawCommandSource(card.Path));
         }
 
-        if (gridRowsPath is null)
+        IReadOnlyList<ArrangedElement> presentedElements = arrangedFrame.Elements;
+
+        if (scrollContainerPath is null)
         {
             commands.AddRange(arrangedFrame.Commands);
             sources?.AddRange(arrangedFrame.CommandSources);
-            return sources is not null
-                ? arrangedFrame with { Commands = commands.AsReadOnly(), CommandSources = sources.AsReadOnly() }
-                : arrangedFrame with { Commands = commands.AsReadOnly() };
         }
-
-        bool clipOpen = false;
-        DrawCommandSource gridSource = new(gridRowsPath);
-        for (int i = 0; i < arrangedFrame.Commands.Count; i++)
+        else
         {
-            DrawCommand command = arrangedFrame.Commands[i];
-            DrawCommandSource source = arrangedFrame.CommandSources[i];
-            bool inGrid = IsDescendantPath(source.ElementPath, gridRowsPath);
+            bool clipOpen = false;
+            bool highlightEmitted = false;
+            DrawCommandSource containerSource = new(scrollContainerPath);
 
-            if (inGrid && !clipOpen)
+            for (int i = 0; i < arrangedFrame.Commands.Count; i++)
             {
-                commands.Add(new PushClipCommand(gridBounds));
-                sources!.Add(gridSource);
-                clipOpen = true;
+                DrawCommand command = arrangedFrame.Commands[i];
+                DrawCommandSource source = arrangedFrame.CommandSources[i];
+                bool inContainer = IsDescendantPath(source.ElementPath, scrollContainerPath);
+
+                if (inContainer && !clipOpen)
+                {
+                    commands.Add(new PushClipCommand(scrollBounds));
+                    sources!.Add(containerSource);
+                    clipOpen = true;
+
+                    if (hasHighlight && !highlightEmitted)
+                    {
+                        EmitHighlightCommands(commands, sources!, containerSource, scrollBounds);
+                        highlightEmitted = true;
+                    }
+                }
+                else if (!inContainer && clipOpen)
+                {
+                    commands.Add(new PopClipCommand());
+                    sources!.Add(containerSource);
+                    clipOpen = false;
+                }
+
+                commands.Add(inContainer && scrollOffsetY != 0f ? OffsetCommandY(command, scrollOffsetY) : command);
+                sources!.Add(source);
             }
-            else if (!inGrid && clipOpen)
+
+            if (clipOpen)
             {
                 commands.Add(new PopClipCommand());
-                sources!.Add(gridSource);
-                clipOpen = false;
+                sources!.Add(containerSource);
             }
 
-            commands.Add(inGrid ? OffsetCommandY(command, scrollOffsetY) : command);
-            sources!.Add(source);
-        }
-
-        if (clipOpen)
-        {
-            commands.Add(new PopClipCommand());
-            sources!.Add(gridSource);
-        }
-
-        var elements = new ArrangedElement[arrangedFrame.Elements.Count];
-        for (int i = 0; i < arrangedFrame.Elements.Count; i++)
-        {
-            ArrangedElement element = arrangedFrame.Elements[i];
-            if (IsDescendantPath(element.Path, gridRowsPath))
+            if (scrollOffsetY != 0f)
             {
-                DrawRect shifted = new(element.Bounds.X, element.Bounds.Y + scrollOffsetY, element.Bounds.Width, element.Bounds.Height);
-                elements[i] = element with { Bounds = IntersectRect(shifted, gridBounds) };
-            }
-            else
-            {
-                elements[i] = element;
+                var elements = new ArrangedElement[arrangedFrame.Elements.Count];
+                for (int i = 0; i < arrangedFrame.Elements.Count; i++)
+                {
+                    ArrangedElement element = arrangedFrame.Elements[i];
+                    if (IsDescendantPath(element.Path, scrollContainerPath))
+                    {
+                        DrawRect shifted = new(element.Bounds.X, element.Bounds.Y + scrollOffsetY, element.Bounds.Width, element.Bounds.Height);
+                        elements[i] = element with { Bounds = IntersectRect(shifted, scrollBounds) };
+                    }
+                    else
+                    {
+                        elements[i] = element;
+                    }
+                }
+
+                presentedElements = Array.AsReadOnly(elements);
             }
         }
 
-        return arrangedFrame with
+        if (TooltipText is { } tooltipLabel &&
+            TryFindElement(presentedElements, $"cell-{hoveredIndex}", out ArrangedElement? hoveredCell) &&
+            hoveredCell is not null &&
+            hoveredCell.Bounds.Width > 0f &&
+            hoveredCell.Bounds.Height > 0f)
         {
-            Commands = commands.AsReadOnly(),
-            CommandSources = sources!.AsReadOnly(),
-            Elements = Array.AsReadOnly(elements)
-        };
+            EmitTooltipCommands(commands, sources, card, hoveredCell.Bounds, tooltipLabel);
+        }
+
+        return sources is not null
+            ? arrangedFrame with
+            {
+                Commands = commands.AsReadOnly(),
+                CommandSources = sources.AsReadOnly(),
+                Elements = presentedElements
+            }
+            : arrangedFrame with
+            {
+                Commands = commands.AsReadOnly(),
+                Elements = presentedElements
+            };
+    }
+
+    private void EmitHighlightCommands(
+        List<DrawCommand> commands,
+        List<DrawCommandSource> sources,
+        DrawCommandSource gridSource,
+        DrawRect gridBounds)
+    {
+        float originX = gridBounds.X;
+        float originY = gridBounds.Y - viewport.CurrentScrollRows * RowPitch;
+        DrawRect rect = highlightSpring.GetPresentedRect(originX, originY, CellWidth, CellHeight);
+        if (rect.Bottom < gridBounds.Y - 4f || rect.Y > gridBounds.Bottom + 4f)
+        {
+            return;
+        }
+
+        commands.Add(new RoundedRectangleCommand(rect, 6f, theme.CellSelectedBg));
+        sources.Add(gridSource);
+        commands.Add(new RoundedBorderCommand(rect, 6f, 1f, theme.CellSelectedBorder));
+        sources.Add(gridSource);
+    }
+
+    private void EmitTooltipCommands(
+        List<DrawCommand> commands,
+        List<DrawCommandSource>? sources,
+        ArrangedElement card,
+        DrawRect cellBounds,
+        string label)
+    {
+        DrawRect cardBounds = card.Bounds;
+        float textWidth = editorLayout is not null
+            ? editorLayout.Measure(label, TooltipStyle).Width
+            : label.Length * 6.5f;
+        float maxWidth = MathF.Max(48f, cardBounds.Width - 16f);
+        float width = Math.Clamp(textWidth + TooltipPaddingX * 2f, 36f, maxWidth);
+        float x = cellBounds.X + cellBounds.Width * 0.5f - width * 0.5f;
+        x = Math.Clamp(x, cardBounds.X + 6f, MathF.Max(cardBounds.X + 6f, cardBounds.Right - 6f - width));
+
+        float y = cellBounds.Y - TooltipHeight - TooltipGap;
+        if (y < cardBounds.Y + 4f)
+        {
+            y = cellBounds.Bottom + TooltipGap;
+        }
+
+        DrawRect pillBounds = new(x, y, width, TooltipHeight);
+        DrawRect shadowBounds = new(x, y + 2f, width, TooltipHeight);
+        DrawRect textBounds = new(x + TooltipPaddingX, y + 4f, MathF.Max(8f, width - TooltipPaddingX * 2f), TooltipHeight - 8f);
+        DrawCommandSource source = new(card.Path);
+
+        commands.Add(new RoundedRectangleCommand(shadowBounds, TooltipCornerRadius, theme.TooltipShadowColor));
+        sources?.Add(source);
+        commands.Add(new RoundedRectangleCommand(pillBounds, TooltipCornerRadius, theme.TooltipBgColor));
+        sources?.Add(source);
+        commands.Add(new RoundedBorderCommand(pillBounds, TooltipCornerRadius, 1f, theme.TooltipBorderColor));
+        sources?.Add(source);
+        commands.Add(new TextBoxCommand(label, TooltipStyle, textBounds, Wrap: false, theme.TextPrimary));
+        sources?.Add(source);
     }
 
     private static (float Spread, float OffsetY, float Alpha)[] CreateShadowLayers()
@@ -370,7 +645,7 @@ internal sealed class EmoterScene
         switch (input.Kind)
         {
             case WindowsUiInputKind.CaretBlink:
-                if (!searchEditor.Focused)
+                if (viewMode != EmoterViewMode.Picker || !searchEditor.Focused)
                 {
                     return false;
                 }
@@ -382,30 +657,48 @@ internal sealed class EmoterScene
                 return HandlePointerMoved(input);
 
             case WindowsUiInputKind.PointerLeft:
-                if (hoveredIndex < 0)
-                {
-                    return false;
-                }
-
-                hoveredIndex = -1;
-                return true;
+                bool hadHover = hoveredIndex >= 0 || tooltipVisible || scrollbarHovered || hoveredAction is not null;
+                ClearHoverAndTooltip();
+                hoveredAction = null;
+                scrollbarHovered = false;
+                return hadHover;
 
             case WindowsUiInputKind.PointerDown:
                 return HandlePointerDown(input);
 
             case WindowsUiInputKind.PointerUp:
                 searchEditor.PointerUp();
+                if (isDraggingScrollbar)
+                {
+                    isDraggingScrollbar = false;
+                    return true;
+                }
+
                 return false;
 
             case WindowsUiInputKind.PointerCaptureLost:
                 searchEditor.ClearInteraction();
+                if (isDraggingScrollbar)
+                {
+                    isDraggingScrollbar = false;
+                    return true;
+                }
+
                 return false;
 
             case WindowsUiInputKind.PointerWheel:
-                return viewport.ScrollByWheel(input.WheelDelta, matches.Count);
+                if (viewMode == EmoterViewMode.Settings)
+                {
+                    return settingsViewport.ScrollByWheel(input.WheelDelta, SettingDescriptors.Length, rowsPerNotch: 1);
+                }
+
+                bool hidTooltip = tooltipVisible;
+                tooltipVisible = false;
+                hoverElapsedSeconds = 0;
+                return viewport.ScrollByWheel(input.WheelDelta, matches.Count) || hidTooltip;
 
             case WindowsUiInputKind.Character:
-                return HandleCharacter(input);
+                return viewMode == EmoterViewMode.Picker && HandleCharacter(input);
 
             case WindowsUiInputKind.KeyDown:
                 return HandleKeyDown(input);
@@ -417,9 +710,42 @@ internal sealed class EmoterScene
 
     public bool ActivateAction(string? action)
     {
-        if (TryParseEmojiAction(action, out int index) && index >= 0 && index < matches.Count)
+        if (string.IsNullOrEmpty(action))
+        {
+            return false;
+        }
+
+        switch (action)
+        {
+            case ToggleSettingsAction:
+                SetViewMode(viewMode == EmoterViewMode.Settings ? EmoterViewMode.Picker : EmoterViewMode.Settings);
+                return true;
+
+            case KeepOpenSettingAction:
+                settings.SetKeepOpen(!settings.KeepOpen);
+                return true;
+
+            case ThemeSystemAction:
+                settings.SetTheme(EmoterThemePreference.System);
+                RefreshTheme();
+                return true;
+
+            case ThemeLightAction:
+                settings.SetTheme(EmoterThemePreference.Light);
+                RefreshTheme();
+                return true;
+
+            case ThemeDarkAction:
+                settings.SetTheme(EmoterThemePreference.Dark);
+                RefreshTheme();
+                return true;
+        }
+
+        if (viewMode == EmoterViewMode.Picker &&
+            TryParseEmojiAction(action, out int index) && index >= 0 && index < matches.Count)
         {
             selectedIndex = index;
+            SyncHighlightTarget(animate: false);
             pendingCommand = EmoterCommand.Insert(matches[index].Entry.Glyph);
             return true;
         }
@@ -439,6 +765,254 @@ internal sealed class EmoterScene
                    EditableText = searchEditor.Snapshot(caretVisible),
                    Interaction = new(SearchElementId),
                    Cursor = UiCursor.Text
+               }))
+        {
+        }
+    }
+
+    private void DescribeSettingsHeader(UiBuilder ui)
+    {
+        bool backHovered = string.Equals(hoveredAction, ToggleSettingsAction, StringComparison.Ordinal);
+        using (ui.OpenElement("settings-header", new()
+               {
+                   Layout = new(ElementDirection.Row, Gap: 8)
+                   {
+                       Width = ElementSize.Grow,
+                       Height = ElementSize.Fixed(SearchHeight)
+                   }
+               }))
+        {
+            using (ui.OpenElement("settings-title", new()
+                   {
+                       Layout = new(ElementDirection.Row, Padding: 4)
+                       {
+                           Width = ElementSize.Grow,
+                           Height = ElementSize.Grow
+                       },
+                       Text = new("Settings", SettingsHeaderStyle, theme.TextPrimary, Wrap: false)
+                   }))
+            {
+            }
+
+            using (ui.OpenElement("settings-back", new()
+                   {
+                       Layout = new(ElementDirection.Row, Padding: 6)
+                       {
+                           Width = ElementSize.Fixed(60),
+                           Height = ElementSize.Fixed(28)
+                       },
+                       Background = new(backHovered ? theme.ControlHoverBg : theme.ControlBg, 6),
+                       Border = new(theme.SettingRowBorder, 1, 6),
+                       Text = new("← Back", ControlLabelStyle, theme.TextPrimary, Wrap: false),
+                       Interaction = new(ToggleSettingsAction, Radius: 6),
+                       Cursor = UiCursor.Pointer
+                   }))
+            {
+            }
+        }
+    }
+
+    private void DescribeSettingsSectionHeader(UiBuilder ui)
+    {
+        using (ui.OpenElement("section-header", new()
+               {
+                   Layout = new(ElementDirection.Row, Gap: 6)
+                   {
+                       Width = ElementSize.Grow,
+                       Height = ElementSize.Fixed(SectionHeaderHeight)
+                   }
+               }))
+        {
+            using (ui.OpenElement("section-title", new()
+                   {
+                       Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                       Text = new("Preferences", SectionStyle, theme.TextMuted, Wrap: false)
+                   }))
+            {
+            }
+
+            using (ui.OpenElement("section-hint", new()
+                   {
+                       Layout = new() { Height = ElementSize.Grow },
+                       Text = new($"{SettingDescriptors.Length} items", SectionStyle, theme.TextMuted, Wrap: false)
+                   }))
+            {
+            }
+        }
+    }
+
+    private void DescribeSettingsArea(UiBuilder ui, GridWindow window)
+    {
+        using (ui.OpenElement("settings-area", new()
+               {
+                   Layout = new(ElementDirection.Row, Gap: 6)
+                   {
+                       Width = ElementSize.Grow,
+                       Height = ElementSize.Fixed(GridHeight)
+                   }
+               }))
+        {
+            using (ui.OpenElement(SettingsListElementId, new()
+                   {
+                       Layout = new(ElementDirection.Column, Gap: SettingRowGap)
+                       {
+                           Width = ElementSize.Grow,
+                           Height = ElementSize.Fixed(GridHeight)
+                       }
+                   }))
+            {
+                int rowsToRender = Math.Min(window.RenderRows, Math.Max(0, window.TotalRows - window.FirstRow));
+                for (int rowOffset = 0; rowOffset < rowsToRender; rowOffset++)
+                {
+                    int index = window.FirstRow + rowOffset;
+                    DescribeSettingRow(ui, index, SettingDescriptors[index]);
+                }
+            }
+
+            DescribeScrollbar(ui, window);
+        }
+    }
+
+    private void DescribeSettingRow(UiBuilder ui, int index, EmoterSettingDescriptor item)
+    {
+        using (ui.OpenElement($"setting-row-{index}", new()
+               {
+                   Layout = new(ElementDirection.Column, Padding: 10, Gap: 6)
+                   {
+                       Width = ElementSize.Grow,
+                       Height = ElementSize.Fixed(SettingRowHeight)
+                   },
+                   Background = new(theme.SettingRowBg, 8),
+                   Border = new(theme.SettingRowBorder, 1, 8)
+               }))
+        {
+            using (ui.OpenElement($"setting-top-{index}", new()
+                   {
+                       Layout = new(ElementDirection.Row, Gap: 8)
+                       {
+                           Width = ElementSize.Grow,
+                           Height = ElementSize.Fixed(24)
+                       }
+                   }))
+            {
+                using (ui.OpenElement($"setting-title-{index}", new()
+                       {
+                           Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                           Text = new(item.Title, SettingTitleStyle, item.IsImplemented ? theme.TextPrimary : theme.TextMuted, Wrap: false)
+                       }))
+                {
+                }
+
+                switch (item.Id)
+                {
+                    case EmoterSettingId.KeepOpen:
+                        DescribeKeepOpenToggle(ui);
+                        break;
+
+                    case EmoterSettingId.Theme:
+                        DescribeThemeSelector(ui);
+                        break;
+
+                    default:
+                        using (ui.OpenElement($"setting-soon-{index}", new()
+                               {
+                                   Layout = new(ElementDirection.Row, Padding: 4)
+                                   {
+                                       Width = ElementSize.Fixed(86),
+                                       Height = ElementSize.Fixed(22)
+                                   },
+                                   Background = new(theme.DisabledBadgeBg, 5),
+                                   Text = new("Coming soon", ControlLabelStyle, theme.DisabledBadgeText, Wrap: false)
+                               }))
+                        {
+                        }
+                        break;
+                }
+            }
+
+            using (ui.OpenElement($"setting-sub-{index}", new()
+                   {
+                       Layout = new()
+                       {
+                           Width = ElementSize.Grow,
+                           Height = ElementSize.Fixed(18)
+                       },
+                       Text = new(item.Subtitle, SettingSubtitleStyle, theme.TextMuted, Wrap: false)
+                   }))
+            {
+            }
+        }
+    }
+
+    private void DescribeKeepOpenToggle(UiBuilder ui)
+    {
+        bool isOn = settings.KeepOpen;
+        bool isHovered = string.Equals(hoveredAction, KeepOpenSettingAction, StringComparison.Ordinal);
+        DrawColor bg = isOn
+            ? theme.ControlActiveBg
+            : isHovered ? theme.ControlHoverBg : theme.ControlBg;
+        DrawColor fg = isOn ? theme.ControlActiveText : theme.TextPrimary;
+
+        using (ui.OpenElement("setting-keep-open-toggle", new()
+               {
+                   Layout = new(ElementDirection.Row, Padding: 4)
+                   {
+                       Width = ElementSize.Fixed(48),
+                       Height = ElementSize.Fixed(24)
+                   },
+                   Background = new(bg, 6),
+                   Border = new(isOn ? theme.CellSelectedBorder : theme.SettingRowBorder, 1, 6),
+                   Text = new(isOn ? "On" : "Off", ControlLabelStyle, fg, Wrap: false),
+                   Interaction = new(KeepOpenSettingAction, Radius: 6),
+                   Cursor = UiCursor.Pointer
+               }))
+        {
+        }
+    }
+
+    private void DescribeThemeSelector(UiBuilder ui)
+    {
+        using (ui.OpenElement("setting-theme-group", new()
+               {
+                   Layout = new(ElementDirection.Row, Gap: 4)
+                   {
+                       Height = ElementSize.Fixed(24)
+                   }
+               }))
+        {
+            DescribeThemeOption(ui, "theme-system", "System", 54, EmoterThemePreference.System, ThemeSystemAction);
+            DescribeThemeOption(ui, "theme-light", "Light", 44, EmoterThemePreference.Light, ThemeLightAction);
+            DescribeThemeOption(ui, "theme-dark", "Dark", 44, EmoterThemePreference.Dark, ThemeDarkAction);
+        }
+    }
+
+    private void DescribeThemeOption(
+        UiBuilder ui,
+        string elementId,
+        string label,
+        float width,
+        EmoterThemePreference option,
+        string action)
+    {
+        bool isSelected = settings.Theme == option;
+        bool isHovered = string.Equals(hoveredAction, action, StringComparison.Ordinal);
+        DrawColor bg = isSelected
+            ? theme.ControlActiveBg
+            : isHovered ? theme.ControlHoverBg : theme.ControlBg;
+        DrawColor fg = isSelected ? theme.ControlActiveText : theme.TextPrimary;
+
+        using (ui.OpenElement(elementId, new()
+               {
+                   Layout = new(ElementDirection.Row, Padding: 4)
+                   {
+                       Width = ElementSize.Fixed(width),
+                       Height = ElementSize.Fixed(24)
+                   },
+                   Background = new(bg, 6),
+                   Border = new(isSelected ? theme.CellSelectedBorder : theme.SettingRowBorder, 1, 6),
+                   Text = new(label, ControlLabelStyle, fg, Wrap: false),
+                   Interaction = new(action, Radius: 6),
+                   Cursor = UiCursor.Pointer
                }))
         {
         }
@@ -467,7 +1041,7 @@ internal sealed class EmoterScene
             using (ui.OpenElement("section-title", new()
                    {
                        Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                       Text = new(leftLabel, SectionStyle, TextMuted, Wrap: false)
+                       Text = new(leftLabel, SectionStyle, theme.TextMuted, Wrap: false)
                    }))
             {
             }
@@ -477,7 +1051,7 @@ internal sealed class EmoterScene
                 using (ui.OpenElement("section-hint", new()
                        {
                            Layout = new() { Height = ElementSize.Grow },
-                           Text = new(rightLabel, SectionStyle, TextMuted, Wrap: false)
+                           Text = new(rightLabel, SectionStyle, theme.TextMuted, Wrap: false)
                        }))
                 {
                 }
@@ -489,7 +1063,7 @@ internal sealed class EmoterScene
     {
         using (ui.OpenElement("grid-area", new()
                {
-                   Layout = new(ElementDirection.Row, Gap: 6)
+                   Layout = new(ElementDirection.Row, Gap: 4)
                    {
                        Width = ElementSize.Grow,
                        Height = ElementSize.Fixed(GridHeight)
@@ -514,7 +1088,7 @@ internal sealed class EmoterScene
                                    Width = ElementSize.Grow,
                                    Height = ElementSize.Fixed(GridHeight)
                                },
-                               Text = new("No matching emojis", EmptyStateStyle, TextMuted, Wrap: false)
+                               Text = new("No matching emojis", EmptyStateStyle, theme.TextMuted, Wrap: false)
                            }))
                     {
                     }
@@ -552,13 +1126,8 @@ internal sealed class EmoterScene
 
     private void DescribeEmojiCell(UiBuilder ui, int index, EmojiMatch match)
     {
-        bool isSelected = index == selectedIndex;
-        bool isHovered = index == hoveredIndex;
-
-        ElementBackground? background = isSelected
-            ? new(CellSelectedBg, 6)
-            : isHovered ? new(CellHoverBg, 6) : null;
-        ElementBorder? border = isSelected ? new(CellSelectedBorder, 1, 6) : null;
+        bool isHovered = index == hoveredIndex && index != selectedIndex;
+        ElementBackground? background = isHovered ? new(theme.CellHoverBg, 6) : null;
 
         using (ui.OpenElement($"cell-{index}", new()
                {
@@ -568,8 +1137,7 @@ internal sealed class EmoterScene
                        Height = ElementSize.Fixed(CellHeight)
                    },
                    Background = background,
-                   Border = border,
-                   Text = new(match.Entry.Glyph, EmojiStyle, TextPrimary, Wrap: false, CacheBitmap: true),
+                   Text = new(match.Entry.Glyph, EmojiStyle, theme.TextPrimary, Wrap: false, CacheBitmap: true),
                    Interaction = new($"{EmojiActionPrefix}{index}", Radius: 6),
                    Cursor = UiCursor.Pointer
                }))
@@ -577,20 +1145,26 @@ internal sealed class EmoterScene
         }
     }
 
-    private static void DescribeScrollbar(UiBuilder ui, GridWindow window)
+    private void DescribeScrollbar(UiBuilder ui, GridWindow window)
     {
         float trackHeight = GridHeight;
         float thumbHeight = Math.Max(16f, trackHeight * window.ThumbHeightFraction);
         float thumbOffset = Math.Clamp(trackHeight * window.ThumbOffsetFraction, 0f, Math.Max(0f, trackHeight - thumbHeight));
+        bool canScroll = window.TotalRows > window.VisibleRows;
+        DrawColor thumbColor = isDraggingScrollbar
+            ? theme.ScrollbarThumbActiveColor
+            : scrollbarHovered ? theme.ScrollbarThumbHoverColor : theme.ScrollbarThumbColor;
 
-        using (ui.OpenElement("scrollbar-track", new()
+        using (ui.OpenElement(ScrollbarTrackElementId, new()
                {
                    Layout = new(ElementDirection.Column)
                    {
                        Width = ElementSize.Fixed(ScrollbarWidth),
                        Height = ElementSize.Fixed(trackHeight)
                    },
-                   Background = new(ScrollbarTrackColor, 3)
+                   Background = new(theme.ScrollbarTrackColor, 3),
+                   Interaction = canScroll ? new(ScrollbarTrackElementId, Radius: 3) : null,
+                   Cursor = canScroll ? UiCursor.Pointer : UiCursor.Default
                }))
         {
             if (thumbOffset > 0.5f)
@@ -607,16 +1181,18 @@ internal sealed class EmoterScene
                 }
             }
 
-            if (window.TotalRows > window.VisibleRows)
+            if (canScroll)
             {
-                using (ui.OpenElement("scrollbar-thumb", new()
+                using (ui.OpenElement(ScrollbarThumbElementId, new()
                        {
                            Layout = new()
                            {
                                Width = ElementSize.Fixed(ScrollbarWidth),
                                Height = ElementSize.Fixed(thumbHeight)
                            },
-                           Background = new(ScrollbarThumbColor, 3)
+                           Background = new(thumbColor, 3),
+                           Interaction = new(ScrollbarThumbElementId, Radius: 3),
+                           Cursor = UiCursor.Pointer
                        }))
                 {
                 }
@@ -626,6 +1202,9 @@ internal sealed class EmoterScene
 
     private void DescribeFooter(UiBuilder ui)
     {
+        bool settingsHovered = string.Equals(hoveredAction, ToggleSettingsAction, StringComparison.Ordinal);
+        bool inSettings = viewMode == EmoterViewMode.Settings;
+
         using (ui.OpenElement("footer", new()
                {
                    Layout = new(ElementDirection.Row, Gap: 8)
@@ -635,32 +1214,57 @@ internal sealed class EmoterScene
                    }
                }))
         {
-            if (!string.IsNullOrEmpty(statusNotice))
+            if (inSettings)
+            {
+                using (ui.OpenElement("footer-settings-hint", new()
+                       {
+                           Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                           Text = new("Changes save automatically", FooterHintStyle, theme.TextMuted, Wrap: false)
+                       }))
+                {
+                }
+            }
+            else if (!string.IsNullOrEmpty(statusNotice))
             {
                 using (ui.OpenElement("footer-status", new()
                        {
                            Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                           Text = new(statusNotice, FooterNameStyle, AccentText, Wrap: false)
+                           Text = new(statusNotice, FooterNameStyle, theme.AccentText, Wrap: false)
+                       }))
+                {
+                }
+            }
+            else
+            {
+                string selectedName = SelectedEntry?.Name ?? "No emoji selected";
+                using (ui.OpenElement("footer-name", new()
+                       {
+                           Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                           Text = new(selectedName, FooterNameStyle, theme.TextPrimary, Wrap: false)
                        }))
                 {
                 }
 
-                return;
+                using (ui.OpenElement("footer-hint", new()
+                       {
+                           Layout = new() { Height = ElementSize.Grow },
+                           Text = new("Enter · Ctrl+C", FooterHintStyle, theme.TextMuted, Wrap: false)
+                       }))
+                {
+                }
             }
 
-            string selectedName = SelectedEntry?.Name ?? "No emoji selected";
-            using (ui.OpenElement("footer-name", new()
+            using (ui.OpenElement("footer-settings-toggle", new()
                    {
-                       Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                       Text = new(selectedName, FooterNameStyle, TextPrimary, Wrap: false)
-                   }))
-            {
-            }
-
-            using (ui.OpenElement("footer-hint", new()
-                   {
-                       Layout = new() { Height = ElementSize.Grow },
-                       Text = new("Enter · Ctrl+C", FooterHintStyle, TextMuted, Wrap: false)
+                       Layout = new(ElementDirection.Row, Padding: 2)
+                       {
+                           Width = ElementSize.Fixed(56),
+                           Height = ElementSize.Grow
+                       },
+                       Background = new(settingsHovered ? theme.ControlHoverBg : theme.ControlBg, 5),
+                       Text = new(inSettings ? "Emojis" : "Settings", ControlLabelStyle, theme.TextPrimary, Wrap: false),
+                       Interaction = new(ToggleSettingsAction, Radius: 5),
+                       Cursor = UiCursor.Pointer
                    }))
             {
             }
@@ -669,23 +1273,62 @@ internal sealed class EmoterScene
 
     private bool HandlePointerMoved(WindowsUiInputEvent input)
     {
+        LogicalPoint point = WindowsUiGeometry.ClientPixelsToDips(input.ClientX, input.ClientY, input.Dpi);
+        if (isDraggingScrollbar)
+        {
+            if (TryFindElement(input.PresentedFrame, ScrollbarTrackElementId, out ArrangedElement? liveTrack) &&
+                liveTrack is not null)
+            {
+                scrollbarTrackBounds = liveTrack.Bounds;
+            }
+
+            return UpdateScrollbarDrag(point.Y);
+        }
+
         bool changed = false;
 
-        if (editorLayout is not null && TryGetSearchBounds(input.PresentedFrame, out DrawRect bounds))
+        if (viewMode == EmoterViewMode.Picker &&
+            editorLayout is not null &&
+            TryGetSearchBounds(input.PresentedFrame, out DrawRect bounds))
         {
             searchEditor.SetBounds(bounds, editorLayout);
-            LogicalPoint point = WindowsUiGeometry.ClientPixelsToDips(input.ClientX, input.ClientY, input.Dpi);
             if (searchEditor.PointerMove(point.X, point.Y, editorLayout))
             {
                 changed = true;
             }
         }
 
-        int nextHovered = ResolveEmojiIndex(input.PresentedFrame, input.ElementPath);
+        bool overScrollbar = TryFindElement(input.PresentedFrame, ScrollbarTrackElementId, out ArrangedElement? track) &&
+                             track is not null &&
+                             IsPointInScrollbarHitRect(point, track.Bounds);
+        if (overScrollbar != scrollbarHovered)
+        {
+            scrollbarHovered = overScrollbar;
+            changed = true;
+        }
+
+        string? nextAction = overScrollbar ? null : ResolveAction(input.PresentedFrame, input.ElementPath);
+        if (!string.Equals(nextAction, hoveredAction, StringComparison.Ordinal))
+        {
+            hoveredAction = nextAction;
+            changed = true;
+        }
+
+        int nextHovered = viewMode == EmoterViewMode.Picker && !overScrollbar
+            ? ResolveEmojiIndex(input.PresentedFrame, input.ElementPath)
+            : -1;
         if (nextHovered != hoveredIndex)
         {
             hoveredIndex = nextHovered;
+            hoverElapsedSeconds = 0;
+            tooltipVisible = false;
             changed = true;
+
+            if (nextHovered >= 0 && nextHovered < matches.Count && nextHovered != selectedIndex)
+            {
+                selectedIndex = nextHovered;
+                SyncHighlightTarget(animate: true);
+            }
         }
 
         return changed;
@@ -698,11 +1341,12 @@ internal sealed class EmoterScene
             return false;
         }
 
+        LogicalPoint clickPoint = WindowsUiGeometry.ClientPixelsToDips(input.ClientX, input.ClientY, input.Dpi);
+
         if (input.PresentedFrame is not null &&
             TryFindElement(input.PresentedFrame, CardElementId, out ArrangedElement? card) &&
             card is not null)
         {
-            LogicalPoint clickPoint = WindowsUiGeometry.ClientPixelsToDips(input.ClientX, input.ClientY, input.Dpi);
             DrawRect cardBounds = card.Bounds;
             bool insideCard = clickPoint.X >= cardBounds.X && clickPoint.X <= cardBounds.Right &&
                               clickPoint.Y >= cardBounds.Y && clickPoint.Y <= cardBounds.Bottom;
@@ -713,14 +1357,23 @@ internal sealed class EmoterScene
             }
         }
 
+        if (TryBeginScrollbarDrag(input.PresentedFrame, clickPoint))
+        {
+            return true;
+        }
+
+        if (viewMode == EmoterViewMode.Settings)
+        {
+            return false;
+        }
+
         if (IsSearchElement(input.ElementPath) && editorLayout is not null &&
             TryGetSearchBounds(input.PresentedFrame, out DrawRect bounds))
         {
             searchEditor.SetFocused(true);
             caretVisible = true;
             searchEditor.SetBounds(bounds, editorLayout);
-            LogicalPoint point = WindowsUiGeometry.ClientPixelsToDips(input.ClientX, input.ClientY, input.Dpi);
-            searchEditor.PointerDown(point.X, point.Y, input.TimeSeconds, editorLayout);
+            searchEditor.PointerDown(clickPoint.X, clickPoint.Y, input.TimeSeconds, editorLayout);
             return true;
         }
 
@@ -728,12 +1381,80 @@ internal sealed class EmoterScene
         if (index >= 0 && index < matches.Count)
         {
             selectedIndex = index;
+            SyncHighlightTarget(animate: false);
             pendingCommand = EmoterCommand.Insert(matches[index].Entry.Glyph);
             return true;
         }
 
         return false;
     }
+
+    private EmojiGridViewport ActiveViewport =>
+        viewMode == EmoterViewMode.Settings ? settingsViewport : viewport;
+
+    private int ActiveItemCount =>
+        viewMode == EmoterViewMode.Settings ? SettingDescriptors.Length : matches.Count;
+
+    private bool TryBeginScrollbarDrag(ElementFrame? frame, LogicalPoint point)
+    {
+        EmojiGridViewport activeViewport = ActiveViewport;
+        int itemCount = ActiveItemCount;
+        if (activeViewport.MaxScrollRowFor(itemCount) <= 0 ||
+            !TryFindElement(frame, ScrollbarTrackElementId, out ArrangedElement? track) ||
+            track is null ||
+            !IsPointInScrollbarHitRect(point, track.Bounds))
+        {
+            return false;
+        }
+
+        GridWindow window = activeViewport.ComputeWindow(itemCount);
+        DrawRect trackBounds = track.Bounds;
+        float trackHeight = trackBounds.Height;
+        float thumbHeight = Math.Max(16f, trackHeight * window.ThumbHeightFraction);
+        float thumbTravel = Math.Max(0f, trackHeight - thumbHeight);
+        float thumbTop = trackBounds.Y + Math.Clamp(trackHeight * window.ThumbOffsetFraction, 0f, thumbTravel);
+
+        scrollbarTrackBounds = trackBounds;
+        isDraggingScrollbar = true;
+        scrollbarHovered = true;
+        ClearHoverAndTooltip();
+
+        bool clickedThumb = point.Y >= thumbTop && point.Y <= thumbTop + thumbHeight;
+        if (clickedThumb)
+        {
+            scrollbarDragGrabOffset = point.Y - thumbTop;
+            return true;
+        }
+
+        scrollbarDragGrabOffset = thumbHeight * 0.5f;
+        UpdateScrollbarDrag(point.Y);
+        return true;
+    }
+
+    private bool UpdateScrollbarDrag(float pointerY)
+    {
+        EmojiGridViewport activeViewport = ActiveViewport;
+        int itemCount = ActiveItemCount;
+        GridWindow window = activeViewport.ComputeWindow(itemCount);
+        float trackHeight = scrollbarTrackBounds.Height;
+        if (trackHeight <= 0f)
+        {
+            return false;
+        }
+
+        float thumbHeight = Math.Max(16f, trackHeight * window.ThumbHeightFraction);
+        float thumbTravel = Math.Max(0f, trackHeight - thumbHeight);
+        float fraction = thumbTravel > 0f
+            ? Math.Clamp((pointerY - scrollbarDragGrabOffset - scrollbarTrackBounds.Y) / thumbTravel, 0f, 1f)
+            : 0f;
+        return activeViewport.SetScrollFraction(fraction, itemCount, animate: false);
+    }
+
+    private static bool IsPointInScrollbarHitRect(LogicalPoint point, DrawRect trackBounds) =>
+        point.X >= trackBounds.X - ScrollbarHitMargin &&
+        point.X <= trackBounds.Right + ScrollbarHitMargin &&
+        point.Y >= trackBounds.Y &&
+        point.Y <= trackBounds.Bottom;
 
     private bool HandleCharacter(WindowsUiInputEvent input)
     {
@@ -770,6 +1491,31 @@ internal sealed class EmoterScene
         }
 
         WindowsUiKey key = input.Key.Value;
+
+        if (viewMode == EmoterViewMode.Settings)
+        {
+            switch (key)
+            {
+                case WindowsUiKey.Escape:
+                    SetViewMode(EmoterViewMode.Picker);
+                    return true;
+
+                case WindowsUiKey.Up:
+                    return settingsViewport.ScrollByRows(-1, SettingDescriptors.Length);
+
+                case WindowsUiKey.Down:
+                    return settingsViewport.ScrollByRows(1, SettingDescriptors.Length);
+
+                case WindowsUiKey.PageUp:
+                    return settingsViewport.ScrollByRows(-VisibleSettingsRows, SettingDescriptors.Length);
+
+                case WindowsUiKey.PageDown:
+                    return settingsViewport.ScrollByRows(VisibleSettingsRows, SettingDescriptors.Length);
+
+                default:
+                    return false;
+            }
+        }
 
         switch (key)
         {
@@ -855,8 +1601,17 @@ internal sealed class EmoterScene
         int next = Math.Clamp(selectedIndex + delta, 0, matches.Count - 1);
         bool selectionChanged = next != selectedIndex;
         selectedIndex = next;
+        if (selectionChanged)
+        {
+            SyncHighlightTarget(animate: true);
+        }
+
+        bool hidTooltip = tooltipVisible;
+        tooltipVisible = false;
+        hoverElapsedSeconds = 0;
+
         bool scrolled = viewport.EnsureIndexVisible(selectedIndex, matches.Count);
-        if (selectionChanged || scrolled)
+        if (selectionChanged || scrolled || hidTooltip)
         {
             statusNotice = null;
             return true;
@@ -868,9 +1623,10 @@ internal sealed class EmoterScene
     private void OnQueryChanged()
     {
         RefreshMatches();
-        selectedIndex = 0;
-        hoveredIndex = -1;
+        selectedIndex = matches.Count > 0 ? 0 : -1;
+        ClearHoverAndTooltip();
         viewport.Reset();
+        SyncHighlightTarget(animate: false);
     }
 
     private void RefreshMatches()
@@ -886,10 +1642,34 @@ internal sealed class EmoterScene
         }
 
         viewport.ClampScroll(matches.Count);
+        SyncHighlightTarget(animate: false);
     }
 
-    private static TextEditor CreateSearchEditor() =>
-        new(string.Empty, SearchStyle, multiLine: false, appearance: SearchAppearance);
+    private void SyncHighlightTarget(bool animate)
+    {
+        if (selectedIndex < 0 || selectedIndex >= matches.Count)
+        {
+            highlightSpring.Reset();
+            return;
+        }
+
+        int col = selectedIndex % GridColumns;
+        int row = selectedIndex / GridColumns;
+        highlightSpring.SetTarget(col * CellPitchX, row * RowPitch, animate);
+    }
+
+    private void ClearHoverAndTooltip()
+    {
+        hoveredIndex = -1;
+        hoverElapsedSeconds = 0;
+        tooltipVisible = false;
+    }
+
+    private EmoterTheme ResolveTheme() =>
+        EmoterTheme.Resolve(settings.Theme, isSystemLightTheme());
+
+    private TextEditor CreateSearchEditor(string initialText = "") =>
+        new(initialText, SearchStyle, multiLine: false, appearance: theme.SearchAppearance);
 
     private static TextEditorKey? MapEditorKey(WindowsUiKey key) => key switch
     {
@@ -926,13 +1706,16 @@ internal sealed class EmoterScene
     private static DrawRect DefaultSearchBounds() =>
         new(ShadowMargin + RootPadding, ShadowMargin + RootPadding, CardWidth - RootPadding * 2f, SearchHeight);
 
-    private static bool TryFindElement(ElementFrame? frame, string localId, out ArrangedElement? element)
+    private static bool TryFindElement(ElementFrame? frame, string localId, out ArrangedElement? element) =>
+        TryFindElement(frame?.Elements, localId, out element);
+
+    private static bool TryFindElement(IReadOnlyList<ArrangedElement>? elements, string localId, out ArrangedElement? element)
     {
-        if (frame is not null)
+        if (elements is not null)
         {
-            for (int i = 0; i < frame.Elements.Count; i++)
+            for (int i = 0; i < elements.Count; i++)
             {
-                ArrangedElement candidate = frame.Elements[i];
+                ArrangedElement candidate = elements[i];
                 if (string.Equals(candidate.Id, localId, StringComparison.Ordinal))
                 {
                     element = candidate;
@@ -965,6 +1748,25 @@ internal sealed class EmoterScene
 
         bounds = default;
         return false;
+    }
+
+    private static string? ResolveAction(ElementFrame? frame, string? elementPath)
+    {
+        if (frame is null || string.IsNullOrEmpty(elementPath))
+        {
+            return null;
+        }
+
+        IReadOnlyList<ArrangedElement> elements = frame.Elements;
+        for (int i = 0; i < elements.Count; i++)
+        {
+            if (string.Equals(elements[i].Path, elementPath, StringComparison.Ordinal))
+            {
+                return elements[i].Options.Interaction?.Action;
+            }
+        }
+
+        return null;
     }
 
     private static int ResolveEmojiIndex(ElementFrame? frame, string? elementPath)

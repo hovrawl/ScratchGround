@@ -162,6 +162,34 @@ internal sealed class EmojiGridViewport
         return true;
     }
 
+    public bool SetScrollFraction(float fraction, int totalItems, bool animate = false)
+    {
+        float maxScroll = MaxScrollRowFor(totalItems);
+        if (maxScroll <= 0f)
+        {
+            bool wasNonZero = TargetScrollRows != 0f || CurrentScrollRows != 0f;
+            Reset();
+            return wasNonZero;
+        }
+
+        float clampedFraction = Math.Clamp(fraction, 0f, 1f);
+        float next = clampedFraction * maxScroll;
+        bool changed = MathF.Abs(next - TargetScrollRows) > 0.0001f ||
+                       (!animate && MathF.Abs(next - CurrentScrollRows) > 0.0001f);
+        if (!changed)
+        {
+            return false;
+        }
+
+        TargetScrollRows = next;
+        if (!animate)
+        {
+            CurrentScrollRows = next;
+        }
+
+        return true;
+    }
+
     public bool Advance(double deltaSeconds, int totalItems)
     {
         float maxScroll = MaxScrollRowFor(totalItems);

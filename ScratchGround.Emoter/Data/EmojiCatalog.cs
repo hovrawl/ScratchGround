@@ -58,6 +58,22 @@ internal sealed class EmojiCatalog
         return byGlyph.TryGetValue(glyph, out entry!);
     }
 
+    public EmojiCatalog Filter(Func<EmojiEntry, bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+
+        List<EmojiEntry> kept = new(entries.Length);
+        for (int i = 0; i < entries.Length; i++)
+        {
+            if (predicate(entries[i]))
+            {
+                kept.Add(entries[i]);
+            }
+        }
+
+        return kept.Count == entries.Length ? this : new EmojiCatalog(kept);
+    }
+
     public static EmojiCatalog LoadEmbedded()
     {
         Assembly assembly = typeof(EmojiCatalog).Assembly;

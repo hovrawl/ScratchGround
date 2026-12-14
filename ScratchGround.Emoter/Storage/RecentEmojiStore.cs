@@ -10,6 +10,7 @@ internal sealed class RecentEmojiDocument
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(RecentEmojiDocument))]
+[JsonSerializable(typeof(EmoterSettingsDocument))]
 internal sealed partial class EmoterJsonContext : JsonSerializerContext;
 
 internal sealed class RecentEmojiStore

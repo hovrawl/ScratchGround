@@ -1,6 +1,7 @@
 using ScratchGround.Emoter.Data;
 using ScratchGround.Emoter.Storage;
 using ScratchGround.Emoter.Ui;
+using ScratchGround.Emoter.Windows;
 
 namespace ScratchGround.Tests.Emoter;
 
@@ -181,8 +182,7 @@ public sealed class EmoterSceneAndViewportTests
 
         Assert.True(presented.Commands.Count > arranged.Commands.Count);
         Assert.Equal(presented.Commands.Count, presented.CommandSources.Count);
-        int shadowCount = presented.Commands.Count - arranged.Commands.Count;
-        Assert.True(shadowCount >= 16);
+        const int shadowCount = 20;
         for (int i = 0; i < shadowCount; i++)
         {
             RoundedRectangleCommand shadow = Assert.IsType<RoundedRectangleCommand>(presented.Commands[i]);
@@ -281,6 +281,270 @@ public sealed class EmoterSceneAndViewportTests
         Assert.False(visibility.TargetVisible);
         Assert.False(visibility.CurrentPresentation.IsVisible);
     }
+
+    [Fact]
+    public void EmojiFontSupport_FiltersUnsupportedGlyphsAndKeepsStandardEmojis()
+    {
+        EmojiCatalog filtered = EmojiFontSupport.FilterSupported(EmojiCatalog.Default);
+
+        Assert.True(filtered.Entries.Count > 1500, $"Expected > 1500 supported emojis, got {filtered.Entries.Count}.");
+        Assert.True(filtered.Entries.Count <= EmojiCatalog.Default.Entries.Count);
+        Assert.True(filtered.TryGetByGlyph("🔥", out _));
+        Assert.True(filtered.TryGetByGlyph("😀", out _));
+        Assert.True(filtered.TryGetByGlyph("👨‍💻", out _));
+        Assert.True(filtered.TryGetByGlyph("🇬🇧", out _));
+        Assert.True(filtered.TryGetByGlyph("0️⃣", out _));
+        Assert.True(filtered.TryGetByGlyph("☀️", out _));
+        Assert.True(filtered.TryGetByGlyph("❤️", out _));
+        // U+1FAEB ("cracking face") is a newer Unicode emoji not present in current Windows 11 Segoe UI Emoji.
+        Assert.False(filtered.TryGetByGlyph("\U0001FAEB", out _));
+    }
+
+    [Fact]
+    public void Scene_ScrollbarClickAndDrag_ScrollsViewportDirectlyAndReleasesOnPointerUp()
+    {
+        TestTextLayout layout = new();
+        EmoterScene scene = new(EmojiCatalog.Default, new RecentEmojiStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json")), new DummyClipboard());
+        scene.SetEditorLayout(layout);
+        scene.ResetForSummon();
+
+        using ClayLayoutAdapter adapter = new(layout);
+        ElementFrame frame = scene.PresentFrame(adapter.Arrange(scene.Describe(layout), EmoterScene.WindowWidth, EmoterScene.WindowHeight));
+        ArrangedElement track = Assert.Single(frame.Elements, e => e.Id == "scrollbar-track");
+
+        int trackX = (int)MathF.Round(track.Bounds.X + track.Bounds.Width * 0.5f);
+        int nearBottomY = (int)MathF.Round(track.Bounds.Bottom - 4f);
+        int midY = (int)MathF.Round(track.Bounds.Y + track.Bounds.Height * 0.5f);
+        int topY = (int)MathF.Round(track.Bounds.Y + 2f);
+
+        Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerDown, trackX, nearBottomY, track.Path, frame, WindowsUiPointerButton.Primary)));
+        Assert.True(scene.IsDraggingScrollbar);
+        int maxScroll = scene.Viewport.MaxScrollRowFor(scene.Matches.Count);
+        Assert.True(scene.Viewport.CurrentScrollRows > maxScroll * 0.8f);
+        Assert.False(scene.Viewport.IsAnimating);
+
+        Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerMoved, trackX, midY, track.Path, frame)));
+        Assert.InRange(scene.Viewport.CurrentScrollRows, maxScroll * 0.35f, maxScroll * 0.65f);
+
+        Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerMoved, trackX, topY, track.Path, frame)));
+        Assert.Equal(0f, scene.Viewport.CurrentScrollRows);
+
+        Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerUp, trackX, topY, track.Path, frame, WindowsUiPointerButton.Primary)));
+        Assert.False(scene.IsDraggingScrollbar);
+    }
+
+    [Fact]
+    public void Scene_DelayedHoverTooltip_AppearsAfterDelayAndHidesOnLeave()
+    {
+        TestTextLayout layout = new();
+        EmoterScene scene = new(EmojiCatalog.Default, new RecentEmojiStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json")), new DummyClipboard());
+        scene.SetEditorLayout(layout);
+        scene.ResetForSummon();
+
+        using ClayLayoutAdapter adapter = new(layout);
+        ElementFrame frame = scene.PresentFrame(adapter.Arrange(scene.Describe(layout), EmoterScene.WindowWidth, EmoterScene.WindowHeight));
+        ArrangedElement cell = Assert.Single(frame.Elements, e => e.Id == "cell-3");
+        int cellX = (int)MathF.Round(cell.Bounds.X + cell.Bounds.Width * 0.5f);
+        int cellY = (int)MathF.Round(cell.Bounds.Y + cell.Bounds.Height * 0.5f);
+
+        Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerMoved, cellX, cellY, cell.Path, frame)));
+        Assert.Equal(3, scene.SelectedIndex);
+        Assert.False(scene.IsTooltipVisible);
+        Assert.True(scene.HasActiveAnimations);
+
+        // Advance partway through the delay — tooltip must still be hidden.
+        scene.AdvanceAnimations(0.05);
+        Assert.False(scene.IsTooltipVisible);
+
+        // Advance past TooltipDelaySeconds (and let highlight spring settle).
+        for (int i = 0; i < 30; i++)
+        {
+            scene.AdvanceAnimations(0.03);
+        }
+
+        Assert.True(scene.IsTooltipVisible);
+        Assert.Equal(scene.Matches[3].Entry.Name, scene.TooltipText);
+        Assert.False(scene.HasActiveAnimations);
+
+        ElementFrame tooltipFrame = scene.PresentFrame(adapter.Arrange(scene.Describe(layout), EmoterScene.WindowWidth, EmoterScene.WindowHeight));
+        ArrangedElement card = Assert.Single(tooltipFrame.Elements, e => e.Id == "emoter-card");
+        TextBoxCommand tooltipText = Assert.Single(
+            tooltipFrame.Commands.OfType<TextBoxCommand>(),
+            c => c.Text == scene.Matches[3].Entry.Name && c.Bounds.Y < cell.Bounds.Y);
+        Assert.True(tooltipText.Bounds.X >= card.Bounds.X);
+        Assert.True(tooltipText.Bounds.Right <= card.Bounds.Right);
+
+        Assert.True(scene.HandleInput(PointerEvent(WindowsUiInputKind.PointerLeft, -1, -1, null, tooltipFrame)));
+        Assert.False(scene.IsTooltipVisible);
+        Assert.Null(scene.TooltipText);
+    }
+
+    [Fact]
+    public void SelectionHighlightSpring_OvershootsAndSettlesWithJumpySlide()
+    {
+        TestTextLayout layout = new();
+        EmoterScene scene = new(EmojiCatalog.Default, new RecentEmojiStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json")), new DummyClipboard());
+        scene.SetEditorLayout(layout);
+        scene.ResetForSummon();
+
+        Assert.False(scene.HighlightSpring.IsAnimating);
+        Assert.Equal(0f, scene.HighlightSpring.CurrentX);
+
+        Assert.True(scene.HandleInput(KeyEvent(WindowsUiKey.Right)));
+        Assert.Equal(1, scene.SelectedIndex);
+        Assert.True(scene.HighlightSpring.IsAnimating);
+        Assert.True(scene.HasActiveAnimations);
+
+        float targetX = scene.HighlightSpring.TargetX;
+        float maxX = 0f;
+        bool sawHopOrStretch = false;
+        for (int i = 0; i < 60 && scene.HighlightSpring.IsAnimating; i++)
+        {
+            scene.AdvanceAnimations(1.0 / 60.0);
+            if (scene.HighlightSpring.CurrentX > maxX)
+            {
+                maxX = scene.HighlightSpring.CurrentX;
+            }
+
+            DrawRect rect = scene.HighlightSpring.GetPresentedRect(0f, 0f, 39f, 36f);
+            if (rect.Y < -0.1f || rect.Width > 39.2f)
+            {
+                sawHopOrStretch = true;
+            }
+        }
+
+        Assert.True(maxX > targetX, $"Expected underdamped overshoot past {targetX}, max was {maxX}.");
+        Assert.True(sawHopOrStretch, "Expected subtle hop or elastic stretch during horizontal slide.");
+        Assert.False(scene.HighlightSpring.IsAnimating);
+        Assert.Equal(targetX, scene.HighlightSpring.CurrentX);
+        Assert.Equal(0f, scene.HighlightSpring.CurrentY);
+    }
+
+    [Fact]
+    public void SettingsStore_PersistsKeepOpenAndThemeAndHandlesCorruptFile()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"emoter-settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            EmoterSettingsStore store = new(path);
+            store.Load();
+            Assert.False(store.KeepOpen);
+            Assert.Equal(EmoterThemePreference.System, store.Theme);
+
+            store.SetKeepOpen(true);
+            store.SetTheme(EmoterThemePreference.Light);
+
+            EmoterSettingsStore reloaded = new(path);
+            reloaded.Load();
+            Assert.True(reloaded.KeepOpen);
+            Assert.Equal(EmoterThemePreference.Light, reloaded.Theme);
+
+            File.WriteAllText(path, "{ broken json");
+            reloaded.Load();
+            Assert.False(reloaded.KeepOpen);
+            Assert.Equal(EmoterThemePreference.System, reloaded.Theme);
+        }
+        finally
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
+    [Fact]
+    public void SettingsView_TogglesModeUpdatesThemeAndKeepOpenAndVirtualizesList()
+    {
+        string settingsPath = Path.Combine(Path.GetTempPath(), $"emoter-scene-settings-{Guid.NewGuid():N}.json");
+        string recentsPath = Path.Combine(Path.GetTempPath(), $"emoter-scene-recents-{Guid.NewGuid():N}.json");
+        try
+        {
+            bool systemLight = true;
+            EmoterSettingsStore settings = new(settingsPath);
+            EmoterScene scene = new(
+                EmojiCatalog.Default,
+                new RecentEmojiStore(recentsPath),
+                new DummyClipboard(),
+                settings,
+                isSystemLightTheme: () => systemLight);
+            TestTextLayout layout = new();
+            using ClayLayoutAdapter adapter = new(layout);
+            scene.SetEditorLayout(layout);
+
+            // System theme resolves to Light when OS reports light mode.
+            scene.ResetForSummon();
+            Assert.Equal(EmoterViewMode.Picker, scene.ViewMode);
+            Assert.True(scene.ActiveTheme.IsLight);
+
+            // Summon directly in Settings mode (tray menu entry).
+            scene.ResetForSummon(EmoterViewMode.Settings);
+            Assert.Equal(EmoterViewMode.Settings, scene.ViewMode);
+            Assert.False(scene.HasFocusedTextEditor);
+
+            // Virtualized list renders only VisibleSettingsRows (3) at rest out of 4 total items.
+            ElementFrame restFrame = scene.PresentFrame(
+                adapter.Arrange(scene.Describe(layout), EmoterScene.WindowWidth, EmoterScene.WindowHeight));
+            int restRows = restFrame.Elements.Count(e => e.Id is not null && e.Id.StartsWith("setting-row-", StringComparison.Ordinal));
+            Assert.Equal(EmoterScene.VisibleSettingsRows, restRows);
+            Assert.Contains(restFrame.Elements, e => e.Id == "footer-settings-toggle");
+
+            // Wheel scroll smoothly interpolates and emits 4 virtualized rows with clip commands.
+            Assert.True(scene.HandleInput(new WindowsUiInputEvent(
+                WindowsUiInputKind.PointerWheel, restFrame, null, null, 180, 180, 96, 0.2, WheelDelta: -120)));
+            Assert.True(scene.HasActiveAnimations);
+            scene.AdvanceAnimations(0.016);
+            ElementFrame midScrollFrame = scene.PresentFrame(
+                adapter.Arrange(scene.Describe(layout), EmoterScene.WindowWidth, EmoterScene.WindowHeight));
+            int midRows = midScrollFrame.Elements.Count(e => e.Id is not null && e.Id.StartsWith("setting-row-", StringComparison.Ordinal));
+            Assert.Equal(EmoterScene.VisibleSettingsRows + 1, midRows);
+            Assert.Contains(midScrollFrame.Commands, c => c is PushClipCommand);
+            Assert.Contains(midScrollFrame.Commands, c => c is PopClipCommand);
+
+            // Toggle Keep open and switch Theme to Dark, then back to System (with OS dark).
+            Assert.True(scene.ActivateAction(EmoterScene.KeepOpenSettingAction));
+            Assert.True(settings.KeepOpen);
+
+            Assert.True(scene.ActivateAction(EmoterScene.ThemeDarkAction));
+            Assert.Equal(EmoterThemePreference.Dark, settings.Theme);
+            Assert.False(scene.ActiveTheme.IsLight);
+
+            systemLight = false;
+            Assert.True(scene.ActivateAction(EmoterScene.ThemeSystemAction));
+            Assert.Equal(EmoterThemePreference.System, settings.Theme);
+            Assert.False(scene.ActiveTheme.IsLight);
+
+            systemLight = true;
+            scene.RefreshTheme();
+            Assert.True(scene.ActiveTheme.IsLight);
+
+            // Escape in Settings returns to Picker without emitting Dismiss.
+            Assert.True(scene.HandleInput(KeyEvent(WindowsUiKey.Escape)));
+            Assert.Equal(EmoterViewMode.Picker, scene.ViewMode);
+            Assert.Equal(EmoterCommandKind.None, scene.TakePendingCommand().Kind);
+        }
+        finally
+        {
+            if (File.Exists(settingsPath))
+            {
+                File.Delete(settingsPath);
+            }
+
+            if (File.Exists(recentsPath))
+            {
+                File.Delete(recentsPath);
+            }
+        }
+    }
+
+    private static WindowsUiInputEvent PointerEvent(
+        WindowsUiInputKind kind,
+        int x,
+        int y,
+        string? elementPath,
+        ElementFrame? frame,
+        WindowsUiPointerButton button = WindowsUiPointerButton.Primary) =>
+        new(kind, frame, elementPath, null, x, y, 96, 0.1, Button: button);
 
     private static WindowsUiInputEvent KeyEvent(WindowsUiKey key, bool control = false, bool shift = false) =>
         new(WindowsUiInputKind.KeyDown, null, null, key, 0, 0, 96, 0.1, Control: control, Shift: shift);

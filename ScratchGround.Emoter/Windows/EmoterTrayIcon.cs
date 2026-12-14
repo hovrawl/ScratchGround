@@ -14,7 +14,8 @@ internal sealed unsafe class EmoterTrayIcon : IDisposable
     private const uint IconId = 1;
     private const uint CallbackMessage = PInvoke.WM_APP + 20;
     private const int OpenCommand = 1;
-    private const int QuitCommand = 2;
+    private const int SettingsCommand = 2;
+    private const int QuitCommand = 3;
 
     private static readonly Dictionary<nint, EmoterTrayIcon> Instances = [];
     private static uint taskbarCreatedMessage;
@@ -22,6 +23,7 @@ internal sealed unsafe class EmoterTrayIcon : IDisposable
     private readonly string className = $"ScratchGround.Emoter.Tray.{Guid.NewGuid():N}";
     private readonly string tooltip;
     private readonly Action onOpen;
+    private readonly Action onSettings;
     private readonly Action onQuit;
     private readonly Action<Exception>? onError;
     private HMODULE module;
@@ -30,14 +32,21 @@ internal sealed unsafe class EmoterTrayIcon : IDisposable
     private bool iconAdded;
     private bool disposed;
 
-    public EmoterTrayIcon(string tooltip, Action onOpen, Action onQuit, Action<Exception>? onError = null)
+    public EmoterTrayIcon(
+        string tooltip,
+        Action onOpen,
+        Action onSettings,
+        Action onQuit,
+        Action<Exception>? onError = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tooltip);
         ArgumentNullException.ThrowIfNull(onOpen);
+        ArgumentNullException.ThrowIfNull(onSettings);
         ArgumentNullException.ThrowIfNull(onQuit);
 
         this.tooltip = tooltip;
         this.onOpen = onOpen;
+        this.onSettings = onSettings;
         this.onQuit = onQuit;
         this.onError = onError;
 
@@ -199,9 +208,12 @@ internal sealed unsafe class EmoterTrayIcon : IDisposable
         try
         {
             fixed (char* openText = "Open")
+            fixed (char* settingsText = "Settings")
             fixed (char* quitText = "Quit")
             {
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, OpenCommand, openText);
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, SettingsCommand, settingsText);
+                PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, null);
                 PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, QuitCommand, quitText);
             }
 
@@ -222,6 +234,10 @@ internal sealed unsafe class EmoterTrayIcon : IDisposable
             if (command == OpenCommand)
             {
                 onOpen();
+            }
+            else if (command == SettingsCommand)
+            {
+                onSettings();
             }
             else if (command == QuitCommand)
             {

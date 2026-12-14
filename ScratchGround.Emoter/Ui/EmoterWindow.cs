@@ -7,6 +7,7 @@ namespace ScratchGround.Emoter.Ui;
 internal sealed class EmoterWindow : WindowsUiWindow
 {
     private readonly RecentEmojiStore recentStore;
+    private readonly EmoterSettingsStore settingsStore;
     private readonly WindowsTextClipboard clipboard;
     private readonly EmoterScene scene;
     private readonly EmoterVisibility visibility = new();
@@ -19,8 +20,11 @@ internal sealed class EmoterWindow : WindowsUiWindow
     {
         recentStore = new RecentEmojiStore();
         recentStore.Load();
+        settingsStore = new EmoterSettingsStore();
+        settingsStore.Load();
         clipboard = new WindowsTextClipboard();
-        scene = new EmoterScene(EmojiCatalog.Default, recentStore, clipboard);
+        EmojiCatalog supportedCatalog = EmojiFontSupport.FilterSupported(EmojiCatalog.Default);
+        scene = new EmoterScene(supportedCatalog, recentStore, clipboard, settingsStore);
     }
 
     protected override bool HasSurfacePresentation => true;
@@ -30,7 +34,8 @@ internal sealed class EmoterWindow : WindowsUiWindow
         shortcutHook = new EmojiShortcutHook(OnShortcutTriggered);
         trayIcon = new EmoterTrayIcon(
             "ScratchGround Emoter (Win+.)",
-            onOpen: Summon,
+            onOpen: () => Summon(EmoterViewMode.Picker),
+            onSettings: () => Summon(EmoterViewMode.Settings),
             onQuit: Quit);
     }
 
@@ -75,6 +80,7 @@ internal sealed class EmoterWindow : WindowsUiWindow
         if (scene.ActivateAction(element.Options.Interaction?.Action))
         {
             ProcessPendingCommand();
+            Host.Invalidate();
         }
     }
 
@@ -96,7 +102,18 @@ internal sealed class EmoterWindow : WindowsUiWindow
             return false;
         }
 
+        bool wasDraggingScrollbar = scene.IsDraggingScrollbar;
         bool changed = scene.HandleInput(input);
+        bool isDraggingScrollbar = scene.IsDraggingScrollbar;
+        if (!wasDraggingScrollbar && isDraggingScrollbar)
+        {
+            Host.CapturePointer();
+        }
+        else if (wasDraggingScrollbar && !isDraggingScrollbar)
+        {
+            Host.ReleasePointerCapture();
+        }
+
         if (ProcessPendingCommand())
         {
             changed = true;
@@ -126,12 +143,12 @@ internal sealed class EmoterWindow : WindowsUiWindow
         }
     }
 
-    private void Summon()
+    private void Summon(EmoterViewMode initialView = EmoterViewMode.Picker)
     {
         capturedTargetWindow = EmojiInjector.CaptureForegroundWindow();
 
         (ScreenPixelRect bounds, uint dpi) = ComputeCursorPlacement();
-        scene.ResetForSummon();
+        scene.ResetForSummon(initialView);
 
         suppressFocusLoss = true;
         try
@@ -153,6 +170,7 @@ internal sealed class EmoterWindow : WindowsUiWindow
             return;
         }
 
+        Host.ReleasePointerCapture();
         visibility.DismissImmediate();
         scene.OnDismissed();
         Host.Invalidate();
@@ -176,7 +194,16 @@ internal sealed class EmoterWindow : WindowsUiWindow
             case EmoterCommandKind.Copy when !string.IsNullOrEmpty(command.Glyph):
                 recentStore.Record(command.Glyph);
                 clipboard.TryWriteText(command.Glyph);
-                Dismiss();
+                if (settingsStore.KeepOpen)
+                {
+                    scene.OnEmojiInsertedWhileOpen("Copied to clipboard");
+                    Host.Invalidate();
+                }
+                else
+                {
+                    Dismiss();
+                }
+
                 return true;
 
             case EmoterCommandKind.Insert when !string.IsNullOrEmpty(command.Glyph):
@@ -191,6 +218,12 @@ internal sealed class EmoterWindow : WindowsUiWindow
     private void InsertEmoji(string glyph)
     {
         recentStore.Record(glyph);
+
+        if (settingsStore.KeepOpen)
+        {
+            InsertEmojiKeepOpen(glyph);
+            return;
+        }
 
         nint target = capturedTargetWindow;
         capturedTargetWindow = 0;
@@ -209,6 +242,27 @@ internal sealed class EmoterWindow : WindowsUiWindow
                 visibility.RequestSummon();
                 Host.Invalidate();
             }
+        }
+        finally
+        {
+            suppressFocusLoss = false;
+        }
+    }
+
+    private void InsertEmojiKeepOpen(string glyph)
+    {
+        nint target = capturedTargetWindow;
+
+        suppressFocusLoss = true;
+        try
+        {
+            EmojiInsertOutcome outcome = EmojiInjector.TryInsert(target, glyph, clipboard);
+            Host.Activate();
+            scene.OnEmojiInsertedWhileOpen(
+                outcome == EmojiInsertOutcome.CopiedFallback
+                    ? "Copied to clipboard (press Ctrl+V)"
+                    : null);
+            Host.Invalidate();
         }
         finally
         {
