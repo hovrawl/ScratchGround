@@ -39,7 +39,19 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
     private readonly Dictionary<SharedTextureCacheKey, LinkedListNode<CachedSharedTextureEntry>> sharedTextureCache = [];
     private readonly LinkedList<CachedSharedTextureEntry> sharedTextureLru = new();
     private readonly RenderCommandBuffer commandBuffer = new();
+    private readonly WindowsGlyphAtlas glyphAtlas = new(devices, text);
     private bool disposed;
+
+    public bool HasPendingAtlasWork => glyphAtlas.HasPendingWork;
+
+    public bool PrepareFrame(IReadOnlyList<DrawCommand> commands, uint dpi)
+    {
+        commandBuffer.Encode(commands);
+        return glyphAtlas.Prepare(commandBuffer.Commands, dpi);
+    }
+
+    public void DrawPrepared(ID2D1DeviceContext* context, uint dpi) =>
+        Draw(commandBuffer.Commands, context, dpi);
 
     public void Draw(IReadOnlyList<DrawCommand> commands, ID2D1DeviceContext* context)
     {
@@ -47,7 +59,7 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
         Draw(commandBuffer.Commands, context);
     }
 
-    public void Draw(ReadOnlySpan<RenderCommand> commands, ID2D1DeviceContext* context)
+    public void Draw(ReadOnlySpan<RenderCommand> commands, ID2D1DeviceContext* context, uint dpi = 96)
     {
         int clipDepth = 0;
         try
@@ -117,9 +129,13 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
                         break;
 
                     case RenderCommandKind.TextBox:
-                        text.DrawInBox(context, devices.SolidBrush, (string)command.Payload!, command.TextStyle!.Value,
-                            command.Bounds.X, command.Bounds.Y, command.Bounds.Width, command.Bounds.Height,
-                            command.Wrap, command.PrimaryColor);
+                        if (!command.CacheBitmap || !glyphAtlas.TryDraw(context, in command, dpi))
+                        {
+                            text.DrawInBox(context, devices.SolidBrush, (string)command.Payload!, command.TextStyle!.Value,
+                                command.Bounds.X, command.Bounds.Y, command.Bounds.Width, command.Bounds.Height,
+                                command.Wrap, command.PrimaryColor);
+                        }
+
                         break;
 
                     case RenderCommandKind.TextEditor:
@@ -371,6 +387,7 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
 
         sharedTextureLru.Clear();
         sharedTextureCache.Clear();
+        glyphAtlas.Dispose();
     }
 
     private static D2D1_COLOR_F NativeColor(DrawColor color) => new()

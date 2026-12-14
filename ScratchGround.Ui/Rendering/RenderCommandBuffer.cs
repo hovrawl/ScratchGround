@@ -35,6 +35,7 @@ internal readonly struct RenderCommand
     public bool HasPrimary => (Flags & FlagPrimary) != 0;
     public bool HasSecondary => (Flags & FlagSecondary) != 0;
     public bool Wrap => HasPrimary;
+    public bool CacheBitmap => HasSecondary;
 }
 
 /// <summary>
@@ -176,12 +177,23 @@ internal sealed class RenderCommandBuffer
                     break;
 
                 case TextBoxCommand label:
+                    byte textFlags = 0;
+                    if (label.Wrap)
+                    {
+                        textFlags |= RenderCommand.FlagPrimary;
+                    }
+
+                    if (label.CacheBitmap)
+                    {
+                        textFlags |= RenderCommand.FlagSecondary;
+                    }
+
                     commands.Add(new RenderCommand
                     {
                         Kind = RenderCommandKind.TextBox,
                         Bounds = label.Bounds,
                         PrimaryColor = label.Color,
-                        Flags = label.Wrap ? RenderCommand.FlagPrimary : (byte)0,
+                        Flags = textFlags,
                         Payload = label.Text,
                         TextStyle = label.Style
                     });

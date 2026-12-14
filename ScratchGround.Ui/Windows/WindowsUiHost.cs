@@ -1764,19 +1764,24 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
     private void HandleAnimationTick()
     {
-        if (callbacks?.HasActiveAnimations?.Invoke() == true)
+        bool hasSceneAnimations = callbacks?.HasActiveAnimations?.Invoke() == true;
+        bool hasPendingAtlas = renderer?.HasPendingAtlasWork == true;
+        if (hasSceneAnimations)
         {
             (double elapsedSeconds, double deltaSeconds) =
                 animationTiming.Sample(clock.Elapsed.TotalSeconds);
-            if (callbacks.AdvanceAnimationFrame is not null)
+            if (callbacks!.AdvanceAnimationFrame is not null)
             {
                 callbacks.AdvanceAnimationFrame(elapsedSeconds, deltaSeconds);
             }
             else
             {
-                callbacks!.AdvanceAnimations!(elapsedSeconds);
+                callbacks.AdvanceAnimations!(elapsedSeconds);
             }
+        }
 
+        if (hasSceneAnimations || hasPendingAtlas)
+        {
             Invalidate();
         }
 
@@ -1785,12 +1790,13 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
     private void SynchronizeAnimationTimer()
     {
-        if (window.IsNull || callbacks?.HasActiveAnimations is null)
+        if (window.IsNull)
         {
             return;
         }
 
-        bool shouldRun = callbacks.HasActiveAnimations();
+        bool shouldRun = (callbacks?.HasActiveAnimations?.Invoke() == true) ||
+                         (renderer?.HasPendingAtlasWork == true);
         bool isRunning = compositorClockActive || animationTimerActive;
         if (shouldRun == isRunning)
         {
@@ -1969,7 +1975,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
         float height = bounds.Height * 96f / dpi;
         ElementFrame arranged = layout!.Arrange(descriptions, width, height);
         frame = callbacks?.PresentFrame?.Invoke(arranged) ?? arranged;
-        DirtyRegionResult dirty = surfaceInitialized
+        bool hadPendingAtlas = renderer?.HasPendingAtlasWork == true;
+        DirtyRegionResult dirty = surfaceInitialized && !hadPendingAtlas
             ? FrameDirtyRegion.Compute(previousRenderedCommands, frame.Commands, bounds.Width, bounds.Height, dpi)
             : DirtyRegionResult.FullSurface;
 
@@ -1987,14 +1994,15 @@ public sealed unsafe class WindowsUiHost : IDisposable
                     }
                     : null;
 
-                bool drawn = devices!.DrawIntoSurface(
+                bool prepared = renderer!.PrepareFrame(frame.Commands, dpi);
+                bool drawn = prepared && devices!.DrawIntoSurface(
                     surface!,
                     bounds.Width,
                     bounds.Height,
                     dpi,
                     updateRect,
-                    (Renderer: renderer!, Commands: frame.Commands),
-                    static (state, context) => state.Renderer.Draw(state.Commands, context));
+                    (Renderer: renderer!, Dpi: dpi),
+                    static (state, context) => state.Renderer.DrawPrepared(context, state.Dpi));
 
                 if (!drawn)
                 {

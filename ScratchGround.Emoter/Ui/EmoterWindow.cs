@@ -39,6 +39,11 @@ internal sealed class EmoterWindow : WindowsUiWindow
 
     protected override bool IsTextEditorFocused() => visibility.TargetVisible && scene.HasFocusedTextEditor;
 
+    protected override bool HasActiveAnimations() => visibility.TargetVisible && scene.HasActiveAnimations;
+
+    protected override void AdvanceAnimations(double elapsedSeconds, double deltaSeconds) =>
+        scene.AdvanceAnimations(deltaSeconds);
+
     protected override ElementFrame PresentFrame(ElementFrame arrangedFrame) =>
         scene.PresentFrame(arrangedFrame);
 

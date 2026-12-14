@@ -23,8 +23,8 @@ internal readonly record struct EmoterCommand(EmoterCommandKind Kind, string? Gl
 internal sealed class EmoterScene
 {
     public const float CardWidth = 360;
-    public const float CardHeight = 340;
-    public const float ShadowMargin = 16;
+    public const float CardHeight = 344;
+    public const float ShadowMargin = 32;
     public const float WindowWidth = CardWidth + ShadowMargin * 2;
     public const float WindowHeight = CardHeight + ShadowMargin * 2;
     public const int GridColumns = 8;
@@ -38,23 +38,17 @@ internal sealed class EmoterScene
     private const float CellWidth = 39;
     private const float CellHeight = 36;
     private const float CellGap = 2;
+    private const float RowPitch = CellHeight + CellGap;
     private const float GridHeight = VisibleGridRows * CellHeight + (VisibleGridRows - 1) * CellGap;
     private const float ScrollbarWidth = 5;
     private const float FooterHeight = 20;
 
     private const string CardElementId = "emoter-card";
+    private const string GridRowsElementId = "grid-rows";
     private const string SearchElementId = "search-input";
     private const string EmojiActionPrefix = "emoji:";
 
-    private static readonly (float Spread, float OffsetY, float Alpha)[] ShadowLayers =
-    [
-        (14f, 6f, 0.045f),
-        (11f, 5f, 0.065f),
-        (8f, 4f, 0.085f),
-        (5f, 3f, 0.105f),
-        (3f, 2f, 0.120f),
-        (1.5f, 1f, 0.130f)
-    ];
+    private static readonly (float Spread, float OffsetY, float Alpha)[] ShadowLayers = CreateShadowLayers();
 
     private static readonly DrawColor SurfaceColor = new(0.09f, 0.10f, 0.13f);
     private static readonly DrawColor SurfaceBorderColor = new(0.24f, 0.27f, 0.34f);
@@ -98,6 +92,12 @@ internal sealed class EmoterScene
     private bool caretVisible = true;
     private string? statusNotice;
     private EmoterCommand pendingCommand;
+    private GridWindow lastWindow;
+
+    public bool HasActiveAnimations => viewport.IsAnimating;
+
+    public bool AdvanceAnimations(double deltaSeconds) =>
+        viewport.Advance(deltaSeconds, matches.Count);
 
     public EmoterScene(
         EmojiCatalog? catalog = null,
@@ -178,6 +178,7 @@ internal sealed class EmoterScene
         }
 
         GridWindow window = viewport.ComputeWindow(matches.Count);
+        lastWindow = window;
         UiBuilder ui = new();
 
         using (ui.OpenElement("emoter-root", new()
@@ -220,10 +221,19 @@ internal sealed class EmoterScene
             return arrangedFrame;
         }
 
+        bool hasSources = arrangedFrame.CommandSources.Count == arrangedFrame.Commands.Count;
+        float scrollOffsetY = lastWindow.SubRowFraction > 0f ? -lastWindow.SubRowFraction * RowPitch : 0f;
+        ArrangedElement? gridRows = scrollOffsetY != 0f && hasSources &&
+            TryFindElement(arrangedFrame, GridRowsElementId, out ArrangedElement? foundGridRows)
+                ? foundGridRows
+                : null;
+        string? gridRowsPath = gridRows?.Path;
+        DrawRect gridBounds = gridRows?.Bounds ?? default;
+
         int shadowCount = ShadowLayers.Length;
-        List<DrawCommand> commands = new(arrangedFrame.Commands.Count + shadowCount);
-        List<DrawCommandSource>? sources = arrangedFrame.CommandSources.Count == arrangedFrame.Commands.Count
-            ? new List<DrawCommandSource>(arrangedFrame.CommandSources.Count + shadowCount)
+        List<DrawCommand> commands = new(arrangedFrame.Commands.Count + shadowCount + (gridRows is not null ? 2 : 0));
+        List<DrawCommandSource>? sources = hasSources
+            ? new List<DrawCommandSource>(arrangedFrame.CommandSources.Count + shadowCount + (gridRows is not null ? 2 : 0))
             : null;
 
         DrawRect cardBounds = card.Bounds;
@@ -242,18 +252,117 @@ internal sealed class EmoterScene
             sources?.Add(new DrawCommandSource(card.Path));
         }
 
-        commands.AddRange(arrangedFrame.Commands);
-        if (sources is not null)
+        if (gridRowsPath is null)
         {
-            sources.AddRange(arrangedFrame.CommandSources);
-            return arrangedFrame with
-            {
-                Commands = commands.AsReadOnly(),
-                CommandSources = sources.AsReadOnly()
-            };
+            commands.AddRange(arrangedFrame.Commands);
+            sources?.AddRange(arrangedFrame.CommandSources);
+            return sources is not null
+                ? arrangedFrame with { Commands = commands.AsReadOnly(), CommandSources = sources.AsReadOnly() }
+                : arrangedFrame with { Commands = commands.AsReadOnly() };
         }
 
-        return arrangedFrame with { Commands = commands.AsReadOnly() };
+        bool clipOpen = false;
+        DrawCommandSource gridSource = new(gridRowsPath);
+        for (int i = 0; i < arrangedFrame.Commands.Count; i++)
+        {
+            DrawCommand command = arrangedFrame.Commands[i];
+            DrawCommandSource source = arrangedFrame.CommandSources[i];
+            bool inGrid = IsDescendantPath(source.ElementPath, gridRowsPath);
+
+            if (inGrid && !clipOpen)
+            {
+                commands.Add(new PushClipCommand(gridBounds));
+                sources!.Add(gridSource);
+                clipOpen = true;
+            }
+            else if (!inGrid && clipOpen)
+            {
+                commands.Add(new PopClipCommand());
+                sources!.Add(gridSource);
+                clipOpen = false;
+            }
+
+            commands.Add(inGrid ? OffsetCommandY(command, scrollOffsetY) : command);
+            sources!.Add(source);
+        }
+
+        if (clipOpen)
+        {
+            commands.Add(new PopClipCommand());
+            sources!.Add(gridSource);
+        }
+
+        var elements = new ArrangedElement[arrangedFrame.Elements.Count];
+        for (int i = 0; i < arrangedFrame.Elements.Count; i++)
+        {
+            ArrangedElement element = arrangedFrame.Elements[i];
+            if (IsDescendantPath(element.Path, gridRowsPath))
+            {
+                DrawRect shifted = new(element.Bounds.X, element.Bounds.Y + scrollOffsetY, element.Bounds.Width, element.Bounds.Height);
+                elements[i] = element with { Bounds = IntersectRect(shifted, gridBounds) };
+            }
+            else
+            {
+                elements[i] = element;
+            }
+        }
+
+        return arrangedFrame with
+        {
+            Commands = commands.AsReadOnly(),
+            CommandSources = sources!.AsReadOnly(),
+            Elements = Array.AsReadOnly(elements)
+        };
+    }
+
+    private static (float Spread, float OffsetY, float Alpha)[] CreateShadowLayers()
+    {
+        const int count = 20;
+        const float maxSpread = 22f;
+        const float minSpread = 1f;
+        const float maxOffsetY = 8f;
+        const float minOffsetY = 1f;
+
+        var layers = new (float Spread, float OffsetY, float Alpha)[count];
+        for (int i = 0; i < count; i++)
+        {
+            float t = i / (float)(count - 1);
+            float spread = maxSpread + (minSpread - maxSpread) * t;
+            float offsetY = maxOffsetY + (minOffsetY - maxOffsetY) * t;
+            float alpha = 0.0025f + 0.048f * t * t;
+            layers[i] = (spread, offsetY, alpha);
+        }
+
+        return layers;
+    }
+
+    private static bool IsDescendantPath(string path, string ancestorPath) =>
+        path.Length > ancestorPath.Length &&
+        path.StartsWith(ancestorPath, StringComparison.Ordinal) &&
+        path[ancestorPath.Length] == '/';
+
+    private static DrawCommand OffsetCommandY(DrawCommand command, float dy) =>
+        command switch
+        {
+            RoundedRectangleCommand rect => rect with { Bounds = OffsetRectY(rect.Bounds, dy) },
+            RoundedBorderCommand border => border with { Bounds = OffsetRectY(border.Bounds, dy) },
+            TextBoxCommand text => text with { Bounds = OffsetRectY(text.Bounds, dy) },
+            PushClipCommand clip => clip with { Bounds = OffsetRectY(clip.Bounds, dy) },
+            _ => command
+        };
+
+    private static DrawRect OffsetRectY(DrawRect rect, float dy) =>
+        new(rect.X, rect.Y + dy, rect.Width, rect.Height);
+
+    private static DrawRect IntersectRect(DrawRect a, DrawRect b)
+    {
+        float left = MathF.Max(a.X, b.X);
+        float top = MathF.Max(a.Y, b.Y);
+        float right = MathF.Min(a.Right, b.Right);
+        float bottom = MathF.Min(a.Bottom, b.Bottom);
+        return right > left && bottom > top
+            ? new DrawRect(left, top, right - left, bottom - top)
+            : new DrawRect(left, top, 0, 0);
     }
 
     public bool HandleInput(WindowsUiInputEvent input)
@@ -387,7 +496,7 @@ internal sealed class EmoterScene
                    }
                }))
         {
-            using (ui.OpenElement("grid-rows", new()
+            using (ui.OpenElement(GridRowsElementId, new()
                    {
                        Layout = new(ElementDirection.Column, Gap: CellGap)
                        {
@@ -412,7 +521,7 @@ internal sealed class EmoterScene
                 }
                 else
                 {
-                    int rowsToRender = Math.Min(window.VisibleRows, Math.Max(0, window.TotalRows - window.FirstRow));
+                    int rowsToRender = Math.Min(window.RenderRows, Math.Max(0, window.TotalRows - window.FirstRow));
                     for (int rowOffset = 0; rowOffset < rowsToRender; rowOffset++)
                     {
                         int rowIndex = window.FirstRow + rowOffset;
@@ -460,7 +569,7 @@ internal sealed class EmoterScene
                    },
                    Background = background,
                    Border = border,
-                   Text = new(match.Entry.Glyph, EmojiStyle, TextPrimary, Wrap: false),
+                   Text = new(match.Entry.Glyph, EmojiStyle, TextPrimary, Wrap: false, CacheBitmap: true),
                    Interaction = new($"{EmojiActionPrefix}{index}", Radius: 6),
                    Cursor = UiCursor.Pointer
                }))

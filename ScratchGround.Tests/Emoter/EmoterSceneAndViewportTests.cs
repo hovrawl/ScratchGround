@@ -19,7 +19,7 @@ public sealed class EmoterSceneAndViewportTests
         Assert.Equal(0f, initial.ThumbOffsetFraction);
         Assert.InRange(initial.ThumbHeightFraction, 0.12f, 1f);
 
-        Assert.True(viewport.EnsureIndexVisible(index: 56, totalItems: 100)); // row 7
+        Assert.True(viewport.EnsureIndexVisible(index: 56, totalItems: 100, animate: false)); // row 7
         GridWindow scrolled = viewport.ComputeWindow(totalItems: 100);
         Assert.Equal(2, scrolled.FirstRow); // rows 2..7 visible
         Assert.Equal(16, scrolled.StartIndex);
@@ -28,8 +28,9 @@ public sealed class EmoterSceneAndViewportTests
 
         Assert.True(viewport.ScrollByWheel(wheelDelta: -120, totalItems: 100, rowsPerNotch: 2));
         Assert.Equal(4, viewport.ScrollRow);
+        Assert.True(viewport.IsAnimating);
 
-        Assert.True(viewport.ScrollByRows(100, totalItems: 100));
+        Assert.True(viewport.ScrollByRows(100, totalItems: 100, animate: false));
         Assert.Equal(7, viewport.ScrollRow); // max scroll = 13 - 6 = 7
         Assert.False(viewport.ScrollByRows(1, totalItems: 100));
     }
@@ -180,7 +181,78 @@ public sealed class EmoterSceneAndViewportTests
 
         Assert.True(presented.Commands.Count > arranged.Commands.Count);
         Assert.Equal(presented.Commands.Count, presented.CommandSources.Count);
-        Assert.IsType<RoundedRectangleCommand>(presented.Commands[0]);
+        int shadowCount = presented.Commands.Count - arranged.Commands.Count;
+        Assert.True(shadowCount >= 16);
+        for (int i = 0; i < shadowCount; i++)
+        {
+            RoundedRectangleCommand shadow = Assert.IsType<RoundedRectangleCommand>(presented.Commands[i]);
+            Assert.True(shadow.Bounds.X >= 0f, $"Shadow layer {i} clipped on left: {shadow.Bounds.X}");
+            Assert.True(shadow.Bounds.Y >= 0f, $"Shadow layer {i} clipped on top: {shadow.Bounds.Y}");
+            Assert.True(shadow.Bounds.Right <= EmoterScene.WindowWidth, $"Shadow layer {i} clipped on right: {shadow.Bounds.Right}");
+            Assert.True(shadow.Bounds.Bottom <= EmoterScene.WindowHeight, $"Shadow layer {i} clipped on bottom: {shadow.Bounds.Bottom}");
+        }
+    }
+
+    [Fact]
+    public void Scene_SmoothScrollAnimation_InterpolatesSubRowOffsetClipsGridAndSettles()
+    {
+        TestTextLayout layout = new();
+        EmoterScene scene = new(EmojiCatalog.Default, new RecentEmojiStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json")), new DummyClipboard());
+        scene.ResetForSummon();
+        scene.SetEditorLayout(layout);
+
+        WindowsUiInputEvent wheelDown = new(
+            WindowsUiInputKind.PointerWheel,
+            null,
+            null,
+            null,
+            100,
+            100,
+            96,
+            0.1,
+            WheelDelta: -120);
+
+        Assert.True(scene.HandleInput(wheelDown));
+        Assert.True(scene.HasActiveAnimations);
+        Assert.Equal(3, scene.Viewport.ScrollRow);
+
+        // Advance one 60Hz frame — should be mid-scroll with fractional row offset and clipped grid.
+        Assert.True(scene.AdvanceAnimations(1.0 / 60.0));
+        GridWindow midWindow = scene.Viewport.ComputeWindow(scene.Matches.Count);
+        Assert.True(midWindow.SubRowFraction > 0f);
+        Assert.Equal(EmoterScene.VisibleGridRows + 1, midWindow.RenderRows);
+
+        IReadOnlyList<ElementDescription> midDesc = scene.Describe(layout);
+        using ClayLayoutAdapter adapter = new(layout);
+        ElementFrame arranged = adapter.Arrange(midDesc, EmoterScene.WindowWidth, EmoterScene.WindowHeight);
+        ElementFrame presented = scene.PresentFrame(arranged);
+
+        int midCellCount = presented.Elements.Count(e => e.Options.Interaction?.Action?.StartsWith("emoji:", StringComparison.Ordinal) == true);
+        Assert.Equal(EmoterScene.GridColumns * (EmoterScene.VisibleGridRows + 1), midCellCount);
+        int cachedEmojiCommandCount = presented.Commands.OfType<TextBoxCommand>().Count(c => c.CacheBitmap);
+        Assert.Equal(midCellCount, cachedEmojiCommandCount);
+        Assert.Contains(presented.Commands, c => c is PushClipCommand);
+        Assert.Contains(presented.Commands, c => c is PopClipCommand);
+        Assert.Equal(presented.Commands.Count, presented.CommandSources.Count);
+
+        ArrangedElement gridRows = Assert.Single(presented.Elements, e => e.Id == "grid-rows");
+        foreach (ArrangedElement cell in presented.Elements.Where(e => e.Options.Interaction?.Action?.StartsWith("emoji:", StringComparison.Ordinal) == true))
+        {
+            Assert.True(cell.Bounds.Y >= gridRows.Bounds.Y - 0.01f);
+            Assert.True(cell.Bounds.Bottom <= gridRows.Bounds.Bottom + 0.01f);
+        }
+
+        // Advance until settled.
+        for (int i = 0; i < 60 && scene.HasActiveAnimations; i++)
+        {
+            scene.AdvanceAnimations(1.0 / 60.0);
+        }
+
+        Assert.False(scene.HasActiveAnimations);
+        GridWindow settled = scene.Viewport.ComputeWindow(scene.Matches.Count);
+        Assert.Equal(0f, settled.SubRowFraction);
+        Assert.Equal(EmoterScene.VisibleGridRows, settled.RenderRows);
+        Assert.Equal(3, settled.FirstRow);
     }
 
     [Fact]

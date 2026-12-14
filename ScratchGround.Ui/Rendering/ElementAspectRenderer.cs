@@ -47,7 +47,7 @@ public class ElementAspectRenderer
             new TextBoxCommand(text.Content, text.Style,
                 new(bounds.X + padding, bounds.Y + padding,
                     Math.Max(0, bounds.Width - 2 * padding), Math.Max(0, bounds.Height - 2 * padding)),
-                text.Wrap, text.Color)
+                text.Wrap, text.Color, text.CacheBitmap)
         ];
     }
 

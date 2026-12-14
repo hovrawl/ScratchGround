@@ -36,7 +36,12 @@ public sealed record ElementBackground(DrawColor Color, float Radius = 0);
 /// <summary>Paint-only uniform inside border; does not reserve layout space or alter hit-testing.</summary>
 public sealed record ElementBorder(DrawColor Color, float Width = 1, float Radius = 0);
 
-public sealed record ElementText(string Content, TextStyle Style, DrawColor Color, bool Wrap = false);
+public sealed record ElementText(
+    string Content,
+    TextStyle Style,
+    DrawColor Color,
+    bool Wrap = false,
+    bool CacheBitmap = false);
 
 /// <summary>Paint-only image stretched to the element bounds; does not supply an intrinsic layout size.</summary>
 public sealed record ElementImage(PixelImage Image);

@@ -3,15 +3,19 @@ namespace ScratchGround.Emoter.Ui;
 internal readonly record struct GridWindow(
     int FirstRow,
     int VisibleRows,
+    int RenderRows,
     int TotalRows,
     int StartIndex,
     int EndExclusive,
+    float SubRowFraction,
     float ThumbOffsetFraction,
     float ThumbHeightFraction);
 
 internal sealed class EmojiGridViewport
 {
     private const int WheelNotch = 120;
+    private const float ScrollEpsilon = 0.002f;
+    private const float ScrollSmoothingRate = 18f;
 
     public EmojiGridViewport(int columns = 8, int visibleRows = 6)
     {
@@ -33,9 +37,19 @@ internal sealed class EmojiGridViewport
 
     public int VisibleRows { get; }
 
-    public int ScrollRow { get; private set; }
+    public float TargetScrollRows { get; private set; }
 
-    public void Reset() => ScrollRow = 0;
+    public float CurrentScrollRows { get; private set; }
+
+    public int ScrollRow => (int)MathF.Floor(TargetScrollRows + 0.5f);
+
+    public bool IsAnimating => MathF.Abs(TargetScrollRows - CurrentScrollRows) > ScrollEpsilon;
+
+    public void Reset()
+    {
+        TargetScrollRows = 0f;
+        CurrentScrollRows = 0f;
+    }
 
     public int TotalRowsFor(int totalItems) =>
         totalItems <= 0 ? 0 : (totalItems + Columns - 1) / Columns;
@@ -45,84 +59,150 @@ internal sealed class EmojiGridViewport
 
     public bool ClampScroll(int totalItems)
     {
-        int clamped = Math.Clamp(ScrollRow, 0, MaxScrollRowFor(totalItems));
-        if (clamped == ScrollRow)
+        float maxScroll = MaxScrollRowFor(totalItems);
+        float clampedTarget = Math.Clamp(TargetScrollRows, 0f, maxScroll);
+        float clampedCurrent = Math.Clamp(CurrentScrollRows, 0f, maxScroll);
+        if (clampedTarget == TargetScrollRows && clampedCurrent == CurrentScrollRows)
         {
             return false;
         }
 
-        ScrollRow = clamped;
+        TargetScrollRows = clampedTarget;
+        CurrentScrollRows = clampedCurrent;
         return true;
     }
 
-    public bool EnsureIndexVisible(int index, int totalItems)
+    public void SnapToTarget(int totalItems)
+    {
+        float maxScroll = MaxScrollRowFor(totalItems);
+        TargetScrollRows = Math.Clamp(TargetScrollRows, 0f, maxScroll);
+        CurrentScrollRows = TargetScrollRows;
+    }
+
+    public bool EnsureIndexVisible(int index, int totalItems, bool animate = true)
     {
         if (totalItems <= 0)
         {
-            bool wasNonZero = ScrollRow != 0;
-            ScrollRow = 0;
+            bool wasNonZero = TargetScrollRows != 0f || CurrentScrollRows != 0f;
+            Reset();
             return wasNonZero;
         }
 
         int clampedIndex = Math.Clamp(index, 0, totalItems - 1);
         int row = clampedIndex / Columns;
-        int nextScroll = ScrollRow;
+        float nextTarget = TargetScrollRows;
 
-        if (row < nextScroll)
+        if (row < nextTarget)
         {
-            nextScroll = row;
+            nextTarget = row;
         }
-        else if (row >= nextScroll + VisibleRows)
+        else if (row >= nextTarget + VisibleRows)
         {
-            nextScroll = row - VisibleRows + 1;
+            nextTarget = row - VisibleRows + 1;
         }
 
-        nextScroll = Math.Clamp(nextScroll, 0, MaxScrollRowFor(totalItems));
-        if (nextScroll == ScrollRow)
+        nextTarget = Math.Clamp(nextTarget, 0f, MaxScrollRowFor(totalItems));
+        if (MathF.Abs(nextTarget - TargetScrollRows) < 0.0001f)
         {
+            if (!animate)
+            {
+                CurrentScrollRows = TargetScrollRows;
+            }
+
             return false;
         }
 
-        ScrollRow = nextScroll;
+        TargetScrollRows = nextTarget;
+        if (!animate)
+        {
+            CurrentScrollRows = nextTarget;
+        }
+
         return true;
     }
 
-    public bool ScrollByRows(int deltaRows, int totalItems)
+    public bool ScrollByRows(int deltaRows, int totalItems, bool animate = true)
     {
         if (deltaRows == 0)
         {
             return false;
         }
 
-        int next = Math.Clamp(ScrollRow + deltaRows, 0, MaxScrollRowFor(totalItems));
-        if (next == ScrollRow)
+        float next = Math.Clamp(TargetScrollRows + deltaRows, 0f, MaxScrollRowFor(totalItems));
+        if (MathF.Abs(next - TargetScrollRows) < 0.0001f)
         {
             return false;
         }
 
-        ScrollRow = next;
+        TargetScrollRows = next;
+        if (!animate)
+        {
+            CurrentScrollRows = next;
+        }
+
         return true;
     }
 
-    public bool ScrollByWheel(int wheelDelta, int totalItems, int rowsPerNotch = 3)
+    public bool ScrollByWheel(int wheelDelta, int totalItems, float rowsPerNotch = 3f)
     {
         if (wheelDelta == 0 || totalItems <= 0)
         {
             return false;
         }
 
-        int notches = Math.Max(1, (Math.Abs(wheelDelta) + WheelNotch / 2) / WheelNotch);
-        int deltaRows = (wheelDelta > 0 ? -notches : notches) * Math.Max(1, rowsPerNotch);
-        return ScrollByRows(deltaRows, totalItems);
+        float notches = -wheelDelta / (float)WheelNotch;
+        float deltaRows = notches * MathF.Max(0.5f, rowsPerNotch);
+        float next = Math.Clamp(TargetScrollRows + deltaRows, 0f, MaxScrollRowFor(totalItems));
+        if (MathF.Abs(next - TargetScrollRows) < 0.0001f)
+        {
+            return false;
+        }
+
+        TargetScrollRows = next;
+        return true;
+    }
+
+    public bool Advance(double deltaSeconds, int totalItems)
+    {
+        float maxScroll = MaxScrollRowFor(totalItems);
+        TargetScrollRows = Math.Clamp(TargetScrollRows, 0f, maxScroll);
+        CurrentScrollRows = Math.Clamp(CurrentScrollRows, 0f, maxScroll);
+
+        float diff = TargetScrollRows - CurrentScrollRows;
+        if (MathF.Abs(diff) <= ScrollEpsilon)
+        {
+            bool snapped = CurrentScrollRows != TargetScrollRows;
+            CurrentScrollRows = TargetScrollRows;
+            return snapped;
+        }
+
+        float dt = (float)Math.Clamp(deltaSeconds, 0.0, 0.05);
+        float factor = 1f - MathF.Exp(-ScrollSmoothingRate * dt);
+        CurrentScrollRows += diff * factor;
+
+        if (MathF.Abs(TargetScrollRows - CurrentScrollRows) <= ScrollEpsilon)
+        {
+            CurrentScrollRows = TargetScrollRows;
+        }
+
+        return true;
     }
 
     public GridWindow ComputeWindow(int totalItems)
     {
         int totalRows = TotalRowsFor(totalItems);
         int maxScroll = Math.Max(0, totalRows - VisibleRows);
-        int firstRow = Math.Clamp(ScrollRow, 0, maxScroll);
+        float visualScroll = Math.Clamp(CurrentScrollRows, 0f, maxScroll);
+        int firstRow = (int)MathF.Floor(visualScroll);
+        float subRowFraction = visualScroll - firstRow;
+        if (subRowFraction < 0.001f)
+        {
+            subRowFraction = 0f;
+        }
+
+        int renderRows = subRowFraction > 0f ? VisibleRows + 1 : VisibleRows;
         int startIndex = firstRow * Columns;
-        int endExclusive = Math.Min(totalItems, (firstRow + VisibleRows) * Columns);
+        int endExclusive = Math.Min(totalItems, (firstRow + renderRows) * Columns);
 
         float thumbHeight;
         float thumbOffset;
@@ -134,16 +214,18 @@ internal sealed class EmojiGridViewport
         else
         {
             thumbHeight = Math.Clamp((float)VisibleRows / totalRows, 0.12f, 1f);
-            float scrollFraction = (float)firstRow / maxScroll;
+            float scrollFraction = visualScroll / maxScroll;
             thumbOffset = scrollFraction * (1f - thumbHeight);
         }
 
         return new GridWindow(
             FirstRow: firstRow,
             VisibleRows: VisibleRows,
+            RenderRows: renderRows,
             TotalRows: totalRows,
             StartIndex: startIndex,
             EndExclusive: endExclusive,
+            SubRowFraction: subRowFraction,
             ThumbOffsetFraction: thumbOffset,
             ThumbHeightFraction: thumbHeight);
     }
