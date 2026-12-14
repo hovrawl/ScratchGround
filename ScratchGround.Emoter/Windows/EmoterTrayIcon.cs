@@ -13,6 +13,7 @@ internal sealed unsafe class EmoterTrayIcon : IDisposable
 {
     private const uint IconId = 1;
     private const uint CallbackMessage = PInvoke.WM_APP + 20;
+    private const uint ExternalSummonMessage = PInvoke.WM_APP + 21;
     private const int OpenCommand = 1;
     private const int SettingsCommand = 2;
     private const int QuitCommand = 3;
@@ -75,6 +76,15 @@ internal sealed unsafe class EmoterTrayIcon : IDisposable
         {
             Dispose();
             throw;
+        }
+    }
+
+    public void PostExternalSummon()
+    {
+        HWND target = window;
+        if (!disposed && !target.IsNull)
+        {
+            PInvoke.PostMessage(target, ExternalSummonMessage, default, default);
         }
     }
 
@@ -269,6 +279,12 @@ internal sealed unsafe class EmoterTrayIcon : IDisposable
                         icon.ShowContextMenu();
                     }
 
+                    return default;
+                }
+
+                if (message == ExternalSummonMessage)
+                {
+                    icon.onOpen();
                     return default;
                 }
 

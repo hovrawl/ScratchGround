@@ -11,13 +11,15 @@ internal sealed class EmoterWindow : WindowsUiWindow
     private readonly WindowsTextClipboard clipboard;
     private readonly EmoterScene scene;
     private readonly EmoterVisibility visibility = new();
+    private readonly SingleInstanceGuard? instanceGuard;
     private EmojiShortcutHook? shortcutHook;
     private EmoterTrayIcon? trayIcon;
     private bool suppressFocusLoss;
     private nint capturedTargetWindow;
 
-    internal EmoterWindow() : base(CreateInitialHostOptions())
+    internal EmoterWindow(SingleInstanceGuard? instanceGuard = null) : base(CreateInitialHostOptions())
     {
+        this.instanceGuard = instanceGuard;
         recentStore = new RecentEmojiStore();
         recentStore.Load();
         settingsStore = new EmoterSettingsStore();
@@ -37,6 +39,7 @@ internal sealed class EmoterWindow : WindowsUiWindow
             onOpen: () => Summon(EmoterViewMode.Picker),
             onSettings: () => Summon(EmoterViewMode.Settings),
             onQuit: Quit);
+        instanceGuard?.StartListening(() => trayIcon?.PostExternalSummon());
     }
 
     protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout) =>
@@ -124,6 +127,8 @@ internal sealed class EmoterWindow : WindowsUiWindow
 
     protected override void DisposeApplicationResources()
     {
+        instanceGuard?.StopListening();
+
         shortcutHook?.Dispose();
         shortcutHook = null;
 
@@ -145,7 +150,10 @@ internal sealed class EmoterWindow : WindowsUiWindow
 
     private void Summon(EmoterViewMode initialView = EmoterViewMode.Picker)
     {
-        capturedTargetWindow = EmojiInjector.CaptureForegroundWindow();
+        if (!visibility.TargetVisible)
+        {
+            capturedTargetWindow = EmojiInjector.CaptureForegroundWindow();
+        }
 
         (ScreenPixelRect bounds, uint dpi) = ComputeCursorPlacement();
         scene.ResetForSummon(initialView);
