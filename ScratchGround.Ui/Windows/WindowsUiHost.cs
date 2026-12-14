@@ -512,6 +512,11 @@ public sealed unsafe class WindowsUiHost : IDisposable
             return false;
         }
 
+        if (options.Topmost)
+        {
+            EnsureHostZOrder();
+        }
+
         PInvoke.SetForegroundWindow(window);
         if (PInvoke.GetForegroundWindow().Value == window.Value)
         {
@@ -535,6 +540,19 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
 
         return PInvoke.GetForegroundWindow().Value == window.Value;
+    }
+
+    /// <summary>Re-asserts topmost Z-order for the host and its presentation window without activating them.</summary>
+    public void EnsureTopmost()
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        if (window.IsNull || !running || !options.Topmost)
+        {
+            return;
+        }
+
+        EnsureHostZOrder();
     }
 
     /// <summary>Shows an owner-bound Windows file picker and returns a selected filesystem path, or null on cancel.</summary>
@@ -901,14 +919,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Creating the presentation window failed.");
         }
 
-        HWND insertAfter = options.Topmost ? new HWND(new IntPtr(-1)) : default;
-        if (!PInvoke.SetWindowPos(window, insertAfter, 0, 0, 0, 0,
-                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
-                                                | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE))
-        {
-            throw new Win32Exception(Marshal.GetLastPInvokeError(),
-                "Placing the input window above its presentation window failed.");
-        }
+        EnsureHostZOrder();
     }
 
     private void SetHostWindowsVisible(bool visible)
@@ -939,10 +950,44 @@ public sealed unsafe class WindowsUiHost : IDisposable
             windowShown = true;
         }
 
+        EnsureHostZOrder();
+    }
+
+    private void EnsureHostZOrder()
+    {
+        if (window.IsNull)
+        {
+            return;
+        }
+
+        if (options.Topmost)
+        {
+            HWND topmost = new(new IntPtr(-1));
+            if (!presentationWindow.IsNull)
+            {
+                if (!PInvoke.SetWindowPos(presentationWindow, topmost, 0, 0, 0, 0,
+                        SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                                                        | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE))
+                {
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                        "Promoting the presentation window to topmost failed.");
+                }
+            }
+
+            if (!PInvoke.SetWindowPos(window, topmost, 0, 0, 0, 0,
+                    SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                                                    | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE))
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                    "Promoting the host window to topmost failed.");
+            }
+
+            return;
+        }
+
         if (!presentationWindow.IsNull)
         {
-            HWND insertAfter = options.Topmost ? new HWND(new IntPtr(-1)) : default;
-            if (!PInvoke.SetWindowPos(window, insertAfter, 0, 0, 0, 0,
+            if (!PInvoke.SetWindowPos(window, default, 0, 0, 0, 0,
                     SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
                                                     | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE))
             {

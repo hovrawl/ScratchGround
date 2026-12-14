@@ -163,6 +163,7 @@ internal sealed class EmoterWindow : WindowsUiWindow
         {
             visibility.RequestSummon();
             Host.SetBounds(bounds, dpi);
+            Host.EnsureTopmost();
             Host.Activate();
         }
         finally
@@ -173,13 +174,14 @@ internal sealed class EmoterWindow : WindowsUiWindow
 
     private void Dismiss()
     {
-        if (!visibility.IsVisible)
+        if (!visibility.TargetVisible)
         {
             return;
         }
 
         Host.ReleasePointerCapture();
-        visibility.DismissImmediate();
+        Host.EnsureTopmost();
+        visibility.RequestDismiss();
         scene.OnDismissed();
         Host.Invalidate();
     }
@@ -239,7 +241,9 @@ internal sealed class EmoterWindow : WindowsUiWindow
         suppressFocusLoss = true;
         try
         {
-            visibility.DismissImmediate();
+            Host.ReleasePointerCapture();
+            Host.EnsureTopmost();
+            visibility.RequestDismiss();
             scene.OnDismissed();
             Host.Invalidate();
 
@@ -248,6 +252,8 @@ internal sealed class EmoterWindow : WindowsUiWindow
             {
                 scene.SetStatusNotice("Copied to clipboard (press Ctrl+V)");
                 visibility.RequestSummon();
+                Host.EnsureTopmost();
+                Host.Activate();
                 Host.Invalidate();
             }
         }

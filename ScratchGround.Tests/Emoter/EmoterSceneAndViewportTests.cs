@@ -283,6 +283,72 @@ public sealed class EmoterSceneAndViewportTests
     }
 
     [Fact]
+    public void Visibility_DismissAnimation_KeepsSurfaceVisibleUntilCompletionThenHides()
+    {
+        EmoterVisibility visibility = new();
+        visibility.RequestSummon();
+        Assert.NotNull(visibility.TakePendingAnimation(nowSeconds: 1.0));
+        visibility.CompleteAnimation(nowSeconds: 1.0 + EmoterVisibility.SummonDurationSeconds);
+
+        visibility.RequestDismiss();
+        Assert.False(visibility.TargetVisible);
+        Assert.True(visibility.IsVisible);
+        Assert.True(visibility.CurrentPresentation.IsVisible);
+        Assert.False(visibility.CurrentPresentation.AcceptsInput);
+
+        WindowsUiSurfaceAnimation? dismiss = visibility.TakePendingAnimation(nowSeconds: 2.0);
+        Assert.NotNull(dismiss);
+        Assert.True(visibility.IsAnimating);
+        Assert.True(visibility.IsVisible);
+        Assert.True(dismiss!.StartPresentation.IsVisible);
+        Assert.False(dismiss.StartPresentation.AcceptsInput);
+        Assert.Equal(1f, dismiss.StartPresentation.Opacity);
+        Assert.False(dismiss.EndPresentation.IsVisible);
+        Assert.Equal(0f, dismiss.EndPresentation.Opacity);
+
+        // Repeated RequestDismiss while already dismissing is a no-op.
+        visibility.RequestDismiss();
+        Assert.Null(visibility.TakePendingAnimation(nowSeconds: 2.02));
+
+        WindowsUiSurfacePresentation midpoint = dismiss.Evaluate(2.0 + EmoterVisibility.DismissDurationSeconds * 0.5);
+        Assert.InRange(midpoint.Opacity, 0.01f, 0.99f);
+
+        visibility.CompleteAnimation(nowSeconds: 2.0 + EmoterVisibility.DismissDurationSeconds);
+        Assert.False(visibility.IsAnimating);
+        Assert.False(visibility.IsVisible);
+        Assert.False(visibility.CurrentPresentation.IsVisible);
+    }
+
+    [Fact]
+    public void Visibility_SummonMidDismiss_ReversesSmoothlyFromCurrentPose()
+    {
+        EmoterVisibility visibility = new();
+        visibility.RequestSummon();
+        Assert.NotNull(visibility.TakePendingAnimation(nowSeconds: 1.0));
+        visibility.CompleteAnimation(nowSeconds: 1.0 + EmoterVisibility.SummonDurationSeconds);
+
+        visibility.RequestDismiss();
+        WindowsUiSurfaceAnimation? dismiss = visibility.TakePendingAnimation(nowSeconds: 2.0);
+        Assert.NotNull(dismiss);
+
+        double interruptTime = 2.0 + EmoterVisibility.DismissDurationSeconds * 0.5;
+        WindowsUiSurfacePresentation expectedStart = dismiss!.Evaluate(interruptTime);
+
+        visibility.RequestSummon();
+        Assert.True(visibility.TargetVisible);
+        WindowsUiSurfaceAnimation? recover = visibility.TakePendingAnimation(nowSeconds: interruptTime);
+        Assert.NotNull(recover);
+        Assert.True(recover!.StartPresentation.IsVisible);
+        Assert.Equal(expectedStart.Opacity, recover.StartPresentation.Opacity, precision: 3);
+        Assert.Equal(expectedStart.OffsetYDips, recover.StartPresentation.OffsetYDips, precision: 3);
+        Assert.Equal(WindowsUiSurfacePresentation.VisibleRest, recover.EndPresentation);
+
+        visibility.CompleteAnimation(nowSeconds: interruptTime + EmoterVisibility.SummonDurationSeconds);
+        Assert.False(visibility.IsAnimating);
+        Assert.Equal(WindowsUiSurfacePresentation.VisibleRest, visibility.CurrentPresentation);
+    }
+
+    [Fact]
     public void EmojiFontSupport_FiltersUnsupportedGlyphsAndKeepsStandardEmojis()
     {
         EmojiCatalog filtered = EmojiFontSupport.FilterSupported(EmojiCatalog.Default);
