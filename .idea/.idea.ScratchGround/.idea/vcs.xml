@@ -4,5 +4,7 @@
     <mapping directory="" vcs="Git" />
     <mapping directory="$PROJECT_DIR$/clay-cs" vcs="Git" />
     <mapping directory="$PROJECT_DIR$/clay-cs/Clay.Builder/src/clay" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/ladybird" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/starling" vcs="Git" />
   </component>
 </project>
