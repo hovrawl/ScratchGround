@@ -1,5 +1,6 @@
 ATTACH_PARENT_PROCESS
 AttachConsole
+AttachThreadInput
 D2D1CreateDevice
 CreateWindowEx
 D3D11CreateDevice
@@ -9,11 +10,14 @@ DefWindowProc
 DestroyWindow
 DispatchMessage
 GetCapture
+GetCurrentThreadId
 GetDpiForMonitor
 GetDpiForWindow
 GetWindowLong
+GetWindowThreadProcessId
 GetMessage
 GetForegroundWindow
+SetForegroundWindow
 GetCursorPos
 GetKeyState
 GetModuleHandle

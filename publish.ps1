@@ -4,12 +4,12 @@
 
 .DESCRIPTION
     Runs `dotnet publish` for Native AOT-ready projects in the repository
-    (ScratchGround.Consumer and ScratchGround.Dock). PublishAot is configured
+    (ScratchGround.Consumer, ScratchGround.Dock, and ScratchGround.Emoter). PublishAot is configured
     locally in each project file rather than passed globally so that the
     netstandard2.0 analyzer project is not affected (NETSDK1207).
 
 .PARAMETER Project
-    Target project(s) to publish: All, Dock, or Consumer. Defaults to All.
+    Target project(s) to publish: All, Dock, Emoter, or Consumer. Defaults to All.
 
 .PARAMETER Configuration
     Build configuration (Release or Debug). Defaults to Release.
@@ -43,7 +43,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('All', 'Dock', 'Consumer')]
+    [ValidateSet('All', 'Dock', 'Emoter', 'Consumer')]
     [string[]]$Project = @('All'),
 
     [ValidateSet('Release', 'Debug')]
@@ -67,6 +67,7 @@ $useDefaultRoot = [string]::IsNullOrWhiteSpace($OutputDir)
 $projectMap = [ordered]@{
     Consumer = 'ScratchGround.Consumer'
     Dock     = 'ScratchGround.Dock'
+    Emoter   = 'ScratchGround.Emoter'
 }
 
 $targets = [System.Collections.Generic.List[string]]::new()

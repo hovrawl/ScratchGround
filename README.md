@@ -6,6 +6,7 @@ ScratchGround is a Windows-only .NET GUI library experiment: build custom interf
 
 - [`ScratchGround.Ui/README.md`](ScratchGround.Ui/README.md) — library responsibilities, API usage, text editing, animations, hosting, and current limits.
 - [`ScratchGround.Dock/`](ScratchGround.Dock/) — the runnable graphical consumer and current worked example.
+- [`ScratchGround.Emoter/`](ScratchGround.Emoter/) — the Native AOT-ready background Windows emoji picker (`Win+.` / `Win+;` low-level hook, tray icon, offline CLDR catalog + fuzzy search, MRU recents, virtualized grid, and `SendInput` Unicode insertion with UIPI clipboard fallback).
 - [`ScratchGround.Visualiser/`](ScratchGround.Visualiser/) — the fixture- and source-backed program-flow visualiser and its navigable graph canvas.
 - [`ScratchGround.Designer/`](ScratchGround.Designer/) — the standalone visual scene designer with live Clay preview, state/overlay simulation, animation testing, JSON persistence, and C# scene code generation.
 - [`ScratchGround.Browser/`](ScratchGround.Browser/) — the Starling-backed browser UI (`Starling.Engine` 0.5.0) supporting a default multi-tab vertical-rail session and an isolated chromeless single-page mode (`--minimal` / `--mode=minimal`), with command palette, tab pausing, and tab hibernation.
@@ -26,19 +27,23 @@ dotnet build ScratchGround.slnx
 dotnet test ScratchGround.slnx
 dotnet run --project ScratchGround.Consumer
 dotnet run --project ScratchGround.Dock
+dotnet run --project ScratchGround.Emoter
 dotnet run --project ScratchGround.Visualiser
 dotnet run --project ScratchGround.Designer
 dotnet run --project ScratchGround.Browser
 dotnet run --project ScratchGround.Browser -- --minimal --url=https://example.com/
 dotnet run --project Scratch.Library
-.\publish.ps1                     # Native AOT publish Consumer + Dock to .\Publish\<Project>
+.\publish.ps1                     # Native AOT publish Consumer + Dock + Emoter to .\Publish\<Project>
 .\publish.ps1 Dock                # Native AOT publish Dock to .\Publish\ScratchGround.Dock
+.\publish.ps1 Emoter              # Native AOT publish Emoter to .\Publish\ScratchGround.Emoter
 .\publish.ps1 Consumer -RunConsumer
 ```
 
 The dock and visualiser are interactive GUIs; launch them from a desktop session rather than a terminal runner that cannot host an interactive window.
 
 ## Current checkpoint
+
+`ScratchGround.Emoter` (v1) is implemented in `ScratchGround.slnx` and publishes cleanly as a `win-x64` Native AOT background Windows emoji picker (`Publish\ScratchGround.Emoter\ScratchGround.Emoter.exe` is 2.99 MB with 1,923 embedded Unicode CLDR emojis + 0.18 MB `Clay.dll`, 0 warnings). It intercepts `Win+.` and `Win+;` via an AOT-safe `[UnmanagedCallersOnly]` `WH_KEYBOARD_LL` hook (injecting a `VK_E8` mask key so releasing `Win` never opens the Start menu), anchors at the current system cursor clamped to the cursor monitor's `WorkArea`, shows persisted MRU recents (`%LOCALAPPDATA%\ScratchGround\Emoter\recents.json`) and a virtualized 8×6 row-windowed `Segoe UI Emoji` grid with real-time fuzzy search, and inserts emojis via `SendInput` (`KEYEVENTF_UNICODE`) with automatic `WindowsTextClipboard` fallback + footer notice if blocked by UIPI. `ScratchGround.Ui` gained one minimal app-agnostic `WindowsUiHost.Activate()` method. Solution build passed across all 12 projects with 0 warnings/errors and `dotnet test ScratchGround.slnx` passed 1,446 tests (0 failed, 3 existing opt-in skipped), including 24 new Emoter tests. Interactive desktop validation awaits the user; see `PLAN.md`.
 
 `ScratchGround.Ui` is now **Native AOT compatible** (`<IsAotCompatible>true</IsAotCompatible>`) with zero AOT/trimmer warnings and zero public API changes (committed as `347301a`). `ScratchGround.Ui/Windows` migrated to CsWin32 `"allowMarshaling": false` raw COM pointers (`WindowsComOwner`, `WindowsGraphicsDevice`, `WindowsCommandRenderer`, `WindowsTextService`, `WindowsImageDecoder`, `WindowsUiHost`), `CoCreateInstance` activation for WIC and Shell file dialogs, and static `[UnmanagedCallersOnly]` window procedures. `ScratchGround.Ui` now consumes `Hovrawl.Clay.Net` `0.4.1` from private GitHub Packages (`https://nuget.pkg.github.com/hovrawl/index.json`, built from the standalone `hovrawl/Clay.Net` submodule at `clay-cs` with `byte`-backed `bool` struct fields and `[UnmanagedFunctionPointer(CallingConvention.Cdecl)]` callbacks), and ships its own `.github/workflows/publish-ui.yml` workflow to publish `ScratchGround.Ui` to GitHub Packages. Both `ScratchGround.Consumer` and `ScratchGround.Dock` publish cleanly as `win-x64` Native AOT binaries via `.\publish.ps1` (`Publish\ScratchGround.Dock\ScratchGround.Dock.exe` is 1.99 MB + 1.19 MB `Clay.dll` with 0 warnings); `Publish\ScratchGround.Consumer\ScratchGround.Consumer.exe` passed end-to-end native execution (including Clay layout and WIC PNG decoding), solution build passed with 0 warnings/errors, and `dotnet test ScratchGround.slnx` passed 1,351 tests (0 failed, 3 existing opt-in skipped). Interactive desktop validation of the Native AOT `ScratchGround.Dock.exe` awaits the user; see `PLAN.md`.
 
@@ -61,6 +66,9 @@ Source loading now shows an animated indeterminate bar, the current Roslyn opera
 This repository is an evolving Windows-specific learning project, not a released package or production-complete UI framework. Review `PLAN.md` for the precise current limitations and manual checks that remain pending.
 
 ## Next checkpoint
+
+Validate `ScratchGround.Emoter` interactively in a Windows desktop session:
+- Launch `Publish\ScratchGround.Emoter\ScratchGround.Emoter.exe` (or `dotnet run --project ScratchGround.Emoter`): verify tray icon appears and window starts hidden; test `Win+.`/`Win+;` summon/dismiss across Notepad, browser, and Rider without triggering Windows' native Emoji Panel or Start menu; verify cursor placement near screen edges and on secondary monitors, fuzzy search, arrow/wheel scrolling, BMP/surrogate/ZWJ insertion, persisted Recents, `Ctrl+Enter`/`Ctrl+C` copy, UIPI clipboard fallback on an elevated terminal, and tray `Quit` cleanly restoring Windows' native `Win+.`.
 
 Validate the Native AOT `ScratchGround.Dock` binary interactively in a Windows desktop session:
 - Run `Publish\ScratchGround.Dock\ScratchGround.Dock.exe` (rebuilt via `.\publish.ps1 Dock`): verify cold-startup latency, Direct2D/DirectWrite/DirectComposition rendering, `Ctrl+Alt+Space` global hotkey summon/dismiss, cursor-monitor placement/DPI, text editing + clipboard copy/paste, DirectComposition surface animations, and clean shutdown.

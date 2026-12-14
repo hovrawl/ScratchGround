@@ -499,6 +499,41 @@ public sealed unsafe class WindowsUiHost : IDisposable
         PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_MINIMIZE);
     }
 
+    /// <summary>Brings the active host window to the foreground so it receives keyboard input.</summary>
+    public bool Activate()
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        if (window.IsNull || !running)
+        {
+            return false;
+        }
+
+        PInvoke.SetForegroundWindow(window);
+        if (PInvoke.GetForegroundWindow().Value == window.Value)
+        {
+            return true;
+        }
+
+        HWND foreground = PInvoke.GetForegroundWindow();
+        uint foregroundThread = foreground.IsNull ? 0u : PInvoke.GetWindowThreadProcessId(foreground, null);
+        uint currentThread = PInvoke.GetCurrentThreadId();
+        if (foregroundThread != 0 && foregroundThread != currentThread
+            && PInvoke.AttachThreadInput(currentThread, foregroundThread, true))
+        {
+            try
+            {
+                PInvoke.SetForegroundWindow(window);
+            }
+            finally
+            {
+                PInvoke.AttachThreadInput(currentThread, foregroundThread, false);
+            }
+        }
+
+        return PInvoke.GetForegroundWindow().Value == window.Value;
+    }
+
     /// <summary>Shows an owner-bound Windows file picker and returns a selected filesystem path, or null on cancel.</summary>
     public string? ShowOpenFileDialog(string title, IReadOnlyList<WindowsUiFileDialogFilter> filters)
     {
