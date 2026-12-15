@@ -1,6 +1,3 @@
-[submodule "clay-cs"]
-	path = clay-cs
-	url = https://github.com/hovrawl/Clay.Net.git
 [submodule "starling"]
 	path = starling
 	url = https://github.com/voltern-org/starling.git
