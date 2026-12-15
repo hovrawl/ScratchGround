@@ -113,6 +113,9 @@ public sealed unsafe class WindowsUiHost : IDisposable
     /// <summary>The monitor containing the current mouse cursor, or the nearest monitor.</summary>
     public static WindowsMonitorInfo CursorMonitor => WindowsMonitorQueries.AtCursor();
 
+    /// <summary>All connected display monitors ordered primary-first, then left-to-right.</summary>
+    public static IReadOnlyList<WindowsMonitorDescriptor> AllMonitors => WindowsMonitorQueries.AllMonitors();
+
     /// <summary>Current physical window bounds in virtual-desktop pixels.</summary>
     public ScreenPixelRect Bounds => bounds;
 
@@ -487,6 +490,23 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
     }
 
+    /// <summary>Thread-safe close request for background workers; no-ops if the host is closed or disposed.</summary>
+    public void PostClose()
+    {
+        if (Volatile.Read(ref disposed))
+        {
+            return;
+        }
+
+        HWND hwnd = window;
+        if (hwnd.IsNull)
+        {
+            return;
+        }
+
+        PInvoke.PostMessage(hwnd, PInvoke.WM_CLOSE, default, default);
+    }
+
     /// <summary>Minimises the active host and hides its separate presentation window until the host is restored.</summary>
     public void Minimize()
     {
@@ -830,6 +850,11 @@ public sealed unsafe class WindowsUiHost : IDisposable
             extendedStyle |= WINDOW_EX_STYLE.WS_EX_TOPMOST;
         }
 
+        if (options.NoActivate)
+        {
+            extendedStyle |= WINDOW_EX_STYLE.WS_EX_NOACTIVATE;
+        }
+
         GCHandle hostHandle = GCHandle.Alloc(this);
         try
         {
@@ -946,7 +971,9 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         if (!windowShown)
         {
-            PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_SHOW);
+            PInvoke.ShowWindow(
+                window,
+                options.NoActivate ? SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE : SHOW_WINDOW_CMD.SW_SHOW);
             windowShown = true;
         }
 
@@ -1266,6 +1293,11 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 }
 
                 return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
+            }
+
+            if (message == PInvoke.WM_MOUSEACTIVATE && options.NoActivate)
+            {
+                return (LRESULT)(nint)PInvoke.MA_NOACTIVATE;
             }
 
             if (message == PInvoke.WM_HOTKEY && hotKeyRegistered && (int)wParam.Value == activeGlobalHotKeyId)
