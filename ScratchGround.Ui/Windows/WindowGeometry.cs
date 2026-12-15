@@ -16,6 +16,14 @@ public readonly record struct ScreenPixelRect(int X, int Y, int Width, int Heigh
 /// <summary>Monitor geometry returned by the Windows host without exposing generated Win32 types.</summary>
 public readonly record struct WindowsMonitorInfo(ScreenPixelRect Bounds, ScreenPixelRect WorkArea, uint Dpi);
 
+/// <summary>Full monitor descriptor including Win32 device name and primary flag.</summary>
+public sealed record WindowsMonitorDescriptor(
+    string DeviceName,
+    bool IsPrimary,
+    ScreenPixelRect Bounds,
+    ScreenPixelRect WorkArea,
+    uint Dpi);
+
 /// <summary>A native file-picker filter with a display name and semicolon-separated patterns.</summary>
 public sealed record WindowsUiFileDialogFilter(string Name, string Pattern);
 
@@ -127,7 +135,8 @@ public sealed record WindowsUiHostOptions
         bool topmost = true,
         WindowsUiHotKey? hotKey = null,
         float presentationPaddingDips = 0,
-        bool showInTaskbar = true)
+        bool showInTaskbar = true,
+        bool noActivate = false)
     {
         if (string.IsNullOrWhiteSpace(title))
         {
@@ -148,6 +157,7 @@ public sealed record WindowsUiHostOptions
         HotKey = hotKey;
         PresentationPaddingDips = presentationPaddingDips;
         ShowInTaskbar = showInTaskbar;
+        NoActivate = noActivate;
     }
 
     public string Title { get; }
@@ -156,4 +166,5 @@ public sealed record WindowsUiHostOptions
     public WindowsUiHotKey? HotKey { get; }
     public float PresentationPaddingDips { get; }
     public bool ShowInTaskbar { get; }
+    public bool NoActivate { get; }
 }
