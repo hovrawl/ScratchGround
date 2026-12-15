@@ -1,4 +1,4 @@
-namespace ScratchGround.Browser.Tabs;
+namespace ScratchGround.Browser.Starling.Tabs;
 
 public enum TabLifecycleState
 {

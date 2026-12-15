@@ -1,6 +1,6 @@
 using ScratchGround;
-using ScratchGround.Browser;
-using ScratchGround.Browser.Engine;
+using ScratchGround.Browser.Starling;
+using ScratchGround.Browser.Starling.Engine;
 
 namespace ScratchGround.Tests.Browser;
 

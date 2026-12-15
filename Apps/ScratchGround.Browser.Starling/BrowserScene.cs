@@ -1,11 +1,10 @@
-using ScratchGround;
-using ScratchGround.Browser.Diagnostics;
-using ScratchGround.Browser.Engine;
-using ScratchGround.Browser.Palette;
-using ScratchGround.Browser.Tabs;
-using ScratchGround.Browser.Viewport;
+using ScratchGround.Browser.Starling.Diagnostics;
+using ScratchGround.Browser.Starling.Engine;
+using ScratchGround.Browser.Starling.Palette;
+using ScratchGround.Browser.Starling.Tabs;
+using ScratchGround.Browser.Starling.Viewport;
 
-namespace ScratchGround.Browser;
+namespace ScratchGround.Browser.Starling;
 
 public sealed class BrowserScene : IDisposable
 {

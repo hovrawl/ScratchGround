@@ -1,7 +1,6 @@
-using ScratchGround;
-using ScratchGround.Browser.Diagnostics;
+using ScratchGround.Browser.Starling.Diagnostics;
 
-namespace ScratchGround.Browser;
+namespace ScratchGround.Browser.Starling;
 
 internal static class Program
 {
@@ -14,7 +13,7 @@ internal static class Program
         BrowserDiagnostics.Configure(options.Verbose);
         BrowserDiagnostics.LogInfo(
             "Browser.App",
-            $"Starting ScratchGround.Browser (mode={options.Mode}, url={options.ResolveStartUrl()}, verbose={options.Verbose})");
+            $"Starting ScratchGround.Browser.Starling (mode={options.Mode}, url={options.ResolveStartUrl()}, verbose={options.Verbose})");
 
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {

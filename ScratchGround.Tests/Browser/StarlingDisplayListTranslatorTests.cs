@@ -1,6 +1,6 @@
 using ScratchGround;
-using ScratchGround.Browser;
-using ScratchGround.Browser.Engine;
+using ScratchGround.Browser.Starling;
+using ScratchGround.Browser.Starling.Engine;
 using Starling.Common.Image;
 using Starling.Common.Text;
 using Starling.Css.Values;

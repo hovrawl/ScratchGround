@@ -1,6 +1,6 @@
-using ScratchGround.Browser.Tabs;
+using ScratchGround.Browser.Starling.Tabs;
 
-namespace ScratchGround.Browser.Palette;
+namespace ScratchGround.Browser.Starling.Palette;
 
 public sealed record PaletteCommand(
     string Id,

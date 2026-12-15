@@ -1,12 +1,11 @@
 using System.Runtime.CompilerServices;
-using ScratchGround;
 using Starling.Common.Image;
 using Starling.Css.Values;
 using Starling.Layout;
 using Starling.Layout.Text;
 using Starling.Paint.DisplayList;
 
-namespace ScratchGround.Browser.Engine;
+namespace ScratchGround.Browser.Starling.Engine;
 
 /// <summary>
 /// Translates a Starling <see cref="DisplayList"/> into GPU-rendered <see cref="DrawCommand"/>s

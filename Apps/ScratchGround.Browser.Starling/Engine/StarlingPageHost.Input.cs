@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text;
-using ScratchGround.Browser.Diagnostics;
+using ScratchGround.Browser.Starling.Diagnostics;
 using Starling.Css.Cascade;
 using Starling.Css.Selectors;
 using Starling.Dom;
@@ -8,7 +8,7 @@ using Starling.Dom.Events;
 using Starling.Engine;
 using Starling.Layout.Box;
 
-namespace ScratchGround.Browser.Engine;
+namespace ScratchGround.Browser.Starling.Engine;
 
 public sealed partial class StarlingPageHost
 {

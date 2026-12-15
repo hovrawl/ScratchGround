@@ -1,7 +1,7 @@
 using ScratchGround;
-using ScratchGround.Browser;
-using ScratchGround.Browser.Engine;
-using ScratchGround.Browser.Tabs;
+using ScratchGround.Browser.Starling;
+using ScratchGround.Browser.Starling.Engine;
+using ScratchGround.Browser.Starling.Viewport;
 
 namespace ScratchGround.Tests.Browser;
 
@@ -213,14 +213,14 @@ public sealed class TextSelectionAndBatchingTests
     [Fact]
     public void ViewportController_MapsModifiedLetterShortcutsButNotPlainLetters()
     {
-        Assert.False(ScratchGround.Browser.Viewport.BrowserViewportController.TryMapDomKey(WindowsUiKey.C, hasCommandModifier: false, out _));
-        Assert.True(ScratchGround.Browser.Viewport.BrowserViewportController.TryMapDomKey(WindowsUiKey.C, hasCommandModifier: true, out string copyKey));
+        Assert.False(BrowserViewportController.TryMapDomKey(WindowsUiKey.C, hasCommandModifier: false, out _));
+        Assert.True(BrowserViewportController.TryMapDomKey(WindowsUiKey.C, hasCommandModifier: true, out string copyKey));
         Assert.Equal("c", copyKey);
 
-        Assert.True(ScratchGround.Browser.Viewport.BrowserViewportController.TryMapDomKey(WindowsUiKey.V, hasCommandModifier: true, out string pasteKey));
+        Assert.True(BrowserViewportController.TryMapDomKey(WindowsUiKey.V, hasCommandModifier: true, out string pasteKey));
         Assert.Equal("v", pasteKey);
 
-        Assert.True(ScratchGround.Browser.Viewport.BrowserViewportController.TryMapDomKey(WindowsUiKey.A, hasCommandModifier: true, out string selectAllKey));
+        Assert.True(BrowserViewportController.TryMapDomKey(WindowsUiKey.A, hasCommandModifier: true, out string selectAllKey));
         Assert.Equal("a", selectAllKey);
     }
 

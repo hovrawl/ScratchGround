@@ -1,6 +1,4 @@
-using ScratchGround;
-
-namespace ScratchGround.Browser.Palette;
+namespace ScratchGround.Browser.Starling.Palette;
 
 public sealed class CommandPaletteState
 {

@@ -1,10 +1,9 @@
 using System.Diagnostics;
 using System.Threading.Channels;
-using ScratchGround;
-using ScratchGround.Browser.Diagnostics;
-using ScratchGround.Browser.Tabs;
+using ScratchGround.Browser.Starling.Diagnostics;
+using ScratchGround.Browser.Starling.Tabs;
 
-namespace ScratchGround.Browser.Engine;
+namespace ScratchGround.Browser.Starling.Engine;
 
 public sealed record TabRenderSnapshot(
     long Generation,

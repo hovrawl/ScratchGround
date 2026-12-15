@@ -1,6 +1,5 @@
-using ScratchGround.Browser;
-using ScratchGround.Browser.Engine;
-using ScratchGround.Browser.Tabs;
+using ScratchGround.Browser.Starling;
+using ScratchGround.Browser.Starling.Tabs;
 
 namespace ScratchGround.Tests.Browser;
 

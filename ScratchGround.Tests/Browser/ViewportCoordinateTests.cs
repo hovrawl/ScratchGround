@@ -1,7 +1,7 @@
 using ScratchGround;
-using ScratchGround.Browser.Engine;
-using ScratchGround.Browser.Tabs;
-using ScratchGround.Browser.Viewport;
+using ScratchGround.Browser.Starling.Engine;
+using ScratchGround.Browser.Starling.Tabs;
+using ScratchGround.Browser.Starling.Viewport;
 
 namespace ScratchGround.Tests.Browser;
 

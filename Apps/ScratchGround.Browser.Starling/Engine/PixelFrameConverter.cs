@@ -1,7 +1,6 @@
 using System.Runtime.Intrinsics;
-using ScratchGround;
 
-namespace ScratchGround.Browser.Engine;
+namespace ScratchGround.Browser.Starling.Engine;
 
 public readonly record struct RgbaFrame(int Width, int Height, byte[] Rgba);
 

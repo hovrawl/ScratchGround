@@ -1,7 +1,6 @@
-using ScratchGround;
-using ScratchGround.Browser.Engine;
+using ScratchGround.Browser.Starling.Engine;
 
-namespace ScratchGround.Browser.Viewport;
+namespace ScratchGround.Browser.Starling.Viewport;
 
 public readonly record struct ViewportPoint(double CssX, double CssY);
 

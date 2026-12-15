@@ -1,6 +1,4 @@
-using ScratchGround;
-
-namespace ScratchGround.Browser;
+namespace ScratchGround.Browser.Starling;
 
 internal sealed class WindowState(ScreenPixelRect initialBounds, uint initialDpi)
 {

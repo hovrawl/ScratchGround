@@ -1,4 +1,4 @@
-namespace ScratchGround.Browser;
+namespace ScratchGround.Browser.Starling;
 
 public enum BrowserSessionMode
 {

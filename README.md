@@ -10,7 +10,7 @@ ScratchGround is a Windows-only .NET GUI library experiment: build custom interf
 - [`Apps/ScratchGround.Dock/`](Apps/ScratchGround.Dock/) — the runnable graphical consumer and current worked example.
 - [`Apps/ScratchGround.Emoter/`](Apps/ScratchGround.Emoter/) — the Native AOT-ready background Windows emoji picker (`Win+.` / `Win+;` low-level hook, tray icon, offline CLDR catalog + fuzzy search, MRU recents, virtualized grid, and `SendInput` Unicode insertion with UIPI clipboard fallback).
 - [`Apps/ScratchGround.Visualiser/`](Apps/ScratchGround.Visualiser/) — the fixture- and source-backed program-flow visualiser and its navigable graph canvas.
-- [`Apps/ScratchGround.Browser/`](Apps/ScratchGround.Browser/) — the Starling-backed browser UI (`Starling.Engine` 0.6.0) supporting a default multi-tab vertical-rail session and an isolated chromeless single-page mode (`--minimal` / `--mode=minimal`), with command palette, tab pausing, and tab hibernation.
+- [`Apps/ScratchGround.Browser.Starling/`](Apps/ScratchGround.Browser.Starling/) — the Starling-backed browser UI (`Starling.Engine` 0.6.0) supporting a default multi-tab vertical-rail session and an isolated chromeless single-page mode (`--minimal` / `--mode=minimal`), with command palette, tab pausing, and tab hibernation.
 - [`Apps/ScratchGround.Browser.Ladybird/`](Apps/ScratchGround.Browser.Ladybird/) — the Ladybird-backed browser host using `native/ladybird-bridge` and zero-copy GPU shared-texture presentation.
 - [`Apps/Scratch.Library/`](Apps/Scratch.Library/) — LCPL-backed library import, download progress/cancel, metadata/cover, and passphrase-based EPUB export.
 - [`Apps/ScratchGround.Consumer/`](Apps/ScratchGround.Consumer/) — terminating library-only checks that do not open a window.
@@ -31,8 +31,8 @@ dotnet run --project Apps\ScratchGround.Consumer
 dotnet run --project Apps\ScratchGround.Dock
 dotnet run --project Apps\ScratchGround.Emoter
 dotnet run --project Apps\ScratchGround.Visualiser
-dotnet run --project Apps\ScratchGround.Browser
-dotnet run --project Apps\ScratchGround.Browser -- --minimal --url=https://example.com/
+dotnet run --project Apps\ScratchGround.Browser.Starling
+dotnet run --project Apps\ScratchGround.Browser.Starling -- --minimal --url=https://example.com/
 dotnet run --project Apps\ScratchGround.Browser.Ladybird
 dotnet run --project Apps\Scratch.Library
 .\publish.ps1                     # Native AOT publish Consumer + Dock + Emoter to .\Publish\<Project>
@@ -76,9 +76,9 @@ Validate the Native AOT `ScratchGround.Dock` binary interactively in a Windows d
 - Run `Publish\ScratchGround.Dock\ScratchGround.Dock.exe` (rebuilt via `.\publish.ps1 Dock`): verify cold-startup latency, Direct2D/DirectWrite/DirectComposition rendering, `Ctrl+Alt+Space` global hotkey summon/dismiss, cursor-monitor placement/DPI, text editing + clipboard copy/paste, DirectComposition surface animations, and clean shutdown.
 - Follow-on Native AOT consumer roadmap after `Dock`: `ScratchGround.Visualiser` -> `Scratch.Library` -> `ScratchGround.Designer`.
 
-Validate `ScratchGround.Browser` interactively in a Windows desktop session:
-- Launch `dotnet run --project ScratchGround.Browser` (default tabbed browser mode): verify live Starling rendering, vertical 44-DIP icon rail, mouse-over auto-expand overlay without page reflow, click-to-pin viewport resize, opening/switching/closing tabs, `Ctrl+P`/`Ctrl+K`/`Ctrl+L` command palette navigation and `Pause Tab`/`Resume Tab`, hibernating a tab and waking it back to the saved URL and scroll position, and clean shutdown.
-- Launch `dotnet run --project ScratchGround.Browser -- --minimal --url=https://example.com/`: verify the isolated chromeless single-tab window, link clicking, wheel scrolling, Alt+drag window movement, and `Ctrl+P` palette actions.
+Validate `ScratchGround.Browser.Starling` interactively in a Windows desktop session:
+- Launch `dotnet run --project Apps\ScratchGround.Browser.Starling` (default tabbed browser mode): verify live Starling rendering, vertical 44-DIP icon rail, mouse-over auto-expand overlay without page reflow, click-to-pin viewport resize, opening/switching/closing tabs, `Ctrl+P`/`Ctrl+K`/`Ctrl+L` command palette navigation and `Pause Tab`/`Resume Tab`, hibernating a tab and waking it back to the saved URL and scroll position, and clean shutdown.
+- Launch `dotnet run --project Apps\ScratchGround.Browser.Starling -- --minimal --url=https://example.com/`: verify the isolated chromeless single-tab window, link clicking, wheel scrolling, Alt+drag window movement, and `Ctrl+P` palette actions.
 
 Review the updated library UI from a desktop session: run `dotnet run --project Scratch.Library`, check All/manual/author/publisher navigation and card paging, assign/remove a manual group, then add an LCPL and confirm its title appears before the metadata loader. Cancel the lookup and confirm the item remains usable; test a license with a typed metadata link and one without. Download and cancel/retry while observing progress, verify metadata/cover and catalog persistence after restart, then try wrong/correct passphrases, Save As cancellation, and close during work. Confirm temporary-file cleanup; no passphrase is saved. Review these checks before adding reader UI or broader LCP support.
 

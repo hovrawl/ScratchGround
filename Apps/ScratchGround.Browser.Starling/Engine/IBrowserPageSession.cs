@@ -1,6 +1,4 @@
-using ScratchGround;
-
-namespace ScratchGround.Browser.Engine;
+namespace ScratchGround.Browser.Starling.Engine;
 
 public readonly record struct BrowserSelectionRect(float X, float Y, float Width, float Height);
 

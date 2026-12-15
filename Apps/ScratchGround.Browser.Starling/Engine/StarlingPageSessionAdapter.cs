@@ -1,8 +1,7 @@
-using ScratchGround;
 using Starling.Common;
 using Starling.Engine;
 
-namespace ScratchGround.Browser.Engine;
+namespace ScratchGround.Browser.Starling.Engine;
 
 public sealed class StarlingPageSessionAdapter : IBrowserPageSession
 {

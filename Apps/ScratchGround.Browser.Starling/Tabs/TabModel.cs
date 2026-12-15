@@ -1,7 +1,6 @@
-using ScratchGround;
-using ScratchGround.Browser.Engine;
+using ScratchGround.Browser.Starling.Engine;
 
-namespace ScratchGround.Browser.Tabs;
+namespace ScratchGround.Browser.Starling.Tabs;
 
 public sealed class TabModel : IAsyncDisposable
 {

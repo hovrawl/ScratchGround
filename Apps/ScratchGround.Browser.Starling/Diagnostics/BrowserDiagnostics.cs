@@ -3,10 +3,10 @@ using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
 
-namespace ScratchGround.Browser.Diagnostics;
+namespace ScratchGround.Browser.Starling.Diagnostics;
 
 /// <summary>
-/// Centralized console and debugger diagnostic logging for <c>ScratchGround.Browser</c>
+/// Centralized console and debugger diagnostic logging for <c>ScratchGround.Browser.Starling</c>
 /// and the underlying <c>Starling.Engine</c> (<see cref="ILoggerFactory"/>).
 /// </summary>
 public static class BrowserDiagnostics

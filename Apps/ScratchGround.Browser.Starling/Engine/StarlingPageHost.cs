@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
-using ScratchGround;
-using ScratchGround.Browser.Diagnostics;
+using ScratchGround.Browser.Starling.Diagnostics;
 using Starling.Common;
 using Starling.Common.Image;
 using Starling.Css.Selectors;
@@ -11,7 +10,7 @@ using Starling.Layout;
 using Starling.Layout.Tree;
 using Starling.Paint.DisplayList;
 
-namespace ScratchGround.Browser.Engine;
+namespace ScratchGround.Browser.Starling.Engine;
 
 /// <summary>
 /// Owns a live <see cref="LaidOutPage"/> directly via <see cref="BrowserSession"/>,
