@@ -226,9 +226,22 @@ public sealed partial class StarlingPageHost : IBrowserPageSession
     private RgbaFrame PaintCpuFrame()
     {
         LaidOutPage page = RequirePage();
-        using RenderedBitmap bitmap = _session.RenderViewport(page, (float)_options.DeviceScaleFactor);
+        using IFrameLease<BitmapView> lease = _session.AcquireViewport(
+            page,
+            (float)_options.DeviceScaleFactor,
+            editing: null,
+            ScrollbarMode.Overlay);
         MarkPainted(page);
-        return new RgbaFrame(bitmap.Width, bitmap.Height, bitmap.Rgba);
+        if (BitmapFrames.TryTake(lease, out RenderedBitmap taken))
+        {
+            using (taken)
+            {
+                return new RgbaFrame(taken.Width, taken.Height, taken.Rgba);
+            }
+        }
+
+        BitmapView view = lease.View;
+        return new RgbaFrame(view.Width, view.Height, view.Rgba.ToArray());
     }
 
     private IReadOnlyList<DrawCommand>? BuildDisplayCommandsCore()

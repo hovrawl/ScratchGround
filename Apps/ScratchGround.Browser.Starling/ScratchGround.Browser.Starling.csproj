@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Starling.Engine" Version="0.6.0" />
+    <ProjectReference Include="..\..\starling\src\Starling.Engine\Starling.Engine.csproj" />
     <ProjectReference Include="..\..\ScratchGround.Ui\ScratchGround.Ui.csproj" />
   </ItemGroup>
 

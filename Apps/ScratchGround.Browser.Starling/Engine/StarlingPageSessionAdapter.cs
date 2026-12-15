@@ -1,4 +1,5 @@
 using Starling.Common;
+using Starling.Common.Image;
 using Starling.Engine;
 
 namespace ScratchGround.Browser.Starling.Engine;
@@ -193,7 +194,7 @@ public sealed class StarlingPageSessionAdapter : IBrowserPageSession
     {
         try
         {
-            PageState state = await session.AdvanceAsync(elapsedMs, ct).ConfigureAwait(false);
+            PageState state = await session.AdvanceAsync(ct).ConfigureAwait(false);
             return MapState(state);
         }
         catch (NoPageLoadedException)
@@ -204,13 +205,22 @@ public sealed class StarlingPageSessionAdapter : IBrowserPageSession
 
     public Task<bool> NeedsRenderAsync(CancellationToken ct)
     {
-        return session.NeedsRenderAsync(ct);
+        return session.BitmapOutput.NeedsRenderAsync(ct);
     }
 
     public async Task<RgbaFrame> RenderAsync(CancellationToken ct)
     {
-        using var bitmap = await session.RenderAsync(ct).ConfigureAwait(false);
-        return new RgbaFrame(bitmap.Width, bitmap.Height, bitmap.Rgba);
+        using var lease = await session.BitmapOutput.AcquireAsync(ct).ConfigureAwait(false);
+        if (BitmapFrames.TryTake(lease, out var taken))
+        {
+            using (taken)
+            {
+                return new RgbaFrame(taken.Width, taken.Height, taken.Rgba);
+            }
+        }
+
+        BitmapView view = lease.View;
+        return new RgbaFrame(view.Width, view.Height, view.Rgba.ToArray());
     }
 
     public async Task<BrowserPageState> GetStateAsync(CancellationToken ct)
