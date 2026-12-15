@@ -8,7 +8,7 @@ public sealed class DesignerProjectWorkspaceTests
     public void LoadsRealDockProjectByConvention()
     {
         string repoRoot = FindRepoRoot();
-        string dockProj = Path.Combine(repoRoot, "ScratchGround.Dock", "ScratchGround.Dock.csproj");
+        string dockProj = Path.Combine(repoRoot, "Apps", "ScratchGround.Dock", "ScratchGround.Dock.csproj");
 
         ProjectWorkspace workspace = ProjectWorkspaceLoader.LoadFromProjectFile(dockProj);
 
@@ -23,7 +23,7 @@ public sealed class DesignerProjectWorkspaceTests
     public void LoadsRealConsumerProjectAndDiscoversPaintAspectShapes()
     {
         string repoRoot = FindRepoRoot();
-        string consumerProj = Path.Combine(repoRoot, "ScratchGround.Consumer", "ScratchGround.Consumer.csproj");
+        string consumerProj = Path.Combine(repoRoot, "Apps", "ScratchGround.Consumer", "ScratchGround.Consumer.csproj");
 
         ProjectWorkspace workspace = ProjectWorkspaceLoader.LoadFromProjectFile(consumerProj);
 

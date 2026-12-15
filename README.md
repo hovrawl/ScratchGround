@@ -5,14 +5,15 @@ ScratchGround is a Windows-only .NET GUI library experiment: build custom interf
 ## Start here
 
 - [`ScratchGround.Ui/README.md`](ScratchGround.Ui/README.md) — library responsibilities, API usage, text editing, animations, hosting, and current limits.
-- [`ScratchGround.Dock/`](ScratchGround.Dock/) — the runnable graphical consumer and current worked example.
-- [`ScratchGround.Emoter/`](ScratchGround.Emoter/) — the Native AOT-ready background Windows emoji picker (`Win+.` / `Win+;` low-level hook, tray icon, offline CLDR catalog + fuzzy search, MRU recents, virtualized grid, and `SendInput` Unicode insertion with UIPI clipboard fallback).
-- [`ScratchGround.Visualiser/`](ScratchGround.Visualiser/) — the fixture- and source-backed program-flow visualiser and its navigable graph canvas.
-- [`ScratchGround.Designer/`](ScratchGround.Designer/) — the standalone visual scene designer with live Clay preview, state/overlay simulation, animation testing, JSON persistence, and C# scene code generation.
-- [`ScratchGround.Browser/`](ScratchGround.Browser/) — the Starling-backed browser UI (`Starling.Engine` 0.5.0) supporting a default multi-tab vertical-rail session and an isolated chromeless single-page mode (`--minimal` / `--mode=minimal`), with command palette, tab pausing, and tab hibernation.
-- [`Scratch.Library/`](Scratch.Library/) — LCPL-backed library import, download progress/cancel, metadata/cover, and passphrase-based EPUB export.
-- [`ScratchGround.Consumer/`](ScratchGround.Consumer/) — terminating library-only checks that do not open a window.
+- [`ScratchGround.Designer/`](ScratchGround.Designer/) — the standalone visual scene designer tool alongside `ScratchGround.Ui`, with live Clay preview, state/overlay simulation, animation testing, JSON persistence, and C# scene code generation.
 - [`ScratchGround.Tests/`](ScratchGround.Tests/) — automated layout, editor, presentation, animation, and application regressions.
+- [`Apps/ScratchGround.Dock/`](Apps/ScratchGround.Dock/) — the runnable graphical consumer and current worked example.
+- [`Apps/ScratchGround.Emoter/`](Apps/ScratchGround.Emoter/) — the Native AOT-ready background Windows emoji picker (`Win+.` / `Win+;` low-level hook, tray icon, offline CLDR catalog + fuzzy search, MRU recents, virtualized grid, and `SendInput` Unicode insertion with UIPI clipboard fallback).
+- [`Apps/ScratchGround.Visualiser/`](Apps/ScratchGround.Visualiser/) — the fixture- and source-backed program-flow visualiser and its navigable graph canvas.
+- [`Apps/ScratchGround.Browser/`](Apps/ScratchGround.Browser/) — the Starling-backed browser UI (`Starling.Engine` 0.6.0) supporting a default multi-tab vertical-rail session and an isolated chromeless single-page mode (`--minimal` / `--mode=minimal`), with command palette, tab pausing, and tab hibernation.
+- [`Apps/ScratchGround.Browser.Ladybird/`](Apps/ScratchGround.Browser.Ladybird/) — the Ladybird-backed browser host using `native/ladybird-bridge` and zero-copy GPU shared-texture presentation.
+- [`Apps/Scratch.Library/`](Apps/Scratch.Library/) — LCPL-backed library import, download progress/cancel, metadata/cover, and passphrase-based EPUB export.
+- [`Apps/ScratchGround.Consumer/`](Apps/ScratchGround.Consumer/) — terminating library-only checks that do not open a window.
 - [`archive/ScratchGround/`](archive/ScratchGround/) — the original experiment, retained as a historical comparison and test dependency.
 - [`archive/EXPERIMENT_HISTORY.md`](archive/EXPERIMENT_HISTORY.md) — the previous repository README and its historical notes.
 - [`scratch.md`](scratch.md) — original design notes; intentionally preserved.
@@ -25,14 +26,15 @@ From the repository root on Windows:
 ```powershell
 dotnet build ScratchGround.slnx
 dotnet test ScratchGround.slnx
-dotnet run --project ScratchGround.Consumer
-dotnet run --project ScratchGround.Dock
-dotnet run --project ScratchGround.Emoter
-dotnet run --project ScratchGround.Visualiser
 dotnet run --project ScratchGround.Designer
-dotnet run --project ScratchGround.Browser
-dotnet run --project ScratchGround.Browser -- --minimal --url=https://example.com/
-dotnet run --project Scratch.Library
+dotnet run --project Apps\ScratchGround.Consumer
+dotnet run --project Apps\ScratchGround.Dock
+dotnet run --project Apps\ScratchGround.Emoter
+dotnet run --project Apps\ScratchGround.Visualiser
+dotnet run --project Apps\ScratchGround.Browser
+dotnet run --project Apps\ScratchGround.Browser -- --minimal --url=https://example.com/
+dotnet run --project Apps\ScratchGround.Browser.Ladybird
+dotnet run --project Apps\Scratch.Library
 .\publish.ps1                     # Native AOT publish Consumer + Dock + Emoter to .\Publish\<Project>
 .\publish.ps1 Dock                # Native AOT publish Dock to .\Publish\ScratchGround.Dock
 .\publish.ps1 Emoter              # Native AOT publish Emoter to .\Publish\ScratchGround.Emoter

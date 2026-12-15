@@ -118,7 +118,7 @@ public sealed class RoslynAnalysisBackendTests
         Assert.Contains("OnInput", callback.Id.Value);
         Assert.Equal(CallResolution.CandidateTarget, registration.Resolution);
 
-        string dockPath = Path.Combine(RepositoryRoot(), "ScratchGround.Dock", "ScratchGround.Dock.csproj");
+        string dockPath = Path.Combine(RepositoryRoot(), "Apps", "ScratchGround.Dock", "ScratchGround.Dock.csproj");
         CodeIndex dock = await backend.LoadAsync(new(dockPath), CancellationToken.None);
         AnalysisNode inputOverride = Assert.Single(dock.SearchMethods("DockWindow.OnInput", 10));
         AnalysisNode handleInput = Assert.Single(dock.SearchMethods("DockScene.HandleInput", 10));

@@ -12,7 +12,7 @@ public sealed class DesignerProjectWriteBackTests
     public void ImportsRealDockSceneFromCSharpAst()
     {
         string repoRoot = FindRepoRoot();
-        string dockProj = Path.Combine(repoRoot, "ScratchGround.Dock", "ScratchGround.Dock.csproj");
+        string dockProj = Path.Combine(repoRoot, "Apps", "ScratchGround.Dock", "ScratchGround.Dock.csproj");
         ProjectWorkspace ws = ProjectWorkspaceLoader.LoadFromProjectFile(dockProj);
         ProjectSceneDescriptor dockScene = Assert.Single(ws.Scenes, s => s.Name == "DockScene");
 

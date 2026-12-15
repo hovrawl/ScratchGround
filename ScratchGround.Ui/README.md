@@ -68,7 +68,7 @@ The current `WindowsUiHost` uses the default aspect renderer internally; inject 
 
 Keep one `TextEditor` instance per application-owned editable field. The application decides which element has focus and routes input; the editor does not implement a global focus manager. Reuse the same `ITextEditorLayout` used for drawing so shaping, pointer hit-testing, caret placement, selection rectangles, and wrapping agree.
 
-After layout provides an editor's current bounds, call `TextEditor.SetBounds(bounds, layout)`. Put `editor.Snapshot(caretVisible)` in that element's `ElementOptions.EditableText`; the renderer draws the snapshot. Route the relevant key, character, pointer, wheel, and focus changes to the editor, then rebuild the description when its visible state changes. `ScratchGround.Dock/DockEditing.cs` is the current end-to-end example of application-owned focus and routing.
+After layout provides an editor's current bounds, call `TextEditor.SetBounds(bounds, layout)`. Put `editor.Snapshot(caretVisible)` in that element's `ElementOptions.EditableText`; the renderer draws the snapshot. Route the relevant key, character, pointer, wheel, and focus changes to the editor, then rebuild the description when its visible state changes. `Apps/ScratchGround.Dock/DockEditing.cs` is the current end-to-end example of application-owned focus and routing.
 
 The editor supplies selection, keyboard navigation/editing, undo/redo, clipboard integration through `ITextClipboard`, pointer selection, multiline scrolling, and a custom caret. Native IME composition and UI Automation/accessibility integration are not implemented yet; bidirectional navigation is not a full text-control implementation.
 
@@ -120,8 +120,8 @@ From the repository root on Windows:
 ```powershell
 dotnet build ScratchGround.slnx
 dotnet test ScratchGround.slnx
-dotnet run --project ScratchGround.Consumer
-dotnet run --project ScratchGround.Dock
+dotnet run --project Apps\ScratchGround.Consumer
+dotnet run --project Apps\ScratchGround.Dock
 ```
 
 The console consumer validates library behavior without opening a native window. `ScratchGround.Dock` is the graphical consumer and currently demonstrates custom application state, animation, focus/navigation policy, editing, summon/dismiss, and presentation padding. Run it interactively to validate desktop rendering and input.

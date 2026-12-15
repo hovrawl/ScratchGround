@@ -13,7 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\ScratchGround.Ui\ScratchGround.Ui.csproj" />
+    <ProjectReference Include="..\..\ScratchGround.Ui\ScratchGround.Ui.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -35,7 +35,7 @@
 
   <ItemGroup>
     <DirectPInvoke Include="Clay" />
-    <NativeLibrary Include="..\native\clay\win-x64\Clay.static.lib" />
+    <NativeLibrary Include="..\..\native\clay\win-x64\Clay.static.lib" />
   </ItemGroup>
 
   <Target Name="RemoveClayNativeFilesFromPublish" AfterTargets="ComputeFilesToPublish" Condition="'$(PublishAot)' == 'true'">

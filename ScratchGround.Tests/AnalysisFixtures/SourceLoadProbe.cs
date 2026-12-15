@@ -2,7 +2,7 @@
 #:property TargetFramework=net11.0-windows
 #:property AssemblyName=ScratchGround.Tests
 #:property PublishAot=false
-#:project ../../ScratchGround.Visualiser/ScratchGround.Visualiser.csproj
+#:project ../../Apps/ScratchGround.Visualiser/ScratchGround.Visualiser.csproj
 
 using System.Diagnostics;
 using ScratchGround;
@@ -15,7 +15,7 @@ internal static class SourceLoadProbe
     private static int Main(string[] args)
     {
         string path = args.FirstOrDefault(argument => argument != "--window") ??
-                      Path.GetFullPath("ScratchGround.Dock/ScratchGround.Dock.csproj");
+                      Path.GetFullPath("Apps/ScratchGround.Dock/ScratchGround.Dock.csproj");
         using var session = new AnalysisSession(new RoslynAnalysisBackend());
         Console.WriteLine($"Loading {path}");
         if (!args.Contains("--window"))

@@ -183,7 +183,7 @@ $useEnvironmentalTools = Initialize-NativeAotVcTools -TargetRuntime $Runtime
 
 foreach ($key in $targets) {
     $projectName = $projectMap[$key]
-    $csprojPath = Join-Path $repoRoot (Join-Path $projectName "$projectName.csproj")
+    $csprojPath = Join-Path $repoRoot (Join-Path 'Apps' (Join-Path $projectName "$projectName.csproj"))
     if (-not (Test-Path -LiteralPath $csprojPath)) {
         throw "Project file not found: $csprojPath"
     }

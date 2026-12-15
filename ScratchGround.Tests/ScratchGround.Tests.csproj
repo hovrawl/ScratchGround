@@ -22,13 +22,13 @@
     <ProjectReference Include="..\archive\ScratchGround\ScratchGround.csproj" />
     <ProjectReference Include="..\ScratchGround.Ui\ScratchGround.Ui.csproj" />
     <ProjectReference Include="..\ScratchGround.Ui.Analyzers\ScratchGround.Ui.Analyzers.csproj" />
-    <ProjectReference Include="..\ScratchGround.Dock\ScratchGround.Dock.csproj" />
-    <ProjectReference Include="..\ScratchGround.Emoter\ScratchGround.Emoter.csproj" />
-    <ProjectReference Include="..\ScratchGround.Visualiser\ScratchGround.Visualiser.csproj" />
     <ProjectReference Include="..\ScratchGround.Designer\ScratchGround.Designer.csproj" />
-    <ProjectReference Include="..\Scratch.Library\Scratch.Library.csproj" />
-    <ProjectReference Include="..\ScratchGround.Browser\ScratchGround.Browser.csproj" />
-    <ProjectReference Include="..\ScratchGround.Browser.Ladybird\ScratchGround.Browser.Ladybird.csproj" />
+    <ProjectReference Include="..\Apps\ScratchGround.Dock\ScratchGround.Dock.csproj" />
+    <ProjectReference Include="..\Apps\ScratchGround.Emoter\ScratchGround.Emoter.csproj" />
+    <ProjectReference Include="..\Apps\ScratchGround.Visualiser\ScratchGround.Visualiser.csproj" />
+    <ProjectReference Include="..\Apps\Scratch.Library\Scratch.Library.csproj" />
+    <ProjectReference Include="..\Apps\ScratchGround.Browser\ScratchGround.Browser.csproj" />
+    <ProjectReference Include="..\Apps\ScratchGround.Browser.Ladybird\ScratchGround.Browser.Ladybird.csproj" />
   </ItemGroup>
 
   <ItemGroup>

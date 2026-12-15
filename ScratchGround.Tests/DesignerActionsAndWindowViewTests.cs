@@ -51,7 +51,7 @@ public sealed class DesignerActionsAndWindowViewTests
     public void ProjectWorkspaceDiscoversInlineWindowsUiWindowDescribeInScratchLibrary()
     {
         string repoRoot = FindRepoRoot();
-        string libraryCsproj = Path.Combine(repoRoot, "Scratch.Library", "Scratch.Library.csproj");
+        string libraryCsproj = Path.Combine(repoRoot, "Apps", "Scratch.Library", "Scratch.Library.csproj");
         Assert.True(File.Exists(libraryCsproj), $"Expected {libraryCsproj}");
 
         ProjectWorkspace workspace = ProjectWorkspaceLoader.LoadFromProjectFile(libraryCsproj);
@@ -67,7 +67,7 @@ public sealed class DesignerActionsAndWindowViewTests
         Assert.NotEmpty(import.Document.RootNodes);
 
         // Also confirm delegating windows (DockWindow -> DockScene) stay clean without duplicating DockWindow as a scene
-        string dockCsproj = Path.Combine(repoRoot, "ScratchGround.Dock", "ScratchGround.Dock.csproj");
+        string dockCsproj = Path.Combine(repoRoot, "Apps", "ScratchGround.Dock", "ScratchGround.Dock.csproj");
         ProjectWorkspace dockWorkspace = ProjectWorkspaceLoader.LoadFromProjectFile(dockCsproj);
         Assert.Contains(dockWorkspace.Scenes, s => s.Name == "DockScene" && !s.IsWindow);
         Assert.DoesNotContain(dockWorkspace.Scenes, s => s.Name == "DockWindow");

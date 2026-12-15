@@ -6,11 +6,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <PublishAot>true</PublishAot>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\ScratchGround.Ui\ScratchGround.Ui.csproj" />
+    <PackageReference Include="Starling.Engine" Version="0.6.0" />
+    <ProjectReference Include="..\..\ScratchGround.Ui\ScratchGround.Ui.csproj" />
   </ItemGroup>
 
   <ItemGroup>

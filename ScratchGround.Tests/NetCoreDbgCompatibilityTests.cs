@@ -27,11 +27,11 @@ public sealed class NetCoreDbgCompatibilityTests
         string repositoryRoot = RepositoryRoot();
         string configuration = Directory.GetParent(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))?.Name
                                ?? "Debug";
-        string output = Path.Combine(repositoryRoot, "ScratchGround.Consumer", "bin", configuration,
+        string output = Path.Combine(repositoryRoot, "Apps", "ScratchGround.Consumer", "bin", configuration,
             "net11.0-windows");
         string program = Path.Combine(output, "ScratchGround.Consumer.dll");
         string symbols = Path.Combine(output, "ScratchGround.Consumer.pdb");
-        string source = Path.Combine(repositoryRoot, "ScratchGround.Consumer", "Program.cs");
+        string source = Path.Combine(repositoryRoot, "Apps", "ScratchGround.Consumer", "Program.cs");
 
         Assert.True(File.Exists(program), $"The prebuilt target was not found at '{program}'.");
         Assert.True(File.Exists(symbols), $"The portable PDB was not found at '{symbols}'.");
@@ -195,10 +195,10 @@ public sealed class NetCoreDbgCompatibilityTests
         string repositoryRoot = RepositoryRoot();
         string configuration = Directory.GetParent(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))?.Name
                                ?? "Debug";
-        string output = Path.Combine(repositoryRoot, "ScratchGround.Consumer", "bin", configuration,
+        string output = Path.Combine(repositoryRoot, "Apps", "ScratchGround.Consumer", "bin", configuration,
             "net11.0-windows");
         string program = Path.Combine(output, "ScratchGround.Consumer.dll");
-        string source = Path.Combine(repositoryRoot, "ScratchGround.Consumer", "Program.cs");
+        string source = Path.Combine(repositoryRoot, "Apps", "ScratchGround.Consumer", "Program.cs");
         var request = new RuntimeLaunchRequest(adapterPath, program, output, source, 21,
             "ScratchGround.Consumer/" + configuration + "/net11.0-windows");
         await using var session = new RuntimeSession();

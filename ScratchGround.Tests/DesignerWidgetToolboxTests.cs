@@ -120,7 +120,7 @@ public sealed class DesignerWidgetToolboxTests
     public void RealScratchLibraryDiscoversConventionWidgetsAndSimulatesBookCardWithTestValues()
     {
         string repoRoot = FindRepoRoot();
-        string libraryCsproj = Path.Combine(repoRoot, "Scratch.Library", "Scratch.Library.csproj");
+        string libraryCsproj = Path.Combine(repoRoot, "Apps", "Scratch.Library", "Scratch.Library.csproj");
         Assert.True(File.Exists(libraryCsproj), $"Expected {libraryCsproj} to exist.");
 
         using var scene = new DesignerScene();

@@ -259,7 +259,7 @@ public sealed class DesignerRecursiveWidgetPreviewTests
     [Fact]
     public void ScratchLibrarySceneRecursivelyExpandsNestedBookCardWidgets()
     {
-        string libraryCsproj = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Scratch.Library", "Scratch.Library.csproj"));
+        string libraryCsproj = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Apps", "Scratch.Library", "Scratch.Library.csproj"));
         var measurer = new StubMeasurer();
         using var adapter = new ClayLayoutAdapter(measurer);
         using var scene = new DesignerScene();

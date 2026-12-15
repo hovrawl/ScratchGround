@@ -451,7 +451,7 @@ public sealed class DesignerUxTests
                 Assert.True(scene.ShowWelcomeScreen);
 
                 // Opening a real .csproj dismisses Welcome and persists it in recent projects
-                string libraryCsproj = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Scratch.Library", "Scratch.Library.csproj"));
+                string libraryCsproj = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Apps", "Scratch.Library", "Scratch.Library.csproj"));
                 Assert.True(scene.OpenProject(libraryCsproj));
                 Assert.False(scene.ShowWelcomeScreen);
                 Assert.Single(scene.RecentProjects);
@@ -557,7 +557,7 @@ public sealed class DesignerUxTests
     [Fact]
     public void WidgetEditorSupportsEditIntoAndInspectorRailSwap()
     {
-        string libraryCsproj = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Scratch.Library", "Scratch.Library.csproj"));
+        string libraryCsproj = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Apps", "Scratch.Library", "Scratch.Library.csproj"));
         var measurer = new StubMeasurer();
         using var adapter = new ClayLayoutAdapter(measurer);
         using var scene = new DesignerScene();

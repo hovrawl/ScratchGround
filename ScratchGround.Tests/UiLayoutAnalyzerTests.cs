@@ -208,7 +208,7 @@ public sealed class UiLayoutAnalyzerTests
         AssertArranges(adapter, scene, measurer, "ProjectPanel/Empty");
 
         // 4. Project panel (loaded with real ScratchGround.Dock.csproj)
-        string dockProj = FindRepoFile("ScratchGround.Dock", "ScratchGround.Dock.csproj");
+        string dockProj = FindRepoFile("Apps", "ScratchGround.Dock", "ScratchGround.Dock.csproj");
         Assert.True(scene.OpenProject(dockProj));
         AssertArranges(adapter, scene, measurer, "ProjectPanel/Loaded");
 
