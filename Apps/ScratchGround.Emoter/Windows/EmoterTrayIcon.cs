@@ -171,6 +171,22 @@ internal sealed unsafe class EmoterTrayIcon : IDisposable
         uID = IconId
     };
 
+    private HICON LoadTrayIcon()
+    {
+        int width = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXSMICON);
+        int height = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYSMICON);
+        HANDLE handle = PInvoke.LoadImage(
+            new HINSTANCE(module.Value),
+            PInvoke.IDI_APPLICATION,
+            GDI_IMAGE_TYPE.IMAGE_ICON,
+            width,
+            height,
+            IMAGE_FLAGS.LR_SHARED);
+        return handle.IsNull
+            ? PInvoke.LoadIcon(default, PInvoke.IDI_APPLICATION)
+            : new HICON(handle.Value);
+    }
+
     private void AddIcon()
     {
         NOTIFYICONDATAW data = BuildData();
@@ -178,7 +194,7 @@ internal sealed unsafe class EmoterTrayIcon : IDisposable
             | NOTIFY_ICON_DATA_FLAGS.NIF_ICON
             | NOTIFY_ICON_DATA_FLAGS.NIF_TIP;
         data.uCallbackMessage = CallbackMessage;
-        data.hIcon = PInvoke.LoadIcon(default, PInvoke.IDI_APPLICATION);
+        data.hIcon = LoadTrayIcon();
 
         int maxChars = Math.Min(tooltip.Length, data.szTip.Length - 1);
         tooltip.AsSpan(0, maxChars).CopyTo(data.szTip.AsSpan());

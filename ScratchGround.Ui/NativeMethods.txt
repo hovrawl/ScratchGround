@@ -13,6 +13,7 @@ GetCapture
 GetCurrentThreadId
 GetDpiForMonitor
 GetDpiForWindow
+GetSystemMetrics
 GetWindowLong
 GetWindowThreadProcessId
 GetMessage
@@ -59,12 +60,15 @@ IDC_SIZENWSE
 IDC_SIZEWE
 IDC_WAIT
 HTCLIENT
+IDI_APPLICATION
 LoadCursor
+LoadImage
 SetCursor
 MonitorFromPoint
 PostMessage
 PostQuitMessage
 RegisterClass
+RegisterClassEx
 RegisterHotKey
 ReleaseCapture
 SetCapture
@@ -158,6 +162,10 @@ SET_WINDOW_POS_FLAGS
 WINDOW_LONG_PTR_INDEX
 LAYERED_WINDOW_ATTRIBUTES_FLAGS
 WNDCLASSW
+WNDCLASSEXW
+GDI_IMAGE_TYPE
+IMAGE_FLAGS
+SYSTEM_METRICS_INDEX
 WM_APP
 WM_CAPTURECHANGED
 WM_CHAR

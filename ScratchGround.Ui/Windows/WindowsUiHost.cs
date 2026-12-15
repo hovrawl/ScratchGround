@@ -826,14 +826,17 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         fixed (char* classNamePointer = className)
         {
-            var windowClass = new WNDCLASSW
+            var windowClass = new WNDCLASSEXW
             {
+                cbSize = (uint)sizeof(WNDCLASSEXW),
                 lpfnWndProc = &MainWindowProcedure,
                 hInstance = module,
                 lpszClassName = classNamePointer,
+                hIcon = LoadApplicationIcon(module, small: false),
+                hIconSm = LoadApplicationIcon(module, small: true),
                 hCursor = PInvoke.LoadCursor(default, PInvoke.IDC_ARROW)
             };
-            if (PInvoke.RegisterClass(in windowClass) == 0)
+            if (PInvoke.RegisterClassEx(in windowClass) == 0)
             {
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "Registering the UI window class failed.");
             }
@@ -885,6 +888,22 @@ public sealed unsafe class WindowsUiHost : IDisposable
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Creating the UI window failed.");
         }
+    }
+
+    private static HICON LoadApplicationIcon(HMODULE module, bool small)
+    {
+        int width = PInvoke.GetSystemMetrics(
+            small ? SYSTEM_METRICS_INDEX.SM_CXSMICON : SYSTEM_METRICS_INDEX.SM_CXICON);
+        int height = PInvoke.GetSystemMetrics(
+            small ? SYSTEM_METRICS_INDEX.SM_CYSMICON : SYSTEM_METRICS_INDEX.SM_CYICON);
+        HANDLE handle = PInvoke.LoadImage(
+            new HINSTANCE(module.Value),
+            PInvoke.IDI_APPLICATION,
+            GDI_IMAGE_TYPE.IMAGE_ICON,
+            width,
+            height,
+            IMAGE_FLAGS.LR_SHARED);
+        return handle.IsNull ? default : new HICON(handle.Value);
     }
 
     private void CreatePresentationWindow()

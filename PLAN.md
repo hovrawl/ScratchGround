@@ -28,6 +28,33 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 14. Ladybird Browser Engine Interop (`native/ladybird-bridge` & `ScratchGround.Browser.Ladybird`) | Checkpoints 1–3 (`db9346f`), frame-pipeline optimization (`e23f9b7`), cursor support & multi-tab rail (`5c49634`), zero-copy GPU pass (`1b83e1a`, user-verified), and window drag/resize + browser polish complete; desktop validation pending | Shallow `ladybird` submodule (`b6a9c6ad`) built natively on Windows (`ladybird\Build\release\bin\ladybird.exe`, user-verified). Qt-free C ABI bridge `native/ladybird-bridge/build/ladybird_bridge.dll` supports zero-copy Windows D3D shared NT handles (`lb_view_set_gpu_presentation`, `lb_view_acquire_gpu_frame`), CPU premultiplied BGRA8888 fallback, hovered-URL & new-tab callbacks, page zoom, and native Windows clipboard sync. `ScratchGround.Ui` provides `UiCursor` authoring, explicit pointer capture (`CapturePointer`/`ReleasePointerCapture`), middle-click & zoom/tab shortcut keys, and reusable zero-copy `SharedTextureSurface` / `ElementSharedTexture` rendering via `ID3D11Device1::OpenSharedResource1` -> `ID2D1DeviceContext::CreateBitmapFromDxgiSurface`. `ScratchGround.Browser.Ladybird` provides fixed screen-anchored window drag (with double-click maximize & Alt+drag), explicit 8-direction window resizing, multi-tab management with semi-translucent left rail overlay, middle-click tab close, `Ctrl+Shift+T` reopen, link hover preview, new-tab link opening, and page zoom. |
 | 15. Native AOT Emoji Picker (`ScratchGround.Emoter`) | Implemented & Native AOT published; desktop validation pending | Lightweight `WinExe` background emoji picker on `ScratchGround.Ui` with `[UnmanagedCallersOnly]` `WH_KEYBOARD_LL` interception of `Win+.`/`Win+;` (with `VK_E8` Start-menu mask), system tray icon (`Open`/`Quit`), offline 1,923-entry Unicode CLDR catalog + fuzzy search, source-generated JSON MRU recents (`%LOCALAPPDATA%\ScratchGround\Emoter\recents.json`), row-windowed virtualized 8×6 grid (`EmojiGridViewport`), signed multi-monitor cursor placement (`CursorPlacement`), and `SendInput` (`KEYEVENTF_UNICODE`) insertion with automatic `WindowsTextClipboard` UIPI fallback. |
 | 16. Repository layout refactor (`Apps/`) | Complete (uncommitted) | Moved all 7 consumer applications into `Apps/` on disk to match `<Folder Name="/Apps/">` in `ScratchGround.slnx`, keeping `ScratchGround.Ui`, `ScratchGround.Ui.Analyzers`, `ScratchGround.Designer`, and `ScratchGround.Tests` at the root and `archive/ScratchGround` under `archive/`. |
+| 17. Application icons & Win32 icon wiring | Implemented (uncommitted); desktop validation pending | Added cohesive vibrant gradient tile `app.ico` files (16/24/32/48/64/256 px PNG-in-ICO) and `<ApplicationIcon>` to all 7 GUI apps, upgraded `WindowsUiHost` to `WNDCLASSEXW` loading large/small icons from the EXE resource, and updated `EmoterTrayIcon` to use Emoter's icon. |
+
+## Application icons & Win32 icon wiring — implemented (uncommitted); desktop validation pending
+
+- **Icon assets (`app.ico`) & `.csproj` embedding**:
+  - Added multi-resolution PNG-compressed `.ico` files (`16`, `24`, `32`, `48`, `64`, `256` px, 4× supersampled) in a unified vibrant-gradient rounded-tile family and wired `<ApplicationIcon>app.ico</ApplicationIcon>` in all 7 GUI projects:
+    - `Apps/ScratchGround.Dock/app.ico` (sky-to-royal blue, dock bar + floating tiles)
+    - `Apps/ScratchGround.Emoter/app.ico` (amber-to-orange, smiley + sparkle)
+    - `Apps/ScratchGround.Visualiser/app.ico` (mint-to-emerald, 3-node program-flow graph)
+    - `Apps/ScratchGround.Browser.Starling/app.ico` (lavender-to-violet, soaring starling)
+    - `Apps/ScratchGround.Browser.Ladybird/app.ico` (coral-to-crimson, geometric ladybird)
+    - `Apps/Scratch.Library/app.ico` (cyan-to-teal, open book + bookmark)
+    - `ScratchGround.Designer/app.ico` (pink-to-purple, vector pen nib + Bezier handles)
+- **Runtime Win32 window & tray icon loading**:
+  - `ScratchGround.Ui/Windows/WindowsUiHost.cs` + `ScratchGround.Ui/NativeMethods.txt`: Upgraded `CreateWindow()` from `WNDCLASSW`/`RegisterClass` to `WNDCLASSEXW`/`RegisterClassEx` and added `LoadApplicationIcon(module, small)` using `LoadImage(module, IDI_APPLICATION, IMAGE_ICON, SM_CX[SM]ICON, SM_CY[SM]ICON, LR_SHARED)` so any app with `<ApplicationIcon>` automatically displays its crisp large/small icon in the taskbar and Alt+Tab (falling back cleanly to default when no icon resource is embedded).
+  - `Apps/ScratchGround.Emoter/Windows/EmoterTrayIcon.cs` + `Apps/ScratchGround.Emoter/NativeMethods.txt`: Added `LoadTrayIcon()` loading the module's small `IDI_APPLICATION` icon via `LoadImage(..., LR_SHARED)` with fallback to system `IDI_APPLICATION`.
+- **Validation**:
+  - Visually inspected all 7 icons on a rendered dark/light contact sheet at `128`, `48`, `32`, and `16` px.
+  - `dotnet build ScratchGround.slnx --verbosity minimal` passed across all 27 projects with 0 warnings and 0 errors.
+  - Verified embedded Win32 icon extraction (`System.Drawing.Icon.ExtractAssociatedIcon`) on all 7 built `.exe` binaries.
+  - `dotnet test ScratchGround.slnx --no-build --verbosity minimal` passed 1,470 tests (0 failed, 3 existing opt-in skipped).
+  - Interactive GUI/taskbar/Alt+Tab/tray appearance and Native AOT `.\publish.ps1` rebuilds await desktop validation by the user.
+- **Desktop checklist awaiting the user**:
+  - Inspect all 7 `.exe` files in Windows Explorer (small/medium/large/extra-large icon views).
+  - Launch GUI apps (`Dock`, `Visualiser`, `Browser.Starling`, `Browser.Ladybird`, `Scratch.Library`, `Designer`) and verify crisp icons in the Windows taskbar and `Alt+Tab` switcher.
+  - Launch `ScratchGround.Emoter` and verify its amber smiley icon appears in the Windows system tray (and survives Explorer restart).
+  - Optionally rebuild Native AOT binaries via `.\publish.ps1` and verify `Publish\ScratchGround.Dock\ScratchGround.Dock.exe` and `Publish\ScratchGround.Emoter\ScratchGround.Emoter.exe` carry their embedded icons.
 
 ## Repository layout refactor (`Apps/`) — complete (uncommitted)
 
