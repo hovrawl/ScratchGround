@@ -125,6 +125,14 @@ internal static class WindowsUiKeys
     public static WindowsUiKey? FromVirtualKey(nuint virtualKey) =>
         virtualKey <= ushort.MaxValue && Keys.TryGetValue((VIRTUAL_KEY)virtualKey, out WindowsUiKey key) ? key : null;
 
+    /// <summary>
+    /// Whether a typed character is only the control character Windows types after a Ctrl shortcut (Ctrl+S types 0x13,
+    /// Ctrl+Backspace 0x7F), which the host drops so text never carries it: the shortcut arrives as its key. Ctrl with Alt
+    /// is AltGr on many layouts and types real text, so those characters pass.
+    /// </summary>
+    public static bool IsShortcutCharacter(char character, bool control, bool alt) =>
+        control && !alt && (character < ' ' || character == '\u007f');
+
     /// <summary>The key's own virtual key, as a global hotkey registers it.</summary>
     public static VIRTUAL_KEY ToVirtualKey(WindowsUiKey key) =>
         VirtualKeys.TryGetValue(key, out VIRTUAL_KEY virtualKey)

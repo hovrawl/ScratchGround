@@ -19,6 +19,7 @@ public enum WindowsUiInputKind
 /// A key, by where it is on the keyboard, for <see cref="WindowsUiInputKind.KeyDown"/> and
 /// <see cref="WindowsUiInputKind.KeyUp"/>. Every key that has one arrives as a key event, letters included; text still
 /// arrives separately as <see cref="WindowsUiInputKind.Character"/>, which follows the keyboard layout and dead keys.
+/// A Ctrl shortcut is its key only: the control character Windows types after it (Ctrl+S's 0x13) is not delivered.
 /// </summary>
 public enum WindowsUiKey
 {

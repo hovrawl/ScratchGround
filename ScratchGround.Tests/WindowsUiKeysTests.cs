@@ -45,4 +45,16 @@ public sealed class WindowsUiKeysTests
         Assert.Equal(30, (int)WindowsUiKey.F5);
         Assert.Equal(42, (int)WindowsUiKey.D9);
     }
+
+    [Theory]
+    [InlineData('\u0013', true, false, true)]   // Ctrl+S
+    [InlineData('\u007f', true, false, true)]   // Ctrl+Backspace
+    [InlineData('\n', true, false, true)]       // Ctrl+Enter
+    [InlineData('\r', false, false, false)]     // Enter, which a multi-line editor types
+    [InlineData('\t', false, false, false)]     // Tab
+    [InlineData('s', true, false, false)]
+    [InlineData('\u0013', true, true, false)]   // Ctrl+Alt is AltGr on many layouts
+    [InlineData('@', true, true, false)]
+    public void DropsOnlyTheControlCharactersOfCtrlShortcuts(char character, bool control, bool alt, bool dropped) =>
+        Assert.Equal(dropped, WindowsUiKeys.IsShortcutCharacter(character, control, alt));
 }

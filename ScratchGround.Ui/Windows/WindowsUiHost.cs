@@ -1478,8 +1478,13 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             if (message == PInvoke.WM_CHAR)
             {
-                DispatchInput(CreateInput(WindowsUiInputKind.Character, -1, -1, null,
-                    character: unchecked((char)wParam.Value)));
+                char character = unchecked((char)wParam.Value);
+                if (!WindowsUiKeys.IsShortcutCharacter(character, IsKeyDown(VIRTUAL_KEY.VK_CONTROL),
+                        IsKeyDown(VIRTUAL_KEY.VK_MENU)))
+                {
+                    DispatchInput(CreateInput(WindowsUiInputKind.Character, -1, -1, null, character: character));
+                }
+
                 return default;
             }
 
