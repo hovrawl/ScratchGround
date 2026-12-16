@@ -85,6 +85,13 @@ public enum FloatingAttach
 }
 
 /// <summary>
+/// Clips an element's content to its bounds along either axis: along a clipped axis the element can be laid out smaller
+/// than its children need (they keep their sizes and are cut off where they pass its edge), so content that can't shrink
+/// (text) never pushes the element's own parents past their room.
+/// </summary>
+public sealed record ElementClip(bool Horizontal = true, bool Vertical = true);
+
+/// <summary>
 /// Lifts an element (and its subtree) out of its parent's flow: it takes no space there, is placed with its
 /// <see cref="ElementPoint"/> on the attached box's <see cref="ParentPoint"/> plus the offset, and is painted and
 /// hit-tested after the rest of the frame, higher <see cref="ZIndex"/> later. Its own size follows its layout; Grow
@@ -155,6 +162,9 @@ public sealed record ElementOptions
 
     /// <summary>Places the element over the layout rather than in its parent's flow (an overlay, a popup).</summary>
     public ElementFloating? Floating { get; init; }
+
+    /// <summary>Cuts the element's content off at its bounds, letting it be smaller than that content needs.</summary>
+    public ElementClip? Clip { get; init; }
 
     /// <summary>Application-defined paint data, copied when assigned and ignored by default.</summary>
     public IReadOnlyList<IElementPaintAspect> PaintAspects

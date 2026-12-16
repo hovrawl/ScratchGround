@@ -416,7 +416,11 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 floating = options.Floating is { } lifted ? Floating(lifted) : default,
                 // The fixed child contributes preferred width; clipping deliberately excludes its
                 // minimum width. Clay can therefore fit ancestors naturally AND shrink for ellipsis/wrapping.
-                clip = new() { horizontal = measurement is not null },
+                clip = new()
+                {
+                    horizontal = measurement is not null || options.Clip is { Horizontal: true },
+                    vertical = options.Clip is { Vertical: true }
+                },
                 layout = new()
                 {
                     sizing = new(Axis(layout.Width, null),
@@ -491,10 +495,22 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 AppendCommands(aspectRenderer.CreateBackgroundCommands(element), node.Path, commands, commandSources);
                 AppendCommands(aspectRenderer.CreateUnderlayCommands(element), node.Path, commands, commandSources);
                 AppendCommands(aspectRenderer.CreateTextCommands(element), node.Path, commands, commandSources);
+                if (node.Options.Clip is not null)
+                {
+                    // Its children are drawn inside its bounds; its own border, drawn on exit, is not cut.
+                    commands.Add(new PushClipCommand(element.Bounds));
+                    commandSources.Add(new(node.Path));
+                }
             },
             node =>
             {
                 ArrangedElement element = elementsByPathScratch[node.Path];
+                if (node.Options.Clip is not null)
+                {
+                    commands.Add(new PopClipCommand());
+                    commandSources.Add(new(node.Path));
+                }
+
                 AppendCommands(aspectRenderer.CreateBorderCommands(element), node.Path, commands, commandSources);
                 AppendCommands(aspectRenderer.CreateOverlayCommands(element), node.Path, commands, commandSources);
             });

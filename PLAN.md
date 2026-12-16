@@ -1278,3 +1278,11 @@ At each handoff, append/update a short checkpoint entry below. Only mark a stage
 - Next action: agree on the first slice of stage 2 (native frame strategy and resize/client/drag hit-testing).
 - Known limitations: popup styles, full-surface dragging, no resizing, fixed pixel dimensions, no monitor-DPI transition handling, no custom drawing or tests.
 - Documentation adds no new runtime behavior. No rendering/layout/composition packages have been installed.
+
+## Clipped elements (2026-12-16, branch floating-elements)
+
+`ElementOptions.Clip` (`ElementClip(Horizontal, Vertical)`) maps to Clay's clip config: along a clipped axis the
+element's minimum size no longer grows with its children, so it can be laid out smaller than its content (Clay leaves
+the children at their sizes), and `ResolveAspects` wraps its subtree in `PushClipCommand`/`PopClipCommand` (its own
+border is drawn after the pop). Passenger Scratch uses it so text-built content can't push the status bar out of the
+window. `ClipLayoutTests` are written but, like the floating tests, unrun here (no Windows/Starling in the cloud box).
