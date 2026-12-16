@@ -15,6 +15,11 @@ public enum WindowsUiInputKind
     FocusLost
 }
 
+/// <summary>
+/// A key, by where it is on the keyboard, for <see cref="WindowsUiInputKind.KeyDown"/> and
+/// <see cref="WindowsUiInputKind.KeyUp"/>. Every key that has one arrives as a key event, letters included; text still
+/// arrives separately as <see cref="WindowsUiInputKind.Character"/>, which follows the keyboard layout and dead keys.
+/// </summary>
 public enum WindowsUiKey
 {
     Tab,
@@ -59,7 +64,74 @@ public enum WindowsUiKey
     D6,
     D7,
     D8,
-    D9
+    D9,
+
+    // Added after D9 so the keys above keep their numbers.
+
+    D,
+    E,
+    H,
+    I,
+    J,
+    M,
+    N,
+    Q,
+    S,
+    U,
+    F1,
+    F2,
+    F3,
+    F4,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
+    F13,
+    F14,
+    F15,
+    F16,
+    F17,
+    F18,
+    F19,
+    F20,
+    F21,
+    F22,
+    F23,
+    F24,
+    Insert,
+
+    /// <summary>Shift, Ctrl or Alt pressed or let go on its own (either side); the event's own Shift, Control and Alt
+    /// say which are held with any key.</summary>
+    Shift,
+    Control,
+    Alt,
+
+    /// <summary>The punctuation keys, named for what they type on a US layout. Other layouts put other characters
+    /// on them, so type text from <see cref="WindowsUiInputKind.Character"/> and keep these for shortcuts.</summary>
+    OemSemicolon,
+    OemComma,
+    OemPeriod,
+    OemQuestion,
+    OemTilde,
+    OemOpenBrackets,
+    OemPipe,
+    OemCloseBrackets,
+    OemQuotes,
+
+    /// <summary>The extra key beside left Shift on ISO keyboards.</summary>
+    OemBackslash,
+    Multiply,
+    Divide,
+    Decimal,
+    ContextMenu,
+    Pause,
+    CapsLock,
+    NumLock,
+    ScrollLock,
+    PrintScreen
 }
 
 public enum WindowsUiPointerButton

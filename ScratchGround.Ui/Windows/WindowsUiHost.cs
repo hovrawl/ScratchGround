@@ -1194,7 +1194,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             modifiers |= HOT_KEY_MODIFIERS.MOD_NOREPEAT;
         }
 
-        uint virtualKey = (uint)ToVirtualKey(hotKey.Key);
+        uint virtualKey = (uint)WindowsUiKeys.ToVirtualKey(hotKey.Key);
         int registrationId = nextGlobalHotKeyId++;
         if (!PInvoke.RegisterHotKey(window, registrationId, modifiers, virtualKey))
         {
@@ -1223,30 +1223,6 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         hotKeyRegistered = false;
     }
-
-    private static VIRTUAL_KEY ToVirtualKey(WindowsUiKey key) => key switch
-    {
-        WindowsUiKey.Tab => VIRTUAL_KEY.VK_TAB,
-        WindowsUiKey.Space => VIRTUAL_KEY.VK_SPACE,
-        WindowsUiKey.Enter => VIRTUAL_KEY.VK_RETURN,
-        WindowsUiKey.Left => VIRTUAL_KEY.VK_LEFT,
-        WindowsUiKey.Right => VIRTUAL_KEY.VK_RIGHT,
-        WindowsUiKey.Up => VIRTUAL_KEY.VK_UP,
-        WindowsUiKey.Down => VIRTUAL_KEY.VK_DOWN,
-        WindowsUiKey.Escape => VIRTUAL_KEY.VK_ESCAPE,
-        WindowsUiKey.A => VIRTUAL_KEY.VK_A,
-        WindowsUiKey.B => VIRTUAL_KEY.VK_B,
-        WindowsUiKey.F => VIRTUAL_KEY.VK_F,
-        WindowsUiKey.G => VIRTUAL_KEY.VK_G,
-        WindowsUiKey.K => VIRTUAL_KEY.VK_K,
-        WindowsUiKey.L => VIRTUAL_KEY.VK_L,
-        WindowsUiKey.O => VIRTUAL_KEY.VK_O,
-        WindowsUiKey.P => VIRTUAL_KEY.VK_P,
-        WindowsUiKey.R => VIRTUAL_KEY.VK_R,
-        WindowsUiKey.T => VIRTUAL_KEY.VK_T,
-        WindowsUiKey.W => VIRTUAL_KEY.VK_W,
-        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "The hotkey key is not supported.")
-    };
 
     private void UnregisterGlobalHotKey(HWND hwnd)
     {
@@ -1480,17 +1456,23 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 return default;
             }
 
-            if (message is PInvoke.WM_KEYDOWN or PInvoke.WM_KEYUP)
+            if (message is PInvoke.WM_KEYDOWN or PInvoke.WM_KEYUP or PInvoke.WM_SYSKEYDOWN or PInvoke.WM_SYSKEYUP)
             {
-                WindowsUiKey? key = TranslateKey(wParam.Value);
-                if (key is not null)
+                // System keys (Alt and anything with it, and F10) reach the application too, then go on to
+                // DefWindowProc so Alt+F4, Alt+Space and the rest keep working.
+                bool system = message is PInvoke.WM_SYSKEYDOWN or PInvoke.WM_SYSKEYUP;
+                WindowsUiKey? key = WindowsUiKeys.FromVirtualKey(wParam.Value);
+                if (key is not null && (!system || surfaceAcceptsInput))
                 {
                     bool repeated = (((long)lParam.Value) & (1L << 30)) != 0;
-                    WindowsUiInputKind kind = message == PInvoke.WM_KEYDOWN
+                    WindowsUiInputKind kind = message is PInvoke.WM_KEYDOWN or PInvoke.WM_SYSKEYDOWN
                         ? WindowsUiInputKind.KeyDown
                         : WindowsUiInputKind.KeyUp;
                     DispatchInput(CreateInput(kind, -1, -1, null, key, repeated));
-                    return default;
+                    if (!system)
+                    {
+                        return default;
+                    }
                 }
             }
 
@@ -2009,54 +1991,6 @@ public sealed unsafe class WindowsUiHost : IDisposable
     }
 
     private static bool IsKeyDown(VIRTUAL_KEY key) => PInvoke.GetKeyState((int)key) < 0;
-
-    private static WindowsUiKey? TranslateKey(nuint value) => (VIRTUAL_KEY)value switch
-    {
-        VIRTUAL_KEY.VK_TAB => WindowsUiKey.Tab,
-        VIRTUAL_KEY.VK_SPACE => WindowsUiKey.Space,
-        VIRTUAL_KEY.VK_RETURN => WindowsUiKey.Enter,
-        VIRTUAL_KEY.VK_LEFT => WindowsUiKey.Left,
-        VIRTUAL_KEY.VK_RIGHT => WindowsUiKey.Right,
-        VIRTUAL_KEY.VK_UP => WindowsUiKey.Up,
-        VIRTUAL_KEY.VK_DOWN => WindowsUiKey.Down,
-        VIRTUAL_KEY.VK_ESCAPE => WindowsUiKey.Escape,
-        VIRTUAL_KEY.VK_A => WindowsUiKey.A,
-        VIRTUAL_KEY.VK_B => WindowsUiKey.B,
-        VIRTUAL_KEY.VK_F => WindowsUiKey.F,
-        VIRTUAL_KEY.VK_G => WindowsUiKey.G,
-        VIRTUAL_KEY.VK_K => WindowsUiKey.K,
-        VIRTUAL_KEY.VK_L => WindowsUiKey.L,
-        VIRTUAL_KEY.VK_O => WindowsUiKey.O,
-        VIRTUAL_KEY.VK_P => WindowsUiKey.P,
-        VIRTUAL_KEY.VK_R => WindowsUiKey.R,
-        VIRTUAL_KEY.VK_T => WindowsUiKey.T,
-        VIRTUAL_KEY.VK_W => WindowsUiKey.W,
-        VIRTUAL_KEY.VK_C => WindowsUiKey.C,
-        VIRTUAL_KEY.VK_X => WindowsUiKey.X,
-        VIRTUAL_KEY.VK_V => WindowsUiKey.V,
-        VIRTUAL_KEY.VK_Y => WindowsUiKey.Y,
-        VIRTUAL_KEY.VK_Z => WindowsUiKey.Z,
-        VIRTUAL_KEY.VK_HOME => WindowsUiKey.Home,
-        VIRTUAL_KEY.VK_END => WindowsUiKey.End,
-        VIRTUAL_KEY.VK_PRIOR => WindowsUiKey.PageUp,
-        VIRTUAL_KEY.VK_NEXT => WindowsUiKey.PageDown,
-        VIRTUAL_KEY.VK_BACK => WindowsUiKey.Backspace,
-        VIRTUAL_KEY.VK_DELETE => WindowsUiKey.Delete,
-        VIRTUAL_KEY.VK_F5 => WindowsUiKey.F5,
-        VIRTUAL_KEY.VK_OEM_PLUS or VIRTUAL_KEY.VK_ADD => WindowsUiKey.OemPlus,
-        VIRTUAL_KEY.VK_OEM_MINUS or VIRTUAL_KEY.VK_SUBTRACT => WindowsUiKey.OemMinus,
-        VIRTUAL_KEY.VK_0 or VIRTUAL_KEY.VK_NUMPAD0 => WindowsUiKey.D0,
-        VIRTUAL_KEY.VK_1 or VIRTUAL_KEY.VK_NUMPAD1 => WindowsUiKey.D1,
-        VIRTUAL_KEY.VK_2 or VIRTUAL_KEY.VK_NUMPAD2 => WindowsUiKey.D2,
-        VIRTUAL_KEY.VK_3 or VIRTUAL_KEY.VK_NUMPAD3 => WindowsUiKey.D3,
-        VIRTUAL_KEY.VK_4 or VIRTUAL_KEY.VK_NUMPAD4 => WindowsUiKey.D4,
-        VIRTUAL_KEY.VK_5 or VIRTUAL_KEY.VK_NUMPAD5 => WindowsUiKey.D5,
-        VIRTUAL_KEY.VK_6 or VIRTUAL_KEY.VK_NUMPAD6 => WindowsUiKey.D6,
-        VIRTUAL_KEY.VK_7 or VIRTUAL_KEY.VK_NUMPAD7 => WindowsUiKey.D7,
-        VIRTUAL_KEY.VK_8 or VIRTUAL_KEY.VK_NUMPAD8 => WindowsUiKey.D8,
-        VIRTUAL_KEY.VK_9 or VIRTUAL_KEY.VK_NUMPAD9 => WindowsUiKey.D9,
-        _ => null
-    };
 
     private void RenderPendingFrame()
     {

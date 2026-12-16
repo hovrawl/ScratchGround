@@ -30,6 +30,15 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 16. Repository layout refactor (`Apps/`) | Complete (uncommitted) | Moved all 7 consumer applications into `Apps/` on disk to match `<Folder Name="/Apps/">` in `ScratchGround.slnx`, keeping `ScratchGround.Ui`, `ScratchGround.Ui.Analyzers`, `ScratchGround.Designer`, and `ScratchGround.Tests` at the root and `archive/ScratchGround` under `archive/`. |
 | 17. Application icons & Win32 icon wiring | Implemented (uncommitted); desktop validation pending | Added cohesive vibrant gradient tile `app.ico` files (16/24/32/48/64/256 px PNG-in-ICO) and `<ApplicationIcon>` to all 7 GUI apps, upgraded `WindowsUiHost` to `WNDCLASSEXW` loading large/small icons from the EXE resource, and updated `EmoterTrayIcon` to use Emoter's icon. |
 
+## Whole keyboard as keys — implemented on branch `keyboard`; desktop validation pending
+
+- What changed: `WindowsUiKey` now names every ordinary key: all letters, F1–F24, Insert, Shift/Control/Alt on their own, the punctuation keys (named for a US layout), numpad `*` `/` `.`, the context-menu key, Pause, the lock keys and PrintScreen. New members come after `D9`, so the earlier keys keep their numbers.
+- Owner: `ScratchGround.Ui/Windows/WindowsUiKeys.cs` is the one virtual-key table; `WindowsUiHost` reads key messages and registers global hotkeys through it (the old `TranslateKey`/`ToVirtualKey` switches are gone, and any key can now be a hotkey).
+- System keys: `WM_SYSKEYDOWN`/`WM_SYSKEYUP` (Alt and anything with it, F10) now reach the app as `KeyDown`/`KeyUp`, then still go to `DefWindowProc`, so Alt+F4 and Alt+Space keep working.
+- For apps: text still comes from `Character`. Ctrl+letter now arrives as a `KeyDown` first and its control character after it; an app that did something on both would now do it twice. Holding a modifier repeats its `KeyDown`, so chord logic should ignore modifier keys. The Ladybird key mapper still maps only the keys it knew.
+- Tests: `ScratchGround.Tests/WindowsUiKeysTests.cs` (round trip for every key, sample virtual keys, unknown keys, kept numbers) passes in a standalone build. `ScratchGround.Ui`, Designer, Dock, Emoter, Visualiser, Library and Browser.Ladybird build; Browser.Starling and the full test project weren't built because the `starling` submodule wasn't checked out.
+- Awaiting the user on Windows: F-keys, Alt+F4, Alt+Space and typing (including accents) in a ScratchGround app.
+
 ## Application icons & Win32 icon wiring — implemented (uncommitted); desktop validation pending
 
 - **Icon assets (`app.ico`) & `.csproj` embedding**:
