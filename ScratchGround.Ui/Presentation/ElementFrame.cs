@@ -69,13 +69,17 @@ public sealed record ElementFrame(
         for (int index = Elements.Count - 1; index >= 0; index--)
         {
             ArrangedElement element = Elements[index];
-            if (element.Options.Interaction is not ElementInteraction interaction ||
-                !ContainsRounded(element.Bounds, interaction.Radius, x, y))
+            if (element.Options.Interaction is ElementInteraction interaction &&
+                ContainsRounded(element.Bounds, interaction.Radius, x, y))
             {
-                continue;
+                return element;
             }
 
-            return element;
+            if (Blocks(element, x, y))
+            {
+                // A floating element that captures the pointer hides what lies beneath it.
+                return null;
+            }
         }
 
         return null;
@@ -109,6 +113,11 @@ public sealed record ElementFrame(
             ArrangedElement element = Elements[index];
             if (element.Options.Cursor is not UiCursor cursor)
             {
+                if (Blocks(element, x, y))
+                {
+                    return UiCursor.Default;
+                }
+
                 continue;
             }
 
@@ -132,6 +141,11 @@ public sealed record ElementFrame(
 
         return ResolveCursor(x * 96f / dpi, y * 96f / dpi);
     }
+
+    /// <summary>Whether a floating element that captures the pointer covers a point, so nothing beneath it is reached.</summary>
+    private static bool Blocks(ArrangedElement element, float x, float y) =>
+        element.Options.Floating is { CapturesPointer: true } &&
+        ContainsRounded(element.Bounds, element.Options.Background?.Radius ?? 0f, x, y);
 
     private static bool Contains(DrawRect bounds, float x, float y) =>
         x >= bounds.X && x < bounds.Right && y >= bounds.Y && y < bounds.Bottom;

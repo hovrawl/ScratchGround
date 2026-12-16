@@ -250,10 +250,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 ThrowNativeError();
                 HasActiveTransitions = Clay.HasActiveTransitions();
                 List<ArrangedElement> elements = [];
-                foreach (Prepared root in prepared)
-                {
-                    CollectGeometry(root, elements);
-                }
+                CollectGeometry(prepared, elements);
 
                 return new(new(0, 0, width, height), Array.Empty<DrawCommand>(), elements.AsReadOnly());
             }
@@ -404,11 +401,26 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 measurement = new(ReserveId(path + "/measure-width", identities), size.Width);
             }
 
+            if (options.Floating is { } floating)
+            {
+                Finite(floating.OffsetX, "floating offset");
+                Finite(floating.OffsetY, "floating offset");
+                if (!Enum.IsDefined(floating.AttachTo) || !Enum.IsDefined(floating.ElementPoint) || !Enum.IsDefined(floating.ParentPoint))
+                {
+                    throw new ArgumentException("Unknown floating attachment or anchor.");
+                }
+            }
+
             Clay_ElementDeclaration declaration = new()
             {
+                floating = options.Floating is { } lifted ? Floating(lifted) : default,
                 // The fixed child contributes preferred width; clipping deliberately excludes its
                 // minimum width. Clay can therefore fit ancestors naturally AND shrink for ellipsis/wrapping.
-                clip = new() { horizontal = measurement is not null },
+                clip = new()
+                {
+                    horizontal = measurement is not null || options.Clip is { Horizontal: true },
+                    vertical = options.Clip is { Vertical: true }
+                },
                 layout = new()
                 {
                     sizing = new(Axis(layout.Width, null),
@@ -476,32 +488,38 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
 
         List<DrawCommand> commands = new(frame.Elements.Count * 2);
         List<DrawCommandSource> commandSources = new(frame.Elements.Count * 2);
-        for (int index = 0; index < prepared.Count; index++)
-        {
-            ResolveAspects(prepared[index], elementsByPathScratch, commands, commandSources);
-        }
+        InPaintOrder(prepared,
+            node =>
+            {
+                ArrangedElement element = elementsByPathScratch[node.Path];
+                AppendCommands(aspectRenderer.CreateBackgroundCommands(element), node.Path, commands, commandSources);
+                AppendCommands(aspectRenderer.CreateUnderlayCommands(element), node.Path, commands, commandSources);
+                AppendCommands(aspectRenderer.CreateTextCommands(element), node.Path, commands, commandSources);
+                if (node.Options.Clip is not null)
+                {
+                    // Its children are drawn inside its bounds; its own border, drawn on exit, is not cut.
+                    commands.Add(new PushClipCommand(element.Bounds));
+                    commandSources.Add(new(node.Path));
+                }
+            },
+            node =>
+            {
+                ArrangedElement element = elementsByPathScratch[node.Path];
+                if (node.Options.Clip is not null)
+                {
+                    commands.Add(new PopClipCommand());
+                    commandSources.Add(new(node.Path));
+                }
+
+                AppendCommands(aspectRenderer.CreateBorderCommands(element), node.Path, commands, commandSources);
+                AppendCommands(aspectRenderer.CreateOverlayCommands(element), node.Path, commands, commandSources);
+            });
 
         return frame with
         {
             Commands = commands.AsReadOnly(),
             CommandSources = commandSources.AsReadOnly()
         };
-    }
-
-    private void ResolveAspects(Prepared node, IReadOnlyDictionary<string, ArrangedElement> elements,
-        List<DrawCommand> commands, List<DrawCommandSource> commandSources)
-    {
-        ArrangedElement element = elements[node.Path];
-        AppendCommands(aspectRenderer.CreateBackgroundCommands(element), node.Path, commands, commandSources);
-        AppendCommands(aspectRenderer.CreateUnderlayCommands(element), node.Path, commands, commandSources);
-        AppendCommands(aspectRenderer.CreateTextCommands(element), node.Path, commands, commandSources);
-        for (int index = 0; index < node.Children.Count; index++)
-        {
-            ResolveAspects(node.Children[index], elements, commands, commandSources);
-        }
-
-        AppendCommands(aspectRenderer.CreateBorderCommands(element), node.Path, commands, commandSources);
-        AppendCommands(aspectRenderer.CreateOverlayCommands(element), node.Path, commands, commandSources);
     }
 
     private static void AppendCommands(IReadOnlyList<DrawCommand> aspectCommands, string elementPath,
@@ -517,20 +535,91 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         }
     }
 
-    private static void CollectGeometry(Prepared node, List<ArrangedElement> elements)
-    {
-        Clay_ElementData data = Clay.GetElementData(node.Id);
-        if (!data.found)
+    private static void CollectGeometry(IReadOnlyList<Prepared> roots, List<ArrangedElement> elements) =>
+        InPaintOrder(roots, node =>
         {
-            throw new InvalidOperationException($"Clay returned no geometry for element {node.Id.id}.");
+            Clay_ElementData data = Clay.GetElementData(node.Id);
+            if (!data.found)
+            {
+                throw new InvalidOperationException($"Clay returned no geometry for element {node.Id.id}.");
+            }
+
+            Clay_BoundingBox box = data.boundingBox;
+            elements.Add(new(node.Path, node.LocalId, new DrawRect(box.x, box.y, box.width, box.height), node.Options));
+        }, exit: null);
+
+    /// <summary>
+    /// Visits elements in paint order: tree order, except that a floating subtree is lifted out of it and visited after
+    /// everything not floating, floating subtrees in ascending z-index (ties keep tree order); one floating inside
+    /// another is visited after that round. <paramref name="exit"/> runs once an element's in-flow children are visited.
+    /// </summary>
+    private static void InPaintOrder(IReadOnlyList<Prepared> roots, Action<Prepared> enter, Action<Prepared>? exit)
+    {
+        List<Prepared> pending = [];
+        foreach (Prepared root in roots)
+        {
+            if (root.Options.Floating is not null)
+            {
+                pending.Add(root);
+            }
+            else
+            {
+                Walk(root, pending);
+            }
         }
 
-        Clay_BoundingBox box = data.boundingBox;
-        DrawRect bounds = new(box.x, box.y, box.width, box.height);
-        elements.Add(new(node.Path, node.LocalId, bounds, node.Options));
-        foreach (Prepared child in node.Children)
+        while (pending.Count > 0)
         {
-            CollectGeometry(child, elements);
+            // OrderBy is stable, so equal z-indexes keep their tree order.
+            List<Prepared> round = [.. pending.OrderBy(node => node.Options.Floating!.ZIndex)];
+            pending.Clear();
+            foreach (Prepared node in round)
+            {
+                Walk(node, pending);
+            }
+        }
+
+        void Walk(Prepared node, List<Prepared> lifted)
+        {
+            enter(node);
+            foreach (Prepared child in node.Children)
+            {
+                if (child.Options.Floating is not null)
+                {
+                    lifted.Add(child);
+                }
+                else
+                {
+                    Walk(child, lifted);
+                }
+            }
+
+            exit?.Invoke(node);
+        }
+    }
+
+    private static Clay_FloatingElementConfig Floating(ElementFloating floating) => new()
+    {
+        offset = new() { x = floating.OffsetX, y = floating.OffsetY },
+        zIndex = floating.ZIndex,
+        attachPoints = new()
+        {
+            element = (Clay_FloatingAttachPointType)floating.ElementPoint,
+            parent = (Clay_FloatingAttachPointType)floating.ParentPoint
+        },
+        pointerCaptureMode = floating.CapturesPointer
+            ? Clay_PointerCaptureMode.CLAY_POINTER_CAPTURE_MODE_CAPTURE
+            : Clay_PointerCaptureMode.CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
+        attachTo = floating.AttachTo == FloatingAttach.Root
+            ? Clay_FloatingAttachToElement.CLAY_ATTACH_TO_ROOT
+            : Clay_FloatingAttachToElement.CLAY_ATTACH_TO_PARENT
+    };
+
+    private static void Finite(float value, string name)
+    {
+        if (!float.IsFinite(value))
+        {
+            throw new ArgumentOutOfRangeException(name, "Expected a finite logical offset.");
         }
     }
 
