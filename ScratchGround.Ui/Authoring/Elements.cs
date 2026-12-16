@@ -60,6 +60,45 @@ public readonly record struct UiAction(string Name, object? Payload = null)
     public static implicit operator UiAction(string name) => new(name);
 }
 
+/// <summary>A point of a box, for placing a floating element against what it is attached to.</summary>
+public enum ElementAnchor
+{
+    LeftTop,
+    LeftCenter,
+    LeftBottom,
+    CenterTop,
+    CenterCenter,
+    CenterBottom,
+    RightTop,
+    RightCenter,
+    RightBottom
+}
+
+/// <summary>What a floating element is placed against.</summary>
+public enum FloatingAttach
+{
+    /// <summary>The element's parent in the description.</summary>
+    Parent,
+
+    /// <summary>The whole layout viewport.</summary>
+    Root
+}
+
+/// <summary>
+/// Lifts an element (and its subtree) out of its parent's flow: it takes no space there, is placed with its
+/// <see cref="ElementPoint"/> on the attached box's <see cref="ParentPoint"/> plus the offset, and is painted and
+/// hit-tested after the rest of the frame, higher <see cref="ZIndex"/> later. Its own size follows its layout; Grow
+/// sizes to the attached box. While <see cref="CapturesPointer"/>, a point inside it never reaches what lies beneath.
+/// </summary>
+public sealed record ElementFloating(
+    FloatingAttach AttachTo = FloatingAttach.Parent,
+    ElementAnchor ElementPoint = ElementAnchor.LeftTop,
+    ElementAnchor ParentPoint = ElementAnchor.LeftTop,
+    float OffsetX = 0,
+    float OffsetY = 0,
+    short ZIndex = 0,
+    bool CapturesPointer = true);
+
 /// <summary>Opt in to pointer targeting; application code owns the action and its state.</summary>
 public sealed record ElementInteraction(string Action, float Radius = 0, object? Payload = null)
 {
@@ -113,6 +152,9 @@ public sealed record ElementOptions
     public TextEditorSnapshot? EditableText { get; init; }
     public ElementInteraction? Interaction { get; init; }
     public UiCursor? Cursor { get; init; }
+
+    /// <summary>Places the element over the layout rather than in its parent's flow (an overlay, a popup).</summary>
+    public ElementFloating? Floating { get; init; }
 
     /// <summary>Application-defined paint data, copied when assigned and ignored by default.</summary>
     public IReadOnlyList<IElementPaintAspect> PaintAspects

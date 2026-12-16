@@ -797,6 +797,14 @@ Suggested starting prompt:
 
 At each handoff, append/update a short checkpoint entry below. Only mark a stage complete after recording its acceptance results; distinguish build success from manual verification.
 
+### Handoff record: floating elements (for Passenger Scratch overlays; desktop validation pending)
+
+- `ElementOptions.Floating` (`ElementFloating` in `Authoring/Elements.cs`: attach to the parent or the root, element and parent anchor points, offset, z-index, whether it captures the pointer) maps to Clay's `Clay_FloatingElementConfig` in `ClayLayoutAdapter.Prepare`. A floating subtree takes no flow space and is placed by Clay.
+- Paint order: `ClayLayoutAdapter.InPaintOrder` lifts floating subtrees out of tree order and visits them after everything in flow, in ascending z-index (ties keep tree order; one floating inside another comes in the next round). Both the frame's commands and its `Elements` follow that order, so `ElementFrame.HitTest` and `ResolveCursor` (last first) find floating elements on top.
+- `ElementFrame.HitTest`/`ResolveCursor`: a floating element with `CapturesPointer` covering the point stops the search, so what lies beneath is not targeted even where the floating element itself has no interaction.
+- Tests: `FloatingLayoutTests.cs` (anchored placement, no flow space, paint/element order, capture vs passthrough hit-testing). Not run: the test project needs the Starling submodule and Windows; `ScratchGround.Ui` builds (with `EnableWindowsTargeting`, from Linux).
+- Limits: no clip to the attached parent, no attach-to-element-by-id, no animated presentation for floating elements beyond what the frame already supports.
+
 ### Handoff record: stage 7 slice 2, layout surface summon/dismiss (desktop validation pending)
 
 - `SurfaceTransition.cs` maps one elapsed-time scalar to the surface's full `Presentation`, transitioning over 0.3 seconds with `OutCubic` easing between rest and a hidden pose 24 DIPs down, scaled to 0.94, and transparent. Same-target requests do not restart; reversals begin at the currently sampled presentation. The surface state is independent of Add's `ElementTranslation`.
