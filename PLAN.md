@@ -1296,3 +1296,19 @@ element's minimum size no longer grows with its children, so it can be laid out 
 the children at their sizes), and `ResolveAspects` wraps its subtree in `PushClipCommand`/`PopClipCommand` (its own
 border is drawn after the pop). Passenger Scratch uses it so text-built content can't push the status bar out of the
 window. `ClipLayoutTests` are written but, like the floating tests, unrun here (no Windows/Starling in the cloud box).
+
+## Clip table sized from the layout capacity (2026-12-17)
+
+clay.h allocates 100 clip/scroll records, and every clipped element uses one per frame, including the horizontal
+measurement clip that lets Fit-width text shrink. Screens with more than 100 labels (the IRC app's settings page)
+failed with `CLAY_ERROR_TYPE_INTERNAL_ERROR`, and the adapter rejected more than 100 Fit-text labels up front.
+
+- `Hovrawl.Clay.Net` 0.5.2 (hovrawl/clay.net PR 1) adds `Clay.SetMaxClipContainerCount` and
+  `Clay.MinMemorySizeWithClipContainers` in its own `clay.c`, leaving clay.h untouched.
+- `ClayLayoutAdapter` sizes the arena with room for `2 × authored cap` clip records and sets the table after
+  `Clay.Initialize` (`ClipContainerCapacity`). An authored element has at most one clip, so the table cannot run out;
+  the old 100 Fit-text check is now a guard rail that counts explicit clips and Fit-text measurement clips together.
+- Tests: `MoreThanOneHundredFitLabelsFitTheSizedClipTable` (300 Fit labels, three passes) replaces the 100/101 test.
+  Compiled in the cloud box; not run (needs Windows x64 for the native library).
+- Next: an explicit "grow and shrink" size (natural size, shrinks to a minimum) so apps can ask for flex-like
+  behaviour on containers, and styled text runs.

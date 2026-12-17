@@ -175,23 +175,22 @@ public class FitSizingEdgeTests
     }
 
     [Fact]
-    public void ExactlyOneHundredFitLabelsAreAcceptedAndOneHundredOneRejectsWithRecovery()
+    public void MoreThanOneHundredFitLabelsFitTheSizedClipTable()
     {
+        // clay.h fixes 100 clip records; the adapter sizes the table from the authored cap instead.
         var measuring = new Measuring((_, _) => new(10.25f, 2.5f));
         using var adapter = new ClayLayoutAdapter(measuring);
-        var allowed = Enumerable.Range(0, 100).Select(i => Label($"label{i}", $"text{i}")).ToArray();
-        AssertHundred(adapter.Arrange(allowed, 100, 400), allowed);
-        var tooMany = allowed.Append(Label("extra", "extra")).ToArray();
-
-        var error = Assert.Throws<ArgumentException>(() => adapter.Arrange(tooMany, 100, 400));
-        Assert.Contains("100 Fit-text", error.Message);
-        Assert.Equal(201, measuring.Calls.Count);
-        AssertHundred(adapter.Arrange(allowed, 100, 400), allowed);
-        Assert.Equal(301, measuring.Calls.Count);
+        Assert.True(adapter.ClipContainerCapacity >= 511);
+        var labels = Enumerable.Range(0, 300).Select(i => Label($"label{i}", $"text{i}")).ToArray();
+        for (int pass = 0; pass < 3; pass++)
+        {
+            ElementFrame frame = adapter.Arrange(labels, 100, 4000);
+            Assert.Equal(300, frame.Elements.Count);
+        }
     }
 
     [Fact]
-    public void MoreThanOneHundredMixedExplicitGrowAndFixedLabelsDoNotConsumeFitClipBudget()
+    public void MoreThanOneHundredMixedFitGrowAndFixedLabelsArrange()
     {
         var measuring = new Measuring((_, _) => new(10, 10));
         using var adapter = new ClayLayoutAdapter(measuring);

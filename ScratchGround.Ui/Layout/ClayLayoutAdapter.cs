@@ -53,6 +53,9 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
 
     internal uint ArenaMemoryBytes { get; }
 
+    /// <summary>Clipped elements (explicit clips and Fit-width text) one layout pass can hold.</summary>
+    internal int ClipContainerCapacity { get; }
+
     public ClayLayoutAdapter(ITextMeasurer text, ElementAspectRenderer? aspectRenderer = null,
         LayoutCapacity capacity = LayoutCapacity.Standard)
     {
@@ -76,7 +79,11 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
             {
                 Clay.SetMaxElementCount(nativeMaxElements);
                 Clay.SetMaxMeasureTextCacheWordCount(ArenaMaxMeasureTextCacheWordCount);
-                uint memorySize = Clay.MinMemorySize();
+                // clay.h fixes its clip/scroll table at 100 entries and every clipped element (including
+                // the measurement clip on Fit-width text) uses one per frame. Size it from the authored
+                // cap instead: each authored element has at most one clip, doubled for exit clones.
+                ClipContainerCapacity = 2 * authoredCap;
+                uint memorySize = Clay.MinMemorySizeWithClipContainers(ClipContainerCapacity);
                 ArenaMemoryBytes = memorySize;
                 arena = Clay.CreateArena(memorySize);
                 try
@@ -87,6 +94,11 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                     if (context == null)
                     {
                         throw new InvalidOperationException("Clay returned no layout context.");
+                    }
+
+                    if (!Clay.SetMaxClipContainerCount(ClipContainerCapacity))
+                    {
+                        throw new InvalidOperationException("Clay's arena has no room for the clip container table.");
                     }
                 }
                 catch
@@ -108,7 +120,7 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
     private static (int AuthoredCap, int NativeMaxElements) ResolveCapacity(LayoutCapacity capacity) =>
         capacity switch
         {
-            // Native slots cover authored cap + up to 100 measurement clips + viewport root,
+            // Native slots cover authored cap + one measurement box per Fit-text leaf + viewport root,
             // with headroom for a full frame ID swap (2x hash map entries) and exit clones.
             LayoutCapacity.Compact => (127, 512),
             LayoutCapacity.Standard => (511, 2048),
@@ -392,13 +404,14 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
             Measurement? measurement = null;
             if (measured is { } size && layout.Width.Mode == ElementSizeMode.Fit)
             {
-                if (++budget.MeasurementClips > 100)
-                {
-                    throw new ArgumentException(
-                        "Clay 0.4.0 supports at most 100 Fit-text measurement clips per layout pass. Explicit Grow/Fixed text does not use a measurement clip.");
-                }
-
                 measurement = new(ReserveId(path + "/measure-width", identities), size.Width);
+            }
+
+            // Guard rail: the clip table is sized from the authored cap, so this only fires if that sizing is wrong.
+            if ((measurement is not null || options.Clip is not null) && ++budget.Clips > ClipContainerCapacity)
+            {
+                throw new ArgumentException(
+                    $"More than {ClipContainerCapacity} clipped elements (explicit clips and Fit-width text) in one layout pass.");
             }
 
             if (options.Clip is { } scroll)
@@ -775,13 +788,13 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
     private sealed class PreparationBudget
     {
         public int AuthoredElements;
-        public int MeasurementClips;
+        public int Clips;
         public List<Prepared> DeferredWrapped { get; } = [];
 
         public void Reset()
         {
             AuthoredElements = 0;
-            MeasurementClips = 0;
+            Clips = 0;
             DeferredWrapped.Clear();
         }
     }
