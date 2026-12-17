@@ -1308,3 +1308,24 @@ element's minimum size no longer grows with its children, so it can be laid out 
 the children at their sizes), and `ResolveAspects` wraps its subtree in `PushClipCommand`/`PopClipCommand` (its own
 border is drawn after the pop). Passenger Scratch uses it so text-built content can't push the status bar out of the
 window. `ClipLayoutTests` are written but, like the floating tests, unrun here (no Windows/Starling in the cloud box).
+
+## Clip table sized from the layout capacity (2026-12-17) — superseded
+
+This native-Clay change (clip table sized from the authored cap via `Hovrawl.Clay.Net` 0.5.2) was never merged. The managed
+Clay port (stage 19) removed the 100-entry clip table and the Fit-text measurement clip altogether.
+
+## Styled text runs (2026-12-17)
+
+`ElementText.Runs` (`TextRuns`, built with `TextRuns.Create`) styles ranges of one text: colour, weight, italic,
+underline, strikethrough and background. `TextBoxCommand.Runs` carries them to the renderer (`StyledTextPayload` in
+the render command). `WindowsTextService` applies weight, italic, underline and strikethrough to the DirectWrite layout
+(part of the layout cache key, and used by measurement through new `ITextMeasurer`/`ITextLayoutMeasurer` overloads
+with default implementations that ignore runs). Colours are DirectWrite drawing effects set for the draw and cleared
+after it, since colour-only runs share the plain cached layout; backgrounds are filled from `HitTestTextRange`.
+Text with runs is not drawn from the bitmap glyph cache.
+
+- Why: the IRC client draws mIRC colours, bold, nick colours and links by cutting a laid-out line into separately
+  drawn pieces (its `StyledTextPainter`). Bold pieces were drawn at plain-text positions, so bold words came out a
+  little too wide. With runs, one layout carries everything.
+- Tests: `TextRunsTests` (validation, value equality, which runs affect layout) pass in the cloud box. Drawing is
+  not verified: needs the Windows desktop.

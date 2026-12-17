@@ -5,6 +5,7 @@ using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Direct2D;
 using Windows.Win32.Graphics.Direct2D.Common;
 using Windows.Win32.Graphics.DirectWrite;
+using Windows.Win32.System.Com;
 
 namespace ScratchGround;
 
@@ -24,7 +25,8 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         float MaxWidth,
         float MaxHeight,
         bool Wrap,
-        bool Ellipsis);
+        bool Ellipsis,
+        TextRuns? Runs);
 
     private sealed class CachedLayout(nint layout, float baseline, float[] lineTops, float[] lineHeights)
     {
@@ -50,11 +52,15 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
 
     public TextSize Measure(string text, TextStyle style) => Measure(text, style, TextShape.SingleLine);
 
-    public TextSize Measure(string text, TextStyle style, TextShape shape)
+    public TextSize Measure(string text, TextStyle style, TextShape shape) => Measure(text, style, shape, null);
+
+    public TextSize Measure(string text, TextStyle style, TextRuns? runs) => Measure(text, style, TextShape.SingleLine, runs);
+
+    public TextSize Measure(string text, TextStyle style, TextShape shape, TextRuns? runs)
     {
         ArgumentNullException.ThrowIfNull(text);
         Positive(shape.MaxWidth, nameof(shape));
-        return MetricsOf(GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false).LayoutPtr);
+        return MetricsOf(GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false, runs).LayoutPtr);
     }
 
     public float MaxLineHeight(string text, TextStyle style, TextShape shape)
@@ -165,13 +171,124 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
 
     public void DrawInBox(
         ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, string text, TextStyle style,
-        float x, float y, float width, float height, bool wrap, DrawColor color)
+        float x, float y, float width, float height, bool wrap, DrawColor color, TextRuns? runs = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         Positive(width, nameof(width));
         Positive(height, nameof(height));
-        CachedLayout cached = GetCached(text, style, width, height, wrap, !wrap);
-        Draw(context, brush, cached, x, y, NativeColor(color));
+        CachedLayout cached = GetCached(text, style, width, height, wrap, !wrap, runs);
+        if (runs is null)
+        {
+            Draw(context, brush, cached, x, y, NativeColor(color));
+            return;
+        }
+
+        DrawStyled(context, brush, cached, text.Length, runs, x, y, NativeColor(color));
+    }
+
+    /// <summary>
+    /// Draws a layout whose runs have backgrounds or colours. Backgrounds are filled first; colours are set as
+    /// drawing effects (one brush per coloured run, released after drawing) and cleared again, because the layout
+    /// is cached and shared with plain draws of the same text.
+    /// </summary>
+    private void DrawStyled(
+        ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, CachedLayout cached, int textLength, TextRuns runs,
+        float x, float y, D2D1_COLOR_F color)
+    {
+        float dpiX;
+        float dpiY;
+        context->GetDpi(&dpiX, &dpiY);
+        float originX = Align(x, dpiX / 96f);
+        float originY = AlignBaseline(y, cached.Baseline, dpiY / 96f);
+        IDWriteTextLayout* layout = cached.LayoutPtr;
+
+        foreach (TextRun run in runs.Runs)
+        {
+            if (run.Background is { } background && Clamp(run, textLength) is { } range)
+            {
+                D2D1_COLOR_F fill = NativeColor(background);
+                brush->SetColor(&fill);
+                foreach (TextRect box in HitRects(cached, range.startPosition, range.length))
+                {
+                    var rect = new D2D_RECT_F
+                    {
+                        left = originX + box.Left,
+                        top = originY + box.Top,
+                        right = originX + box.Left + box.Width,
+                        bottom = originY + box.Top + box.Height
+                    };
+                    context->FillRectangle(&rect, (ID2D1Brush*)brush);
+                }
+            }
+        }
+
+        var brushes = new List<nint>();
+        try
+        {
+            foreach (TextRun run in runs.Runs)
+            {
+                if (run.Color is { } runColor && Clamp(run, textLength) is { } range)
+                {
+                    D2D1_COLOR_F native = NativeColor(runColor);
+                    ID2D1SolidColorBrush* runBrush = null;
+                    context->CreateSolidColorBrush(&native, null, &runBrush);
+                    brushes.Add((nint)runBrush);
+                    layout->SetDrawingEffect((IUnknown*)runBrush, range);
+                }
+            }
+
+            Draw(context, brush, cached, x, y, color);
+        }
+        finally
+        {
+            if (brushes.Count > 0)
+            {
+                layout->SetDrawingEffect(null, new DWRITE_TEXT_RANGE { startPosition = 0, length = (uint)textLength });
+            }
+
+            foreach (nint each in brushes)
+            {
+                WindowsComOwner.Release(each);
+            }
+        }
+    }
+
+    private static DWRITE_TEXT_RANGE? Clamp(TextRun run, int textLength)
+    {
+        int start = Math.Clamp(run.Start, 0, textLength);
+        int length = Math.Clamp(run.Length, 0, textLength - start);
+        return length == 0 ? null : new DWRITE_TEXT_RANGE { startPosition = (uint)start, length = (uint)length };
+    }
+
+    private static List<TextRect> HitRects(CachedLayout cached, uint start, uint length)
+    {
+        for (uint capacity = 8; capacity <= 2048; capacity *= 4)
+        {
+            var buffer = new DWRITE_HIT_TEST_METRICS[capacity];
+            uint actual;
+            try
+            {
+                fixed (DWRITE_HIT_TEST_METRICS* metrics = buffer)
+                {
+                    cached.LayoutPtr->HitTestTextRange(start, length, 0, 0, metrics, capacity, &actual);
+                }
+            }
+            catch (COMException exception) when (exception.HResult == unchecked((int)0x8007007A))
+            {
+                continue;
+            }
+
+            var rects = new List<TextRect>((int)actual);
+            for (int i = 0; i < actual; i++)
+            {
+                DWRITE_HIT_TEST_METRICS box = buffer[i];
+                rects.Add(new TextRect(box.left, box.top, box.width, box.height));
+            }
+
+            return rects;
+        }
+
+        return [];
     }
 
     public void DrawEditor(
@@ -243,9 +360,12 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         factory = null;
     }
 
-    private CachedLayout GetCached(string text, TextStyle style, float width, float height, bool wrap, bool ellipsis)
+    private CachedLayout GetCached(string text, TextStyle style, float width, float height, bool wrap, bool ellipsis,
+        TextRuns? runs = null)
     {
-        return layouts.GetOrAdd(new TextLayoutKey(text, style, width, height, wrap, ellipsis), Create);
+        // Colour-only runs are applied at draw time, so they share the plain layout.
+        TextRuns? layoutRuns = runs is { AffectsLayout: true } ? runs : null;
+        return layouts.GetOrAdd(new TextLayoutKey(text, style, width, height, wrap, ellipsis, layoutRuns), Create);
     }
 
     private CachedLayout Create(TextLayoutKey key)
@@ -270,6 +390,37 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
                 };
                 IDWriteInlineObject* sign = GetTrimmingSign(key.Style, format);
                 layout->SetTrimming(&trimming, sign);
+            }
+
+            if (key.Runs is { } runs)
+            {
+                foreach (TextRun run in runs.Runs)
+                {
+                    if (Clamp(run, key.Text.Length) is not { } range)
+                    {
+                        continue;
+                    }
+
+                    if (run.Weight is { } weight)
+                    {
+                        layout->SetFontWeight((DWRITE_FONT_WEIGHT)weight, range);
+                    }
+
+                    if (run.Italic)
+                    {
+                        layout->SetFontStyle(DWRITE_FONT_STYLE.DWRITE_FONT_STYLE_ITALIC, range);
+                    }
+
+                    if (run.Underline)
+                    {
+                        layout->SetUnderline(true, range);
+                    }
+
+                    if (run.Strikethrough)
+                    {
+                        layout->SetStrikethrough(true, range);
+                    }
+                }
             }
 
             (float baseline, float[] lineTops, float[] lineHeights) = ReadLines(layout);

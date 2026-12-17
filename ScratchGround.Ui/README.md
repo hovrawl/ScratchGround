@@ -64,6 +64,13 @@ Backgrounds and underlays are emitted before text and children; borders and over
 
 The current `WindowsUiHost` uses the default aspect renderer internally; inject a custom resolver through `ClayLayoutAdapter` when using the lower-level layout path. The current command vocabulary is deliberately small rather than an open native drawing API.
 
+### Styled text runs
+
+`ElementText.Runs` styles ranges of a text without splitting it into elements: build them with
+`TextRuns.Create(text.Length, [new TextRun(start, length, Color: red, Weight: 700, Underline: true)])`. Runs set
+colour, weight, italic, underline, strikethrough and background. Weight, italic and the lines are part of layout and
+measurement; colour and background only change drawing. Text with runs skips the bitmap glyph cache.
+
 ## Clipping and scrolling
 
 `ElementOptions.Clip` cuts an element's children off at its bounds; `ElementClip.OffsetX`/`OffsetY` scroll them by that distance inside it (an offset on an unclipped axis is ignored). Arranged elements record their clipping ancestors in `ArrangedElement.ClipAncestors`, and hit-testing and cursor resolution only reach an element inside those ancestors' bounds in the same frame. The application owns the offset and its range. `ScrollModel` has the arithmetic; the optional `ScrollArea` adds measuring a viewport's content from an arranged frame, wheel steps, keep-in-view, and thumb geometry and dragging, for vertical scrolling:

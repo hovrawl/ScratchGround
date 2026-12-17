@@ -118,7 +118,7 @@ public sealed class ClayLayoutAdapter : IDisposable
                 float contentWidth = initialBoundsScratch[node.Path].Width - 2 * node.Options.Layout.Padding;
                 Positive(contentWidth, "wrapped content width");
                 TextSize measured =
-                    ((ITextLayoutMeasurer)text).Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth));
+                    ((ITextLayoutMeasurer)text).Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth), label.Runs);
                 NonNegative(measured.Width, "measured width");
                 NonNegative(measured.Height, "measured height");
                 float outerHeight = measured.Height + 2 * node.Options.Layout.Padding;
@@ -275,12 +275,12 @@ public sealed class ClayLayoutAdapter : IDisposable
                     {
                         float contentWidth = layout.Width.Value - 2 * padding;
                         Positive(contentWidth, "wrapped content width");
-                        measured = shaped.Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth));
+                        measured = shaped.Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth), label.Runs);
                     }
                     else if (layout.Width.Mode == ElementSizeMode.Fit)
                     {
                         // Preferred width comes from the whole unwrapped text, not Clay word fragments.
-                        measured = text.Measure(label.Content, label.Style);
+                        measured = text.Measure(label.Content, label.Style, label.Runs);
                     }
                     else
                     {
@@ -290,7 +290,7 @@ public sealed class ClayLayoutAdapter : IDisposable
                 }
                 else if (layout.Width.Mode != ElementSizeMode.Fixed || layout.Height.Mode != ElementSizeMode.Fixed)
                 {
-                    measured = text.Measure(label.Content, label.Style);
+                    measured = text.Measure(label.Content, label.Style, label.Runs);
                 }
 
                 if (measured is { } measuredSize)

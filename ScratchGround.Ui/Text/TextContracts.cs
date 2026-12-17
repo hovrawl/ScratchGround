@@ -34,12 +34,18 @@ public readonly record struct TextRect(float Left, float Top, float Width, float
 public interface ITextMeasurer
 {
     TextSize Measure(string text, TextStyle style);
+
+    /// <summary>Measures text with styled runs. The default ignores the runs, for measurers that cannot apply them.</summary>
+    TextSize Measure(string text, TextStyle style, TextRuns? runs) => Measure(text, style);
 }
 
 /// <summary>Measures whole shaped text at a specified width using the same wrapping rules as drawing.</summary>
 public interface ITextLayoutMeasurer : ITextMeasurer
 {
     TextSize Measure(string text, TextStyle style, TextShape shape);
+
+    /// <summary>Measures shaped text with styled runs. The default ignores the runs, for measurers that cannot apply them.</summary>
+    TextSize Measure(string text, TextStyle style, TextShape shape, TextRuns? runs) => Measure(text, style, shape);
 }
 
 /// <summary>Shaping queries used by an editor so hit-testing and selection match the text the backend draws.</summary>

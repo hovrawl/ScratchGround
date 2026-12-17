@@ -36,12 +36,18 @@ public sealed record ElementBackground(DrawColor Color, float Radius = 0);
 /// <summary>Paint-only uniform inside border; does not reserve layout space or alter hit-testing.</summary>
 public sealed record ElementBorder(DrawColor Color, float Width = 1, float Radius = 0);
 
+/// <summary>
+/// Text drawn in the element's bounds. <paramref name="Runs"/> style ranges of it (colour, weight, italic,
+/// underline, strikethrough, background); runs that change layout are measured too. Text with runs is not
+/// drawn from the bitmap glyph cache.
+/// </summary>
 public sealed record ElementText(
     string Content,
     TextStyle Style,
     DrawColor Color,
     bool Wrap = false,
-    bool CacheBitmap = false);
+    bool CacheBitmap = false,
+    TextRuns? Runs = null);
 
 /// <summary>Paint-only image stretched to the element bounds; does not supply an intrinsic layout size.</summary>
 public sealed record ElementImage(PixelImage Image);
