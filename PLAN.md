@@ -1312,3 +1312,19 @@ failed with `CLAY_ERROR_TYPE_INTERNAL_ERROR`, and the adapter rejected more than
   Compiled in the cloud box; not run (needs Windows x64 for the native library).
 - Next: an explicit "grow and shrink" size (natural size, shrinks to a minimum) so apps can ask for flex-like
   behaviour on containers, and styled text runs.
+
+## Styled text runs (2026-12-17)
+
+`ElementText.Runs` (`TextRuns`, built with `TextRuns.Create`) styles ranges of one text: colour, weight, italic,
+underline, strikethrough and background. `TextBoxCommand.Runs` carries them to the renderer (`StyledTextPayload` in
+the render command). `WindowsTextService` applies weight, italic, underline and strikethrough to the DirectWrite layout
+(part of the layout cache key, and used by measurement through new `ITextMeasurer`/`ITextLayoutMeasurer` overloads
+with default implementations that ignore runs). Colours are DirectWrite drawing effects set for the draw and cleared
+after it, since colour-only runs share the plain cached layout; backgrounds are filled from `HitTestTextRange`.
+Text with runs is not drawn from the bitmap glyph cache.
+
+- Why: the IRC client draws mIRC colours, bold, nick colours and links by cutting a laid-out line into separately
+  drawn pieces (its `StyledTextPainter`). Bold pieces were drawn at plain-text positions, so bold words came out a
+  little too wide. With runs, one layout carries everything.
+- Tests: `TextRunsTests` (validation, value equality, which runs affect layout) pass in the cloud box. Drawing is
+  not verified: needs the Windows desktop.

@@ -194,7 +194,7 @@ internal sealed class RenderCommandBuffer
                         Bounds = label.Bounds,
                         PrimaryColor = label.Color,
                         Flags = textFlags,
-                        Payload = label.Text,
+                        Payload = label.Runs is { } runs ? new StyledTextPayload(label.Text, runs) : label.Text,
                         TextStyle = label.Style
                     });
                     break;

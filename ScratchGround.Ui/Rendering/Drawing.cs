@@ -78,15 +78,19 @@ public sealed record PushClipCommand(DrawRect Bounds) : DrawCommand;
 /// <summary>Ends the most recently opened drawing clip.</summary>
 public sealed record PopClipCommand : DrawCommand;
 
-/// <summary>Text clipped to Bounds: wrap over lines, or use one line with end ellipsis. Set <paramref name="CacheBitmap"/> to cache rasterized glyphs in the renderer's GPU bitmap atlas.</summary>
+/// <summary>Text clipped to Bounds: wrap over lines, or use one line with end ellipsis. Set <paramref name="CacheBitmap"/> to cache rasterized glyphs in the renderer's GPU bitmap atlas. <paramref name="Runs"/> style ranges of the text.</summary>
 public sealed record TextBoxCommand(
     string Text,
     TextStyle Style,
     DrawRect Bounds,
     bool Wrap,
     DrawColor Color,
-    bool CacheBitmap = false)
+    bool CacheBitmap = false,
+    TextRuns? Runs = null)
     : DrawCommand;
+
+/// <summary>The payload of a text box render command whose text has runs (plain text boxes carry the string).</summary>
+internal sealed record StyledTextPayload(string Text, TextRuns Runs);
 
 /// <summary>Renders an editor snapshot with clipped text, selection, caret, and optional scroll thumb.</summary>
 public sealed record TextEditorCommand(DrawRect Bounds, TextEditorSnapshot Snapshot) : DrawCommand;

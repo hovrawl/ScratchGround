@@ -131,9 +131,12 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
                     case RenderCommandKind.TextBox:
                         if (!command.CacheBitmap || !glyphAtlas.TryDraw(context, in command, dpi))
                         {
-                            text.DrawInBox(context, devices.SolidBrush, (string)command.Payload!, command.TextStyle!.Value,
+                            (string content, TextRuns? runs) = command.Payload is StyledTextPayload styled
+                                ? (styled.Text, styled.Runs)
+                                : ((string)command.Payload!, null);
+                            text.DrawInBox(context, devices.SolidBrush, content, command.TextStyle!.Value,
                                 command.Bounds.X, command.Bounds.Y, command.Bounds.Width, command.Bounds.Height,
-                                command.Wrap, command.PrimaryColor);
+                                command.Wrap, command.PrimaryColor, runs);
                         }
 
                         break;
