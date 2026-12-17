@@ -18,7 +18,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Hovrawl.Clay" Version="0.1.0" />
+    <PackageReference Include="Hovrawl.Clay.Net" Version="0.6.0" />
   </ItemGroup>
 
   <ItemGroup>
