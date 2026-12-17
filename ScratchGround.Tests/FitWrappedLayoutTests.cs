@@ -354,7 +354,7 @@ public class FitWrappedLayoutTests
     [InlineData(100)]
     [InlineData(50)]
     [InlineData(0)]
-    public void WrappedFitSharesHundredClipBudgetWithSingleLineWhileGrowAndFixedDoNotConsumeIt(int wrappedCount)
+    public void WrappedFitSingleLineGrowAndFixedLabelsNeedNoClipBudget(int wrappedCount)
     {
         Measuring measuring = new();
         using var adapter = new ClayLayoutAdapter(measuring);
@@ -383,7 +383,8 @@ public class FitWrappedLayoutTests
                 call => Assert.Equal(TextShape.WrappedTo(pass.Width - 4), call.Shape));
             Assert.All(measuring.ShapedCalls.Where(call => call.Content == "fixed"),
                 call => Assert.Equal(TextShape.WrappedTo(40), call.Shape));
-            Assert.Throws<ArgumentException>(() => adapter.Arrange([.. roots, Paragraph("over-budget")], pass.Width, 20000));
+            // Once over native Clay's 100-entry clip table; Fit text no longer takes a clip.
+            Assert.Equal(303, adapter.Arrange([.. roots, Paragraph($"{pass.Prefix}-extra")], pass.Width, 20000).Elements.Count);
             measuring.ClearCalls();
             ElementFrame recovered = adapter.Arrange(roots, pass.Width, 20000);
             Assert.Equal(frame.Elements.ToArray(), recovered.Elements.ToArray());

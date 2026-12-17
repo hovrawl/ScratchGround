@@ -50,7 +50,7 @@ ArrangedElement? target = resting.FindElement(ElementAddress.Root("panel"));
 
 Dimensions in descriptions, drawing commands, and frames are logical units (DIPs). The `ITextMeasurer` passed to `ClayLayoutAdapter` must use the same font shaping and measurement rules as the renderer. The managed Windows host supplies its DirectWrite-backed layout and text services itself.
 
-The returned `ElementFrame` is a managed snapshot: it owns its geometry and command provenance rather than retaining Clay's native memory. `ElementPresentation` returns a new presented frame for translations, scaling, or bounds mapping; use the presented frame for hit-testing when that is what is on screen.
+The returned `ElementFrame` is a managed snapshot: it owns its geometry and command provenance rather than retaining Clay's layout state. `ElementPresentation` returns a new presented frame for translations, scaling, or bounds mapping; use the presented frame for hit-testing when that is what is on screen.
 
 ## Drawing and aspect customization
 
@@ -148,7 +148,7 @@ The console consumer validates library behavior without opening a native window.
 
 ## Current limits
 
-- Windows x64 only; the Clay adapter uses process-global native state and is thread-affine.
+- Windows only (rendering and hosting). Layout uses the managed Clay port (`Hovrawl.Clay`, from the clay.net repository): each `ClayLayoutAdapter` owns its own context, there is no native Clay library, and the adapter is thread-affine.
 - Wrapped Fit/Grow text has a constrained ancestor-layout requirement and the adapter has bounded capacities; see its exceptions and regression tests.
 - The managed host owns its HWND and pump. External-window hosting and runtime display-change handling are not implemented; device-loss recreation (`D2DERR_RECREATE_TARGET` / `DXGI_ERROR_DEVICE_REMOVED` / `DXGI_ERROR_DEVICE_RESET`) is handled by recreating the graphics device, bitmap cache, and composition tree.
 - Native IME composition, UI Automation/accessibility, and a general-purpose control/widget set are out of scope.
