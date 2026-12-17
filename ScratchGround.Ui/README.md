@@ -64,6 +64,26 @@ Backgrounds and underlays are emitted before text and children; borders and over
 
 The current `WindowsUiHost` uses the default aspect renderer internally; inject a custom resolver through `ClayLayoutAdapter` when using the lower-level layout path. The current command vocabulary is deliberately small rather than an open native drawing API.
 
+## Clipping and scrolling
+
+`ElementOptions.Clip` cuts an element's children off at its bounds; `ElementClip.OffsetX`/`OffsetY` scroll them by that distance inside it (an offset on an unclipped axis is ignored). Arranged elements record their clipping ancestors in `ArrangedElement.ClipAncestors`, and hit-testing and cursor resolution only reach an element inside those ancestors' bounds in the same frame. The application owns the offset and its range. `ScrollModel` has the arithmetic; the optional `ScrollArea` adds measuring a viewport's content from an arranged frame, wheel steps, keep-in-view, and thumb geometry and dragging, for vertical scrolling:
+
+```csharp
+private readonly ScrollArea pageScroll = new(ElementAddress.Root("settings").Child("page"));
+
+// Describe: the viewport clips and scrolls; its children use Fit or Fixed heights.
+using (ui.OpenElement("page", new() { Layout = new(ElementDirection.Column) { Width = ElementSize.Grow, Height = ElementSize.Grow }, Clip = pageScroll.Clip() }))
+{
+    // ...
+}
+
+// After arranging: re-arrange if the content shrank and the offset was pulled back into range.
+if (pageScroll.Measure(frame)) { /* arrange again */ }
+
+// Wheel over the page:
+if (pageScroll.Wheel(input.WheelDelta)) { /* redraw */ }
+```
+
 ## Text editing
 
 Keep one `TextEditor` instance per application-owned editable field. The application decides which element has focus and routes input; the editor does not implement a global focus manager. Reuse the same `ITextEditorLayout` used for drawing so shaping, pointer hit-testing, caret placement, selection rectangles, and wrapping agree.
