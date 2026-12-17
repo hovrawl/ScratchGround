@@ -222,7 +222,7 @@ public class ClayLayoutTests
                 Layout = new(ElementDirection.Column) { Width = ElementSize.Grow, Height = ElementSize.Grow }
             }))
             {
-                // 40 distinct Fit-text IDs per frame x 4 frames = 160 total (> Clay's 100-entry clip array).
+                // 40 distinct Fit-text IDs per frame x 4 frames = 160 total; once over native Clay's 100-entry clip array.
                 for (int i = 0; i < 40; i++)
                 {
                     using (ui.OpenElement($"item-{frame}-{i}", new()
@@ -267,18 +267,9 @@ public class ClayLayoutTests
     }
 
     [Fact]
-    public void ArenaMemoryFootprintScalesAcrossCapacityTiers()
+    public void CompactCapacityEnforcesItsAuthoredElementCeiling()
     {
         using ClayLayoutAdapter compact = new(new Measuring(), capacity: LayoutCapacity.Compact);
-        using ClayLayoutAdapter standard = new(new Measuring(), capacity: LayoutCapacity.Standard);
-        using ClayLayoutAdapter large = new(new Measuring(), capacity: LayoutCapacity.Large);
-        using ClayLayoutAdapter extraLarge = new(new Measuring(), capacity: LayoutCapacity.ExtraLarge);
-
-        Assert.True(compact.ArenaMemoryBytes < standard.ArenaMemoryBytes);
-        Assert.True(standard.ArenaMemoryBytes < large.ArenaMemoryBytes);
-        Assert.True(large.ArenaMemoryBytes < extraLarge.ArenaMemoryBytes);
-        Assert.InRange(compact.ArenaMemoryBytes, 100_000u, 500_000u);
-        Assert.InRange(standard.ArenaMemoryBytes, 500_000u, 1_500_000u);
 
         // Compact enforces its 127 authored-element ceiling.
         UiBuilder ui = new();

@@ -30,6 +30,18 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 16. Repository layout refactor (`Apps/`) | Complete (uncommitted) | Moved all 7 consumer applications into `Apps/` on disk to match `<Folder Name="/Apps/">` in `ScratchGround.slnx`, keeping `ScratchGround.Ui`, `ScratchGround.Ui.Analyzers`, `ScratchGround.Designer`, and `ScratchGround.Tests` at the root and `archive/ScratchGround` under `archive/`. |
 | 17. Application icons & Win32 icon wiring | Implemented (uncommitted); desktop validation pending | Added cohesive vibrant gradient tile `app.ico` files (16/24/32/48/64/256 px PNG-in-ICO) and `<ApplicationIcon>` to all 7 GUI apps, upgraded `WindowsUiHost` to `WNDCLASSEXW` loading large/small icons from the EXE resource, and updated `EmoterTrayIcon` to use Emoter's icon. |
 | 18. Scrolling clips (`ElementClip` offsets, clip-aware hit-testing, `ScrollArea`) | Implemented on branch `scroll-offset`; not compiled or run yet | Clay `childOffset` scrolling for clipped elements, hit-testing cut by clipping ancestors, and an optional vertical `ScrollArea` helper over `ScrollModel`. |
+| 19. Managed Clay port (`Hovrawl.Clay.Net` 0.6.0) | Merged to main (`73e4e74`); ScratchGround tests pass on Linux, Windows app checks pending | `ClayLayoutAdapter` uses the C# port of Clay from the clay.net repository instead of the native binding. Fit text uses `SizingAxis.FitShrink` instead of a horizontal clip, so the 100 Fit-label limit is gone |
+
+## Managed Clay port (`Hovrawl.Clay.Net`) — merged to main
+
+- What changed: `ScratchGround.Ui` references `Hovrawl.Clay.Net` 0.6.0 (the C# port of Clay in the clay.net repository, `Clay.Net/`) instead of the native binding, which is now published as `Hovrawl.Clay.Net.C-Binding` (it was `Hovrawl.Clay.Net` up to 0.5.1; the port was briefly `Hovrawl.Clay` 0.1.0). `ClayLayoutAdapter` owns one `Clay.Net.ClayContext`: no arena, no process-global current context, no native error callback, no `NativeGate` lock and no Windows x64 check. Errors are recorded by a managed handler and thrown after `EndLayout`.
+- Fit text: the fixed measurement child still supplies the preferred width, but the label now uses `SizingAxis.FitShrink()` (a port extension: shrink below content, down to 0) instead of a horizontal clip. Clay's 100-entry clip table no longer limits a pass, so the "100 Fit-text measurement clips" error is gone. Explicit `ElementClip`s are unchanged.
+- `LayoutCapacity` remains as the authored-element cap (127/511/1023/2047); it no longer sizes an arena, so `ArenaMemoryBytes` was removed.
+- Emoter no longer statically links `native/clay/win-x64/Clay.static.lib` (nothing calls native Clay). The file is left in place for now.
+- Tests changed: `ClayLayoutTests` (arena-size test now checks the Compact cap only), `FitSizingEdgeTests` (300 Fit labels are accepted), `FitWrappedLayoutTests` (an extra Fit paragraph past 100 is accepted).
+- Results (cloud, Linux, so Win32 calls are unavailable): `dotnet build ScratchGround.Ui` passed with 0 warnings. The ScratchGround test suite, built against the port with the Dock, Library, Designer, Visualiser, Emoter and archive projects, passed 1,351 of 1,363; 3 skipped; 9 failed only because `USER32.dll`/`OLE32.dll` cannot load on Linux (LibraryWindowLayoutTests, LibraryImageTests). `WindowsUiKeysTests` was left out because of a `VIRTUAL_KEY` clash between Emoter and Ui in that ad-hoc build. Starling/Ladybird browser tests were not built (submodule not available in the cloud).
+- Awaiting the user on Windows: full `dotnet test`, and running the Dock, Emoter, Designer, Visualiser, Library and browser apps against the port; Native AOT publish of Emoter/Dock.
+- Restore: `Hovrawl.Clay.Net` 0.6.0 comes from the `github-hovrawl` feed (published by clay.net's publish workflow), or packed locally from clay.net (`dotnet pack Clay.Net/Clay.Net.csproj -o <folder>`) and added as a local source.
 
 ## Scrolling clips and `ScrollArea` — implemented on branch `scroll-offset`; not yet compiled or run
 
@@ -1297,21 +1309,10 @@ the children at their sizes), and `ResolveAspects` wraps its subtree in `PushCli
 border is drawn after the pop). Passenger Scratch uses it so text-built content can't push the status bar out of the
 window. `ClipLayoutTests` are written but, like the floating tests, unrun here (no Windows/Starling in the cloud box).
 
-## Clip table sized from the layout capacity (2026-12-17)
+## Clip table sized from the layout capacity (2026-12-17) — superseded
 
-clay.h allocates 100 clip/scroll records, and every clipped element uses one per frame, including the horizontal
-measurement clip that lets Fit-width text shrink. Screens with more than 100 labels (the IRC app's settings page)
-failed with `CLAY_ERROR_TYPE_INTERNAL_ERROR`, and the adapter rejected more than 100 Fit-text labels up front.
-
-- `Hovrawl.Clay.Net` 0.5.2 (hovrawl/clay.net PR 1) adds `Clay.SetMaxClipContainerCount` and
-  `Clay.MinMemorySizeWithClipContainers` in its own `clay.c`, leaving clay.h untouched.
-- `ClayLayoutAdapter` sizes the arena with room for `2 × authored cap` clip records and sets the table after
-  `Clay.Initialize` (`ClipContainerCapacity`). An authored element has at most one clip, so the table cannot run out;
-  the old 100 Fit-text check is now a guard rail that counts explicit clips and Fit-text measurement clips together.
-- Tests: `MoreThanOneHundredFitLabelsFitTheSizedClipTable` (300 Fit labels, three passes) replaces the 100/101 test.
-  Compiled in the cloud box; not run (needs Windows x64 for the native library).
-- Next: an explicit "grow and shrink" size (natural size, shrinks to a minimum) so apps can ask for flex-like
-  behaviour on containers, and styled text runs.
+This native-Clay change (clip table sized from the authored cap via `Hovrawl.Clay.Net` 0.5.2) was never merged. The managed
+Clay port (stage 19) removed the 100-entry clip table and the Fit-text measurement clip altogether.
 
 ## Styled text runs (2026-12-17)
 
