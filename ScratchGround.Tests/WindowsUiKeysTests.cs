@@ -1,5 +1,7 @@
+extern alias ScratchUi;
+
 using ScratchGround;
-using Windows.Win32.UI.Input.KeyboardAndMouse;
+using ScratchUi::Windows.Win32.UI.Input.KeyboardAndMouse;
 
 namespace ScratchGround.Tests;
 

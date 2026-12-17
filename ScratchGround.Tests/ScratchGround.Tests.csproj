@@ -20,7 +20,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\archive\ScratchGround\ScratchGround.csproj" />
-    <ProjectReference Include="..\ScratchGround.Ui\ScratchGround.Ui.csproj" />
+    <ProjectReference Include="..\ScratchGround.Ui\ScratchGround.Ui.csproj">
+      <Aliases>global,ScratchUi</Aliases>
+    </ProjectReference>
     <ProjectReference Include="..\ScratchGround.Ui.Analyzers\ScratchGround.Ui.Analyzers.csproj" />
     <ProjectReference Include="..\ScratchGround.Designer\ScratchGround.Designer.csproj" />
     <ProjectReference Include="..\Apps\ScratchGround.Dock\ScratchGround.Dock.csproj" />
