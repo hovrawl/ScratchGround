@@ -148,7 +148,7 @@ The console consumer validates library behavior without opening a native window.
 
 ## Current limits
 
-- Windows only (rendering and hosting). Layout uses the managed Clay port (`Hovrawl.Clay`, from the clay.net repository): each `ClayLayoutAdapter` owns its own context, there is no native Clay library, and the adapter is thread-affine.
+- Windows only (rendering and hosting). Layout uses the managed Clay port (`Hovrawl.Clay.Net` 0.6.0, from the clay.net repository): each `ClayLayoutAdapter` owns its own context, there is no native Clay library, and the adapter is thread-affine.
 - Wrapped Fit/Grow text has a constrained ancestor-layout requirement and the adapter has bounded capacities; see its exceptions and regression tests.
 - The managed host owns its HWND and pump. External-window hosting and runtime display-change handling are not implemented; device-loss recreation (`D2DERR_RECREATE_TARGET` / `DXGI_ERROR_DEVICE_REMOVED` / `DXGI_ERROR_DEVICE_RESET`) is handled by recreating the graphics device, bitmap cache, and composition tree.
 - Native IME composition, UI Automation/accessibility, and a general-purpose control/widget set are out of scope.
