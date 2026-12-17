@@ -401,6 +401,12 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 measurement = new(ReserveId(path + "/measure-width", identities), size.Width);
             }
 
+            if (options.Clip is { } scroll)
+            {
+                Finite(scroll.OffsetX, "clip offset");
+                Finite(scroll.OffsetY, "clip offset");
+            }
+
             if (options.Floating is { } floating)
             {
                 Finite(floating.OffsetX, "floating offset");
@@ -419,7 +425,14 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
                 clip = new()
                 {
                     horizontal = measurement is not null || options.Clip is { Horizontal: true },
-                    vertical = options.Clip is { Vertical: true }
+                    vertical = options.Clip is { Vertical: true },
+                    // Clay adds childOffset to every child's position; a scroll offset moves the children the other way.
+                    // An offset on an axis that isn't clipped is ignored, so content can't be moved out of view unclipped.
+                    childOffset = new()
+                    {
+                        x = options.Clip is { Horizontal: true, OffsetX: var offsetX } ? -offsetX : 0,
+                        y = options.Clip is { Vertical: true, OffsetY: var offsetY } ? -offsetY : 0
+                    }
                 },
                 layout = new()
                 {
@@ -535,7 +548,14 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
         }
     }
 
-    private static void CollectGeometry(IReadOnlyList<Prepared> roots, List<ArrangedElement> elements) =>
+    private static void CollectGeometry(IReadOnlyList<Prepared> roots, List<ArrangedElement> elements)
+    {
+        Dictionary<string, IReadOnlyList<string>>? clipAncestors = null;
+        foreach (Prepared root in roots)
+        {
+            AssignClipAncestors(root, Array.Empty<string>(), ref clipAncestors);
+        }
+
         InPaintOrder(roots, node =>
         {
             Clay_ElementData data = Clay.GetElementData(node.Id);
@@ -545,8 +565,52 @@ public sealed unsafe class ClayLayoutAdapter : IDisposable
             }
 
             Clay_BoundingBox box = data.boundingBox;
-            elements.Add(new(node.Path, node.LocalId, new DrawRect(box.x, box.y, box.width, box.height), node.Options));
+            elements.Add(new(node.Path, node.LocalId, new DrawRect(box.x, box.y, box.width, box.height), node.Options)
+            {
+                ClipAncestors = clipAncestors is not null && clipAncestors.TryGetValue(node.Path, out IReadOnlyList<string>? clips)
+                    ? clips
+                    : Array.Empty<string>()
+            });
         }, exit: null);
+    }
+
+    /// <summary>
+    /// Records, in tree order, the clipping ancestors each element is drawn inside. A floating element is painted
+    /// after its ancestors' clips have closed, so it starts afresh. Siblings share one list; nothing is allocated
+    /// for a tree without clips.
+    /// </summary>
+    private static void AssignClipAncestors(Prepared node, IReadOnlyList<string> inherited,
+        ref Dictionary<string, IReadOnlyList<string>>? assigned)
+    {
+        IReadOnlyList<string> own = node.Options.Floating is not null ? Array.Empty<string>() : inherited;
+        if (own.Count > 0)
+        {
+            (assigned ??= new(StringComparer.Ordinal))[node.Path] = own;
+        }
+
+        if (node.Children.Count == 0)
+        {
+            return;
+        }
+
+        IReadOnlyList<string> forChildren = own;
+        if (node.Options.Clip is not null)
+        {
+            string[] extended = new string[own.Count + 1];
+            for (int index = 0; index < own.Count; index++)
+            {
+                extended[index] = own[index];
+            }
+
+            extended[^1] = node.Path;
+            forChildren = Array.AsReadOnly(extended);
+        }
+
+        foreach (Prepared child in node.Children)
+        {
+            AssignClipAncestors(child, forChildren, ref assigned);
+        }
+    }
 
     /// <summary>
     /// Visits elements in paint order: tree order, except that a floating subtree is lifted out of it and visited after

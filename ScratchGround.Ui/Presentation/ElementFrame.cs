@@ -1,13 +1,35 @@
+using System.Runtime.CompilerServices;
+
 namespace ScratchGround;
 
 /// <summary>One element's resting bounds in logical units, with its authored identity and options.</summary>
-public sealed record ArrangedElement(string Path, string? Id, DrawRect Bounds, ElementOptions Options);
+public sealed record ArrangedElement(string Path, string? Id, DrawRect Bounds, ElementOptions Options)
+{
+    private IReadOnlyList<string> clipAncestors = Array.Empty<string>();
+
+    /// <summary>
+    /// Paths of the ancestors with <see cref="ElementOptions.Clip"/> that this element is drawn inside, outermost
+    /// first. Hit-testing and cursor resolution only reach the element inside those ancestors' bounds in the same
+    /// frame, so a presentation transform that moves an ancestor moves its clip too. Layout fills this; an element
+    /// made by hand has none.
+    /// </summary>
+    public IReadOnlyList<string> ClipAncestors
+    {
+        get => clipAncestors;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            clipAncestors = value;
+        }
+    }
+}
 
 /// <summary>
 /// Drawing commands and elements in paint order (preorder). An arranged frame is resting
 /// geometry; a presentation frame may contain derived bounds while keeping the same viewport
-/// and stable identities. Hit-testing uses the bounds in this frame, not hierarchy-specific
-/// clipping. This is not a full input tree; identity validation belongs to the adapter.
+/// and stable identities. Hit-testing uses the bounds in this frame, cut by each element's
+/// clipping ancestors (<see cref="ArrangedElement.ClipAncestors"/>). This is not a full input
+/// tree; identity validation belongs to the adapter.
 /// </summary>
 public sealed record ElementFrame(
     DrawRect Viewport, IReadOnlyList<DrawCommand> Commands, IReadOnlyList<ArrangedElement> Elements)
@@ -70,7 +92,7 @@ public sealed record ElementFrame(
         {
             ArrangedElement element = Elements[index];
             if (element.Options.Interaction is ElementInteraction interaction &&
-                ContainsRounded(element.Bounds, interaction.Radius, x, y))
+                ContainsRounded(element.Bounds, interaction.Radius, x, y) && InsideClips(element, x, y))
             {
                 return element;
             }
@@ -122,7 +144,7 @@ public sealed record ElementFrame(
             }
 
             float radius = element.Options.Interaction?.Radius ?? element.Options.Background?.Radius ?? 0f;
-            if (ContainsRounded(element.Bounds, radius, x, y))
+            if (ContainsRounded(element.Bounds, radius, x, y) && InsideClips(element, x, y))
             {
                 return cursor;
             }
@@ -143,9 +165,51 @@ public sealed record ElementFrame(
     }
 
     /// <summary>Whether a floating element that captures the pointer covers a point, so nothing beneath it is reached.</summary>
-    private static bool Blocks(ArrangedElement element, float x, float y) =>
+    private bool Blocks(ArrangedElement element, float x, float y) =>
         element.Options.Floating is { CapturesPointer: true } &&
-        ContainsRounded(element.Bounds, element.Options.Background?.Radius ?? 0f, x, y);
+        ContainsRounded(element.Bounds, element.Options.Background?.Radius ?? 0f, x, y) && InsideClips(element, x, y);
+
+    /// <summary>
+    /// Whether a point lies inside every clipping ancestor of an element, using those ancestors' bounds in this
+    /// frame. An ancestor path missing from the frame doesn't clip.
+    /// </summary>
+    private bool InsideClips(ArrangedElement element, float x, float y)
+    {
+        IReadOnlyList<string> ancestors = element.ClipAncestors;
+        if (ancestors.Count == 0)
+        {
+            return true;
+        }
+
+        Dictionary<string, ArrangedElement> byPath = ElementsByPath();
+        for (int index = 0; index < ancestors.Count; index++)
+        {
+            if (byPath.TryGetValue(ancestors[index], out ArrangedElement? clip) && !Contains(clip.Bounds, x, y))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Keyed by the element list, not stored on the record, so a `with` copy that replaces Elements never reads a
+    // stale index. Built only when a clipped element is first reached.
+    private static readonly ConditionalWeakTable<IReadOnlyList<ArrangedElement>, Dictionary<string, ArrangedElement>>
+        PathIndexes = new();
+
+    private Dictionary<string, ArrangedElement> ElementsByPath() =>
+        PathIndexes.GetValue(Elements, static elements =>
+        {
+            Dictionary<string, ArrangedElement> index = new(elements.Count, StringComparer.Ordinal);
+            foreach (ArrangedElement element in elements)
+            {
+                // A duplicated path in a hand-made frame keeps its first element; layout never produces one.
+                index.TryAdd(element.Path, element);
+            }
+
+            return index;
+        });
 
     private static bool Contains(DrawRect bounds, float x, float y) =>
         x >= bounds.X && x < bounds.Right && y >= bounds.Y && y < bounds.Bottom;

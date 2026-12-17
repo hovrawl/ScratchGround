@@ -87,9 +87,15 @@ public enum FloatingAttach
 /// <summary>
 /// Clips an element's content to its bounds along either axis: along a clipped axis the element can be laid out smaller
 /// than its children need (they keep their sizes and are cut off where they pass its edge), so content that can't shrink
-/// (text) never pushes the element's own parents past their room.
+/// (text) never pushes the element's own parents past their room. Children cut off this way are not hit-tested there.
 /// </summary>
-public sealed record ElementClip(bool Horizontal = true, bool Vertical = true);
+/// <param name="OffsetX">
+/// How far the children are scrolled left, in logical units: they are laid out <c>OffsetX</c> further left than they
+/// would be. Ignored unless <paramref name="Horizontal"/> is clipped. The application owns the value and its range
+/// (see <see cref="ScrollArea"/> or <see cref="ScrollModel"/>).
+/// </param>
+/// <param name="OffsetY">How far the children are scrolled up; ignored unless <paramref name="Vertical"/> is clipped.</param>
+public sealed record ElementClip(bool Horizontal = true, bool Vertical = true, float OffsetX = 0, float OffsetY = 0);
 
 /// <summary>
 /// Lifts an element (and its subtree) out of its parent's flow: it takes no space there, is placed with its
