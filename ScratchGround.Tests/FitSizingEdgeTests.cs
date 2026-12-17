@@ -175,19 +175,20 @@ public class FitSizingEdgeTests
     }
 
     [Fact]
-    public void ExactlyOneHundredFitLabelsAreAcceptedAndOneHundredOneRejectsWithRecovery()
+    public void MoreThanOneHundredFitLabelsAreAccepted()
     {
+        // Fit text no longer uses a clip per label (FitShrink in the managed port), so Clay's old
+        // 100-entry clip table no longer limits how many Fit labels a pass may hold.
         var measuring = new Measuring((_, _) => new(10.25f, 2.5f));
         using var adapter = new ClayLayoutAdapter(measuring);
-        var allowed = Enumerable.Range(0, 100).Select(i => Label($"label{i}", $"text{i}")).ToArray();
-        AssertHundred(adapter.Arrange(allowed, 100, 400), allowed);
-        var tooMany = allowed.Append(Label("extra", "extra")).ToArray();
+        var hundred = Enumerable.Range(0, 100).Select(i => Label($"label{i}", $"text{i}")).ToArray();
+        AssertHundred(adapter.Arrange(hundred, 100, 400), hundred);
+        var more = Enumerable.Range(0, 300).Select(i => Label($"label{i}", $"text{i}")).ToArray();
 
-        var error = Assert.Throws<ArgumentException>(() => adapter.Arrange(tooMany, 100, 400));
-        Assert.Contains("100 Fit-text", error.Message);
-        Assert.Equal(201, measuring.Calls.Count);
-        AssertHundred(adapter.Arrange(allowed, 100, 400), allowed);
-        Assert.Equal(301, measuring.Calls.Count);
+        var frame = adapter.Arrange(more, 100, 1000);
+        Assert.Equal(300, frame.Elements.Count);
+        Assert.Equal(400, measuring.Calls.Count);
+        AssertHundred(adapter.Arrange(hundred, 100, 400), hundred);
     }
 
     [Fact]
