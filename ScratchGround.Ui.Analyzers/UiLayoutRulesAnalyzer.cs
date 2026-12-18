@@ -28,7 +28,7 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
         title: "Wrapped Fit/Grow text requires a Column ancestor chain with Fixed or Grow width",
         messageFormat: "Wrapped Fit/Grow text requires every ancestor to be a Column with Fixed or Grow width (broken by {0}); use ElementSize.Fixed(...) on this text element or keep all ancestors as Fixed/Grow Columns",
         category: Category,
-        defaultSeverity: DiagnosticSeverity.Warning,
+        defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "ClayLayoutAdapter throws NotSupportedException when wrapped text with Fit or Grow width has any Row or Fit-width ancestor.",
         customTags: WellKnownDiagnosticTags.CompilationEnd);
@@ -38,7 +38,7 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
         title: "Text-bearing elements must be leaves",
         messageFormat: "Text-bearing element '{0}' must be a leaf and cannot contain child elements; use a child label inside a container",
         category: Category,
-        defaultSeverity: DiagnosticSeverity.Warning,
+        defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "ClayLayoutAdapter throws NotSupportedException when an element with ElementOptions.Text contains child elements.");
 
@@ -47,7 +47,7 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
         title: "Interactive elements require a named local ID and non-empty action",
         messageFormat: "Interactive element requires a non-empty local ID and a non-empty action ({0})",
         category: Category,
-        defaultSeverity: DiagnosticSeverity.Warning,
+        defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "ClayLayoutAdapter throws ArgumentException when an element with ElementInteraction has a null/empty ID or empty action.");
 
@@ -56,7 +56,7 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
         title: "Sibling element IDs must be unique",
         messageFormat: "Element ID '{0}' is duplicated among siblings in the same container",
         category: Category,
-        defaultSeverity: DiagnosticSeverity.Warning,
+        defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "UiBuilder and ClayLayoutAdapter throw ArgumentException when two sibling elements share the same local ID.");
 
@@ -65,7 +65,7 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
         title: "Invalid layout spacing or wrapped fixed content width",
         messageFormat: "Invalid layout geometry: {0}",
         category: Category,
-        defaultSeverity: DiagnosticSeverity.Warning,
+        defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "ClayLayoutAdapter requires non-negative integral Padding/Gap and positive wrapped Fixed content width (Width - 2 * Padding > 0).");
 

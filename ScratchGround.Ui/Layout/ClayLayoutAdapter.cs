@@ -198,7 +198,8 @@ public sealed class ClayLayoutAdapter : IDisposable
     {
         if (depth > 64)
         {
-            throw new ArgumentException("The layout trial supports at most 64 levels of nesting.");
+            throw new ArgumentException(
+                "Layout supports at most 64 levels of nesting; flatten the description.");
         }
 
         HashSet<string> siblings = new(StringComparer.Ordinal);
@@ -214,7 +215,10 @@ public sealed class ClayLayoutAdapter : IDisposable
             ClayElementId clayId = ReserveId(path, identities);
             if (++budget.AuthoredElements > maxAuthoredElements)
             {
-                throw new ArgumentException($"The layout trial supports at most {maxAuthoredElements} authored elements.");
+                throw new ArgumentException(
+                    $"This description has more than {maxAuthoredElements} authored elements, the most LayoutCapacity.{Capacity} allows. " +
+                    "Pass a larger LayoutCapacity (WindowsUiHostOptions.LayoutCapacity, or the ClayLayoutAdapter constructor), " +
+                    "or describe only the visible part of a long list.");
             }
 
             ElementOptions options = node.Options;
@@ -639,7 +643,9 @@ public sealed class ClayLayoutAdapter : IDisposable
     {
         if (layoutError is { } error)
         {
-            throw new InvalidOperationException($"Clay layout failed: {error.ErrorType}: {error.ErrorText}");
+            throw new InvalidOperationException(
+                $"Clay layout failed: {error.ErrorType}: {error.ErrorText} This is a ScratchGround.Ui bug or an unsupported layout: " +
+                "please report the description that caused it.");
         }
     }
 

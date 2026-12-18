@@ -287,7 +287,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             devices = new WindowsGraphicsDevice();
             text = new WindowsTextService();
             renderer = new WindowsCommandRenderer(devices, text);
-            layout = new ClayLayoutAdapter(text);
+            layout = new ClayLayoutAdapter(text, capacity: options.LayoutCapacity);
             BuildCompositionTree();
             BuildAndDraw(describe);
             callbacks?.Started?.Invoke();

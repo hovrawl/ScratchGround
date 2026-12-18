@@ -174,4 +174,10 @@ public sealed record WindowsUiHostOptions
     /// <see cref="WindowsUiInputKind.FilesDropped"/>. Off by default, so windows that don't want drops show the
     /// no-drop cursor.</summary>
     public bool AcceptsFileDrops { get; }
+
+    /// <summary>
+    /// How many elements one description may hold before layout throws (<see cref="LayoutCapacity.Standard"/>,
+    /// 511, by default). Raise it for windows with long unvirtualized lists or dense documents.
+    /// </summary>
+    public LayoutCapacity LayoutCapacity { get; init; } = LayoutCapacity.Standard;
 }
