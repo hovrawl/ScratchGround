@@ -31,6 +31,27 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 17. Application icons & Win32 icon wiring | Implemented (uncommitted); desktop validation pending | Added cohesive vibrant gradient tile `app.ico` files (16/24/32/48/64/256 px PNG-in-ICO) and `<ApplicationIcon>` to all 7 GUI apps, upgraded `WindowsUiHost` to `WNDCLASSEXW` loading large/small icons from the EXE resource, and updated `EmoterTrayIcon` to use Emoter's icon. |
 | 18. Scrolling clips (`ElementClip` offsets, clip-aware hit-testing, `ScrollArea`) | Implemented on branch `scroll-offset`; not compiled or run yet | Clay `childOffset` scrolling for clipped elements, hit-testing cut by clipping ancestors, and an optional vertical `ScrollArea` helper over `ScrollModel`. |
 | 19. Managed Clay port (`Hovrawl.Clay.Net` 0.6.0) | Merged to main (`73e4e74`); ScratchGround tests pass on Linux, Windows app checks pending | `ClayLayoutAdapter` uses the C# port of Clay from the clay.net repository instead of the native binding. Fit text uses `SizingAxis.FitShrink` instead of a horizontal clip, so the 100 Fit-label limit is gone |
+| 20. Documentation and build-time guards | In review (stacked PRs, branch `claude/docs-1-guards` first) | SGUI001–SGUI007 are build errors and ship inside the `ScratchGround.Ui` package; `WindowsUiHostOptions.LayoutCapacity`; then XML docs, guides and README |
+
+## Build-time guards (`claude/docs-1-guards`) — in review
+
+- Why: descriptions that throw at runtime end `WindowsUiHost.Run` (the host rethrows the first callback failure), so the
+  app closes. The worst case under the native Clay binding was more than 100 clipped elements (Fit text used a
+  measurement clip each) crashing with `CLAY_ERROR_TYPE_INTERNAL_ERROR`; the managed port removed that limit. What is
+  left throws from `UiBuilder`, `ClayLayoutAdapter`, `WindowsTextService` and `TextRuns.Create`.
+- Analyzer: SGUI001–SGUI005 are now errors (they were warnings). New `UiValueRulesAnalyzer`: SGUI006 (an
+  `OpenElement` scope whose result is thrown away is never closed) and SGUI007 (constant sizes, border widths/radii,
+  interaction radii, clip/floating offsets, text style family/size/weight and text run start/length/weight that the
+  library rejects). Severities can be lowered per rule in `.editorconfig`.
+- Package: `ScratchGround.Ui.nupkg` now carries `analyzers/dotnet/cs/ScratchGround.Ui.Analyzers.dll`, so package users
+  get the rules. In this repository `Directory.Build.targets` still attaches it to project references.
+- Host: `WindowsUiHostOptions.LayoutCapacity` (init, default `Standard`) is passed to the host's `ClayLayoutAdapter`;
+  before this a `WindowsUiWindow` was fixed at 511 elements. The capacity error names `LayoutCapacity` and how to raise it.
+- Tests: `UiValueAnalyzerTests` (4). Linux run: 1,437 passed, 26 failed (the same Windows-only Emoter/Library tests as
+  `main`), 3 skipped. A fresh project referencing the packed package built cleanly and reported SGUI002/006/007 for a
+  deliberately broken file.
+- Open question for the user: the managed Clay port has no element limit of its own, so `LayoutCapacity` only exists
+  to keep the old cap. It could be removed or raised.
 
 ## Managed Clay port (`Hovrawl.Clay.Net`) — merged to main
 
