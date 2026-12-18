@@ -215,4 +215,63 @@ public sealed class RenderingOptimizationTests
     {
         Assert.Equal(expected, WindowsGraphicsDevice.IsDeviceLost(hresult));
     }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("public sealed class EditorWindow : IDisposable", false)]
+    [InlineData("Hello, world! 0123456789 ~!@#$%^&*()_+-=[]{}|;':\",./<>?", false)]
+    [InlineData("Status: \u2705", true)]
+    [InlineData("Rocket \U0001F680", true)]
+    [InlineData("#\uFE0F\u20E3", true)]
+    [InlineData("caf\u00E9", true)]
+    public void NeedsColorFont_DetectsNonAsciiText(string text, bool expected)
+    {
+        Assert.Equal(expected, WindowsTextService.NeedsColorFont(text));
+    }
+
+    [Fact]
+    public void PathGeometryKey_UsesStructuralEqualityAndSnapshotsMutableLists()
+    {
+        var segmentsA = new List<PathSegment>
+        {
+            new LineToSegment(10, 0),
+            new QuadraticBezierToSegment(15, 5, 10, 10)
+        };
+        var figuresA = new List<PathFigure> { new(new DrawPoint(0, 0), segmentsA, IsClosed: true) };
+
+        var figuresB = new PathFigure[]
+        {
+            new(new DrawPoint(0, 0),
+                [new LineToSegment(10, 0), new QuadraticBezierToSegment(15, 5, 10, 10)],
+                IsClosed: true)
+        };
+
+        var keyA = new PathGeometryKey(figuresA, PathFillRule.EvenOdd, hasFill: true);
+        var keyB = new PathGeometryKey(figuresB, PathFillRule.EvenOdd, hasFill: true);
+        var keyDifferentRule = new PathGeometryKey(figuresB, PathFillRule.NonZero, hasFill: true);
+        var keyDifferentFill = new PathGeometryKey(figuresB, PathFillRule.EvenOdd, hasFill: false);
+
+        Assert.Equal(keyA, keyB);
+        Assert.Equal(keyA.GetHashCode(), keyB.GetHashCode());
+        Assert.NotEqual(keyA, keyDifferentRule);
+        Assert.NotEqual(keyA, keyDifferentFill);
+
+        PathGeometryKey snapshot = keyA.Snapshot();
+        segmentsA[0] = new LineToSegment(99, 99);
+        figuresA.Clear();
+
+        Assert.Equal(snapshot, keyB);
+    }
+
+    [Fact]
+    public void InsideBorderGeometry_PreservesBorderWidthForRingAndFullFill()
+    {
+        InsideBorderGeometry ring = InsideBorderGeometry.Create(new DrawRect(0, 0, 100, 40), 8, 2)!.Value;
+        Assert.Equal(2, ring.BorderWidth);
+        Assert.NotNull(ring.InnerBounds);
+
+        InsideBorderGeometry solid = InsideBorderGeometry.Create(new DrawRect(0, 0, 10, 10), 4, 6)!.Value;
+        Assert.Equal(6, solid.BorderWidth);
+        Assert.Null(solid.InnerBounds);
+    }
 }

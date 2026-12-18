@@ -20,8 +20,11 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
     internal const int D2dRecreateTargetHResult = unchecked((int)0x8899000C);
     internal const int DxgiDeviceRemovedHResult = unchecked((int)0x887A0005);
     internal const int DxgiDeviceResetHResult = unchecked((int)0x887A0007);
+    private const int MaxCachedPathGeometries = 512;
 
     private readonly WindowsComOwner owner = new();
+    private readonly WindowsTextLayoutCache<PathGeometryKey, nint> pathGeometries =
+        new(MaxCachedPathGeometries, WindowsComOwner.Release);
 
     public WindowsGraphicsDevice()
     {
@@ -443,6 +446,28 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
             throw new ArgumentOutOfRangeException(nameof(path), "Stroke width must be finite and non-negative.");
         }
 
+        var lookupKey = new PathGeometryKey(path.Figures, path.FillRule, hasFill);
+        if (!pathGeometries.TryGetValue(lookupKey, out nint cachedGeometry))
+        {
+            ID2D1PathGeometry* created = CreatePathGeometry(path, hasFill);
+            cachedGeometry = (nint)created;
+            pathGeometries.Add(lookupKey.Snapshot(), cachedGeometry);
+        }
+
+        ID2D1PathGeometry* geometry = (ID2D1PathGeometry*)cachedGeometry;
+        if (fill is { } fillColor)
+        {
+            context->FillGeometry((ID2D1Geometry*)geometry, (ID2D1Brush*)GetSolidBrush(fillColor), null);
+        }
+
+        if (stroke is { } strokeColor && path.StrokeWidth > 0)
+        {
+            context->DrawGeometry((ID2D1Geometry*)geometry, (ID2D1Brush*)GetSolidBrush(strokeColor), path.StrokeWidth, null);
+        }
+    }
+
+    private ID2D1PathGeometry* CreatePathGeometry(PathCommand path, bool hasFill)
+    {
         ID2D1PathGeometry* geometry = null;
         ID2D1GeometrySink* sink = null;
         try
@@ -527,16 +552,9 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
             }
 
             sink->Close();
-
-            if (fill is { } fillColor)
-            {
-                context->FillGeometry((ID2D1Geometry*)geometry, (ID2D1Brush*)GetSolidBrush(fillColor), null);
-            }
-
-            if (stroke is { } strokeColor && path.StrokeWidth > 0)
-            {
-                context->DrawGeometry((ID2D1Geometry*)geometry, (ID2D1Brush*)GetSolidBrush(strokeColor), path.StrokeWidth, null);
-            }
+            ID2D1PathGeometry* result = geometry;
+            geometry = null;
+            return result;
         }
         finally
         {
@@ -557,31 +575,64 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
 
     public void FillRoundedBorder(ID2D1DeviceContext* context, InsideBorderGeometry geometry, D2D1_COLOR_F color)
     {
+        ID2D1SolidColorBrush* brush = GetSolidBrush(color);
+        D2D1_ROUNDED_RECT outerBounds = Rounded(geometry.OuterBounds, geometry.OuterRadius);
+
+        if (geometry.InnerBounds is not { } innerBounds)
+        {
+            context->FillRoundedRectangle(&outerBounds, (ID2D1Brush*)brush);
+            return;
+        }
+
+        if (geometry.OuterRadius == 0)
+        {
+            float halfWidth = geometry.BorderWidth / 2;
+            var midRect = new D2D_RECT_F
+            {
+                left = geometry.OuterBounds.X + halfWidth,
+                top = geometry.OuterBounds.Y + halfWidth,
+                right = geometry.OuterBounds.Right - halfWidth,
+                bottom = geometry.OuterBounds.Bottom - halfWidth
+            };
+            context->DrawRectangle(&midRect, (ID2D1Brush*)brush, geometry.BorderWidth, null);
+            return;
+        }
+
+        if (geometry.OuterRadius >= geometry.BorderWidth)
+        {
+            float halfWidth = geometry.BorderWidth / 2;
+            float midRadius = geometry.OuterRadius - halfWidth;
+            var midRounded = new D2D1_ROUNDED_RECT
+            {
+                rect = new D2D_RECT_F
+                {
+                    left = geometry.OuterBounds.X + halfWidth,
+                    top = geometry.OuterBounds.Y + halfWidth,
+                    right = geometry.OuterBounds.Right - halfWidth,
+                    bottom = geometry.OuterBounds.Bottom - halfWidth
+                },
+                radiusX = midRadius,
+                radiusY = midRadius
+            };
+            context->DrawRoundedRectangle(&midRounded, (ID2D1Brush*)brush, geometry.BorderWidth, null);
+            return;
+        }
+
         ID2D1RoundedRectangleGeometry* outer = null;
         ID2D1RoundedRectangleGeometry* inner = null;
         ID2D1GeometryGroup* ring = null;
         try
         {
-            D2D1_ROUNDED_RECT outerBounds = Rounded(geometry.OuterBounds, geometry.OuterRadius);
             Factory->CreateRoundedRectangleGeometry(&outerBounds, &outer);
-            ID2D1SolidColorBrush* brush = GetSolidBrush(color);
-
-            if (geometry.InnerBounds is { } innerBounds)
+            D2D1_ROUNDED_RECT innerRectangle = Rounded(innerBounds, geometry.InnerRadius);
+            Factory->CreateRoundedRectangleGeometry(&innerRectangle, &inner);
+            ID2D1Geometry** geometries = stackalloc ID2D1Geometry*[2]
             {
-                D2D1_ROUNDED_RECT innerRectangle = Rounded(innerBounds, geometry.InnerRadius);
-                Factory->CreateRoundedRectangleGeometry(&innerRectangle, &inner);
-                ID2D1Geometry** geometries = stackalloc ID2D1Geometry*[2]
-                {
-                    (ID2D1Geometry*)outer,
-                    (ID2D1Geometry*)inner
-                };
-                Factory->CreateGeometryGroup(D2D1_FILL_MODE.D2D1_FILL_MODE_ALTERNATE, geometries, 2, &ring);
-                context->FillGeometry((ID2D1Geometry*)ring, (ID2D1Brush*)brush, null);
-            }
-            else
-            {
-                context->FillGeometry((ID2D1Geometry*)outer, (ID2D1Brush*)brush, null);
-            }
+                (ID2D1Geometry*)outer,
+                (ID2D1Geometry*)inner
+            };
+            Factory->CreateGeometryGroup(D2D1_FILL_MODE.D2D1_FILL_MODE_ALTERNATE, geometries, 2, &ring);
+            context->FillGeometry((ID2D1Geometry*)ring, (ID2D1Brush*)brush, null);
         }
         finally
         {
@@ -591,7 +642,11 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         }
     }
 
-    public void Dispose() => owner.Dispose();
+    public void Dispose()
+    {
+        pathGeometries.Clear();
+        owner.Dispose();
+    }
 
     private static D2D1_ROUNDED_RECT Rounded(DrawRect bounds, float radius) => new()
     {
@@ -601,8 +656,114 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
     };
 }
 
+internal readonly struct PathGeometryKey : IEquatable<PathGeometryKey>
+{
+    public IReadOnlyList<PathFigure> Figures { get; }
+    public PathFillRule FillRule { get; }
+    public bool HasFill { get; }
+    public int Hash { get; }
+
+    public PathGeometryKey(IReadOnlyList<PathFigure> figures, PathFillRule fillRule, bool hasFill)
+    {
+        Figures = figures;
+        FillRule = fillRule;
+        HasFill = hasFill;
+        var hash = new HashCode();
+        hash.Add(fillRule);
+        hash.Add(hasFill);
+        hash.Add(figures.Count);
+        for (int i = 0; i < figures.Count; i++)
+        {
+            PathFigure figure = figures[i];
+            hash.Add(figure.Start);
+            hash.Add(figure.IsClosed);
+            hash.Add(figure.Segments.Count);
+            for (int j = 0; j < figure.Segments.Count; j++)
+            {
+                hash.Add(figure.Segments[j]);
+            }
+        }
+
+        Hash = hash.ToHashCode();
+    }
+
+    private PathGeometryKey(IReadOnlyList<PathFigure> figures, PathFillRule fillRule, bool hasFill, int hash)
+    {
+        Figures = figures;
+        FillRule = fillRule;
+        HasFill = hasFill;
+        Hash = hash;
+    }
+
+    public PathGeometryKey Snapshot()
+    {
+        var figures = new PathFigure[Figures.Count];
+        for (int i = 0; i < Figures.Count; i++)
+        {
+            PathFigure figure = Figures[i];
+            var segments = new PathSegment[figure.Segments.Count];
+            for (int j = 0; j < figure.Segments.Count; j++)
+            {
+                segments[j] = figure.Segments[j];
+            }
+
+            figures[i] = new PathFigure(figure.Start, segments, figure.IsClosed);
+        }
+
+        return new PathGeometryKey(figures, FillRule, HasFill, Hash);
+    }
+
+    public bool Equals(PathGeometryKey other)
+    {
+        if (Hash != other.Hash || FillRule != other.FillRule || HasFill != other.HasFill)
+        {
+            return false;
+        }
+
+        if (ReferenceEquals(Figures, other.Figures))
+        {
+            return true;
+        }
+
+        if (Figures.Count != other.Figures.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < Figures.Count; i++)
+        {
+            PathFigure left = Figures[i];
+            PathFigure right = other.Figures[i];
+            if (left.Start != right.Start || left.IsClosed != right.IsClosed ||
+                left.Segments.Count != right.Segments.Count)
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(left.Segments, right.Segments))
+            {
+                continue;
+            }
+
+            for (int j = 0; j < left.Segments.Count; j++)
+            {
+                if (!Equals(left.Segments[j], right.Segments[j]))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    public override bool Equals(object? obj) => obj is PathGeometryKey other && Equals(other);
+
+    public override int GetHashCode() => Hash;
+}
+
 internal readonly record struct InsideBorderGeometry(
-    DrawRect OuterBounds, float OuterRadius, DrawRect? InnerBounds, float InnerRadius)
+    DrawRect OuterBounds, float OuterRadius, DrawRect? InnerBounds, float InnerRadius, float BorderWidth)
 {
     public static InsideBorderGeometry? Create(DrawRect bounds, float radius, float width)
     {
@@ -632,12 +793,12 @@ internal readonly record struct InsideBorderGeometry(
         float outerRadius = MathF.Min(radius, halfSize);
         if (width >= halfSize)
         {
-            return new InsideBorderGeometry(bounds, outerRadius, null, 0);
+            return new InsideBorderGeometry(bounds, outerRadius, null, 0, width);
         }
 
         DrawRect inner = new(bounds.X + width, bounds.Y + width,
             bounds.Width - 2 * width, bounds.Height - 2 * width);
         float innerRadius = MathF.Min(MathF.Max(outerRadius - width, 0), MathF.Min(inner.Width, inner.Height) / 2);
-        return new InsideBorderGeometry(bounds, outerRadius, inner, innerRadius);
+        return new InsideBorderGeometry(bounds, outerRadius, inner, innerRadius, width);
     }
 }

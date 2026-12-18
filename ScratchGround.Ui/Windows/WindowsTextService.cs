@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Direct2D;
@@ -28,12 +29,20 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         bool Ellipsis,
         TextRuns? Runs);
 
-    private sealed class CachedLayout(nint layout, float baseline, float[] lineTops, float[] lineHeights)
+    private sealed class CachedLayout(
+        nint layout,
+        float baseline,
+        float[] lineTops,
+        float[] lineHeights,
+        bool enableColorFont,
+        bool needsClip)
     {
         public nint Layout { get; } = layout;
         public float Baseline { get; } = baseline;
         public float[] LineTops { get; } = lineTops;
         public float[] LineHeights { get; } = lineHeights;
+        public bool EnableColorFont { get; } = enableColorFont;
+        public bool NeedsClip { get; } = needsClip;
         public IDWriteTextLayout* LayoutPtr => (IDWriteTextLayout*)Layout;
     }
 
@@ -310,7 +319,7 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         float clipBottom = Math.Max(clipTop, bounds.Bottom - appearance.BorderWidth);
         var clip = new D2D_RECT_F { left = clipLeft, top = clipTop, right = clipRight, bottom = clipBottom };
 
-        context->PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        context->PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_ALIASED);
         try
         {
             if (snapshot.Focused && snapshot.SelectionLength > 0)
@@ -322,7 +331,7 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             {
                 CachedLayout cached = GetCached(snapshot.Text, snapshot.Style, shape.MaxWidth, Unconstrained,
                     shape.Wrap, false);
-                Draw(context, brush, cached, originX, originY, NativeColor(appearance.TextColor));
+                Draw(context, brush, cached, originX, originY, NativeColor(appearance.TextColor), allowClip: false);
             }
 
             if (snapshot.CaretVisible)
@@ -423,8 +432,10 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
                 }
             }
 
-            (float baseline, float[] lineTops, float[] lineHeights) = ReadLines(layout);
-            return new CachedLayout((nint)layout, baseline, lineTops, lineHeights);
+            (float baseline, float[] lineTops, float[] lineHeights, DWRITE_TEXT_METRICS metrics) = ReadLines(layout);
+            bool enableColorFont = NeedsColorFont(key.Text);
+            bool needsClip = RequiresClip(metrics, key.MaxWidth, key.MaxHeight);
+            return new CachedLayout((nint)layout, baseline, lineTops, lineHeights, enableColorFont, needsClip);
         }
         catch
         {
@@ -480,7 +491,8 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
     }
 
     private static void Draw(
-        ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, CachedLayout cached, float x, float y, D2D1_COLOR_F color)
+        ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, CachedLayout cached, float x, float y,
+        D2D1_COLOR_F color, bool allowClip = true)
     {
         context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE.D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         float dpiX;
@@ -489,14 +501,31 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         x = Align(x, dpiX / 96f);
         y = AlignBaseline(y, cached.Baseline, dpiY / 96f);
         brush->SetColor(&color);
+        D2D1_DRAW_TEXT_OPTIONS options = D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_NO_SNAP;
+        if (allowClip && cached.NeedsClip)
+        {
+            options |= D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_CLIP;
+        }
+
+        if (cached.EnableColorFont)
+        {
+            options |= D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT;
+        }
+
         context->DrawTextLayout(
             new D2D_POINT_2F { x = x, y = y },
             cached.LayoutPtr,
             (ID2D1Brush*)brush,
-            D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_CLIP
-            | D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
-            | D2D1_DRAW_TEXT_OPTIONS.D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
+            options);
     }
+
+    internal static bool NeedsColorFont(string text) => !Ascii.IsValid(text);
+
+    internal static bool RequiresClip(DWRITE_TEXT_METRICS metrics, float maxWidth, float maxHeight) =>
+        metrics.left < 0 ||
+        metrics.top < 0 ||
+        metrics.left + metrics.widthIncludingTrailingWhitespace > maxWidth ||
+        metrics.top + metrics.height > maxHeight;
 
     private void FillSelection(
         ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, TextEditorSnapshot snapshot, TextShape shape,
@@ -571,13 +600,14 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         context->FillRectangle(&rect, (ID2D1Brush*)brush);
     }
 
-    private static (float Baseline, float[] Tops, float[] Heights) ReadLines(IDWriteTextLayout* layout)
+    private static (float Baseline, float[] Tops, float[] Heights, DWRITE_TEXT_METRICS Metrics) ReadLines(
+        IDWriteTextLayout* layout)
     {
         DWRITE_TEXT_METRICS metrics;
         layout->GetMetrics(&metrics);
         if (metrics.lineCount == 0)
         {
-            return (0, [], []);
+            return (0, [], [], metrics);
         }
 
         DWRITE_LINE_METRICS[] lines = new DWRITE_LINE_METRICS[(int)metrics.lineCount];
@@ -587,7 +617,7 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             layout->GetLineMetrics(buffer, (uint)lines.Length, &count);
             if (count == 0)
             {
-                return (0, [], []);
+                return (0, [], [], metrics);
             }
 
             var tops = new float[count];
@@ -600,7 +630,7 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
                 top += lines[i].height;
             }
 
-            return (lines[0].baseline, tops, heights);
+            return (lines[0].baseline, tops, heights, metrics);
         }
     }
 
@@ -656,16 +686,28 @@ internal sealed class WindowsTextLayoutCache<TKey, TValue>(int capacity, Action<
     private readonly Dictionary<TKey, LinkedListNode<(TKey Key, TValue Value)>> map = [];
     private readonly LinkedList<(TKey Key, TValue Value)> order = new();
 
-    public TValue GetOrAdd(TKey key, Func<TKey, TValue> create)
+    public bool TryGetValue(TKey key, out TValue value)
     {
         if (map.TryGetValue(key, out LinkedListNode<(TKey Key, TValue Value)>? node))
         {
             order.Remove(node);
             order.AddFirst(node);
-            return node.Value.Value;
+            value = node.Value.Value;
+            return true;
         }
 
-        TValue value = create(key);
+        value = default!;
+        return false;
+    }
+
+    public void Add(TKey key, TValue value)
+    {
+        if (map.TryGetValue(key, out LinkedListNode<(TKey Key, TValue Value)>? existing))
+        {
+            order.Remove(existing);
+            onEvict?.Invoke(existing.Value.Value);
+        }
+
         map[key] = order.AddFirst((key, value));
         while (map.Count > capacity)
         {
@@ -674,7 +716,17 @@ internal sealed class WindowsTextLayoutCache<TKey, TValue>(int capacity, Action<
             map.Remove(oldest.Value.Key);
             onEvict?.Invoke(oldest.Value.Value);
         }
+    }
 
+    public TValue GetOrAdd(TKey key, Func<TKey, TValue> create)
+    {
+        if (TryGetValue(key, out TValue? cached))
+        {
+            return cached;
+        }
+
+        TValue value = create(key);
+        Add(key, value);
         return value;
     }
 

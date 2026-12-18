@@ -111,7 +111,7 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
                             bottom = command.Bounds.Bottom
                         };
                         context->PushAxisAlignedClip(&nativeClip,
-                            D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                            D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_ALIASED);
                         clipDepth++;
                         break;
 
