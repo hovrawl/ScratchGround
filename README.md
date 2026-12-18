@@ -1,91 +1,84 @@
-﻿# ScratchGround
+# ScratchGround
 
-ScratchGround is a Windows-only .NET GUI library experiment: build custom interfaces with a small description/layout/presentation pipeline, and keep application state and interaction policy in the consuming app.
+ScratchGround is a Windows UI library for .NET. You describe your interface from your app's state each frame;
+`ScratchGround.Ui` lays it out with the managed Clay engine, draws it with Direct2D, DirectWrite and DirectComposition,
+and hands input back to you. It takes care of the Win32 and rendering boilerplate and leaves state, focus, input
+meaning, widgets and window placement to your app.
 
-## Start here
+This repository holds the library, the build rules that ship with it, the Designer tool, and example apps.
 
-- [`ScratchGround.Ui/README.md`](ScratchGround.Ui/README.md) — library responsibilities, API usage, text editing, animations, hosting, and current limits.
-- [`ScratchGround.Designer/`](ScratchGround.Designer/) — the standalone visual scene designer tool alongside `ScratchGround.Ui`, with live Clay preview, state/overlay simulation, animation testing, JSON persistence, and C# scene code generation.
-- [`ScratchGround.Tests/`](ScratchGround.Tests/) — automated layout, editor, presentation, animation, and application regressions.
-- [`Apps/ScratchGround.Dock/`](Apps/ScratchGround.Dock/) — the runnable graphical consumer and current worked example.
-- [`Apps/ScratchGround.Emoter/`](Apps/ScratchGround.Emoter/) — the Native AOT-ready background Windows emoji picker (`Win+.` / `Win+;` low-level hook, tray icon, offline CLDR catalog + fuzzy search, MRU recents, virtualized grid, and `SendInput` Unicode insertion with UIPI clipboard fallback).
-- [`Apps/ScratchGround.Visualiser/`](Apps/ScratchGround.Visualiser/) — the fixture- and source-backed program-flow visualiser and its navigable graph canvas.
-- [`Apps/ScratchGround.Browser.Starling/`](Apps/ScratchGround.Browser.Starling/) — the Starling-backed browser UI (referencing the `starling` submodule at `e5fa1586`) supporting a default multi-tab vertical-rail session and an isolated chromeless single-page mode (`--minimal` / `--mode=minimal`), with command palette, tab pausing, and tab hibernation.
-- [`Apps/ScratchGround.Browser.Ladybird/`](Apps/ScratchGround.Browser.Ladybird/) — the Ladybird-backed browser host using `native/ladybird-bridge` and zero-copy GPU shared-texture presentation.
-- [`Apps/Scratch.Library/`](Apps/Scratch.Library/) — LCPL-backed library import, download progress/cancel, metadata/cover, and passphrase-based EPUB export.
-- [`Apps/ScratchGround.Consumer/`](Apps/ScratchGround.Consumer/) — terminating library-only checks that do not open a window.
-- [`archive/ScratchGround/`](archive/ScratchGround/) — the original experiment, retained as a historical comparison and test dependency.
-- [`archive/EXPERIMENT_HISTORY.md`](archive/EXPERIMENT_HISTORY.md) — the previous repository README and its historical notes.
-- [`scratch.md`](scratch.md) — original design notes; intentionally preserved.
-- [`PLAN.md`](PLAN.md) — milestone history, current state, known limits, and next checkpoint.
+## Use it in your app
 
-## Build and run
+```xml
+<PackageReference Include="ScratchGround.Ui" Version="0.1.0" />
+```
 
-From the repository root on Windows:
+The package comes from the hovrawl GitHub Packages feed and brings the API docs for IntelliSense and the SGUI build
+rules. [Getting started](docs/getting-started.md) sets up the feed and a first window in about ten minutes.
+
+## What's here
+
+| Project | What it is |
+| --- | --- |
+| [ScratchGround.Ui](ScratchGround.Ui/) | The library, published as the `ScratchGround.Ui` NuGet package. `net11.0-windows`, Native AOT safe. |
+| [ScratchGround.Ui.Analyzers](ScratchGround.Ui.Analyzers/) | Build rules SGUI001–SGUI007: layouts that would throw at runtime become build errors. Shipped inside the package. |
+| [ScratchGround.Designer](ScratchGround.Designer/) | A tool for making ScratchGround apps: visual scene editing with live preview, model binding, shapes, animations and C# code generation. |
+| [ScratchGround.Tests](ScratchGround.Tests/) | Tests for the library, the rules, the Designer and the apps. |
+| [Apps/ScratchGround.Dock](Apps/ScratchGround.Dock/) | Example: a hotkey-summoned panel showing layout, text editing and animation. Start here. |
+| [Apps/ScratchGround.Emoter](Apps/ScratchGround.Emoter/) | Example: a background emoji picker with a tray icon, keyboard hook and virtualised grid. |
+| [Apps/ScratchGround.Visualiser](Apps/ScratchGround.Visualiser/) | Example: a program-flow visualiser for C# projects with a pan/zoom canvas. |
+| [Apps/Scratch.Library](Apps/Scratch.Library/) | Example: an e-book library with background downloads, images and file dialogs. |
+| [Apps/ScratchGround.Consumer](Apps/ScratchGround.Consumer/) | Example: using layout without a window; a quick Native AOT check. |
+| `archive/` | The original app the library came from, kept for history. Not maintained. |
+
+Every project folder has its own README.md.
+
+## Documentation
+
+- [Getting started](docs/getting-started.md) and [How ScratchGround.Ui works](docs/ui/concepts.md)
+- [Describing UI](docs/ui/describing-ui.md), [Text and editing](docs/ui/text-and-editing.md),
+  [Animation and presentation](docs/ui/animation-and-presentation.md), [The Windows host](docs/ui/windows-host.md),
+  [Drawing and custom aspects](docs/ui/drawing-and-custom-aspects.md)
+- [What can go wrong](docs/ui/pitfalls.md) and [Build rules](docs/analyzers.md)
+- [The Designer](docs/designer.md) and [Example apps](docs/examples.md)
+- The full index is [docs/README.md](docs/README.md).
+
+## Things to know
+
+- **Windows only** for drawing and windows (Windows 10/11, x64). Layout itself runs anywhere .NET 11 does.
+- **One UI thread.** Construct, run and dispose a window on the same `[STAThread]` thread; workers call
+  `Host.PostInvalidate()`.
+- **A crash closes the window.** An exception in `Describe` or any hook ends `Run`. The SGUI rules stop most layout
+  mistakes at build time; [What can go wrong](docs/ui/pitfalls.md) covers the rest, including the crashes the old
+  native Clay binding caused (fixed by the managed port, `Hovrawl.Clay.Net` 0.6.0).
+- **Borderless, app-placed windows.** No title bar, move, resize or snap unless the app builds them.
+- **Not implemented:** IME composition, UI Automation (accessibility), following DPI changes automatically, hosting
+  inside another app's window.
+
+## Build from source
+
+On Windows, from the repository root:
 
 ```powershell
 dotnet build ScratchGround.slnx
 dotnet test ScratchGround.slnx
-dotnet run --project ScratchGround.Designer
-dotnet run --project Apps\ScratchGround.Consumer
 dotnet run --project Apps\ScratchGround.Dock
-dotnet run --project Apps\ScratchGround.Emoter
-dotnet run --project Apps\ScratchGround.Visualiser
-dotnet run --project Apps\ScratchGround.Browser.Starling
-dotnet run --project Apps\ScratchGround.Browser.Starling -- --minimal --url=https://example.com/
-dotnet run --project Apps\ScratchGround.Browser.Ladybird
-dotnet run --project Apps\Scratch.Library
-.\publish.ps1                     # Native AOT publish Consumer + Dock + Emoter to .\Publish\<Project>
-.\publish.ps1 Dock                # Native AOT publish Dock to .\Publish\ScratchGround.Dock
-.\publish.ps1 Emoter              # Native AOT publish Emoter to .\Publish\ScratchGround.Emoter
-.\publish.ps1 Consumer -RunConsumer
+dotnet run --project ScratchGround.Designer
+.\publish.ps1                     # Native AOT publish of Consumer, Dock and Emoter into .\Publish
 ```
 
-The dock and visualiser are interactive GUIs; launch them from a desktop session rather than a terminal runner that cannot host an interactive window.
+Restoring needs access to the `github-hovrawl` package feed for `Hovrawl.Clay.Net` (see
+[Getting started](docs/getting-started.md#2-add-the-package-feed)). The interactive apps open windows, so run them from a
+desktop session.
 
-## Current checkpoint
+## Publishing the package
 
-`ScratchGround.Ui` lays out with the managed C# port of Clay (`Hovrawl.Clay.Net` 0.6.0, from the clay.net repository) instead of the native Clay binding. Fit text no longer takes a clip, so the 100 Fit-label limit is gone. See PLAN.md stage 19.
+`.github/workflows/publish-ui.yml` builds and packs `ScratchGround.Ui` on every push and pull request to `main`, and
+pushes it to GitHub Packages for a release, a `v*` or `ui-v*` tag, or a manual run (with an optional version). The
+version comes from `<Version>` in `ScratchGround.Ui/ScratchGround.Ui.csproj` unless the tag or run gives one.
 
-`ScratchGround.Emoter` (v1) is implemented in `ScratchGround.slnx` and publishes cleanly as a `win-x64` Native AOT background Windows emoji picker (`Publish\ScratchGround.Emoter\ScratchGround.Emoter.exe` is 2.99 MB with 1,923 embedded Unicode CLDR emojis + 0.18 MB `Clay.dll`, 0 warnings). It intercepts `Win+.` and `Win+;` via an AOT-safe `[UnmanagedCallersOnly]` `WH_KEYBOARD_LL` hook (injecting a `VK_E8` mask key so releasing `Win` never opens the Start menu), anchors at the current system cursor clamped to the cursor monitor's `WorkArea`, shows persisted MRU recents (`%LOCALAPPDATA%\ScratchGround\Emoter\recents.json`) and a virtualized 8×6 row-windowed `Segoe UI Emoji` grid with real-time fuzzy search, and inserts emojis via `SendInput` (`KEYEVENTF_UNICODE`) with automatic `WindowsTextClipboard` fallback + footer notice if blocked by UIPI. `ScratchGround.Ui` gained one minimal app-agnostic `WindowsUiHost.Activate()` method. Solution build passed across all 12 projects with 0 warnings/errors and `dotnet test ScratchGround.slnx` passed 1,446 tests (0 failed, 3 existing opt-in skipped), including 24 new Emoter tests. Interactive desktop validation awaits the user; see `PLAN.md`.
+## Working on the library
 
-`ScratchGround.Ui` is now **Native AOT compatible** (`<IsAotCompatible>true</IsAotCompatible>`) with zero AOT/trimmer warnings and zero public API changes (committed as `347301a`). `ScratchGround.Ui/Windows` migrated to CsWin32 `"allowMarshaling": false` raw COM pointers (`WindowsComOwner`, `WindowsGraphicsDevice`, `WindowsCommandRenderer`, `WindowsTextService`, `WindowsImageDecoder`, `WindowsUiHost`), `CoCreateInstance` activation for WIC and Shell file dialogs, and static `[UnmanagedCallersOnly]` window procedures. `ScratchGround.Ui` now consumes `Hovrawl.Clay.Net` `0.4.1` from private GitHub Packages (`https://nuget.pkg.github.com/hovrawl/index.json`, built from the standalone `hovrawl/Clay.Net` submodule at `clay-cs` with `byte`-backed `bool` struct fields and `[UnmanagedFunctionPointer(CallingConvention.Cdecl)]` callbacks), and ships its own `.github/workflows/publish-ui.yml` workflow to publish `ScratchGround.Ui` to GitHub Packages. Both `ScratchGround.Consumer` and `ScratchGround.Dock` publish cleanly as `win-x64` Native AOT binaries via `.\publish.ps1` (`Publish\ScratchGround.Dock\ScratchGround.Dock.exe` is 1.99 MB + 1.19 MB `Clay.dll` with 0 warnings); `Publish\ScratchGround.Consumer\ScratchGround.Consumer.exe` passed end-to-end native execution (including Clay layout and WIC PNG decoding), solution build passed with 0 warnings/errors, and `dotnet test ScratchGround.slnx` passed 1,351 tests (0 failed, 3 existing opt-in skipped). Interactive desktop validation of the Native AOT `ScratchGround.Dock.exe` awaits the user; see `PLAN.md`.
-
-`ScratchGround.Browser` (Checkpoint 1) is implemented in `ScratchGround.slnx` on top of `ScratchGround.Ui` and `Starling.Engine` `0.5.0`. Launching with no arguments opens the default multi-tab browser session with a collapsible vertical tab rail (44-DIP icon rail that auto-expands as a 240-DIP floating overlay on mouse-over without reflowing Starling, or pins open in layout on click), a keyboard-driven command palette (`Ctrl+P` / `Ctrl+K` / `Ctrl+L`) backed by `ScratchGround.TextEditor` with URL navigation, and a 4-state tab lifecycle (`Active`, `BackgroundLive` with throttled `AdvanceAsync` and skipped rendering, bespoke palette-driven `Paused`, and `Hibernated` with URL/title/scroll snapshot + `PageSession.DisposeAsync()` + wake/scroll restore). Launching with `--minimal` (or `--mode=minimal --url=...`) opens an isolated chromeless single-page process. `ScratchGround.Ui` gained general-purpose `K`, `F`, `PageUp`, and `PageDown` `WindowsUiKey` mappings. Solution build passed with 0 warnings/errors and `dotnet test ScratchGround.slnx --no-build` passed 1,328 tests (0 failed, 3 existing opt-in skipped), including 23 new browser tests. Interactive desktop validation awaits the user; see `PLAN.md`.
-
-`ScratchGround.Designer` (Stages 1–8 + Vector Shape Studio, Widget Toolbox, Live `.csproj` Project Workspace, Interactive Animation Designer Studio, Roslyn Compile-and-Execute Verification, Live Compiled Preview/Watcher, Collection Repeaters, Project Shape Round-Trip, and Recursive AST Widget Preview + Inline Mock Data) is implemented in `ScratchGround.slnx` as a standalone `WindowsUiWindow` visual scene designer built on `ScratchGround.Ui`. `ScratchGround.Ui` supports renderer-neutral `EllipseCommand` and `PathCommand` (lines, quadratic/cubic Beziers, arcs) with Direct2D rendering, `ElementPresentation` transforms, and optional designer attributes (`[UiWidget]`, `[UiScene]`, `[UiModel]`, `[UiShape]`, `[UiAnimation]`). `ScratchGround.Designer` can open a real `.csproj` (`Proj` toggle), auto-refresh on external edits via a debounced `FileSystemWatcher`, load shadow-copied target DLLs in a collectible `AssemblyLoadContext` to render `[UiWidget]` methods and `ElementAspectRenderer` shapes live without locking files, recursively expand nested widgets all the way through via cached Roslyn AST fallback (`PreviewWidgetResolver`, with cycle/depth guards and call-site argument/repeater/mock propagation), edit mock data inline for selected widget nodes and scene models in the `Widget` dock panel (`WidgetInvocationSpec.MockValues` + `model-sample:*`), import `.sgscene.json` sidecars or hand-written `Describe(...)` / generated shape files via Roslyn AST, bind nodes to real C# model properties (including `foreach` collection repeaters and dotted string interpolation templates), author interactive keyframe curves and attach project `[UiAnimation]`/`[UiShape]` symbols, and write changes back using **Partial `.Designer.cs` + `.sgscene.json`** or optional **Direct C# AST Rewrite**. Solution build passed with 0 warnings/errors and `dotnet test ScratchGround.slnx` passed 1,360 tests (0 failed, 3 existing opt-in skipped). Interactive desktop checks are documented in `PLAN.md`.
-
-`Scratch.Library` now has `All`, manual, author, and publisher group navigation, plus two book-detail cards per page. Adding an LCPL shows its publication-link title (or filename fallback) immediately while a cancellable loader checks only explicitly typed OPDS/Readium JSON metadata links; it never downloads the publication for this lookup. Download/progress/Cancel and decrypt/export remain explicit card actions. Manual groups persist in the LCPL catalog. Licenses and encrypted publications remain under `%LOCALAPPDATA%\ScratchGround\Library`; temporary decrypted EPUBs are removed after export, cancellation, failure, and orderly shutdown. Background operations never invalidate or render from worker threads; the host polls only while work is pending. Publisher, author, and cover metadata can still be extracted from the downloaded EPUB when available; missing details have an honest fallback. The existing managed LCP helper supports a bounded subset, not every license/profile or publication format. Native interaction and successful decryption of the user's passkey-protected sample remain desktop checks; see `PLAN.md`.
-
-Dock and Visualiser now derive from `WindowsUiWindow`: their STA entry points only construct, run, and dispose an application-owned window. Virtual hooks hide the one-time callback wiring while scenes and application policy remain separate. The host supplies elapsed/delta animation seconds with active-only scheduling. Dock registers its global binding from `OnStarted`; explicit runtime registration/removal allows one active binding, with automatic shutdown cleanup. See the library README for lifetime and failure semantics.
-
-The library-backed dock includes Clay layout, renderer-neutral drawing commands, default and lower-level custom aspect resolution, managed element animation, native DirectComposition surface animation, text editing, and a library-managed Win32 host. The accepted text-editing checkpoint is committed as `8d34ffa` (`Extract reusable text editing`). The original application remains available under `archive/ScratchGround` and in the solution for legacy regression coverage; new reusable work belongs in `ScratchGround.Ui` and its consumer examples.
-
-`ScratchGround.Visualiser` has a fixture-driven canvas (committed as `3d6bf8e`) and loads trusted C# projects/solutions through Roslyn Workspaces `5.9.0`. Its `Load` workflow offers separate native File/Folder modes; file selection filters `.csproj`, `.sln`, and `.slnx`, while folder selection prefers a sole top-level solution and asks when candidates are ambiguous. The scene shows the workspace name, a project dropdown covering loaded source references, evaluated configuration choices, and target-framework choices. It indexes methods and executable/top-level entry points, displays bounded caller/callee graph expansion and original source excerpts, and offers Simulate with branch assumptions, separate callback-entry scenarios, and a hypothetical stack. Callback registration and later host dispatch are separate links; async continuations and external/unresolved calls remain boundaries. The view is static source possibility data, not an observed stack or predicted pixels. Project evaluation may execute MSBuild tasks or generators; the UI warns to use trusted source, and it does not launch the target application during analysis. The bounded Real slice now launches one explicitly selected prebuilt target through the externally configured `netcoredbg 3.2.0-1092`, after a launch review and explicit consent. It supports a source breakpoint, observed physical thread stacks, thread selection, step-in/over/out, continue, and ending the owned session. It does not build the target, bundle/install the adapter, attach to another process, record calls, or claim verified runtime-to-source/build mapping: path/line matches are only static candidates and PDB/build identity remains unverified.
-
-The current UX refinement uses a compact `CodeVis` title bar with a draggable header region that excludes the window controls, press feedback on buttons, and graph-local Fit/Reset overlays. Header dragging compensates for the client-origin shift after each accepted window move. `No Workspace` opens an anchored File/Folder menu; project, configuration, and TFM choices use the same app-composited popup, which buds down from its anchor and retracts back into it on dismissal. Each opening captures the button width; the popup stays that wide unless measured option text or pagination needs more room, capped to the window. Selection contents are arranged separately so they cannot expand the shell or push its rounded bottom off-screen. Details scroll within the remaining panel space; source excerpts have a separately clipped vertical/horizontal scroll area, handing vertical wheel motion to the outer pane at the inner limit without adding hidden excerpt lines to the outer scroll range. Method search is hidden until a command palette exists; choose a graph node to inspect or start Simulate. Build passed with 0 warnings/errors, all 1,131 solution tests passed, and the terminating Consumer check passed. Native drag smoothness, animation cadence, popup appearance, and physical wheel behavior remain desktop checks.
-
-Source loading now shows an animated indeterminate bar, the current Roslyn operation or analysis stage/project, elapsed time, and Cancel loading. Roslyn reports project operations, not a trustworthy overall percentage; stage-local project counts are labeled separately. Progress is coalesced and generation-checked before the UI consumes it. The user confirms loading completes successfully and the progress display explains the compilation delay. Solution build passed with 0 warnings/errors, all 1,122 tests passed, and the consumer passed. Cancellation/reload, failure paths, and the broader Simulate desktop checklist remain pending in `PLAN.md`.
-
-This repository is an evolving Windows-specific learning project, not a released package or production-complete UI framework. Review `PLAN.md` for the precise current limitations and manual checks that remain pending.
-
-## Next checkpoint
-
-Test the Clay port on Windows: run `dotnet test` and each app (Dock, Emoter, Designer, Visualiser, Library, browsers) and compare layout with `main`.
-
-Validate `ScratchGround.Emoter` interactively in a Windows desktop session:
-- Launch `Publish\ScratchGround.Emoter\ScratchGround.Emoter.exe` (or `dotnet run --project ScratchGround.Emoter`): verify tray icon appears and window starts hidden; test `Win+.`/`Win+;` summon/dismiss across Notepad, browser, and Rider without triggering Windows' native Emoji Panel or Start menu; verify cursor placement near screen edges and on secondary monitors, fuzzy search, arrow/wheel scrolling, BMP/surrogate/ZWJ insertion, persisted Recents, `Ctrl+Enter`/`Ctrl+C` copy, UIPI clipboard fallback on an elevated terminal, and tray `Quit` cleanly restoring Windows' native `Win+.`.
-
-Validate the Native AOT `ScratchGround.Dock` binary interactively in a Windows desktop session:
-- Run `Publish\ScratchGround.Dock\ScratchGround.Dock.exe` (rebuilt via `.\publish.ps1 Dock`): verify cold-startup latency, Direct2D/DirectWrite/DirectComposition rendering, `Ctrl+Alt+Space` global hotkey summon/dismiss, cursor-monitor placement/DPI, text editing + clipboard copy/paste, DirectComposition surface animations, and clean shutdown.
-- Follow-on Native AOT consumer roadmap after `Dock`: `ScratchGround.Visualiser` -> `Scratch.Library` -> `ScratchGround.Designer`.
-
-Validate `ScratchGround.Browser.Starling` interactively in a Windows desktop session:
-- Launch `dotnet run --project Apps\ScratchGround.Browser.Starling` (default tabbed browser mode): verify live Starling rendering, vertical 44-DIP icon rail, mouse-over auto-expand overlay without page reflow, click-to-pin viewport resize, opening/switching/closing tabs, `Ctrl+P`/`Ctrl+K`/`Ctrl+L` command palette navigation and `Pause Tab`/`Resume Tab`, hibernating a tab and waking it back to the saved URL and scroll position, and clean shutdown.
-- Launch `dotnet run --project Apps\ScratchGround.Browser.Starling -- --minimal --url=https://example.com/`: verify the isolated chromeless single-tab window, link clicking, wheel scrolling, Alt+drag window movement, and `Ctrl+P` palette actions.
-
-Review the updated library UI from a desktop session: run `dotnet run --project Scratch.Library`, check All/manual/author/publisher navigation and card paging, assign/remove a manual group, then add an LCPL and confirm its title appears before the metadata loader. Cancel the lookup and confirm the item remains usable; test a license with a typed metadata link and one without. Download and cancel/retry while observing progress, verify metadata/cover and catalog persistence after restart, then try wrong/correct passphrases, Save As cancellation, and close during work. Confirm temporary-file cleanup; no passphrase is saved. Review these checks before adding reader UI or broader LCP support.
-
-Validate this window-coordinator slice interactively: Dock hotkey summon/dismiss/reversal and hidden idle, editing, Close, and cursor-monitor placement; Visualiser dragging/window controls, native pickers, loading, popups, animation, and shutdown. Also exercise runtime hotkey removal/re-registration and a conflicting chord from a UI-thread handler. Automated tests passed 1,150 with 2 existing opt-in debugger tests skipped; the affected project build passed without warnings/errors. The solution build is blocked by separate in-progress `Scratch.Library` export-service dependencies; that work was not modified. No desktop behavior or Native AOT publish was verified in this pass.
-
-Run the interactive Real checklist before expanding runtime functionality: from a desktop session, launch `dotnet run --project ScratchGround.Visualiser`, load a trusted workspace, select a source-backed method, open Real, select the external adapter and prebuilt target, review the exact executable/working directory/breakpoint, and confirm consent. Verify the breakpoint result, observed process/thread/stack labels, thread selection, step-in/over/out, continue (so the target UI can respond again), and End session. Also recheck the existing canvas, loading, and Simulate UX. The GUI has not been launched for this implementation pass; native dialog, layout, and interaction behavior remain unverified. Further source/build/PDB identity matching and any recorded-flow capability remain separate follow-up decisions.
+Read [AGENTS.md](AGENTS.md) for how changes are made here and [PLAN.md](PLAN.md) for the milestone history and the
+current checkpoint. New reusable behaviour goes in `ScratchGround.Ui`, stays app-agnostic, and gets shown in an example
+app. When a new runtime check can be seen in source, add a build rule for it too.
