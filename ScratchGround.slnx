@@ -5,8 +5,6 @@
   <Project Path="ScratchGround.Tests/ScratchGround.Tests.csproj" />
   <Folder Name="/Apps/">
     <Project Path="Apps/Scratch.Library/Scratch.Library.csproj" />
-    <Project Path="Apps/ScratchGround.Browser.Starling/ScratchGround.Browser.Starling.csproj" />
-    <Project Path="Apps/ScratchGround.Browser.Ladybird/ScratchGround.Browser.Ladybird.csproj" />
     <Project Path="Apps/ScratchGround.Consumer/ScratchGround.Consumer.csproj" />
     <Project Path="Apps/ScratchGround.Dock/ScratchGround.Dock.csproj" />
     <Project Path="Apps/ScratchGround.Emoter/ScratchGround.Emoter.csproj" />
