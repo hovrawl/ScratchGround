@@ -69,6 +69,7 @@ public abstract class WindowsUiWindow : IDisposable
         HasActiveAnimations = HasActiveAnimations,
         AdvanceAnimationFrame = AdvanceAnimationFrame,
         PresentFrame = PresentFrame,
+        PresentChrome = PresentChrome,
         PresentSurface = HasSurfacePresentation ? PresentSurface : null,
         SurfaceAnimationRequested = HasSurfacePresentation ? RequestSurfaceAnimation : null,
         SurfaceAnimationCompleted = HasSurfacePresentation ? CompleteSurfaceAnimation : null,
@@ -96,6 +97,8 @@ public abstract class WindowsUiWindow : IDisposable
     }
 
     protected virtual ElementFrame PresentFrame(ElementFrame arrangedFrame) => arrangedFrame;
+
+    protected virtual WindowsUiWindowChrome PresentChrome() => Host.InitialChrome;
 
     protected virtual bool HasSurfacePresentation => false;
 

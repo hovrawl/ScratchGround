@@ -87,6 +87,9 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private bool presentationWindowClickThrough;
     private bool surfaceAcceptsInput = true;
     private bool minimized;
+    private WindowsUiWindowChrome activeChrome;
+    private bool windowActive;
+    private bool renderedWindowActive;
     private WindowsUiSurfacePresentation? surfacePresentation;
     private WindowsUiSurfaceAnimation? activeSurfaceAnimation;
     private bool disposed;
@@ -102,7 +105,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
         this.options = options ?? throw new ArgumentNullException(nameof(options));
         ownerThreadId = Environment.CurrentManagedThreadId;
         bounds = options.Bounds;
+        activeChrome = options.Chrome;
     }
+
+    internal WindowsUiWindowChrome InitialChrome => options.Chrome;
 
     /// <summary>The primary monitor geometry in physical virtual-desktop pixels.</summary>
     public static WindowsMonitorInfo PrimaryMonitor => WindowsMonitorQueries.Primary();
@@ -146,10 +152,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         IDCompositionSurface* replacementSurface = null;
         IDCompositionSurface* previousSurface = null;
-        ScreenPixelRect newPresentationBounds = PresentationBounds(newBounds, newDpi);
-        if (bounds.Width != newBounds.Width || bounds.Height != newBounds.Height)
+        WindowsUiChromeGeometry oldGeometry = ChromeGeometry(bounds, dpi, activeChrome);
+        WindowsUiChromeGeometry newGeometry = ChromeGeometry(newBounds, newDpi, activeChrome);
+        ScreenPixelRect newPresentationBounds = newGeometry.PresentationBounds;
+        if (oldGeometry.SurfaceSize != newGeometry.SurfaceSize)
         {
-            replacementSurface = devices.CreateSurface(newBounds.Width, newBounds.Height);
+            replacementSurface = devices.CreateSurface(newGeometry.SurfaceSize.Width, newGeometry.SurfaceSize.Height);
         }
 
         try
@@ -166,7 +174,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "Moving or resizing the UI window failed.");
             }
 
-            if (!presentationWindow.IsNull && (bounds != newBounds || dpi != newDpi) && !PInvoke.SetWindowPos(
+            if (!presentationWindow.IsNull && oldGeometry.PresentationBounds != newPresentationBounds && !PInvoke.SetWindowPos(
                     presentationWindow,
                     default,
                     newPresentationBounds.X,
@@ -198,9 +206,9 @@ public sealed unsafe class WindowsUiHost : IDisposable
             bounds = newBounds;
             dpi = newDpi;
             surfacePresentation = null;
-            surfaceScale->SetCenterX(newBounds.Width / 2f);
-            surfaceScale->SetCenterY(newBounds.Height / 2f);
-            int inset = PresentationPaddingPixels(newDpi);
+            surfaceScale->SetCenterX(newGeometry.SurfaceSize.Width / 2f);
+            surfaceScale->SetCenterY(newGeometry.SurfaceSize.Height / 2f);
+            int inset = newGeometry.PresentationPaddingPixels;
             visual->SetOffsetX(inset);
             visual->SetOffsetY(inset);
             RenderPendingFrame();
@@ -355,6 +363,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
     private void BuildCompositionTree()
     {
+        WindowsUiChromeGeometry geometry = ChromeGeometry(bounds, dpi, activeChrome);
         IDCompositionTarget* newTarget = null;
         devices!.Composition->CreateTargetForHwnd(
             presentationWindow.IsNull ? window : presentationWindow,
@@ -364,21 +373,21 @@ public sealed unsafe class WindowsUiHost : IDisposable
         IDCompositionVisual* newVisual = null;
         devices.Composition->CreateVisual(&newVisual);
         visual = newVisual;
-        surface = devices.CreateSurface(bounds.Width, bounds.Height);
+        surface = devices.CreateSurface(geometry.SurfaceSize.Width, geometry.SurfaceSize.Height);
         IDCompositionEffectGroup* effect = null;
         devices.Composition->CreateEffectGroup(&effect);
         surfaceEffect = effect;
         IDCompositionScaleTransform* scale = null;
         devices.Composition->CreateScaleTransform(&scale);
         surfaceScale = scale;
-        scale->SetCenterX(bounds.Width / 2f);
-        scale->SetCenterY(bounds.Height / 2f);
+        scale->SetCenterX(geometry.SurfaceSize.Width / 2f);
+        scale->SetCenterY(geometry.SurfaceSize.Height / 2f);
         scale->SetScaleX(1);
         scale->SetScaleY(1);
         visual->SetContent((IUnknown*)surface);
         visual->SetEffect((IDCompositionEffect*)effect);
         visual->SetTransform((IDCompositionTransform*)scale);
-        int inset = PresentationPaddingPixels(dpi);
+        int inset = geometry.PresentationPaddingPixels;
         visual->SetOffsetX(inset);
         visual->SetOffsetY(inset);
         target->SetRoot(visual);
@@ -967,27 +976,31 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
     private void CreatePresentationWindow()
     {
-        if (options.PresentationPaddingDips == 0)
+        WindowsUiChromeGeometry geometry = ChromeGeometry(bounds, dpi, activeChrome);
+        if (!presentationWindow.IsNull || !geometry.NeedsPresentationWindow)
         {
             return;
         }
 
-        fixed (char* classNamePointer = presentationClassName)
+        if (!presentationClassRegistered)
         {
-            var windowClass = new WNDCLASSW
+            fixed (char* classNamePointer = presentationClassName)
             {
-                lpfnWndProc = &PresentationWindowProcedure,
-                hInstance = module,
-                lpszClassName = classNamePointer,
-                hCursor = PInvoke.LoadCursor(default, PInvoke.IDC_ARROW)
-            };
-            if (PInvoke.RegisterClass(in windowClass) == 0)
-            {
-                throw new Win32Exception(Marshal.GetLastPInvokeError(),
-                    "Registering the presentation window class failed.");
-            }
+                var windowClass = new WNDCLASSW
+                {
+                    lpfnWndProc = &PresentationWindowProcedure,
+                    hInstance = module,
+                    lpszClassName = classNamePointer,
+                    hCursor = PInvoke.LoadCursor(default, PInvoke.IDC_ARROW)
+                };
+                if (PInvoke.RegisterClass(in windowClass) == 0)
+                {
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                        "Registering the presentation window class failed.");
+                }
 
-            presentationClassRegistered = true;
+                presentationClassRegistered = true;
+            }
         }
 
         WINDOW_EX_STYLE extendedStyle = WINDOW_EX_STYLE.WS_EX_NOREDIRECTIONBITMAP
@@ -998,7 +1011,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             extendedStyle |= WINDOW_EX_STYLE.WS_EX_TOPMOST;
         }
 
-        ScreenPixelRect presentationBounds = PresentationBounds(bounds, dpi);
+        ScreenPixelRect presentationBounds = geometry.PresentationBounds;
         fixed (char* classNamePointer = presentationClassName)
         fixed (char* titlePointer = options.Title)
         {
@@ -1151,8 +1164,15 @@ public sealed unsafe class WindowsUiHost : IDisposable
         presentationWindowClickThrough = true;
     }
 
-    private ScreenPixelRect PresentationBounds(ScreenPixelRect contentBounds, uint currentDpi) =>
-        WindowsUiGeometry.InflateForPresentation(contentBounds, options.PresentationPaddingDips, currentDpi);
+    private WindowsUiChromeGeometry ChromeGeometry(
+        ScreenPixelRect contentBounds,
+        uint currentDpi,
+        WindowsUiWindowChrome chrome) =>
+        WindowsUiGeometry.ComputeChromeGeometry(
+            contentBounds,
+            options.PresentationPaddingDips,
+            chrome.ShadowMarginDips,
+            currentDpi);
 
     private int PresentationPaddingPixels(uint currentDpi) => options.PresentationPaddingDips == 0
         ? 0
@@ -1343,6 +1363,21 @@ public sealed unsafe class WindowsUiHost : IDisposable
                     if (windowShown)
                     {
                         SetPresentationWindowVisible(true);
+                    }
+                }
+
+                return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
+            }
+
+            if (message == PInvoke.WM_ACTIVATE)
+            {
+                bool active = (wParam.Value & 0xFFFF) != PInvoke.WA_INACTIVE;
+                if (windowActive != active)
+                {
+                    windowActive = active;
+                    if (activeChrome.HasFocusAwareBorder)
+                    {
+                        Invalidate();
                     }
                 }
 
@@ -2082,12 +2117,23 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
     private void RenderFrame(IReadOnlyList<ElementDescription> descriptions)
     {
+        WindowsUiWindowChrome nextChrome = callbacks?.PresentChrome?.Invoke() ?? options.Chrome;
+        bool chromeChanged = nextChrome != activeChrome;
+        if (chromeChanged)
+        {
+            nextChrome.Validate(nameof(callbacks.PresentChrome));
+            ApplyChromeChange(nextChrome);
+        }
+
+        WindowsUiChromeGeometry geometry = ChromeGeometry(bounds, dpi, activeChrome);
+        int shadowMarginPx = geometry.ShadowMarginPixels;
         float width = bounds.Width * 96f / dpi;
         float height = bounds.Height * 96f / dpi;
         ElementFrame arranged = layout!.Arrange(descriptions, width, height);
         frame = callbacks?.PresentFrame?.Invoke(arranged) ?? arranged;
         bool hadPendingAtlas = renderer?.HasPendingAtlasWork == true;
-        DirtyRegionResult dirty = surfaceInitialized && !hadPendingAtlas
+        bool focusChanged = activeChrome.HasFocusAwareBorder && renderedWindowActive != windowActive;
+        DirtyRegionResult dirty = surfaceInitialized && !hadPendingAtlas && !chromeChanged && !focusChanged
             ? FrameDirtyRegion.Compute(previousRenderedCommands, frame.Commands, bounds.Width, bounds.Height, dpi)
             : DirtyRegionResult.FullSurface;
 
@@ -2098,22 +2144,30 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 RECT? updateRect = dirty.Kind == DirtyRegionKind.Partial
                     ? new RECT
                     {
-                        left = dirty.Rect.Left,
-                        top = dirty.Rect.Top,
-                        right = dirty.Rect.Right,
-                        bottom = dirty.Rect.Bottom
+                        left = dirty.Rect.Left + shadowMarginPx,
+                        top = dirty.Rect.Top + shadowMarginPx,
+                        right = dirty.Rect.Right + shadowMarginPx,
+                        bottom = dirty.Rect.Bottom + shadowMarginPx
                     }
                     : null;
 
                 bool prepared = renderer!.PrepareFrame(frame.Commands, dpi);
                 bool drawn = prepared && devices!.DrawIntoSurface(
                     surface!,
-                    bounds.Width,
-                    bounds.Height,
+                    geometry.SurfaceSize.Width,
+                    geometry.SurfaceSize.Height,
                     dpi,
                     updateRect,
-                    (Renderer: renderer!, Dpi: dpi),
-                    static (state, context) => state.Renderer.DrawPrepared(context, state.Dpi));
+                    (Devices: devices!, Renderer: renderer!, Dpi: dpi, Chrome: activeChrome,
+                        ContentBounds: new DrawRect(0, 0, width, height), IsActive: windowActive),
+                    static (state, context) =>
+                    {
+                        WindowChromeCommands.DrawShadow(state.Devices, context, state.Chrome, state.ContentBounds);
+                        state.Renderer.DrawPrepared(context, state.Dpi);
+                        WindowChromeCommands.DrawBorder(state.Devices, context, state.Chrome, state.ContentBounds,
+                            state.IsActive);
+                    },
+                    shadowMarginPx);
 
                 if (!drawn)
                 {
@@ -2128,6 +2182,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 }
 
                 surfaceInitialized = true;
+                renderedWindowActive = windowActive;
                 previousRenderedCommands = frame.Commands;
             }
 
@@ -2148,6 +2203,100 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         UpdateResolvedCursor(applyImmediately: pointerInsideClient || cursorOverride.HasValue);
         SynchronizeAnimationTimer();
+    }
+
+    private void ApplyChromeChange(WindowsUiWindowChrome nextChrome)
+    {
+        WindowsUiChromeGeometry oldGeometry = ChromeGeometry(bounds, dpi, activeChrome);
+        WindowsUiChromeGeometry newGeometry = ChromeGeometry(bounds, dpi, nextChrome);
+        activeChrome = nextChrome;
+
+        if (devices is null || visual is null || surfaceScale is null || surface is null)
+        {
+            return;
+        }
+
+        if (newGeometry.NeedsPresentationWindow && presentationWindow.IsNull)
+        {
+            CreatePresentationWindow();
+            if (windowShown && !minimized)
+            {
+                SetPresentationWindowVisible(true);
+            }
+
+            RebuildCompositionTree();
+            return;
+        }
+
+        if (!presentationWindow.IsNull && oldGeometry.PresentationBounds != newGeometry.PresentationBounds)
+        {
+            ScreenPixelRect nextPresentationBounds = newGeometry.PresentationBounds;
+            if (!PInvoke.SetWindowPos(
+                    presentationWindow,
+                    default,
+                    nextPresentationBounds.X,
+                    nextPresentationBounds.Y,
+                    nextPresentationBounds.Width,
+                    nextPresentationBounds.Height,
+                    SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE))
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                    "Resizing the presentation window for chrome update failed.");
+            }
+        }
+
+        if (oldGeometry.SurfaceSize != newGeometry.SurfaceSize)
+        {
+            IDCompositionSurface* replacement = devices.CreateSurface(
+                newGeometry.SurfaceSize.Width,
+                newGeometry.SurfaceSize.Height);
+            IDCompositionSurface* previous = surface;
+            try
+            {
+                visual->SetContent((IUnknown*)replacement);
+                surface = replacement;
+                replacement = null;
+                surfaceScale->SetCenterX(newGeometry.SurfaceSize.Width / 2f);
+                surfaceScale->SetCenterY(newGeometry.SurfaceSize.Height / 2f);
+                visual->SetOffsetX(newGeometry.PresentationPaddingPixels);
+                visual->SetOffsetY(newGeometry.PresentationPaddingPixels);
+                surfacePresentation = null;
+                surfaceInitialized = false;
+                previousRenderedCommands = null;
+            }
+            finally
+            {
+                WindowsComOwner.Release(replacement);
+                WindowsComOwner.Release(previous);
+            }
+        }
+    }
+
+    private void RebuildCompositionTree()
+    {
+        IDCompositionScaleTransform* ownedScale = surfaceScale;
+        surfaceScale = null;
+        WindowsComOwner.Release(ownedScale);
+        IDCompositionEffectGroup* ownedEffect = surfaceEffect;
+        surfaceEffect = null;
+        WindowsComOwner.Release(ownedEffect);
+        IDCompositionSurface* ownedSurface = surface;
+        surface = null;
+        WindowsComOwner.Release(ownedSurface);
+        IDCompositionVisual* ownedVisual = visual;
+        visual = null;
+        WindowsComOwner.Release(ownedVisual);
+        IDCompositionTarget* ownedTarget = target;
+        target = null;
+        WindowsComOwner.Release(ownedTarget);
+        ReleaseSurfaceAnimations(surfaceAnimations);
+        surfaceAnimations.Clear();
+        activeSurfaceAnimation = null;
+        surfacePresentation = null;
+        surfaceInitialized = false;
+        previousRenderedCommands = null;
+
+        BuildCompositionTree();
     }
 
     private void UpdateResolvedCursor(bool applyImmediately)

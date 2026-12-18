@@ -30,6 +30,14 @@ public sealed record WindowsUiFileDialogFilter(string Name, string Pattern);
 /// <summary>A point in logical units (DIPs).</summary>
 public readonly record struct LogicalPoint(float X, float Y);
 
+/// <summary>Pixel-space presentation and surface geometry derived from logical bounds, animation padding, and shadow margin.</summary>
+internal readonly record struct WindowsUiChromeGeometry(
+    int PresentationPaddingPixels,
+    int ShadowMarginPixels,
+    ScreenPixelRect PresentationBounds,
+    PixelSize SurfaceSize,
+    bool NeedsPresentationWindow);
+
 /// <summary>Pure helpers for signed monitor geometry and client-pixel conversion.</summary>
 public static class WindowsUiGeometry
 {
@@ -74,6 +82,37 @@ public static class WindowsUiGeometry
             checked(contentBounds.Height + 2 * paddingPixels));
         ValidateRect(result, nameof(contentBounds));
         return result;
+    }
+
+    internal static WindowsUiChromeGeometry ComputeChromeGeometry(
+        ScreenPixelRect contentBounds,
+        float presentationPaddingDips,
+        float shadowMarginDips,
+        uint dpi)
+    {
+        ValidateRect(contentBounds, nameof(contentBounds));
+        int presentationPaddingPixels = PaddingToPixels(presentationPaddingDips, dpi);
+        int shadowMarginPixels = PaddingToPixels(shadowMarginDips, dpi);
+        int totalPaddingPixels = checked(presentationPaddingPixels + shadowMarginPixels);
+        bool needsPresentationWindow = presentationPaddingPixels > 0 || shadowMarginPixels > 0;
+
+        var presentationBounds = new ScreenPixelRect(
+            checked(contentBounds.X - totalPaddingPixels),
+            checked(contentBounds.Y - totalPaddingPixels),
+            checked(contentBounds.Width + 2 * totalPaddingPixels),
+            checked(contentBounds.Height + 2 * totalPaddingPixels));
+        ValidateRect(presentationBounds, nameof(contentBounds));
+
+        var surfaceSize = new PixelSize(
+            checked(contentBounds.Width + 2 * shadowMarginPixels),
+            checked(contentBounds.Height + 2 * shadowMarginPixels));
+
+        return new WindowsUiChromeGeometry(
+            presentationPaddingPixels,
+            shadowMarginPixels,
+            presentationBounds,
+            surfaceSize,
+            needsPresentationWindow);
     }
 
     public static LogicalPoint ClientPixelsToDips(int x, int y, uint dpi)
@@ -137,7 +176,8 @@ public sealed record WindowsUiHostOptions
         float presentationPaddingDips = 0,
         bool showInTaskbar = true,
         bool noActivate = false,
-        bool acceptsFileDrops = false)
+        bool acceptsFileDrops = false,
+        WindowsUiWindowChrome? chrome = null)
     {
         if (string.IsNullOrWhiteSpace(title))
         {
@@ -152,6 +192,9 @@ public sealed record WindowsUiHostOptions
                 "Presentation padding must be finite and non-negative.");
         }
 
+        WindowsUiWindowChrome resolvedChrome = chrome ?? WindowsUiWindowChrome.None;
+        resolvedChrome.Validate(nameof(chrome));
+
         Title = title;
         Bounds = bounds;
         Topmost = topmost;
@@ -160,6 +203,7 @@ public sealed record WindowsUiHostOptions
         ShowInTaskbar = showInTaskbar;
         NoActivate = noActivate;
         AcceptsFileDrops = acceptsFileDrops;
+        Chrome = resolvedChrome;
     }
 
     public string Title { get; }
@@ -174,4 +218,8 @@ public sealed record WindowsUiHostOptions
     /// <see cref="WindowsUiInputKind.FilesDropped"/>. Off by default, so windows that don't want drops show the
     /// no-drop cursor.</summary>
     public bool AcceptsFileDrops { get; }
+
+    /// <summary>Initial host-owned window chrome (drop shadow and border). Defaults to
+    /// <see cref="WindowsUiWindowChrome.None"/>.</summary>
+    public WindowsUiWindowChrome Chrome { get; }
 }

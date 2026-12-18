@@ -252,7 +252,7 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
 
     public bool DrawIntoSurface<TState>(
         IDCompositionSurface* surface, int width, int height, uint dpi, RECT? updateRect,
-        TState state, WindowsDeviceContextDraw<TState> draw)
+        TState state, WindowsDeviceContextDraw<TState> draw, int contentOffsetPixels = 0)
     {
         Guid surfaceId = IDXGISurface.IID_Guid;
         Point offset;
@@ -298,8 +298,8 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
             Context->SetTarget((ID2D1Image*)target);
             Context->SetDpi(dpi, dpi);
             float scale = 96f / dpi;
-            float offsetX = updateRect is { } partialRect ? offset.X - partialRect.left : offset.X;
-            float offsetY = updateRect is { } partialRectY ? offset.Y - partialRectY.top : offset.Y;
+            float offsetX = (updateRect is { } partialRect ? offset.X - partialRect.left : offset.X) + contentOffsetPixels;
+            float offsetY = (updateRect is { } partialRectY ? offset.Y - partialRectY.top : offset.Y) + contentOffsetPixels;
             var transform = new D2D_MATRIX_3X2_F { m11 = 1, m22 = 1, dx = offsetX * scale, dy = offsetY * scale };
             Context->BeginDraw();
             drawing = true;
@@ -308,10 +308,10 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
             {
                 var clipRect = new D2D_RECT_F
                 {
-                    left = dirty.left * scale,
-                    top = dirty.top * scale,
-                    right = dirty.right * scale,
-                    bottom = dirty.bottom * scale
+                    left = (dirty.left - contentOffsetPixels) * scale,
+                    top = (dirty.top - contentOffsetPixels) * scale,
+                    right = (dirty.right - contentOffsetPixels) * scale,
+                    bottom = (dirty.bottom - contentOffsetPixels) * scale
                 };
                 Context->PushAxisAlignedClip(&clipRect, D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_ALIASED);
                 pushedDirtyClip = true;

@@ -195,6 +195,9 @@ public sealed record WindowsUiHostCallbacks
     /// <summary>Supplies the retained surface's composition presentation.</summary>
     public Func<WindowsUiSurfacePresentation>? PresentSurface { get; init; }
 
+    /// <summary>Supplies the host-owned window chrome (drop shadow and border) for the current frame.</summary>
+    public Func<WindowsUiWindowChrome>? PresentChrome { get; init; }
+
     /// <summary>Supplies one pending surface animation after input or a global hotkey changes its policy.</summary>
     public Func<double, WindowsUiSurfaceAnimation?>? SurfaceAnimationRequested { get; init; }
 
