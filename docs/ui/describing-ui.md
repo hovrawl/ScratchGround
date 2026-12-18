@@ -1,0 +1,291 @@
+# Describing UI
+
+This page covers `UiBuilder` and every field of `ElementOptions`: how elements size and lay out, what they draw,
+how they take input, float, clip and scroll. Read [concepts](concepts.md) first for how descriptions fit into a
+frame.
+
+## Building a description
+
+Make a new `UiBuilder` for each description, open elements with `OpenElement(id, options)` inside `using` blocks,
+and finish with `Complete()`. Elements opened inside a scope become its children, in order.
+
+```csharp
+var ui = new UiBuilder();
+using (ui.OpenElement("panel", new ElementOptions
+       {
+           Layout = new ElementLayout(ElementDirection.Column, Padding: 16, Gap: 8) { Width = ElementSize.Grow }
+       }))
+{
+    using (ui.OpenElement("title", new ElementOptions { Text = new ElementText("Settings", body, ink) }))
+    {
+    }
+}
+
+IReadOnlyList<ElementDescription> roots = ui.Complete();
+```
+
+- Always dispose the scope with `using` (rule SGUI006). An unclosed scope makes `Complete` throw, and scopes closed
+  out of order throw `InvalidOperationException`.
+- Sibling ids must be unique (rule SGUI004); `OpenElement` throws `ArgumentException` on a duplicate or on an empty
+  id. `null` makes an anonymous element.
+- A builder is single-use: calling `OpenElement` or `Complete` after `Complete` throws.
+
+## ElementOptions at a glance
+
+Every field is optional and they combine freely, with two limits: an element with `Text` can't have children
+(SGUI002), and an element with `Interaction` needs a named id (SGUI003).
+
+| Field | Type | Affects size? | Purpose |
+| --- | --- | --- | --- |
+| `Layout` | `ElementLayout` | yes | Direction, padding, gap, width and height |
+| `Background` | `ElementBackground` | no | Solid fill with rounded corners |
+| `Border` | `ElementBorder` | no | Border drawn inside the bounds, over the children |
+| `Text` | `ElementText` | yes (Fit) | A label; see [text and editing](text-and-editing.md) |
+| `Image` | `ElementImage` | no | A `PixelImage` stretched to the bounds |
+| `SharedTexture` | `ElementSharedTexture` | no | A GPU texture from another process |
+| `EditableText` | `TextEditorSnapshot` | no | A `TextEditor` field |
+| `Interaction` | `ElementInteraction` | no | Makes the element a hit-test target |
+| `Cursor` | `UiCursor?` | no | Cursor shown over the element |
+| `Floating` | `ElementFloating` | lifts it out of flow | Popups, overlays, tooltips |
+| `Clip` | `ElementClip` | lets it shrink | Cuts children off at the bounds; scrolls them |
+| `PaintAspects` | `IReadOnlyList<IElementPaintAspect>` | no | Your own paint data for a custom renderer |
+
+## Layout
+
+`ElementLayout(Direction, Padding, Gap)` with `Width` and `Height` set in an object initializer:
+
+```csharp
+Layout = new ElementLayout(ElementDirection.Row, Padding: 8, Gap: 4)
+{
+    Width = ElementSize.Grow,
+    Height = ElementSize.Fixed(40)
+}
+```
+
+- **Direction**: `Column` (the default) stacks children top to bottom; `Row` places them left to right.
+- **Padding**: space inside all four edges. There is one value for all sides.
+- **Gap**: space between neighbouring children.
+- **Width / Height**: an `ElementSize`:
+  - `ElementSize.Fit` (the default) wraps the content: children plus gaps and padding, or the measured text.
+  - `ElementSize.Grow` takes the room the parent has left. Along the parent's direction, Grow siblings share the
+    space the other children don't use; across it, the element fills the parent's content area.
+  - `ElementSize.Fixed(value)` is exactly that many logical units.
+
+> **Warning:** Padding and gap must be whole numbers from 0 to 65535 (rule SGUI005). Layout does not round them:
+> `Padding: 7.5f` or a computed value like `scale * 6` throws `ArgumentOutOfRangeException`. Round computed values
+> yourself. Fixed sizes must be finite and 0 or more (rule SGUI007).
+
+There are no alignment, minimum or maximum size settings. To centre something or push it to the end of a row, put
+anonymous Grow spacers beside it:
+
+```csharp
+using (ui.OpenElement("toolbar", new ElementOptions
+       {
+           Layout = new ElementLayout(ElementDirection.Row, Padding: 8, Gap: 8) { Width = ElementSize.Grow }
+       }))
+{
+    using (ui.OpenElement("title", new ElementOptions { Text = new ElementText("Library", body, ink) })) { }
+    using (ui.OpenElement(null, new ElementOptions { Layout = new() { Width = ElementSize.Grow } })) { } // spacer
+    using (ui.OpenElement("close", CloseButtonOptions())) { }
+}
+```
+
+## Background and border
+
+`ElementBackground(Color, Radius)` fills the bounds. `ElementBorder(Color, Width, Radius)` draws a border just
+inside the bounds, after the children so it sits on top of them. Both are paint-only: a border takes no space, so
+add padding at least as wide as the border if children shouldn't sit under it. A border is not cut by the
+element's own `Clip`. Border width and radius must be finite and 0 or more (SGUI007). `DrawColor(R, G, B, A)` takes
+channels from 0 to 1.
+
+## Text, images and editable text
+
+- `Text = new ElementText(content, style, color)` makes a label. Text elements must be leaves (SGUI002): to put a
+  label in a styled box, nest it inside a container. See [text and editing](text-and-editing.md).
+- `Image = new ElementImage(pixelImage)` and `SharedTexture = new ElementSharedTexture(frame)` stretch to the
+  element's bounds and have no size of their own, so give the element a Fixed or Grow size. A Fit size gives only
+  its padding, which usually means nothing shows. See
+  [drawing and custom aspects](drawing-and-custom-aspects.md#images).
+- `EditableText = editor.Snapshot(caretVisible)` draws a `TextEditor`. It is paint-only too, so give it a Fixed or
+  Grow size, and an `Interaction` so pointer events name it.
+
+## Interaction and actions
+
+`Interaction` makes an element a target for hit-testing. Only interactive elements are hit: a click on a label
+inside a button reaches the button. When interactive elements overlap, the last one painted (the innermost, or a
+floating one) wins.
+
+```csharp
+Interaction = new ElementInteraction("open", Radius: 6)            // action name and hit-area radius
+Interaction = new ElementInteraction("open", 6, Payload: book.Id)  // with data the app matches on
+Interaction = new ElementInteraction(UiAction.For(new OpenBook(book.Id)), radius: 6)
+```
+
+`UiAction.For(command)` uses the command's type name as the action and the command as the payload, so the
+handler can pattern-match on it:
+
+```csharp
+internal sealed record OpenBook(string Id);
+
+protected override void OnActivate(ArrangedElement element)
+{
+    switch (element.Options.Interaction?.Command)
+    {
+        case { Payload: OpenBook open }:
+            library.Open(open.Id);
+            break;
+        case { Name: "close" }:
+            Host.Close();
+            break;
+    }
+}
+```
+
+> **Warning:** An interactive element needs a named id and a non-empty action (rule SGUI003); otherwise layout
+> throws `ArgumentException`. The interaction radius must be finite and 0 or more (SGUI007).
+
+Interaction only makes the element a target. Hover, pressed and focus looks are yours: keep the state in the app
+(see [concepts](concepts.md#ids-paths-and-addresses)) and describe the element differently. Keyboard activation
+(Enter, Space) is not built in.
+
+## Cursor
+
+`Cursor = UiCursor.Pointer` shows that cursor while the pointer is over the element. The topmost element under the
+pointer that sets a cursor wins; `null` leaves it to whatever lies beneath. Without an `Interaction`, the area is
+rounded by the background's radius. `Host.SetCursorOverride(...)` beats every element, for example during a drag
+that leaves the element.
+
+## Floating elements
+
+`Floating` lifts an element and its children out of the parent's flow. It takes no space there, is placed with its
+`ElementPoint` on the attached box's `ParentPoint` plus the offset, and is painted and hit-tested after everything
+else (higher `ZIndex` on top).
+
+```csharp
+// A menu under its button: the menu's top-left on the button's bottom-left, 4 units lower.
+using (ui.OpenElement("menu", new ElementOptions
+       {
+           Layout = new ElementLayout(Padding: 6, Gap: 2) { Width = ElementSize.Fixed(200) },
+           Background = new ElementBackground(menuColor, 8),
+           Floating = new ElementFloating(FloatingAttach.Parent, ElementAnchor.LeftTop, ElementAnchor.LeftBottom,
+               OffsetY: 4, ZIndex: 10)
+       }))
+{
+    // menu items
+}
+```
+
+- `AttachTo: FloatingAttach.Root` places it against the whole viewport instead of its parent.
+- While `CapturesPointer` is true (the default), a point inside it never reaches what lies beneath, even where the
+  floating element itself is not interactive.
+- A floating element is not cut by its ancestors' clips.
+- A Grow size on a floating element sizes it to the box it is attached to.
+
+## Clipping and scrolling
+
+`Clip = new ElementClip()` cuts the element's children off at its bounds on both axes. Along a clipped axis the
+element may be laid out smaller than its children need, so long content can't push its parents past their room.
+Children cut off this way are not hit-tested outside the clip. `OffsetX` and `OffsetY` scroll the children by that
+many logical units; an offset on an axis that is not clipped is ignored.
+
+Your app owns the scroll offset. `ScrollModel` holds the arithmetic (offset, range, keep-in-view, thumb size), and
+`ScrollArea` adds measuring the content from an arranged frame and wheel and thumb handling for one vertical region:
+
+```csharp
+private readonly ScrollArea results = new(ElementAddress.Root("panel").Child("results"));
+
+// In Describe: the viewport clips and scrolls. Its rows need Fit or Fixed heights; a Grow row leaves nothing to scroll.
+using (ui.OpenElement("results", new ElementOptions
+       {
+           Layout = new ElementLayout(Gap: 4) { Width = ElementSize.Grow, Height = ElementSize.Grow },
+           Clip = results.Clip()
+       }))
+{
+    // rows
+}
+
+// After layout: keep the offset in range. The content size is read from the frame, so it lags one frame.
+protected override ElementFrame PresentFrame(ElementFrame arrangedFrame)
+{
+    if (results.Measure(arrangedFrame))
+    {
+        Host.Invalidate(); // the offset moved; draw again with it
+    }
+
+    return arrangedFrame;
+}
+
+// On a wheel event over the viewport:
+protected override bool OnInput(WindowsUiInputEvent input)
+{
+    if (input.Kind == WindowsUiInputKind.PointerWheel && !input.HorizontalWheel &&
+        input.PresentedFrame?.FindElement(results.Viewport)?.Bounds is { } box)
+    {
+        LogicalPoint p = WindowsUiGeometry.ClientPixelsToDips(input.ClientX, input.ClientY, input.Dpi);
+        if (p.X >= box.X && p.X < box.Right && p.Y >= box.Y && p.Y < box.Bottom)
+        {
+            return results.Wheel(input.WheelDelta);
+        }
+    }
+
+    return false;
+}
+```
+
+`ScrollArea` draws no scrollbar. `results.ThumbBounds(frame, width: 6)` says where a thumb goes; draw it yourself,
+for example as a floating child of the viewport or as a command added in `PresentFrame`, and drive drags with
+`BeginThumbDrag`, `DragThumbTo` and `EndThumbDrag`. `EnsureVisible(frame, element)` scrolls a row into view.
+
+> **Warning:** Clip and floating offsets must be finite (SGUI007). A `NaN` offset from a division by zero throws
+> during layout.
+
+## Paint aspects
+
+`PaintAspects` carries your own immutable paint data, for example a progress ring's value. The default renderer
+ignores it; a subclass of `ElementAspectRenderer` passed to a `ClayLayoutAdapter` you create draws it. The host
+window lays out with the default renderer, so in a `WindowsUiWindow` add custom drawing in `PresentFrame` instead.
+See [drawing and custom aspects](drawing-and-custom-aspects.md).
+
+## Composing with helper methods
+
+There are no widget classes. Write plain methods that open elements, and call them as often as you like; ids only
+need to be unique among siblings, so the same helper can be used in every row:
+
+```csharp
+private static void Button(UiBuilder ui, string id, string label, UiAction action, bool hovered)
+{
+    using (ui.OpenElement(id, new ElementOptions
+           {
+               Layout = new ElementLayout(Padding: 8),
+               Background = new ElementBackground(hovered ? Accent : Surface, 6),
+               Interaction = new ElementInteraction(action, radius: 6),
+               Cursor = UiCursor.Pointer
+           }))
+    {
+        using (ui.OpenElement("label", new ElementOptions { Text = new ElementText(label, Body, Ink) }))
+        {
+        }
+    }
+}
+```
+
+Give each row of a list its own named id (for example the item's key), not its index, so app state stays with
+the right row when the list changes. Then you can find a row after layout, for example to place a popup beside it:
+`frame.FindElement(ElementAddress.Root("panel").Child("results").Child(book.Id))?.Bounds` (null when it isn't in the
+frame; see [concepts](concepts.md#ids-paths-and-addresses)).
+
+## How many elements a description can hold
+
+Each window lays out at most a fixed number of elements per description, anonymous ones included. Set the tier with
+`WindowsUiHostOptions.LayoutCapacity`: `Compact` (127), `Standard` (511, the default), `Large` (1023) or
+`ExtraLarge` (2047).
+
+```csharp
+new WindowsUiHostOptions("Library", bounds) { LayoutCapacity = LayoutCapacity.Large }
+```
+
+> **Warning:** A description with more elements than the tier allows throws `ArgumentException`, which closes the
+> window. So does nesting deeper than 64 levels. For long lists, describe only the rows that are visible rather
+> than raising the tier.
+
+See [pitfalls](pitfalls.md) for the full list of descriptions that throw.

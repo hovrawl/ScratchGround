@@ -1,0 +1,396 @@
+# ScratchGround Designer
+
+ScratchGround Designer is a desktop tool for building ScratchGround screens visually and turning them into C#. Read
+this page when you want to lay out a scene with a live preview, wire it to your own models, widgets, shapes and
+animations, and write the result back into your app's project.
+
+The Designer is built on `ScratchGround.Ui` itself and uses the same Clay layout as your app, so what you see on its
+canvas is laid out by the same code that runs at runtime. It is a tool in the ScratchGround repository, not part of the
+`ScratchGround.Ui` NuGet package. Your app only needs the package; the attributes the Designer reads ship in the
+package and do nothing at runtime.
+
+## Run it
+
+The Designer is a Windows app. From the root of a ScratchGround repository clone, on Windows:
+
+```powershell
+dotnet run --project ScratchGround.Designer
+```
+
+It opens a 1280 x 780 DIP window on the monitor under the mouse, on a welcome screen with four choices:
+
+| Welcome action | What it does |
+| --- | --- |
+| Open Project (.csproj) | Scans your app's project and opens its scenes, models, widgets, shapes and animations. |
+| Open Scene (.sgscene.json) | Opens a saved design file on its own, with no project. |
+| New Blank Scene | Starts an empty artboard. |
+| Open Starter Sample | Opens a sample scene with states, rules and an overlay, useful for trying the tool. |
+
+Recent projects are listed on the right of the welcome screen and kept in
+`%LOCALAPPDATA%\ScratchGround.Designer\recent-projects.json`. The `Home` button returns to the welcome screen.
+
+## The workspace
+
+The title bar shows the scene name, an `*` when there are unsaved changes, and the artboard size. Its buttons are
+`Undo`, `Redo`, `Open`, `Save`, `Design` / `Preview`, and two artboard size presets (`640x420`, `800x600`).
+
+The middle of the window is the canvas: your scene drawn on an artboard. Panels dock on the left and right, and you
+switch between them with tabs:
+
+| Tab | Panel | Default side |
+| --- | --- | --- |
+| Tree | Hierarchy: the element tree, with add, duplicate, move and delete buttons and component templates | Left |
+| Proj | Project workspace: scenes, models, actions, shapes, animations, write-back settings | Left |
+| Widgets | Widget toolbox: templates and the `[UiWidget]` methods found in your project | Left |
+| Acts | Actions: named actions, their arguments, and which element uses each | Left |
+| Inspect | Inspector: layout, background, border, text, binding and interaction of the selected element | Right |
+| Widget | Widget model and test data: mock values for widget nodes and the scene's bound model | Right |
+| Anim | Animation Studio | Right |
+| Shape | Shape Studio | Right |
+| Code | Generated C# preview, copy and export | Right |
+
+Right-click a panel tab to move that panel to the other side.
+
+## Mouse and keyboard
+
+| Input | Effect |
+| --- | --- |
+| Click an element on the canvas (Design mode) | Selects it in the hierarchy and inspector. |
+| Click an element on the canvas (Preview mode) | Runs its action against the scene's states and rules. |
+| Mouse wheel over the canvas | Pans up and down. |
+| Shift + wheel, or horizontal wheel | Pans left and right. |
+| Ctrl + wheel over the canvas | Zooms in and out. The `+` and `-` buttons do the same; the percentage button resets to 100%. |
+| Mouse wheel over the hierarchy | Scrolls the tree. |
+| Drag a hierarchy row | Moves the element to a new parent or position. Esc cancels the drag. |
+| Drag the title bar | Moves the window. |
+| Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y | Undo / redo / redo. |
+| Ctrl+P | Switches between Design and Preview mode. |
+| Ctrl+R | Resets canvas zoom and pan to 100%. |
+| Delete | Deletes the selected element. |
+| Space | Plays or pauses the scene's animations. |
+
+Inspector text fields apply as you type. Enter or Esc leaves the field. While a text field has focus, keys go to the
+field, so Delete and Space edit text instead of acting on the scene.
+
+## Edit a scene
+
+A scene is a tree of elements, each with a layout (direction, width and height as Fit, Grow or Fixed, padding, gap),
+and optional background, border, text, editable text, image and click interaction. These map one to one onto
+`ElementOptions` in `ScratchGround.Ui`; see [Describing UI](ui/describing-ui.md).
+
+1. In the **Tree** panel, select an element and use `+Ch` (add child), `+Sb` (add sibling), `Dup`, `Up`, `Dn` and
+   `Del`. The template buttons add ready-made parts: `+Bar` (toolbar), `+Btn`, `+Card`, `+Drop` (dropdown overlay),
+   `+Mod` (modal overlay). The **Widgets** panel adds `+Input` too.
+2. In the **Inspect** panel, set the ID, sizes, padding, gap, colours (hex), radii and text. Toggle `BG`, `Border`,
+   `Text`, `Input`, `Image` and `Click` to add or remove those parts. `Wrap: ON/OFF` turns text wrapping on.
+3. `+Hover` and `+Press` add background overrides that show while the pointer is over or pressing the element.
+4. `+Bool` adds a boolean state, and `+Pop` adds an overlay anchored to the selected element. Overlays are shown
+   when their state condition holds.
+
+The Designer lays out the artboard with `ClayLayoutAdapter` on every change. When the scene breaks a layout rule, the
+canvas shows a "Preview layout error" banner with the library's message instead of the scene, and the Designer keeps
+running. Fix the element and the preview returns.
+
+> **Warning:** The Designer does not stop you from building every layout that fails at runtime. The banner catches
+> them in the preview, and the build rules catch them in the generated C#. Watch for these in particular:
+>
+> - Padding and gap must be whole numbers. The inspector accepts `6.5`; Clay then throws (rule SGUI005).
+> - An element with text must be a leaf. `+Ch` on a text element, or `Bind` on an element that has children, gives
+>   it both (rule SGUI002).
+> - A clickable element needs an ID. Clearing the ID of an element with `Click` on makes it anonymous (rule SGUI003).
+> - Wrapped text with Fit or Grow width needs every ancestor to be a column with Fixed or Grow width (rule SGUI001).
+>
+> See [Pitfalls](ui/pitfalls.md) for the full list and [Build rules](analyzers.md) for what each rule checks.
+
+The Designer does refuse two mistakes outright: a sibling ID that is already used, and an ID containing `/`. The
+status bar says why.
+
+## Preview mode
+
+Switch to **Preview** (button or Ctrl+P) to try the scene. Clicking an element with an action runs the scene's rules:
+each rule toggles, sets or cycles a state when its action fires. Elements and overlays whose visibility depends on a
+state appear and disappear, hover and press overrides show, and animations tied to states retarget. `Rst` resets all
+states and animations.
+
+Rules come from the starter sample, the dropdown and modal templates (which add a toggle rule and a close rule), and
+from code the Designer imports. In Design mode you can still flip a state by hand from the states list to see how the
+scene looks in each state.
+
+## Open your app's project
+
+Choose **Open Project (.csproj)** on the welcome screen, or `Open .csproj` in the **Proj** panel. The Designer reads
+your C# source with Roslyn (syntax only, without building) and lists:
+
+| What | How the Designer finds it |
+| --- | --- |
+| Scenes and views | A class with a `Describe` method that returns `ElementDescription`s, or a class or method marked `[UiScene]` or `[UiView]`. A `WindowsUiWindow` subclass counts when its own `Describe` builds UI with `UiBuilder`. |
+| Windows | Classes that derive from `WindowsUiWindow`. |
+| Models | Records, classes and structs with properties, plus anything marked `[UiModel]`. Enums are listed for their values. |
+| Widgets | Methods marked `[UiWidget]`, plus helper methods that return `void`, take `UiBuilder` first and use it (listed as `[Helper]`). |
+| Shapes | Types that implement `IElementPaintAspect` or derive from `ElementAspectRenderer`, or carry `[UiShape]`. |
+| Animations | Types or members marked `[UiAnimation]`, plus methods and fields of type `ScalarTransition`, `BoundsTransition`, `ScalarKeyframeCurve` or `WindowsUiSurfaceAnimation`. |
+| Actions | Constants, fields, properties or methods marked `[UiAction]`, and `static readonly UiAction` members. |
+| Design files | Every `*.sgscene.json` in the project folder. |
+
+`bin`, `obj`, `.git` and `.vs` folders are skipped. If the project has exactly one scene, the Designer opens it;
+otherwise pick one from the **Proj** panel.
+
+When you open a scene, the Designer uses its `.sgscene.json` design file if there is one, because that file holds
+everything the Designer knows about the scene. If there is none, it imports the scene's `Describe` method from C#: it
+reads `ui.OpenElement(...)` calls with constant options, helper and widget calls, `if`/`else` blocks (as state
+conditions) and the body of `foreach` loops. Other statements are skipped, and the status bar reports how many
+elements it imported.
+
+`Refresh` rescans the project. `Watch: On` (the default) rescans automatically about 250 ms after a `.cs`, `.csproj`
+or `.sgscene.json` file, or your built DLL, changes; the change shows on the Designer's next redraw or input. A rescan
+updates the lists, models and live DLL. It does not re-import the scene you have open, so reopen the scene to pick up
+edits you made to it outside the Designer.
+
+## Mark your code for the Designer
+
+The Designer finds most things by their shape, but attributes make the intent explicit, give friendly names and
+categories, and in some cases are the only way it finds them. They are in the `ScratchGround` namespace and only
+tooling reads them; they change nothing at runtime.
+
+| Attribute | Put it on | Effect in the Designer |
+| --- | --- | --- |
+| `[UiWidget]` | A static helper method that takes `UiBuilder` first | Listed in the Widgets toolbox under its `Category`, with its `Description`. |
+| `[UiScene]` | A scene class or describe method | Listed as a scene. `Model` names its model type; `Source` names its `.sgscene.json` file. |
+| `[UiView]` | A `WindowsUiWindow`, view class or describe method | Listed as an editable view without a separate scene class. Same `Model` and `Source` options. |
+| `[UiModel]` | A model type, or a model field or property on a window or view | Listed as a model, and used as the scene's model when it is on a member. |
+| `[UiAction]` | An action constant, `UiAction` field or handler method | Listed in the Actions panel. `[UiAction(typeof(TPayload))]` records the payload type. |
+| `[UiShape]` | An `IElementPaintAspect` type | Listed under Project Shapes in the Shape Studio, with its `Category`. |
+| `[UiAnimation]` | An animation type, curve factory method, property or field | Listed under Project animations in the Animation Studio. |
+
+### Make a widget the toolbox finds
+
+Write a `static` method that takes `UiBuilder` first and, ideally, a `string id` second, and mark it `[UiWidget]`:
+
+```csharp
+using ScratchGround;
+
+namespace MyApp.Widgets;
+
+public static class Badges
+{
+    private static readonly TextStyle BadgeText = new("Segoe UI", 12, 600);
+
+    [UiWidget("Status badge", Category = "Badges", Description = "A rounded label with a coloured fill.")]
+    public static void StatusBadge(UiBuilder ui, string id, string label = "Ready", bool warning = false)
+    {
+        DrawColor fill = warning ? new DrawColor(0.75f, 0.45f, 0.10f) : new DrawColor(0.18f, 0.34f, 0.62f);
+        using (ui.OpenElement(id, new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Padding: 6),
+            Background = new ElementBackground(fill, 8)
+        }))
+        {
+            using (ui.OpenElement("label", new ElementOptions
+            {
+                Text = new ElementText(label, BadgeText, new DrawColor(1f, 1f, 1f))
+            }))
+            {
+            }
+        }
+    }
+}
+```
+
+What the Designer does with it:
+
+- The toolbox lists **Status badge** under **Badges**. Adding it creates a widget node whose arguments start at the
+  parameter defaults (`"Ready"`, `false`).
+- A second parameter of type `string` named `id` or `elementId` receives the node's ID, so each instance gets its own
+  element ID. Other parameters show up as editable arguments.
+- In generated C#, the node becomes a call to `Badges.StatusBadge(ui, ...)` with the node's ID and arguments.
+- With a built project and `Live DLL` on, the preview runs your real method. Arguments of type `string`, `bool`,
+  `int`, `float`, `double` and enums are converted from the values you type.
+
+> **Warning:** For a live preview the method must be `static` with `UiBuilder` as its first parameter. Instance
+> methods and other signatures are still listed, but the preview falls back to reading their source. The preview
+> calls your method twice per frame (once to count its elements, once for real), so keep widget methods free of side
+> effects.
+
+`Scan Project [UiWidget]...` in the Widgets panel scans the folder of any `.csproj` or `.cs` file for widgets without
+opening the project.
+
+### Edit a widget's own layout
+
+Select a widget node and choose `Edit Into ->` to open the widget method itself as a scene. Nested widgets can be
+opened in turn; the title bar shows the path. `Save & Back` writes the method body back into its source file,
+`Back` discards your changes, and `Save All -> Root` saves every open level.
+
+> **Warning:** Saving a widget replaces the whole body of the method with generated code, and adds `[UiWidget]` to a
+> helper that did not have it. Logic the importer skipped (anything other than element calls, widget calls, `if` and
+> `foreach`) is lost. Commit your work before you save a hand-written widget.
+
+## Bind to your models
+
+In the **Proj** panel, `Bind` a model to the scene. The Designer lists the model's properties with sample values you
+can edit, so the preview shows realistic data without running your app.
+
+- Select a text element and press `Bind` next to a property, or type the property in the inspector's `Bind Prop`
+  field. The text shows `Model.<Property>`.
+- `Bind Prop` also takes a template that mixes text and property names: `{Title} ({Count})`.
+- Press `Repeat` next to a collection property with a container selected to make that container repeat its children
+  once per item. `Repeat Col` names the collection and `Repeat #` sets how many sample items the preview shows
+  (0 to 50). Inside a repeater, `{item.Name}` reads a field of the current item and `{index}` gives its position.
+- The **Widget** tab holds mock values for the selected widget node and the scene model. `Edit Mocks` in the Proj
+  panel opens it. `Reset` clears a widget's mocks.
+
+In generated C#, a bound scene gets a `[UiModel] public TModel? Model { get; set; }` property, bindings read from it,
+and repeaters become `foreach` loops with interpolated strings. Mock values are kept in the `.sgscene.json` file and do
+not appear in the C#.
+
+## Actions
+
+The **Acts** panel lists your project's `[UiAction]` actions and the scene's own. Add an action with a name, and
+optionally typed arguments (`string`, `int`, `bool`), then assign it to the selected element. Generated code puts the
+scene's own actions in a static class such as `HomeActions`:
+
+```csharp
+public static class HomeActions
+{
+    [UiAction]
+    public const string Refresh = "refresh";
+
+    [UiAction(typeof(OpenItemArgs))]
+    public const string OpenItem = "open-item";
+    public sealed record OpenItemArgs(string Item);
+}
+```
+
+## Shape Studio
+
+The **Shape** panel draws vector shapes that become `IElementPaintAspect` types with an `ElementAspectRenderer`.
+
+- Start from `+Star`, `+Wave` or `+Circle`, or draw with the tools: `Move` (drag points and handles), `+Pt` (add line
+  points), `+Curve` (add curve segments) and `+Oval` (add an ellipse layer). `Snap` snaps to the grid.
+- Convert the selected segment with `Line`, `Quad`, `Cubic` or `Arc`, and open or close a path with `Close`.
+- `Attach Node` paints the shape on the selected element, `Detach` removes it, and `Copy C#` copies the shape's
+  aspect and renderer code.
+- Under **Project Shapes**, `Attach` paints one of your project's shapes on the selected element (rendered live when
+  the DLL is loaded) and `Edit` imports a shape file the Studio generated so you can change it.
+- `+Shape` in the Proj panel writes the selected shape to `Shapes/<Name>Aspect.cs` in your project, marked
+  `[UiShape]`. An existing file with the same name is overwritten.
+
+> **Warning:** Shapes in the scene's own shape list are also written into the scene's generated C#. A shape you
+> brought in with `Edit` joins that list, so if you then save the scene into the same namespace as the shape file,
+> the aspect type is declared twice and the project does not compile.
+
+`Edit` can read only files in the form the Studio writes; hand-written aspects can be attached but not edited.
+
+## Animation Studio
+
+The **Anim** panel previews and edits animations against the scene.
+
+- `+Track` adds a slide-in translation track for the selected element or overlay. `Easing` cycles its easing
+  (`Linear`, `OutCubic`, `InCubic`, `OutBack`, `OutBounce`). Tracks in imported or saved scenes can also map bounds
+  and be driven by a state.
+- `Curve` turns on keyframes. Drag keyframe handles on the graph, add or remove them with `+Key` and `-Key`, and set
+  each key's easing with `Key Ease`.
+- `+Surf` adds a window surface animation (offset, scale and opacity), the kind `WindowsUiSurfaceAnimation` plays on
+  the composition layer.
+- Project animations can be attached to the selected element (surface animations attach to the window); for a
+  `ScalarTransition` factory method, the generated code calls your method.
+- Play, pause (Space), loop, reset, and scrub to 0%, 50%, 100% or by 50 ms steps.
+
+`+Anim` in the Proj panel writes the selected track to `Animations/<Name>Animation.cs` as a `[UiAnimation]` static
+class with a `CreateTransition()` method. In generated scenes, tracks become `ScalarTransition` and
+`ScalarKeyframeCurve` fields that retarget when their state changes. See
+[Animation and presentation](ui/animation-and-presentation.md) for the runtime side.
+
+## Live preview from your built project
+
+When `Live DLL` is on (the default) and your project has been built, the Designer loads the newest
+`<ProjectName>.dll` under your project's `bin` folder. It loads a copy into memory in a separate, unloadable load
+context, so your build output is never locked and you can rebuild while the Designer is open. With the DLL loaded:
+
+- `[UiWidget]` methods run for real in the preview.
+- Your `ElementAspectRenderer` subclasses paint project shapes. The preview uses their background, underlay and
+  overlay commands; renderers need a constructor it can call (a parameterless one is best).
+
+The Proj panel shows `Live DLL: Active` when the DLL is loaded and `Live DLL: Unbuilt` when no build was found.
+Without a DLL, widgets are previewed from their source: the Designer reads each widget's method and expands nested
+widgets up to 8 levels deep, guarding against cycles. A widget it cannot resolve shows as a `[Widget]` placeholder.
+
+> **Warning:** A live preview runs your project's code inside the Designer process: widget methods and renderer
+> constructors execute as you edit. Open only projects you trust, or turn `Live DLL` off.
+
+> **Warning:** The Designer shares its own `ScratchGround.Ui` with the loaded DLL. If your app was built against a
+> different version of the package, calls that differ between versions fail and the preview falls back to source.
+
+## Save your work
+
+There are three ways out of the Designer.
+
+### Design files (.sgscene.json)
+
+`Save` writes the whole scene to a `.sgscene.json` file: elements, states, rules, overlays, animations, shapes,
+actions, model binding and mock values. It is indented camelCase JSON with a `schemaVersion` (currently `1`); the
+Designer refuses files with another version or an artboard size that is not a finite positive number. `Open` loads
+one.
+
+### Generated C# (Code panel)
+
+The **Code** panel shows the first lines of the generated C#. `Copy C#` copies it and `Export .cs` writes it. Options:
+
+| Option | Effect |
+| --- | --- |
+| Namespace, Class | The namespace and class name of the generated code. |
+| `Target: Scene Class` / `Target: WindowsUiWindow` | A plain scene class, or a class that derives from `WindowsUiWindow`. |
+| `WindowsUiWindow Wrapper` | For a scene class, also emits a window class that hosts it. |
+| `Partial Split (.Designer.cs)` | Splits the output into `<Class>.Designer.cs` (generated) and `<Class>.cs` (yours). |
+
+A generated scene class has state fields, a `Describe(ITextLayoutMeasurer layout)` method, overlay methods, an
+`Activate(UiAction action, double nowSeconds = 0)` method (plus a `string` overload) that applies the rules, and
+animation fields with `HasActiveAnimations`. With the partial split, the generated file calls two partial methods you
+implement in your own file: `OnInitialize()` and `OnAfterActivate(...)`.
+
+### Write back into your project
+
+With a project open, `Save -> Proj` writes the open scene into the project. `Write:` in the Proj panel picks how:
+
+| Mode | Writes | Notes |
+| --- | --- | --- |
+| `Write: Partial .Designer.cs` (default) | `<Class>.Designer.cs` and `<Class>.sgscene.json`, plus `<Class>.cs` the first time | Next to the existing scene file, or in a `Scenes` folder for a new scene. The `.Designer.cs` file is overwritten each save. `<Class>.cs` is created only if it does not exist, so your code there is kept. |
+| `Write: Direct AST Rewrite` | The scene's existing `.cs` file | Replaces the body of the class's `Describe` method in place. Needs an existing scene file with a `Describe` method. |
+
+Before writing C#, the Designer parses it and refuses to write a file with syntax errors; the original stays as it
+was. It does not compile the result against your project. Build your app afterwards: the build rules check the
+generated layout code like any other code (see [Build rules](analyzers.md)).
+
+> **Warning:** Direct AST Rewrite replaces everything inside `Describe`. Anything the importer skipped when it opened
+> the scene (local variables, loops other than `foreach`, calls it does not recognise) is gone after the save. Use the
+> partial mode for scenes with hand-written logic, and commit before you save.
+
+The Proj panel can also create files: `+Scene` (a new partial scene in `Scenes/`), `+Win` (a `WindowsUiWindow` that
+hosts the open scene, in the project folder), `+Shape` and `+Anim` (see above). These overwrite a file with the same
+name.
+
+ScratchGround's own test suite compiles generated scenes with Roslyn, runs them, and lays them out with Clay
+(`ScratchGround.Tests/DesignerCompileAndExecuteTests.cs`), so the code the Designer emits is checked against the
+real library on each test run.
+
+## Limits
+
+- Windows only, like the rest of ScratchGround. The Designer is run from the repository; it is not published as a
+  tool or package.
+- Closing the window, opening another scene or opening a project does not ask about unsaved changes. Save first.
+- Project scanning reads syntax, not compiled types. It matches by name (a base type called `WindowsUiWindow`, a
+  method called `Describe`), so types reached through aliases or other projects are not recognised.
+- Importing C# understands element calls with constant options, widget and helper calls, `if`/`else` and `foreach`.
+  Other code is skipped. The `.sgscene.json` file is the lossless record of a design.
+- Interaction rules can be run and edited through templates and imports, but there is no editor for writing new
+  rules by hand.
+- The Designer itself is not published with Native AOT; it uses Roslyn and loads your DLL at runtime.
+- Accessibility, IME and DPI-change handling are not implemented in `ScratchGround.Ui`, so the Designer does not have
+  them either.
+
+## See also
+
+- [Getting started](getting-started.md)
+- [Describing UI](ui/describing-ui.md)
+- [Drawing and custom aspects](ui/drawing-and-custom-aspects.md)
+- [Pitfalls](ui/pitfalls.md)
+- [Example apps](examples.md)
