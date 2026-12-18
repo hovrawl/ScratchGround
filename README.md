@@ -10,7 +10,7 @@ This repository holds the library, the build rules that ship with it, the Design
 ## Use it in your app
 
 ```xml
-<PackageReference Include="ScratchGround.Ui" Version="0.1.0" />
+<PackageReference Include="ScratchGround.Ui" Version="0.2.0" />
 ```
 
 The package comes from the hovrawl GitHub Packages feed and brings the API docs for IntelliSense and the SGUI build

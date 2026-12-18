@@ -32,13 +32,13 @@ Replace `HelloScratch.csproj` with:
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ScratchGround.Ui" Version="0.1.0" />
+    <PackageReference Include="ScratchGround.Ui" Version="0.2.0" />
   </ItemGroup>
 
 </Project>
 ```
 
-`WinExe` stops a console window opening next to yours. Use the newest published version in place of `0.1.0`.
+`WinExe` stops a console window opening next to yours. Use the newest published version in place of `0.2.0`.
 
 ## 2. Add the package feed
 
@@ -237,8 +237,8 @@ exception the first time the window draws. [Build rules](analyzers.md) lists the
   what input means, and describe the UI from that state. The [example apps](examples.md) show the patterns.
 - **The window is borderless and app-placed.** There is no title bar, move, resize or snap unless you build them
   (see [The Windows host](ui/windows-host.md)). It is topmost by default; pass `topmost: false` for an ordinary window.
-- **Big screens:** a window holds 511 elements by default. Set `LayoutCapacity` on `WindowsUiHostOptions` for more:
-  `new WindowsUiHostOptions(...) { LayoutCapacity = LayoutCapacity.Large }`.
+- **Long lists:** there is no element limit, but every element costs layout time each redraw. Describe only the
+  rows that are visible (the Emoter's emoji grid shows how).
 
 ## Using the library from source instead
 

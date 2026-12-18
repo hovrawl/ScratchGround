@@ -50,8 +50,9 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 - Tests: `UiValueAnalyzerTests` (4). Linux run: 1,437 passed, 26 failed (the same Windows-only Emoter/Library tests as
   `main`), 3 skipped. A fresh project referencing the packed package built cleanly and reported SGUI002/006/007 for a
   deliberately broken file.
-- Open question for the user: the managed Clay port has no element limit of its own, so `LayoutCapacity` only exists
-  to keep the old cap. It could be removed or raised.
+- Follow-up (user decision 2026-12-18): `LayoutCapacity.Unlimited` is added and is now the default for
+  `ClayLayoutAdapter` and `WindowsUiHostOptions`, since the managed port has no element limit of its own; the tiers stay
+  as an opt-in cap. Package version 0.2.0. Rules stay build errors.
 
 ## Managed Clay port (`Hovrawl.Clay.Net`) — merged to main
 

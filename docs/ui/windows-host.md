@@ -79,10 +79,7 @@ Every hook runs on the UI thread and blocks the message loop while it runs. Keep
 WindowsMonitorInfo monitor = WindowsUiHost.CursorMonitor;
 PixelSize size = WindowsUiGeometry.ToPixels(960, 640, monitor.Dpi);
 var options = new WindowsUiHostOptions("Library", WindowsUiGeometry.CenteredWithin(monitor.WorkArea, size),
-    topmost: false, acceptsFileDrops: true)
-{
-    LayoutCapacity = LayoutCapacity.Large
-};
+    topmost: false, acceptsFileDrops: true);
 ```
 
 | Parameter | Default | Meaning |
@@ -95,7 +92,7 @@ var options = new WindowsUiHostOptions("Library", WindowsUiGeometry.CenteredWith
 | `showInTaskbar` | true | false makes a tool window with no taskbar button and no Alt+Tab entry. |
 | `noActivate` | false | The window doesn't take the foreground when shown or clicked, like an on-screen keyboard. It gets no key input unless `Host.Activate()` brings it forward. |
 | `acceptsFileDrops` | false | Files dropped from Explorer arrive as `FilesDropped`. |
-| `LayoutCapacity` (init) | `Standard` | Most elements per description: 127, 511, 1023 or 2047. |
+| `LayoutCapacity` (init) | `Unlimited` | An optional limit on elements per description (127, 511, 1023 or 2047); none by default. |
 
 > **Warning:** `topmost` is on by default. An ordinary document window that stays above everything else is usually
 > not what you want; pass `topmost: false`.

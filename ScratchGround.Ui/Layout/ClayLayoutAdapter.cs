@@ -4,25 +4,30 @@ using ClayElementId = Clay.Net.ElementId;
 namespace ScratchGround;
 
 /// <summary>
-/// The most elements one description may hold before layout throws. Pick the smallest tier that fits the window.
+/// An optional limit on how many elements one description may hold. <see cref="Unlimited"/>, the default, sets none.
 /// </summary>
 /// <remarks>
-/// Every element opened with <see cref="UiBuilder.OpenElement"/> counts, anonymous ones included. A description with
-/// more elements than the tier allows makes <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/>
-/// throw <see cref="ArgumentException"/>. Set the tier for a host window with
-/// <see cref="WindowsUiHostOptions.LayoutCapacity"/>, or pass it to the <see cref="ClayLayoutAdapter"/> constructor.
-/// For long lists, describe only the visible rows rather than raising the tier.
+/// The managed Clay port grows as needed, so layout has no element limit of its own; the tiers are left from the
+/// native Clay binding, whose fixed memory arena they sized. Choose one only to catch a runaway description early:
+/// every element opened with <see cref="UiBuilder.OpenElement"/> counts, anonymous ones included, and a description
+/// with more elements than the tier allows makes
+/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throw
+/// <see cref="ArgumentException"/>. Set it for a host window with <see cref="WindowsUiHostOptions.LayoutCapacity"/>, or
+/// pass it to the <see cref="ClayLayoutAdapter"/> constructor. Long lists still cost time per element: describe only the
+/// visible rows.
 /// </remarks>
 public enum LayoutCapacity
 {
     /// <summary>Up to 127 authored elements. Suitable for lightweight shells like a dock.</summary>
     Compact,
-    /// <summary>Up to 511 authored elements. Default for multi-panel desktop windows.</summary>
+    /// <summary>Up to 511 authored elements (the default before 0.2.0).</summary>
     Standard,
     /// <summary>Up to 1023 authored elements. For dense documents or larger unvirtualized lists.</summary>
     Large,
     /// <summary>Up to 2047 authored elements.</summary>
-    ExtraLarge
+    ExtraLarge,
+    /// <summary>No limit. The default for <see cref="ClayLayoutAdapter"/> and <see cref="WindowsUiHostOptions"/>.</summary>
+    Unlimited
 }
 
 /// <summary>
@@ -63,7 +68,7 @@ public sealed class ClayLayoutAdapter : IDisposable
     /// </summary>
     public bool HasActiveTransitions { get; private set; }
 
-    /// <summary>The capacity tier this adapter was created with: the most elements one description may hold.</summary>
+    /// <summary>The element limit this adapter was created with; <see cref="LayoutCapacity.Unlimited"/> by default.</summary>
     public LayoutCapacity Capacity { get; }
 
     /// <summary>Creates a layout adapter tied to the calling thread.</summary>
@@ -75,11 +80,14 @@ public sealed class ClayLayoutAdapter : IDisposable
     /// Turns element aspects into drawing commands; null uses <see cref="ElementAspectRenderer"/>. Pass a subclass to
     /// draw your own <see cref="IElementPaintAspect"/>s.
     /// </param>
-    /// <param name="capacity">The most elements one description may hold (127, 511, 1023 or 2047).</param>
+    /// <param name="capacity">
+    /// An optional limit on elements per description (127, 511, 1023 or 2047); <see cref="LayoutCapacity.Unlimited"/>
+    /// by default.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="capacity"/> is not a defined tier.</exception>
     public ClayLayoutAdapter(ITextMeasurer text, ElementAspectRenderer? aspectRenderer = null,
-        LayoutCapacity capacity = LayoutCapacity.Standard)
+        LayoutCapacity capacity = LayoutCapacity.Unlimited)
     {
         ArgumentNullException.ThrowIfNull(text);
         this.text = text;
@@ -97,6 +105,7 @@ public sealed class ClayLayoutAdapter : IDisposable
             LayoutCapacity.Standard => 511,
             LayoutCapacity.Large => 1023,
             LayoutCapacity.ExtraLarge => 2047,
+            LayoutCapacity.Unlimited => int.MaxValue,
             _ => throw new ArgumentOutOfRangeException(nameof(capacity), capacity, "Unknown layout capacity tier.")
         };
 
@@ -131,7 +140,7 @@ public sealed class ClayLayoutAdapter : IDisposable
     /// <returns>The arranged frame: viewport, elements in paint order and drawing commands.</returns>
     /// <example>
     /// <code>
-    /// using var layout = new ClayLayoutAdapter(measurer, capacity: LayoutCapacity.Large);
+    /// using var layout = new ClayLayoutAdapter(measurer);
     /// ElementFrame frame = layout.Arrange(ui.Complete(), width: 800, height: 600);
     ///
     /// // Later, on a pointer press at (x, y) in logical units:
@@ -329,8 +338,8 @@ public sealed class ClayLayoutAdapter : IDisposable
             {
                 throw new ArgumentException(
                     $"This description has more than {maxAuthoredElements} authored elements, the most LayoutCapacity.{Capacity} allows. " +
-                    "Pass a larger LayoutCapacity (WindowsUiHostOptions.LayoutCapacity, or the ClayLayoutAdapter constructor), " +
-                    "or describe only the visible part of a long list.");
+                    "Pass a larger LayoutCapacity, or LayoutCapacity.Unlimited (WindowsUiHostOptions.LayoutCapacity, or the " +
+                    "ClayLayoutAdapter constructor), or describe only the visible part of a long list.");
             }
 
             ElementOptions options = node.Options;

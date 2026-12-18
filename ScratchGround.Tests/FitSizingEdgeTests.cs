@@ -216,7 +216,7 @@ public class FitSizingEdgeTests
     [Fact]
     public void FiveHundredElevenAuthoredNodesAllowAdditionalMeasurementChildrenButFiveHundredTwelveRejects()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring((_, _) => new(10, 1)));
+        using var adapter = new ClayLayoutAdapter(new Measuring((_, _) => new(10, 1)), capacity: LayoutCapacity.Standard);
         var nodes = Enumerable.Range(0, 100).Select(i => Label($"label{i}", "text"))
             .Concat(Enumerable.Range(0, 411).Select(i => Box($"box{i}", new()
             {
