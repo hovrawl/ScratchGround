@@ -218,3 +218,11 @@ GUID_WICPixelFormat32bppPBGRA
 WICDecodeOptions
 WICBitmapDitherType
 WICBitmapPaletteType
+ChangeWindowMessageFilterEx
+WINDOW_MESSAGE_FILTER_ACTION
+DragFinish
+DragQueryFile
+DragQueryPoint
+HDROP
+WM_DROPFILES
+WM_COPYDATA

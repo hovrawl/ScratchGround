@@ -858,6 +858,11 @@ public sealed unsafe class WindowsUiHost : IDisposable
             extendedStyle |= WINDOW_EX_STYLE.WS_EX_NOACTIVATE;
         }
 
+        if (options.AcceptsFileDrops)
+        {
+            extendedStyle |= WINDOW_EX_STYLE.WS_EX_ACCEPTFILES;
+        }
+
         GCHandle hostHandle = GCHandle.Alloc(this);
         try
         {
@@ -887,6 +892,60 @@ public sealed unsafe class WindowsUiHost : IDisposable
         if (window.IsNull)
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Creating the UI window failed.");
+        }
+
+        if (options.AcceptsFileDrops)
+        {
+            AllowFileDropsFromLowerIntegrity();
+        }
+    }
+
+    /// <summary>
+    /// An elevated window doesn't get drops from a normal Explorer unless it lets the drop messages through.
+    /// Failing here only means drops from Explorer stay blocked while elevated, so it isn't an error.
+    /// </summary>
+    private void AllowFileDropsFromLowerIntegrity()
+    {
+        const uint WmCopyGlobalData = 0x0049;
+        PInvoke.ChangeWindowMessageFilterEx(window, PInvoke.WM_DROPFILES, WINDOW_MESSAGE_FILTER_ACTION.MSGFLT_ALLOW, null);
+        PInvoke.ChangeWindowMessageFilterEx(window, PInvoke.WM_COPYDATA, WINDOW_MESSAGE_FILTER_ACTION.MSGFLT_ALLOW, null);
+        PInvoke.ChangeWindowMessageFilterEx(window, WmCopyGlobalData, WINDOW_MESSAGE_FILTER_ACTION.MSGFLT_ALLOW, null);
+    }
+
+    /// <summary>Reads the paths and drop point from a WM_DROPFILES handle, then releases it.</summary>
+    private static (IReadOnlyList<string> Paths, int X, int Y) ReadDroppedFiles(HDROP drop)
+    {
+        try
+        {
+            var point = default(Point);
+            PInvoke.DragQueryPoint(drop, &point);
+
+            uint count = PInvoke.DragQueryFile(drop, uint.MaxValue, default, 0);
+            var paths = new List<string>((int)Math.Min(count, 256u));
+            for (uint i = 0; i < count; i++)
+            {
+                uint length = PInvoke.DragQueryFile(drop, i, default, 0);
+                if (length == 0)
+                {
+                    continue;
+                }
+
+                char[] buffer = new char[length + 1];
+                fixed (char* bufferPointer = buffer)
+                {
+                    uint copied = PInvoke.DragQueryFile(drop, i, bufferPointer, length + 1);
+                    if (copied > 0)
+                    {
+                        paths.Add(new string(buffer, 0, (int)copied));
+                    }
+                }
+            }
+
+            return (paths, point.X, point.Y);
+        }
+        finally
+        {
+            PInvoke.DragFinish(drop);
         }
     }
 
@@ -1423,6 +1482,19 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 return default;
             }
 
+            if (message == PInvoke.WM_DROPFILES)
+            {
+                // Always release the drop handle, even when the surface is hidden or not taking input.
+                (IReadOnlyList<string> paths, int x, int y) = ReadDroppedFiles(new HDROP((nint)wParam.Value));
+                if (options.AcceptsFileDrops && surfaceAcceptsInput && paths.Count > 0)
+                {
+                    string? path = frame?.HitTestPixels(x, y, dpi)?.Path;
+                    DispatchInput(CreateInput(WindowsUiInputKind.FilesDropped, x, y, path, paths: paths));
+                }
+
+                return default;
+            }
+
             if (message == PInvoke.WM_MOUSELEAVE)
             {
                 trackingMouseLeave = false;
@@ -1560,10 +1632,11 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
     private WindowsUiInputEvent CreateInput(WindowsUiInputKind kind, int x, int y, string? elementPath,
         WindowsUiKey? key = null, bool isRepeat = false, char character = '\0', int wheelDelta = 0,
-        bool horizontalWheel = false, WindowsUiPointerButton button = WindowsUiPointerButton.Primary) =>
+        bool horizontalWheel = false, WindowsUiPointerButton button = WindowsUiPointerButton.Primary,
+        IReadOnlyList<string>? paths = null) =>
         new(kind, frame, elementPath, key, x, y, dpi, clock.Elapsed.TotalSeconds, isRepeat,
             IsKeyDown(VIRTUAL_KEY.VK_SHIFT), IsKeyDown(VIRTUAL_KEY.VK_CONTROL), IsKeyDown(VIRTUAL_KEY.VK_MENU),
-            character, wheelDelta, horizontalWheel, button);
+            character, wheelDelta, horizontalWheel, button, paths);
 
     private void DispatchInput(WindowsUiInputEvent input)
     {

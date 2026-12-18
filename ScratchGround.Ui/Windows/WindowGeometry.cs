@@ -136,7 +136,8 @@ public sealed record WindowsUiHostOptions
         WindowsUiHotKey? hotKey = null,
         float presentationPaddingDips = 0,
         bool showInTaskbar = true,
-        bool noActivate = false)
+        bool noActivate = false,
+        bool acceptsFileDrops = false)
     {
         if (string.IsNullOrWhiteSpace(title))
         {
@@ -158,6 +159,7 @@ public sealed record WindowsUiHostOptions
         PresentationPaddingDips = presentationPaddingDips;
         ShowInTaskbar = showInTaskbar;
         NoActivate = noActivate;
+        AcceptsFileDrops = acceptsFileDrops;
     }
 
     public string Title { get; }
@@ -167,4 +169,9 @@ public sealed record WindowsUiHostOptions
     public float PresentationPaddingDips { get; }
     public bool ShowInTaskbar { get; }
     public bool NoActivate { get; }
+
+    /// <summary>When true, files and folders dropped on the window arrive as
+    /// <see cref="WindowsUiInputKind.FilesDropped"/>. Off by default, so windows that don't want drops show the
+    /// no-drop cursor.</summary>
+    public bool AcceptsFileDrops { get; }
 }
