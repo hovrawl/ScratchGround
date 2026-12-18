@@ -303,13 +303,13 @@ public sealed record WindowsUiHostOptions
     public bool AcceptsFileDrops { get; }
 
     /// <summary>
-    /// How many elements one description may hold (<see cref="LayoutCapacity.Standard"/>, 511, by default).
+    /// An optional limit on how many elements one description may hold; <see cref="LayoutCapacity.Unlimited"/> (no
+    /// limit) by default.
     /// </summary>
     /// <remarks>
-    /// A description with more elements makes layout throw an <see cref="ArgumentException"/>, which ends
-    /// <see cref="WindowsUiHost.Run"/>. Pick a larger tier for long unvirtualized lists or dense documents, or
-    /// describe only the visible part of a long list. Set it with an object initializer:
-    /// <c>new WindowsUiHostOptions("App", bounds) { LayoutCapacity = LayoutCapacity.Large }</c>.
+    /// With a tier set, a description with more elements makes layout throw an <see cref="ArgumentException"/>, which
+    /// ends <see cref="WindowsUiHost.Run"/>. Set one only to catch a runaway description early, with an object
+    /// initializer: <c>new WindowsUiHostOptions("App", bounds) { LayoutCapacity = LayoutCapacity.Large }</c>.
     /// </remarks>
-    public LayoutCapacity LayoutCapacity { get; init; } = LayoutCapacity.Standard;
+    public LayoutCapacity LayoutCapacity { get; init; } = LayoutCapacity.Unlimited;
 }

@@ -31,7 +31,7 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 17. Application icons & Win32 icon wiring | Implemented (uncommitted); desktop validation pending | Added cohesive vibrant gradient tile `app.ico` files (16/24/32/48/64/256 px PNG-in-ICO) and `<ApplicationIcon>` to all 7 GUI apps, upgraded `WindowsUiHost` to `WNDCLASSEXW` loading large/small icons from the EXE resource, and updated `EmoterTrayIcon` to use Emoter's icon. |
 | 18. Scrolling clips (`ElementClip` offsets, clip-aware hit-testing, `ScrollArea`) | Implemented on branch `scroll-offset`; not compiled or run yet | Clay `childOffset` scrolling for clipped elements, hit-testing cut by clipping ancestors, and an optional vertical `ScrollArea` helper over `ScrollModel`. |
 | 19. Managed Clay port (`Hovrawl.Clay.Net` 0.6.0) | Merged to main (`73e4e74`); ScratchGround tests pass on Linux, Windows app checks pending | `ClayLayoutAdapter` uses the C# port of Clay from the clay.net repository instead of the native binding. Fit text uses `SizingAxis.FitShrink` instead of a horizontal clip, so the 100 Fit-label limit is gone |
-| 20. Documentation and build-time guards | In review (stacked PRs, branch `claude/docs-1-guards` first) | SGUI001–SGUI007 are build errors and ship inside the `ScratchGround.Ui` package; `WindowsUiHostOptions.LayoutCapacity`; then XML docs, guides and README |
+| 20. Documentation and build-time guards | In review (stacked PRs: `claude/docs-1-guards`, `-2-xml-comments`, `-3-guides`, `-4-readme`) | SGUI001–SGUI007 are build errors and ship inside the `ScratchGround.Ui` package; `WindowsUiHostOptions.LayoutCapacity`; XML docs on the whole public API (shipped as `ScratchGround.Ui.xml`); guides under `docs/`; a README in every project; the root README describes the solution and checkpoint status lives here |
 
 ## Build-time guards (`claude/docs-1-guards`) — in review
 
@@ -50,8 +50,9 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 - Tests: `UiValueAnalyzerTests` (4). Linux run: 1,437 passed, 26 failed (the same Windows-only Emoter/Library tests as
   `main`), 3 skipped. A fresh project referencing the packed package built cleanly and reported SGUI002/006/007 for a
   deliberately broken file.
-- Open question for the user: the managed Clay port has no element limit of its own, so `LayoutCapacity` only exists
-  to keep the old cap. It could be removed or raised.
+- Follow-up (user decision 2026-12-18): `LayoutCapacity.Unlimited` is added and is now the default for
+  `ClayLayoutAdapter` and `WindowsUiHostOptions`, since the managed port has no element limit of its own; the tiers stay
+  as an opt-in cap. Package version 0.2.0. Rules stay build errors.
 
 ## Managed Clay port (`Hovrawl.Clay.Net`) — merged to main
 

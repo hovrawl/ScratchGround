@@ -33,7 +33,7 @@ description that would throw. [Build rules](../analyzers.md) explains how they w
 
 | Mistake | Exception | What to do |
 | --- | --- | --- |
-| More elements than the layout capacity (127 / 511 / 1023 / 2047; a window defaults to 511) | `ArgumentException` naming `LayoutCapacity` | Set `LayoutCapacity` on `WindowsUiHostOptions` (or pass it to `ClayLayoutAdapter`), or describe only the visible rows of a long list |
+| More elements than a `LayoutCapacity` tier you chose (127 / 511 / 1023 / 2047). There is no limit by default (`Unlimited`) | `ArgumentException` naming `LayoutCapacity` | Pick a larger tier or `Unlimited`, or describe only the visible rows of a long list |
 | Nesting more than 64 levels deep | `ArgumentException` | Flatten the description |
 | Using a `ClayLayoutAdapter` (or the host) from another thread | `InvalidOperationException` | Do work on a worker, then `Host.PostInvalidate()` and describe on the UI thread |
 | Reusing a `UiBuilder` after `Complete`, or calling `Complete` twice | `InvalidOperationException` | A new `UiBuilder` per description |
@@ -76,7 +76,7 @@ the switch to the managed C# port (`Hovrawl.Clay.Net` 0.6.0, PLAN.md stage 19):
 | `PlatformNotSupportedException` outside Windows x64 | The native library was built for win-x64 only | Layout runs anywhere .NET runs (tests run on Linux); drawing is still Windows-only |
 | Layout state shared between adapters | Clay's current context was process-global, guarded by a lock | One managed `ClayContext` per adapter |
 | Wrong layout in Native AOT builds | `Clay.static.lib` was built with 4-byte enums while the binding expected 1-byte ones | No native library to link |
-| Arena exhaustion when the native element count was too small | Fixed arena sized from `LayoutCapacity` | No arena; `LayoutCapacity` only caps authored elements |
+| Arena exhaustion when the native element count was too small | Fixed arena sized from `LayoutCapacity` | No arena and no limit by default; `LayoutCapacity` is an optional cap |
 
 If a `Clay layout failed: ...` exception ever appears now, it is a ScratchGround bug or a layout the port doesn't
 support yet: keep the description that caused it and report it.

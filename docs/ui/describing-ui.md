@@ -276,16 +276,18 @@ frame; see [concepts](concepts.md#ids-paths-and-addresses)).
 
 ## How many elements a description can hold
 
-Each window lays out at most a fixed number of elements per description, anonymous ones included. Set the tier with
-`WindowsUiHostOptions.LayoutCapacity`: `Compact` (127), `Standard` (511, the default), `Large` (1023) or
-`ExtraLarge` (2047).
+There is no limit on elements per description: the layout engine grows as needed. Every element still costs layout
+time on each redraw, so for long lists describe only the rows that are visible.
+
+If you want a runaway description caught early, set a limit with `WindowsUiHostOptions.LayoutCapacity` (or the
+`ClayLayoutAdapter` constructor): `Compact` (127), `Standard` (511), `Large` (1023) or `ExtraLarge` (2047). Every
+element counts, anonymous ones included. The default is `Unlimited`.
 
 ```csharp
-new WindowsUiHostOptions("Library", bounds) { LayoutCapacity = LayoutCapacity.Large }
+new WindowsUiHostOptions("Library", bounds) { LayoutCapacity = LayoutCapacity.Standard }
 ```
 
-> **Warning:** A description with more elements than the tier allows throws `ArgumentException`, which closes the
-> window. So does nesting deeper than 64 levels. For long lists, describe only the rows that are visible rather
-> than raising the tier.
+> **Warning:** With a limit set, a description with more elements throws `ArgumentException`, which closes the
+> window. Nesting deeper than 64 levels always throws.
 
 See [pitfalls](pitfalls.md) for the full list of descriptions that throw.

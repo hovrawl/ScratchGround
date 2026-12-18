@@ -13,7 +13,7 @@ you. It removes the Win32 and rendering boilerplate and leaves state, focus, inp
 ## Install
 
 ```xml
-<PackageReference Include="ScratchGround.Ui" Version="0.1.0" />
+<PackageReference Include="ScratchGround.Ui" Version="0.2.0" />
 ```
 
 [Getting started](https://github.com/hovrawl/ScratchGround/blob/main/docs/getting-started.md) walks through the feed, the DPI manifest and a first window.
@@ -101,7 +101,6 @@ internal sealed class HelloWindow : WindowsUiWindow
 - Everything runs on the thread that created the window. From a worker, call `Host.PostInvalidate()`.
 - An exception in `Describe` or a hook closes the window and is rethrown from `Run`. The SGUI rules catch most layout
   mistakes at build time; [What can go wrong](https://github.com/hovrawl/ScratchGround/blob/main/docs/ui/pitfalls.md) lists the rest.
-- A window holds 511 elements by default; raise `WindowsUiHostOptions.LayoutCapacity` for more.
 - Ship a PerMonitorV2 `app.manifest`; the window doesn't follow DPI changes by itself.
 - Not implemented: IME composition, UI Automation (accessibility), hosting inside another app's window.
 

@@ -285,6 +285,26 @@ public class ClayLayoutTests
         Assert.Contains("127 authored elements", error.Message);
     }
 
+    [Fact]
+    public void DefaultCapacityHasNoElementLimit()
+    {
+        using ClayLayoutAdapter layout = new(new Measuring());
+        Assert.Equal(LayoutCapacity.Unlimited, layout.Capacity);
+
+        UiBuilder ui = new();
+        using (ui.OpenElement("root", new() { Layout = new(ElementDirection.Column) { Width = ElementSize.Grow, Height = ElementSize.Grow } }))
+        {
+            for (int i = 0; i < 5000; i++)
+            {
+                using (ui.OpenElement($"item-{i}", new() { Layout = new() { Width = ElementSize.Fixed(10), Height = ElementSize.Fixed(1) } })) { }
+            }
+        }
+
+        ElementFrame arranged = layout.Arrange(ui.Complete(), 400, 8000);
+        Assert.Equal(5001, arranged.Elements.Count);
+        Assert.Equal(new DrawRect(0, 4999, 10, 1), arranged.Elements[5000].Bounds);
+    }
+
     private static DrawRect Rect(DrawCommand command) => Assert.IsType<RoundedRectangleCommand>(command).Bounds;
 
     private static IReadOnlyList<ElementDescription> Row()
