@@ -1,0 +1,37 @@
+# ScratchGround documentation
+
+ScratchGround is a Windows UI library for .NET (`ScratchGround.Ui`), the build rules that ship with it, a Designer
+tool for making apps, and example apps. Start with Getting started, then read the page for what you are building.
+
+## Using the library
+
+| Page | Read it when |
+| --- | --- |
+| [Getting started](getting-started.md) | You want a first window from the NuGet package |
+| [How ScratchGround.Ui works](ui/concepts.md) | Before your first real screen: the frame pipeline and who owns what |
+| [Describing UI](ui/describing-ui.md) | Building screens with `UiBuilder` and `ElementOptions`: sizing, text, interaction, overlays, clipping and scrolling |
+| [Text and editing](ui/text-and-editing.md) | Fonts, wrapping, styled runs and editable text fields |
+| [Animation and presentation](ui/animation-and-presentation.md) | Moving, fading and scaling elements or the whole window |
+| [The Windows host](ui/windows-host.md) | Window options, input, hotkeys, placement, dialogs, images, file drops, threading, DPI and Native AOT |
+| [Drawing and custom aspects](ui/drawing-and-custom-aspects.md) | Drawing commands, custom painting, images and shared GPU textures |
+| [What can go wrong](ui/pitfalls.md) | A window closes unexpectedly, or before a large layout |
+| [Build rules](analyzers.md) | You see an SGUI error, or want to change a rule's severity |
+
+## Tools and examples
+
+| Page | What it covers |
+| --- | --- |
+| [The Designer](designer.md) | `ScratchGround.Designer`, the visual tool for making ScratchGround apps |
+| [Example apps](examples.md) | Dock, Emoter, Visualiser, Library and Consumer, and which files show each library feature |
+
+## Each project's own notes
+
+Every project folder has a README.md: [ScratchGround.Ui](../ScratchGround.Ui/README.md),
+[ScratchGround.Ui.Analyzers](../ScratchGround.Ui.Analyzers/README.md),
+[ScratchGround.Designer](../ScratchGround.Designer/README.md), [ScratchGround.Tests](../ScratchGround.Tests/README.md),
+and each app under [Apps](../Apps/).
+
+## Background
+
+- [PLAN.md](../PLAN.md): the milestone history and decisions behind the library.
+- [fluent-gpu-research.md](fluent-gpu-research.md): research notes on Fluent-style GPU effects.
