@@ -15,10 +15,17 @@
     <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- Ship ScratchGround.Ui.xml next to the assembly so IntelliSense shows these docs in apps that use the package. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Hovrawl.Clay.Net" Version="0.6.0" />
+  </ItemGroup>
+
+  <!-- The generated Win32 interop is internal, so its API docs would only bloat ScratchGround.Ui.xml (6.8 MB). -->
+  <ItemGroup>
+    <ProjectionDocs Remove="@(ProjectionDocs)" />
   </ItemGroup>
 
   <ItemGroup>

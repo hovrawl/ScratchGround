@@ -4,6 +4,17 @@
 /// A named route through parent-local element IDs. Every ancestor must have a named ID;
 /// anonymous layout nodes can still be targeted with the path exposed by an arranged frame.
 /// </summary>
+/// <remarks>
+/// Use an address to find an element in a frame with <see cref="ElementFrame.FindElement(ElementAddress)"/>, for
+/// example to read its bounds. The ids are the ones passed to <see cref="UiBuilder.OpenElement"/>, from the root
+/// element down. Addresses compare by their ids (ordinal, case-sensitive).
+/// </remarks>
+/// <example>
+/// <code>
+/// ElementAddress list = ElementAddress.Root("panel").Child("results");
+/// DrawRect? bounds = frame.FindElement(list)?.Bounds;
+/// </code>
+/// </example>
 public sealed class ElementAddress : IEquatable<ElementAddress>
 {
     private readonly string[] segments;
@@ -14,6 +25,9 @@ public sealed class ElementAddress : IEquatable<ElementAddress>
     }
 
     /// <summary>Starts an address at a named element in the root description.</summary>
+    /// <param name="id">The root element's id.</param>
+    /// <returns>The address of that root element.</returns>
+    /// <exception cref="ArgumentException"><paramref name="id"/> is null, empty or white space.</exception>
     public static ElementAddress Root(string id)
     {
         ValidateId(id, nameof(id));
@@ -21,6 +35,9 @@ public sealed class ElementAddress : IEquatable<ElementAddress>
     }
 
     /// <summary>Returns a new address for a named child of this element.</summary>
+    /// <param name="id">The child's id.</param>
+    /// <returns>The child's address; this address is not changed.</returns>
+    /// <exception cref="ArgumentException"><paramref name="id"/> is null, empty or white space.</exception>
     public ElementAddress Child(string id)
     {
         ValidateId(id, nameof(id));
@@ -41,11 +58,19 @@ public sealed class ElementAddress : IEquatable<ElementAddress>
         return path;
     }
 
+    /// <summary>Whether another address names the same ids in the same order (ordinal comparison).</summary>
+    /// <param name="other">The address to compare with.</param>
+    /// <returns>True when both addresses have the same ids.</returns>
     public bool Equals(ElementAddress? other) =>
         other is not null && segments.SequenceEqual(other.segments, StringComparer.Ordinal);
 
+    /// <summary>Whether an object is an <see cref="ElementAddress"/> with the same ids.</summary>
+    /// <param name="obj">The object to compare with.</param>
+    /// <returns>True when <paramref name="obj"/> is an equal address.</returns>
     public override bool Equals(object? obj) => obj is ElementAddress other && Equals(other);
 
+    /// <summary>Returns a hash code consistent with <see cref="Equals(ElementAddress)"/>.</summary>
+    /// <returns>The hash code.</returns>
     public override int GetHashCode()
     {
         HashCode hash = new();

@@ -3,10 +3,19 @@ using ClayElementId = Clay.Net.ElementId;
 
 namespace ScratchGround;
 
-/// <summary>Discrete authored-element caps. The managed Clay port has no fixed arena; the tier only bounds authored elements.</summary>
+/// <summary>
+/// The most elements one description may hold before layout throws. Pick the smallest tier that fits the window.
+/// </summary>
+/// <remarks>
+/// Every element opened with <see cref="UiBuilder.OpenElement"/> counts, anonymous ones included. A description with
+/// more elements than the tier allows makes <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/>
+/// throw <see cref="ArgumentException"/>. Set the tier for a host window with
+/// <see cref="WindowsUiHostOptions.LayoutCapacity"/>, or pass it to the <see cref="ClayLayoutAdapter"/> constructor.
+/// For long lists, describe only the visible rows rather than raising the tier.
+/// </remarks>
 public enum LayoutCapacity
 {
-    /// <summary>Up to 127 authored elements . Suitable for lightweight shells like a dock.</summary>
+    /// <summary>Up to 127 authored elements. Suitable for lightweight shells like a dock.</summary>
     Compact,
     /// <summary>Up to 511 authored elements. Default for multi-panel desktop windows.</summary>
     Standard,
@@ -17,9 +26,20 @@ public enum LayoutCapacity
 }
 
 /// <summary>
-/// Clay owns box geometry only, through the managed Clay.Net port (one <see cref="ClayContext"/> per adapter, no
-/// native state). Managed aspects and whole-string text measurement stay ours. Single-thread-affine.
+/// Lays out element descriptions into an <see cref="ElementFrame"/>: element bounds in logical units (DIPs) and the
+/// drawing commands for their backgrounds, text, images, clips and borders.
 /// </summary>
+/// <remarks>
+/// <para><see cref="WindowsUiHost"/> makes and owns one of these per window; create one yourself only to lay out
+/// descriptions outside a host, for example in tests or for offscreen drawing.</para>
+/// <para>Box geometry comes from the managed Clay port (Hovrawl.Clay.Net), with one layout context per adapter and no
+/// native state. Text is measured whole by the <see cref="ITextMeasurer"/> you pass in, which must measure the way the
+/// renderer draws.</para>
+/// <para>An adapter is tied to the thread that created it: arrange and dispose it on that thread only.</para>
+/// <para>Layout validates each description and throws rather than drawing something wrong. Most of those mistakes
+/// are reported at build time by the ScratchGround.Ui analyzer as rules SGUI001 to SGUI007; see
+/// <see cref="Arrange(IReadOnlyList{ElementDescription}, float, float, float)"/> for the full list.</para>
+/// </remarks>
 public sealed class ClayLayoutAdapter : IDisposable
 {
     private readonly int owningThread = Environment.CurrentManagedThreadId;
@@ -36,12 +56,28 @@ public sealed class ClayLayoutAdapter : IDisposable
     private ErrorData? layoutError;
     private bool disposed;
 
-    /// <summary>Whether the persistent Clay context reported any non-idle transition on the last layout pass.</summary>
+    /// <summary>
+    /// Whether the layout engine reported a transition still running after the last pass. Element descriptions don't
+    /// start layout-engine transitions, so this is normally false; animate with <see cref="ScalarTransition"/>,
+    /// <see cref="BoundsTransition"/> and <see cref="ElementPresentation"/> instead.
+    /// </summary>
     public bool HasActiveTransitions { get; private set; }
 
-    /// <summary>Configured capacity tier for this layout adapter.</summary>
+    /// <summary>The capacity tier this adapter was created with: the most elements one description may hold.</summary>
     public LayoutCapacity Capacity { get; }
 
+    /// <summary>Creates a layout adapter tied to the calling thread.</summary>
+    /// <param name="text">
+    /// Measures text the way the renderer draws it. Wrapped text needs an <see cref="ITextLayoutMeasurer"/>; with a
+    /// plain <see cref="ITextMeasurer"/>, layout throws <see cref="NotSupportedException"/> for wrapped text.
+    /// </param>
+    /// <param name="aspectRenderer">
+    /// Turns element aspects into drawing commands; null uses <see cref="ElementAspectRenderer"/>. Pass a subclass to
+    /// draw your own <see cref="IElementPaintAspect"/>s.
+    /// </param>
+    /// <param name="capacity">The most elements one description may hold (127, 511, 1023 or 2047).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="capacity"/> is not a defined tier.</exception>
     public ClayLayoutAdapter(ITextMeasurer text, ElementAspectRenderer? aspectRenderer = null,
         LayoutCapacity capacity = LayoutCapacity.Standard)
     {
@@ -65,17 +101,91 @@ public sealed class ClayLayoutAdapter : IDisposable
         };
 
     /// <summary>
-    /// Layout in DIPs and resolve managed aspects in tree order. Text-bearing elements are leaves
-    /// measured whole by DirectWrite, with single-line ellipsis or fixed/constrained-column wrapping.
+    /// Lays out the description and returns only its drawing commands, in paint order. Use
+    /// <see cref="Arrange(IReadOnlyList{ElementDescription}, float, float)"/> when you also need element bounds for
+    /// hit-testing.
     /// </summary>
+    /// <remarks>
+    /// Text-bearing elements are leaves measured whole, drawn on one line with an end ellipsis or wrapped at a
+    /// Fixed width or inside a chain of Fixed or Grow columns. This throws in the same cases as
+    /// <see cref="Arrange(IReadOnlyList{ElementDescription}, float, float, float)"/>.
+    /// </remarks>
+    /// <param name="roots">The root elements, usually from <see cref="UiBuilder.Complete"/>.</param>
+    /// <param name="width">The viewport width in logical units (DIPs); finite and above 0.</param>
+    /// <param name="height">The viewport height in logical units (DIPs); finite and above 0.</param>
+    /// <returns>The drawing commands in paint order.</returns>
     public IReadOnlyList<DrawCommand> Layout(IReadOnlyList<ElementDescription> roots, float width, float height) =>
         Arrange(roots, width, height).Commands;
 
-    /// <summary>Copy resting geometry/identity, then resolve aspect commands after the Clay pass.</summary>
+    /// <summary>
+    /// Lays out the description in a viewport of the given size and returns each element's bounds and the drawing
+    /// commands, in paint order.
+    /// </summary>
+    /// <remarks>
+    /// This throws in the cases listed on <see cref="Arrange(IReadOnlyList{ElementDescription}, float, float, float)"/>.
+    /// The returned frame is resting geometry; map it with <see cref="ElementPresentation"/> to animate it.
+    /// </remarks>
+    /// <param name="roots">The root elements, usually from <see cref="UiBuilder.Complete"/>.</param>
+    /// <param name="width">The viewport width in logical units (DIPs); finite and above 0.</param>
+    /// <param name="height">The viewport height in logical units (DIPs); finite and above 0.</param>
+    /// <returns>The arranged frame: viewport, elements in paint order and drawing commands.</returns>
+    /// <example>
+    /// <code>
+    /// using var layout = new ClayLayoutAdapter(measurer, capacity: LayoutCapacity.Large);
+    /// ElementFrame frame = layout.Arrange(ui.Complete(), width: 800, height: 600);
+    ///
+    /// // Later, on a pointer press at (x, y) in logical units:
+    /// if (frame.HitTest(x, y)?.Options.Interaction is { } hit)
+    /// {
+    ///     Run(hit.Command);
+    /// }
+    /// </code>
+    /// </example>
     public ElementFrame Arrange(IReadOnlyList<ElementDescription> roots, float width, float height) =>
         Arrange(roots, width, height, 0f);
 
-    /// <summary>Copy geometry/identity with optional transition delta time, then resolve aspect commands after the Clay pass.</summary>
+    /// <summary>
+    /// Lays out the description, advancing the layout engine's own transitions by <paramref name="deltaTime"/>, and
+    /// returns each element's bounds and the drawing commands, in paint order.
+    /// </summary>
+    /// <remarks>
+    /// Element descriptions don't start layout-engine transitions, so the overload without
+    /// <paramref name="deltaTime"/> is the usual choice. The exceptions below are what goes wrong at runtime; the
+    /// build analyzer reports most of them earlier as the rule named.
+    /// </remarks>
+    /// <param name="roots">The root elements, usually from <see cref="UiBuilder.Complete"/>.</param>
+    /// <param name="width">The viewport width in logical units (DIPs); finite and above 0.</param>
+    /// <param name="height">The viewport height in logical units (DIPs); finite and above 0.</param>
+    /// <param name="deltaTime">Time since the previous pass for the layout engine's transitions; finite and 0 or more.</param>
+    /// <returns>The arranged frame: viewport, elements in paint order and drawing commands.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// Called on a thread other than the one that created the adapter; or wrapped Fit/Grow text came out a different
+    /// width once its height was measured (keep wrapped text out of layouts whose widths depend on its height); or the
+    /// layout engine reported an error (please report the description that caused it).
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The adapter has been disposed.</exception>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="roots"/> is null, or the aspect renderer returned a null list or command.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="width"/> or <paramref name="height"/> is not finite or not above 0, or
+    /// <paramref name="deltaTime"/> is negative or not finite; or an element has padding or gap that is negative,
+    /// fractional or over 65535 (rule SGUI005); a Fixed size, border width or radius, or interaction radius that is
+    /// negative or not finite (rule SGUI007); a clip or floating offset that is not finite (rule SGUI007); wrapped text
+    /// whose width is not larger than twice its padding (rule SGUI005 for Fixed widths); or the text measurer returned
+    /// a negative or non-finite size.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// The description holds more elements than <see cref="Capacity"/> allows; nests more than 64 levels deep; has an
+    /// empty or duplicate sibling id (rule SGUI004); has an interactive element without a named id or with an empty
+    /// action (rule SGUI003); uses an undefined direction, size mode, anchor or attachment value; or two element paths
+    /// hash to the same layout id (rare; rename one of the elements).
+    /// </exception>
+    /// <exception cref="NotSupportedException">
+    /// An element with text has children (rule SGUI002); wrapped Fit or Grow text has an ancestor that is not a
+    /// Column with a Fixed or Grow width (rule SGUI001); or the description has wrapped text and the measurer is not
+    /// an <see cref="ITextLayoutMeasurer"/>.
+    /// </exception>
     public ElementFrame Arrange(IReadOnlyList<ElementDescription> roots, float width, float height, float deltaTime)
     {
         CheckThread();
@@ -187,6 +297,8 @@ public sealed class ClayLayoutAdapter : IDisposable
         return new(new(0, 0, width, height), Array.Empty<DrawCommand>(), elements.AsReadOnly());
     }
 
+    /// <summary>Releases the adapter. Later calls to arrange throw <see cref="ObjectDisposedException"/>.</summary>
+    /// <exception cref="InvalidOperationException">Called on a thread other than the one that created the adapter.</exception>
     public void Dispose()
     {
         CheckThread();

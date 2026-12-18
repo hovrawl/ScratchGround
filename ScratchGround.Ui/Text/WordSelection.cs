@@ -14,6 +14,9 @@ public static class LineSelection
     /// The start and length of the line containing <paramref name="position"/>, without its line break. A
     /// position at the end of the text belongs to the last line; an empty line gives a length of 0.
     /// </summary>
+    /// <param name="text">The text to search.</param>
+    /// <param name="position">A UTF-16 index; clamped to the text.</param>
+    /// <returns>The line's start index and length in UTF-16 chars.</returns>
     public static (int Start, int Length) LineAt(string text, int position)
     {
         position = Math.Clamp(position, 0, text.Length);
@@ -70,6 +73,9 @@ public static class WordSelection
     /// The start and length of the word containing the character at <paramref name="position"/> (clamped to
     /// the text). Empty text gives (0, 0).
     /// </summary>
+    /// <param name="text">The text to search.</param>
+    /// <param name="position">The UTF-16 index of a character; clamped to the text.</param>
+    /// <returns>The word's start index and length in UTF-16 chars.</returns>
     public static (int Start, int Length) WordAt(string text, int position)
     {
         if (text.Length == 0)

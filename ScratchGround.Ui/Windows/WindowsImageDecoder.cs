@@ -4,12 +4,28 @@ using Windows.Win32.System.Com;
 
 namespace ScratchGround;
 
-/// <summary>WIC first-frame decoding into owned managed pixels; no orientation, animation, or color-profile policy.</summary>
+/// <summary>Decodes image files (PNG, JPEG, BMP, GIF and any other format with a Windows Imaging Component codec
+/// installed) into a <see cref="PixelImage"/> for <see cref="ElementImage"/>.</summary>
+/// <remarks>Only the first frame is decoded. EXIF orientation, animation and colour profiles are ignored; apply them
+/// yourself if you need them.</remarks>
 public static unsafe class WindowsImageDecoder
 {
+    /// <summary>The default pixel limit for <see cref="Decode"/>: 16,777,216 pixels (4096 x 4096), about 64 MB
+    /// decoded.</summary>
     public const int DefaultMaximumPixelCount = 16_777_216;
 
-    /// <summary>Decodes encoded image bytes synchronously. Installed WIC codecs determine supported formats.</summary>
+    /// <summary>Decodes encoded image bytes on the calling thread.</summary>
+    /// <param name="encodedImage">The whole image file's bytes.</param>
+    /// <param name="maximumPixelCount">The most pixels (width times height) to accept; larger images throw instead of
+    /// allocating. Above 0.</param>
+    /// <returns>The first frame as premultiplied 32-bit BGRA pixels.</returns>
+    /// <remarks>Decoding can take a while for large images; run it on a background thread and hand the result to the
+    /// UI thread, then call <see cref="WindowsUiHost.PostInvalidate"/>. Bytes no installed codec can read, or corrupt
+    /// data, throw the exception Windows reports for the failure (usually a
+    /// <see cref="System.Runtime.InteropServices.COMException"/>).</remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPixelCount"/> is 0 or less.</exception>
+    /// <exception cref="ArgumentException"><paramref name="encodedImage"/> is empty, or the image is larger than
+    /// <paramref name="maximumPixelCount"/> or has a zero width or height.</exception>
     public static PixelImage Decode(ReadOnlySpan<byte> encodedImage,
         int maximumPixelCount = DefaultMaximumPixelCount)
     {

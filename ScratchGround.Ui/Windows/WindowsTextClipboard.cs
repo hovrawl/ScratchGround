@@ -6,11 +6,17 @@ using Windows.Win32.System.Ole;
 
 namespace ScratchGround;
 
-/// <summary>Unicode clipboard access for Windows-hosted text editors.</summary>
+/// <summary>Plain-text access to the Windows clipboard, for copy and paste in a <see cref="TextEditor"/> or app
+/// code.</summary>
+/// <remarks>Apart from a null argument, neither method throws: failures, including the clipboard being held open by
+/// another program, come back as null or false.</remarks>
 public sealed unsafe class WindowsTextClipboard : ITextClipboard
 {
     private const uint UnicodeText = (uint)CLIPBOARD_FORMAT.CF_UNICODETEXT;
 
+    /// <summary>Reads the clipboard's text.</summary>
+    /// <returns>The text, with line endings as stored (usually "\r\n"); or null when the clipboard holds no text or
+    /// can't be read right now.</returns>
     public string? ReadText()
     {
         try
@@ -80,6 +86,12 @@ public sealed unsafe class WindowsTextClipboard : ITextClipboard
         }
     }
 
+    /// <summary>Replaces the clipboard's contents with text. Line endings are converted to "\r\n" so other Windows
+    /// apps paste it correctly.</summary>
+    /// <param name="text">The text to copy; may be empty.</param>
+    /// <returns>True when the text is on the clipboard; false when the clipboard couldn't be written right now (for
+    /// example another program has it open).</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
     public bool TryWriteText(string text)
     {
         ArgumentNullException.ThrowIfNull(text);

@@ -1,22 +1,52 @@
 namespace ScratchGround;
 
 /// <summary>A point on the virtual desktop in signed physical pixels.</summary>
+/// <param name="X">Horizontal position; negative on monitors left of the primary one.</param>
+/// <param name="Y">Vertical position; negative on monitors above the primary one.</param>
 public readonly record struct PixelPoint(int X, int Y);
 
 /// <summary>A size in physical pixels.</summary>
+/// <param name="Width">Width in physical pixels.</param>
+/// <param name="Height">Height in physical pixels.</param>
 public readonly record struct PixelSize(int Width, int Height);
 
 /// <summary>A rectangle in signed virtual-desktop physical pixels.</summary>
+/// <remarks>
+/// The virtual desktop spans every monitor, with (0, 0) at the primary monitor's top-left corner, so X and Y can be
+/// negative. Places that take a window rectangle (<see cref="WindowsUiHostOptions"/>,
+/// <see cref="WindowsUiHost.SetBounds"/>) need a positive width and height whose edges fit in an <see cref="int"/>.
+/// </remarks>
+/// <param name="X">Left edge in physical pixels.</param>
+/// <param name="Y">Top edge in physical pixels.</param>
+/// <param name="Width">Width in physical pixels.</param>
+/// <param name="Height">Height in physical pixels.</param>
 public readonly record struct ScreenPixelRect(int X, int Y, int Width, int Height)
 {
+    /// <summary>The right edge (exclusive), <c>X + Width</c>.</summary>
+    /// <exception cref="OverflowException">The sum does not fit in an <see cref="int"/>.</exception>
     public int Right => checked(X + Width);
+
+    /// <summary>The bottom edge (exclusive), <c>Y + Height</c>.</summary>
+    /// <exception cref="OverflowException">The sum does not fit in an <see cref="int"/>.</exception>
     public int Bottom => checked(Y + Height);
 }
 
-/// <summary>Monitor geometry returned by the Windows host without exposing generated Win32 types.</summary>
+/// <summary>One monitor's geometry, from <see cref="WindowsUiHost.PrimaryMonitor"/>,
+/// <see cref="WindowsUiHost.MonitorAt"/> or <see cref="WindowsUiHost.CursorMonitor"/>.</summary>
+/// <param name="Bounds">The whole monitor in virtual-desktop physical pixels.</param>
+/// <param name="WorkArea">The part not covered by the taskbar and docked app bars; place windows inside this.</param>
+/// <param name="Dpi">The monitor's DPI (96 is 100% scaling). Use it to convert logical sizes with
+/// <see cref="WindowsUiGeometry.ToPixels"/>.</param>
 public readonly record struct WindowsMonitorInfo(ScreenPixelRect Bounds, ScreenPixelRect WorkArea, uint Dpi);
 
-/// <summary>Full monitor descriptor including Win32 device name and primary flag.</summary>
+/// <summary>One monitor from <see cref="WindowsUiHost.AllMonitors"/>, with its Windows device name and whether it is
+/// the primary monitor.</summary>
+/// <param name="DeviceName">The Windows display device name, such as <c>\\.\DISPLAY1</c>. Stable while the display
+/// setup is unchanged; useful for remembering which monitor a window was on.</param>
+/// <param name="IsPrimary">Whether this is the primary monitor.</param>
+/// <param name="Bounds">The whole monitor in virtual-desktop physical pixels.</param>
+/// <param name="WorkArea">The part not covered by the taskbar and docked app bars.</param>
+/// <param name="Dpi">The monitor's DPI (96 is 100% scaling).</param>
 public sealed record WindowsMonitorDescriptor(
     string DeviceName,
     bool IsPrimary,
@@ -24,15 +54,31 @@ public sealed record WindowsMonitorDescriptor(
     ScreenPixelRect WorkArea,
     uint Dpi);
 
-/// <summary>A native file-picker filter with a display name and semicolon-separated patterns.</summary>
+/// <summary>A file type choice in a file dialog (<see cref="WindowsUiHost.ShowOpenFileDialog"/>,
+/// <see cref="WindowsUiHost.ShowSaveFileDialog"/>).</summary>
+/// <param name="Name">What the dialog shows, such as "Images". Must not be empty or whitespace.</param>
+/// <param name="Pattern">Semicolon-separated patterns, such as "*.png;*.jpg". Must not be empty or
+/// whitespace.</param>
 public sealed record WindowsUiFileDialogFilter(string Name, string Pattern);
 
 /// <summary>A point in logical units (DIPs).</summary>
+/// <param name="X">Horizontal position in logical units (DIPs).</param>
+/// <param name="Y">Vertical position in logical units (DIPs).</param>
 public readonly record struct LogicalPoint(float X, float Y);
 
-/// <summary>Pure helpers for signed monitor geometry and client-pixel conversion.</summary>
+/// <summary>Helpers for placing windows on monitors and converting between physical pixels and logical units
+/// (DIPs).</summary>
+/// <remarks>One logical unit is one physical pixel at 96 DPI (100% scaling).</remarks>
 public static class WindowsUiGeometry
 {
+    /// <summary>Returns a rectangle of the given size centred in an area, usually a monitor's work area.</summary>
+    /// <param name="workArea">The area to centre in, in physical pixels.</param>
+    /// <param name="size">The window size in physical pixels. It may be larger than the area; the result then
+    /// overhangs it equally on both sides.</param>
+    /// <returns>The centred rectangle in virtual-desktop physical pixels.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="workArea"/> has a width or height of 0 or less,
+    /// or edges that don't fit in an <see cref="int"/>; or <paramref name="size"/> has a width or height of 0 or
+    /// less.</exception>
     public static ScreenPixelRect CenteredWithin(ScreenPixelRect workArea, PixelSize size)
     {
         ValidateRect(workArea, nameof(workArea));
@@ -46,6 +92,14 @@ public static class WindowsUiGeometry
         return new ScreenPixelRect(x, y, size.Width, size.Height);
     }
 
+    /// <summary>Converts a size in logical units (DIPs) to physical pixels at a DPI, rounding up.</summary>
+    /// <param name="widthDips">Width in logical units (DIPs); finite and above 0.</param>
+    /// <param name="heightDips">Height in logical units (DIPs); finite and above 0.</param>
+    /// <param name="dpi">The target monitor's DPI, such as <see cref="WindowsMonitorInfo.Dpi"/>.</param>
+    /// <returns>The size in physical pixels.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A size is not finite, is 0 or less, or is larger than
+    /// <see cref="int.MaxValue"/>; or <paramref name="dpi"/> is 0.</exception>
+    /// <exception cref="OverflowException">The pixel size does not fit in an <see cref="int"/>.</exception>
     public static PixelSize ToPixels(float widthDips, float heightDips, uint dpi)
     {
         Positive(widthDips, nameof(widthDips));
@@ -60,6 +114,16 @@ public static class WindowsUiGeometry
             checked((int)MathF.Ceiling(heightDips * dpi / 96f)));
     }
 
+    /// <summary>Grows window bounds by a padding on every side, the way the host sizes its presentation window when
+    /// <see cref="WindowsUiHostOptions.PresentationPaddingDips"/> is above 0.</summary>
+    /// <param name="contentBounds">The window bounds in physical pixels.</param>
+    /// <param name="paddingDips">Padding in logical units (DIPs); finite and 0 or more. Rounded up to whole
+    /// pixels.</param>
+    /// <param name="dpi">The window's DPI.</param>
+    /// <returns>The padded bounds in physical pixels.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="contentBounds"/> or the result is not a valid
+    /// rectangle (width or height 0 or less, or edges that don't fit in an <see cref="int"/>), the padding is negative
+    /// or not finite, or <paramref name="dpi"/> is 0.</exception>
     public static ScreenPixelRect InflateForPresentation(
         ScreenPixelRect contentBounds,
         float paddingDips,
@@ -76,6 +140,14 @@ public static class WindowsUiGeometry
         return result;
     }
 
+    /// <summary>Converts a client position in physical pixels, such as <see cref="WindowsUiInputEvent.ClientX"/> and
+    /// <see cref="WindowsUiInputEvent.ClientY"/>, to logical units (DIPs) without rounding.</summary>
+    /// <param name="x">Client x in physical pixels.</param>
+    /// <param name="y">Client y in physical pixels.</param>
+    /// <param name="dpi">The window's DPI, such as <see cref="WindowsUiInputEvent.Dpi"/>.</param>
+    /// <returns>The position in logical units (DIPs), the same space as element bounds in an
+    /// <see cref="ElementFrame"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="dpi"/> is 0.</exception>
     public static LogicalPoint ClientPixelsToDips(int x, int y, uint dpi)
     {
         if (dpi == 0)
@@ -126,9 +198,34 @@ public static class WindowsUiGeometry
     }
 }
 
-/// <summary>Configuration for one borderless, library-managed Windows UI window.</summary>
+/// <summary>Settings for one borderless window, passed to <see cref="WindowsUiHost"/> or the
+/// <see cref="WindowsUiWindow"/> constructor.</summary>
+/// <remarks>
+/// <see cref="Bounds"/> is in physical pixels, so compute it for the monitor the window will open on, for example
+/// with <see cref="WindowsUiGeometry.ToPixels"/> and <see cref="WindowsUiGeometry.CenteredWithin"/> on
+/// <see cref="WindowsUiHost.CursorMonitor"/>. The app needs a PerMonitorV2 DPI-awareness manifest; without one
+/// Windows reports 96 DPI and stretches the window, which looks blurry on scaled displays.
+/// </remarks>
 public sealed record WindowsUiHostOptions
 {
+    /// <summary>Creates window settings and checks them.</summary>
+    /// <param name="title">The window title shown in the taskbar, Alt+Tab and Task Manager. Required.</param>
+    /// <param name="bounds">The window's initial position and size in virtual-desktop physical pixels.</param>
+    /// <param name="topmost">Whether the window stays above normal windows. On by default.</param>
+    /// <param name="hotKey">A system-wide hotkey to register when <see cref="WindowsUiHost.Run"/> starts, or
+    /// null.</param>
+    /// <param name="presentationPaddingDips">Extra room in logical units (DIPs) around the window for surface
+    /// animations to draw into; 0 (the default) for none.</param>
+    /// <param name="showInTaskbar">Whether the window has a taskbar button and appears in Alt+Tab. On by
+    /// default.</param>
+    /// <param name="noActivate">Whether the window stays out of the foreground when shown or clicked, like a
+    /// toolbar or on-screen keyboard. Off by default.</param>
+    /// <param name="acceptsFileDrops">Whether files dropped from Explorer arrive as
+    /// <see cref="WindowsUiInputKind.FilesDropped"/>. Off by default.</param>
+    /// <exception cref="ArgumentException"><paramref name="title"/> is null, empty or whitespace.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="bounds"/> has a width or height of 0 or less or
+    /// edges that don't fit in an <see cref="int"/>, or <paramref name="presentationPaddingDips"/> is negative or not
+    /// finite.</exception>
     public WindowsUiHostOptions(
         string title,
         ScreenPixelRect bounds,
@@ -162,12 +259,42 @@ public sealed record WindowsUiHostOptions
         AcceptsFileDrops = acceptsFileDrops;
     }
 
+    /// <summary>The window title shown in the taskbar, Alt+Tab and Task Manager. The window has no title bar, so it
+    /// is not drawn; draw your own if you want one.</summary>
     public string Title { get; }
+
+    /// <summary>The window's initial position and size in virtual-desktop physical pixels.</summary>
+    /// <remarks>The window is borderless: it has no frame, title bar or resize edges, and the user can't move or
+    /// resize it unless the app calls <see cref="WindowsUiHost.SetBounds"/> (for example from a drag on a
+    /// title-bar element).</remarks>
     public ScreenPixelRect Bounds { get; }
+
+    /// <summary>Whether the window stays above normal windows. Use <see cref="WindowsUiHost.EnsureTopmost"/> to
+    /// restore the order if another topmost window covers it.</summary>
     public bool Topmost { get; }
+
+    /// <summary>A system-wide hotkey registered when <see cref="WindowsUiHost.Run"/> starts, or null for
+    /// none.</summary>
+    /// <remarks>Presses arrive through <see cref="WindowsUiHostCallbacks.GlobalHotKeyPressed"/>
+    /// (<see cref="WindowsUiWindow.OnGlobalHotKeyPressed"/>), also while the window is hidden. If another program
+    /// already owns the chord, <see cref="WindowsUiHost.Run"/> throws a
+    /// <see cref="System.ComponentModel.Win32Exception"/> before the window shows.</remarks>
     public WindowsUiHotKey? HotKey { get; }
+
+    /// <summary>Extra room in logical units (DIPs) around the window that surface animations can draw into; 0 for
+    /// none.</summary>
+    /// <remarks>When above 0, the host draws into a second, click-through window that is larger by this much on
+    /// every side, so a <see cref="WindowsUiSurfaceAnimation"/> that slides or scales the surface isn't clipped at the
+    /// window's edge. Input still only lands inside <see cref="Bounds"/>.</remarks>
     public float PresentationPaddingDips { get; }
+
+    /// <summary>Whether the window has a taskbar button and appears in Alt+Tab. When false it is a tool window
+    /// with neither.</summary>
     public bool ShowInTaskbar { get; }
+
+    /// <summary>Whether the window stays out of the foreground when it is shown or clicked, so the app the user was
+    /// typing in keeps keyboard focus. Such a window gets no key or character input unless
+    /// <see cref="WindowsUiHost.Activate"/> brings it forward.</summary>
     public bool NoActivate { get; }
 
     /// <summary>When true, files and folders dropped on the window arrive as
@@ -176,8 +303,13 @@ public sealed record WindowsUiHostOptions
     public bool AcceptsFileDrops { get; }
 
     /// <summary>
-    /// How many elements one description may hold before layout throws (<see cref="LayoutCapacity.Standard"/>,
-    /// 511, by default). Raise it for windows with long unvirtualized lists or dense documents.
+    /// How many elements one description may hold (<see cref="LayoutCapacity.Standard"/>, 511, by default).
     /// </summary>
+    /// <remarks>
+    /// A description with more elements makes layout throw an <see cref="ArgumentException"/>, which ends
+    /// <see cref="WindowsUiHost.Run"/>. Pick a larger tier for long unvirtualized lists or dense documents, or
+    /// describe only the visible part of a long list. Set it with an object initializer:
+    /// <c>new WindowsUiHostOptions("App", bounds) { LayoutCapacity = LayoutCapacity.Large }</c>.
+    /// </remarks>
     public LayoutCapacity LayoutCapacity { get; init; } = LayoutCapacity.Standard;
 }
