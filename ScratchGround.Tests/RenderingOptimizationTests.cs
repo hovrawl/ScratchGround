@@ -220,13 +220,37 @@ public sealed class RenderingOptimizationTests
     [InlineData("", false)]
     [InlineData("public sealed class EditorWindow : IDisposable", false)]
     [InlineData("Hello, world! 0123456789 ~!@#$%^&*()_+-=[]{}|;':\",./<>?", false)]
-    [InlineData("Status: \u2705", true)]
+    [InlineData("src \u203A Passenger \u00D7 \u25B8 \u25BE \u00B7 \u2013 \u2022 \u2026 \u2192 \u2212 \u25CB \u25CF \u2713 \u2717", false)]
+    [InlineData("\u25AA \u25B6 \u2611 \u2699 \u26A0 caf\u00E9", false)]
     [InlineData("Rocket \U0001F680", true)]
+    [InlineData("Warning \u26A0\uFE0F", true)]
     [InlineData("#\uFE0F\u20E3", true)]
-    [InlineData("caf\u00E9", true)]
-    public void NeedsColorFont_DetectsNonAsciiText(string text, bool expected)
+    [InlineData("1\u20E3", true)]
+    public void NeedsColorFont_OnlyTriggersForColorEmojiSequences(string text, bool expected)
     {
         Assert.Equal(expected, WindowsTextService.NeedsColorFont(text));
+    }
+
+    [Fact]
+    public void GlyphAtlas_ShouldCache_AutoCachesColorEmojiTextBoxes()
+    {
+        var style = new TextStyle("Segoe UI", 13);
+        var bounds = new DrawRect(0, 0, 100, 20);
+        var buffer = new RenderCommandBuffer();
+        buffer.Encode([
+            new TextBoxCommand("Plain ASCII", style, bounds, false, Red, CacheBitmap: false),
+            new TextBoxCommand("Explicit cache", style, bounds, false, Red, CacheBitmap: true),
+            new TextBoxCommand("\u25B8 Explorer", style, bounds, false, Red, CacheBitmap: false),
+            new TextBoxCommand("Rocket \U0001F680", style, bounds, false, Red, CacheBitmap: false),
+            new TextBoxCommand("Rocket \U0001F680", style, bounds, false, Red, CacheBitmap: false,
+                Runs: TextRuns.Create(9, [new TextRun(0, 6, Color: Blue)]))
+        ]);
+
+        Assert.False(WindowsGlyphAtlas.ShouldCache(in buffer.Commands[0]));
+        Assert.True(WindowsGlyphAtlas.ShouldCache(in buffer.Commands[1]));
+        Assert.False(WindowsGlyphAtlas.ShouldCache(in buffer.Commands[2]));
+        Assert.True(WindowsGlyphAtlas.ShouldCache(in buffer.Commands[3]));
+        Assert.False(WindowsGlyphAtlas.ShouldCache(in buffer.Commands[4]));
     }
 
     [Fact]
@@ -273,5 +297,37 @@ public sealed class RenderingOptimizationTests
         InsideBorderGeometry solid = InsideBorderGeometry.Create(new DrawRect(0, 0, 10, 10), 4, 6)!.Value;
         Assert.Equal(6, solid.BorderWidth);
         Assert.Null(solid.InnerBounds);
+    }
+
+    [Fact]
+    public void FrameDirtyRegion_TreatsStructurallyEqualPathCommandsAsUnchanged()
+    {
+        PathCommand MakeIcon() => new(
+            [new PathFigure(new DrawPoint(4, 4), [new LineToSegment(12, 4), new LineToSegment(12, 12)], IsClosed: true)],
+            Fill: Red);
+
+        DrawCommand[] frame1 =
+        [
+            MakeIcon(),
+            new RoundedRectangleCommand(new DrawRect(20, 20, 10, 16), 0, Blue)
+        ];
+        DrawCommand[] frame2 =
+        [
+            MakeIcon(),
+            new RoundedRectangleCommand(new DrawRect(20, 20, 10, 16), 0, Blue)
+        ];
+        DrawCommand[] frame3 =
+        [
+            MakeIcon(),
+            new RoundedRectangleCommand(new DrawRect(40, 20, 10, 16), 0, Blue)
+        ];
+
+        DirtyRegionResult unchanged = FrameDirtyRegion.Compute(frame1, frame2, 800, 600, 96);
+        Assert.Equal(DirtyRegionKind.Unchanged, unchanged.Kind);
+
+        DirtyRegionResult partial = FrameDirtyRegion.Compute(frame1, frame3, 800, 600, 96);
+        Assert.Equal(DirtyRegionKind.Partial, partial.Kind);
+        Assert.True(partial.Rect.Left >= 18);
+        Assert.True(partial.Rect.Right <= 52);
     }
 }

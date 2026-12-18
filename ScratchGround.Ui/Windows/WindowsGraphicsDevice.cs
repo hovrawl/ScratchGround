@@ -21,10 +21,12 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
     internal const int DxgiDeviceRemovedHResult = unchecked((int)0x887A0005);
     internal const int DxgiDeviceResetHResult = unchecked((int)0x887A0007);
     private const int MaxCachedPathGeometries = 512;
+    private const int MaxCachedSolidBrushes = 128;
 
     private readonly WindowsComOwner owner = new();
     private readonly WindowsTextLayoutCache<PathGeometryKey, nint> pathGeometries =
         new(MaxCachedPathGeometries, WindowsComOwner.Release);
+    private readonly Dictionary<(nint Context, DrawColor Color), nint> cachedSolidBrushes = [];
 
     public WindowsGraphicsDevice()
     {
@@ -103,6 +105,36 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
     {
         SolidBrush->SetColor(&color);
         return SolidBrush;
+    }
+
+    public ID2D1SolidColorBrush* GetCachedSolidBrush(ID2D1DeviceContext* context, DrawColor color)
+    {
+        var key = ((nint)context, color);
+        if (cachedSolidBrushes.TryGetValue(key, out nint existing))
+        {
+            return (ID2D1SolidColorBrush*)existing;
+        }
+
+        if (cachedSolidBrushes.Count >= MaxCachedSolidBrushes)
+        {
+            ReleaseCachedSolidBrushes();
+        }
+
+        var native = new D2D1_COLOR_F { r = color.R, g = color.G, b = color.B, a = color.A };
+        ID2D1SolidColorBrush* brush = null;
+        context->CreateSolidColorBrush(&native, null, &brush);
+        cachedSolidBrushes[key] = (nint)brush;
+        return brush;
+    }
+
+    private void ReleaseCachedSolidBrushes()
+    {
+        foreach (nint brush in cachedSolidBrushes.Values)
+        {
+            WindowsComOwner.Release(brush);
+        }
+
+        cachedSolidBrushes.Clear();
     }
 
     public bool TryCreateBitmapFromSharedHandle(
@@ -644,6 +676,7 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
 
     public void Dispose()
     {
+        ReleaseCachedSolidBrushes();
         pathGeometries.Clear();
         owner.Dispose();
     }

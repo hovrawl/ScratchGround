@@ -46,7 +46,7 @@ internal static class FrameDirtyRegion
 
         int prefix = 0;
         int minCount = Math.Min(prevCount, currCount);
-        while (prefix < minCount && Equals(previous[prefix], current[prefix]))
+        while (prefix < minCount && CommandsEqual(previous[prefix], current[prefix]))
         {
             prefix++;
         }
@@ -59,7 +59,7 @@ internal static class FrameDirtyRegion
         int suffix = 0;
         int maxSuffix = minCount - prefix;
         while (suffix < maxSuffix &&
-               Equals(previous[prevCount - 1 - suffix], current[currCount - 1 - suffix]))
+               CommandsEqual(previous[prevCount - 1 - suffix], current[currCount - 1 - suffix]))
         {
             suffix++;
         }
@@ -123,6 +123,81 @@ internal static class FrameDirtyRegion
         }
 
         return DirtyRegionResult.Partial(new PixelDirtyRect(pixelLeft, pixelTop, pixelRight, pixelBottom));
+    }
+
+    private static bool CommandsEqual(DrawCommand left, DrawCommand right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is PathCommand leftPath && right is PathCommand rightPath)
+        {
+            return PathsEqual(leftPath, rightPath);
+        }
+
+        return Equals(left, right);
+    }
+
+    private static bool PathsEqual(PathCommand left, PathCommand right)
+    {
+        if (left.Fill != right.Fill ||
+            left.Stroke != right.Stroke ||
+            !left.StrokeWidth.Equals(right.StrokeWidth) ||
+            left.FillRule != right.FillRule)
+        {
+            return false;
+        }
+
+        IReadOnlyList<PathFigure>? leftFigures = left.Figures;
+        IReadOnlyList<PathFigure>? rightFigures = right.Figures;
+        if (ReferenceEquals(leftFigures, rightFigures))
+        {
+            return true;
+        }
+
+        if (leftFigures is null || rightFigures is null || leftFigures.Count != rightFigures.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < leftFigures.Count; i++)
+        {
+            PathFigure leftFigure = leftFigures[i];
+            PathFigure rightFigure = rightFigures[i];
+            if (ReferenceEquals(leftFigure, rightFigure))
+            {
+                continue;
+            }
+
+            if (leftFigure.Start != rightFigure.Start || leftFigure.IsClosed != rightFigure.IsClosed)
+            {
+                return false;
+            }
+
+            IReadOnlyList<PathSegment>? leftSegments = leftFigure.Segments;
+            IReadOnlyList<PathSegment>? rightSegments = rightFigure.Segments;
+            if (ReferenceEquals(leftSegments, rightSegments))
+            {
+                continue;
+            }
+
+            if (leftSegments is null || rightSegments is null || leftSegments.Count != rightSegments.Count)
+            {
+                return false;
+            }
+
+            for (int j = 0; j < leftSegments.Count; j++)
+            {
+                if (!Equals(leftSegments[j], rightSegments[j]))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private static void Union(

@@ -51,6 +51,10 @@ internal sealed unsafe class WindowsGlyphAtlas(WindowsGraphicsDevice devices, Wi
 
     public bool HasPendingWork { get; private set; }
 
+    internal static bool ShouldCache(in RenderCommand command) =>
+        command.CacheBitmap ||
+        (command.Payload is string content && WindowsTextService.NeedsColorFont(content));
+
     /// <summary>
     /// Rasterizes up to the per-frame budget of unseen cached text commands before the surface BeginDraw pass.
     /// Returns <see langword="false"/> if the graphics device was lost and needs recovery.
@@ -75,7 +79,7 @@ internal sealed unsafe class WindowsGlyphAtlas(WindowsGraphicsDevice devices, Wi
         for (int i = 0; i < commands.Length; i++)
         {
             ref readonly RenderCommand command = ref commands[i];
-            if (command.Kind != RenderCommandKind.TextBox || !command.CacheBitmap)
+            if (command.Kind != RenderCommandKind.TextBox || !ShouldCache(in command))
             {
                 continue;
             }
@@ -380,7 +384,8 @@ internal sealed unsafe class WindowsGlyphAtlas(WindowsGraphicsDevice devices, Wi
                 item.WidthDips,
                 item.HeightDips,
                 item.Key.Wrap,
-                item.Key.Color);
+                item.Key.Color,
+                warnOnUncachedColorFont: false);
         }
         finally
         {

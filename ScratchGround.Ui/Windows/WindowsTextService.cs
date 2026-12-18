@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -180,29 +181,36 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
 
     public void DrawInBox(
         ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, string text, TextStyle style,
-        float x, float y, float width, float height, bool wrap, DrawColor color, TextRuns? runs = null)
+        float x, float y, float width, float height, bool wrap, DrawColor color, TextRuns? runs = null,
+        bool warnOnUncachedColorFont = true, WindowsGraphicsDevice? brushPool = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         Positive(width, nameof(width));
         Positive(height, nameof(height));
         CachedLayout cached = GetCached(text, style, width, height, wrap, !wrap, runs);
+#if DEBUG
+        if (warnOnUncachedColorFont && cached.EnableColorFont)
+        {
+            WarnUncachedColorFont(text);
+        }
+#endif
         if (runs is null)
         {
             Draw(context, brush, cached, x, y, NativeColor(color));
             return;
         }
 
-        DrawStyled(context, brush, cached, text.Length, runs, x, y, NativeColor(color));
+        DrawStyled(context, brush, cached, text.Length, runs, x, y, NativeColor(color), brushPool);
     }
 
     /// <summary>
     /// Draws a layout whose runs have backgrounds or colours. Backgrounds are filled first; colours are set as
-    /// drawing effects (one brush per coloured run, released after drawing) and cleared again, because the layout
+    /// drawing effects (reusing pooled brushes when available) and cleared again, because the layout
     /// is cached and shared with plain draws of the same text.
     /// </summary>
     private void DrawStyled(
         ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, CachedLayout cached, int textLength, TextRuns runs,
-        float x, float y, D2D1_COLOR_F color)
+        float x, float y, D2D1_COLOR_F color, WindowsGraphicsDevice? brushPool)
     {
         float dpiX;
         float dpiY;
@@ -231,18 +239,29 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             }
         }
 
-        var brushes = new List<nint>();
+        List<nint>? ownedBrushes = null;
+        bool hasEffects = false;
         try
         {
             foreach (TextRun run in runs.Runs)
             {
                 if (run.Color is { } runColor && Clamp(run, textLength) is { } range)
                 {
-                    D2D1_COLOR_F native = NativeColor(runColor);
-                    ID2D1SolidColorBrush* runBrush = null;
-                    context->CreateSolidColorBrush(&native, null, &runBrush);
-                    brushes.Add((nint)runBrush);
+                    ID2D1SolidColorBrush* runBrush;
+                    if (brushPool is not null)
+                    {
+                        runBrush = brushPool.GetCachedSolidBrush(context, runColor);
+                    }
+                    else
+                    {
+                        D2D1_COLOR_F native = NativeColor(runColor);
+                        runBrush = null;
+                        context->CreateSolidColorBrush(&native, null, &runBrush);
+                        (ownedBrushes ??= []).Add((nint)runBrush);
+                    }
+
                     layout->SetDrawingEffect((IUnknown*)runBrush, range);
+                    hasEffects = true;
                 }
             }
 
@@ -250,14 +269,17 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         }
         finally
         {
-            if (brushes.Count > 0)
+            if (hasEffects)
             {
                 layout->SetDrawingEffect(null, new DWRITE_TEXT_RANGE { startPosition = 0, length = (uint)textLength });
             }
 
-            foreach (nint each in brushes)
+            if (ownedBrushes is not null)
             {
-                WindowsComOwner.Release(each);
+                foreach (nint each in ownedBrushes)
+                {
+                    WindowsComOwner.Release(each);
+                }
             }
         }
     }
@@ -519,7 +541,42 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             options);
     }
 
-    internal static bool NeedsColorFont(string text) => !Ascii.IsValid(text);
+    internal static bool NeedsColorFont(string text)
+    {
+        if (Ascii.IsValid(text))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (char.IsSurrogate(c) || c == '\uFE0F' || c == '\u20E3')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+#if DEBUG
+    private readonly HashSet<string> warnedColorFontTexts = [];
+    private const int MaxColorFontWarnings = 64;
+
+    private void WarnUncachedColorFont(string text)
+    {
+        if (warnedColorFontTexts.Count >= MaxColorFontWarnings || !warnedColorFontTexts.Add(text))
+        {
+            return;
+        }
+
+        string preview = text.Length > 40 ? string.Concat(text.AsSpan(0, 40), "...") : text;
+        Debug.WriteLine(
+            $"[ScratchGround.Ui] Uncached color-font DrawTextLayout for \"{preview}\". " +
+            "Consider sizing <= 256px without TextRuns for automatic WindowsGlyphAtlas caching, or using monochrome glyphs/vector icons.");
+    }
+#endif
 
     internal static bool RequiresClip(DWRITE_TEXT_METRICS metrics, float maxWidth, float maxHeight) =>
         metrics.left < 0 ||
