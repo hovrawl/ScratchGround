@@ -1,39 +1,111 @@
 namespace ScratchGround;
 
+/// <summary>The direction an element lays out its children in.</summary>
 public enum ElementDirection
 {
+    /// <summary>Children are stacked top to bottom. This is the default.</summary>
     Column,
+
+    /// <summary>Children are placed left to right.</summary>
     Row
 }
 
+/// <summary>How an element's width or height is decided. See <see cref="ElementSize"/>.</summary>
 public enum ElementSizeMode
 {
+    /// <summary>
+    /// The size wraps the content: children plus gaps and padding, or the measured text for a text element. A Fit
+    /// text width can shrink below the text when the parent is short of room; the text then ends in an ellipsis or
+    /// wraps.
+    /// </summary>
     Fit,
+
+    /// <summary>
+    /// The size takes the room the parent has left: along the parent's direction, Grow siblings share the space
+    /// that is not used by the other children; across it, the element fills the parent's content area.
+    /// </summary>
     Grow,
+
+    /// <summary>The size is exactly <see cref="ElementSize.Value"/> logical units (DIPs).</summary>
     Fixed
 }
 
-/// <summary>Our sizing vocabulary; no layout-binding types leak into authoring code.</summary>
+/// <summary>
+/// The width or height an element asks for: <see cref="Fit"/> to its content, <see cref="Grow"/> into the space
+/// its parent has left, or <see cref="Fixed(float)"/> to an exact size in logical units (DIPs).
+/// </summary>
+/// <remarks>
+/// A Fixed size must be a finite number of 0 or more (rule SGUI007); otherwise
+/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throws
+/// <see cref="ArgumentOutOfRangeException"/>.
+/// </remarks>
+/// <param name="Mode">How the size is decided.</param>
+/// <param name="Value">The size in logical units (DIPs) when <paramref name="Mode"/> is <see cref="ElementSizeMode.Fixed"/>; ignored otherwise.</param>
 public readonly record struct ElementSize(ElementSizeMode Mode, float Value = 0)
 {
+    /// <summary>Wraps the content: children plus gaps and padding, or the measured text. This is the default.</summary>
     public static ElementSize Fit => new(ElementSizeMode.Fit);
+
+    /// <summary>Takes the room the parent has left on this axis, shared with Grow siblings.</summary>
     public static ElementSize Grow => new(ElementSizeMode.Grow);
+
+    /// <summary>An exact size in logical units (DIPs).</summary>
+    /// <param name="value">The size; must be finite and 0 or more (rule SGUI007), or layout throws.</param>
+    /// <returns>A Fixed size of <paramref name="value"/>.</returns>
     public static ElementSize Fixed(float value) => new(ElementSizeMode.Fixed, value);
 }
 
-/// <summary>Layout requests in logical units, not calculated geometry.</summary>
+/// <summary>
+/// How an element lays out its children and sizes itself, in logical units (DIPs). These are requests; the
+/// resulting geometry is in the <see cref="ElementFrame"/> that layout returns.
+/// </summary>
+/// <remarks>
+/// <paramref name="Padding"/> and <paramref name="Gap"/> must be whole numbers from 0 to 65535 (rule SGUI005).
+/// Layout does not round them: a fraction or a negative value makes
+/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throw
+/// <see cref="ArgumentOutOfRangeException"/>, so compute them with whole numbers or round them yourself.
+/// </remarks>
+/// <param name="Direction">The direction children are laid out in.</param>
+/// <param name="Padding">Space inside each of the four edges, in whole logical units (DIPs).</param>
+/// <param name="Gap">Space between neighbouring children, in whole logical units (DIPs).</param>
 public sealed record ElementLayout(
     ElementDirection Direction = ElementDirection.Column,
     float Padding = 0,
     float Gap = 0)
 {
+    /// <summary>The requested width. Defaults to <see cref="ElementSize.Fit"/>.</summary>
     public ElementSize Width { get; init; } = ElementSize.Fit;
+
+    /// <summary>The requested height. Defaults to <see cref="ElementSize.Fit"/>.</summary>
     public ElementSize Height { get; init; } = ElementSize.Fit;
 }
 
+/// <summary>
+/// A solid fill behind the element's content, optionally with rounded corners. Paint-only: it does not affect
+/// layout.
+/// </summary>
+/// <remarks>
+/// The radius also rounds the area where <see cref="ElementOptions.Cursor"/> applies (when the element has no
+/// <see cref="ElementInteraction"/>) and where a floating element blocks the pointer. Use a finite radius of 0 or
+/// more; layout does not check it.
+/// </remarks>
+/// <param name="Color">The fill colour.</param>
+/// <param name="Radius">The corner radius in logical units (DIPs).</param>
 public sealed record ElementBackground(DrawColor Color, float Radius = 0);
 
-/// <summary>Paint-only uniform inside border; does not reserve layout space or alter hit-testing.</summary>
+/// <summary>
+/// A uniform border drawn inside the element's bounds, over its children. Paint-only: it does not reserve layout
+/// space (add padding for that) or change hit-testing.
+/// </summary>
+/// <remarks>
+/// <paramref name="Width"/> and <paramref name="Radius"/> must be finite and 0 or more (rule SGUI007); otherwise
+/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throws
+/// <see cref="ArgumentOutOfRangeException"/>. A width of 0 draws nothing. The border is not cut by the element's
+/// own <see cref="ElementOptions.Clip"/>.
+/// </remarks>
+/// <param name="Color">The border colour.</param>
+/// <param name="Width">The border thickness in logical units (DIPs).</param>
+/// <param name="Radius">The outer corner radius in logical units (DIPs).</param>
 public sealed record ElementBorder(DrawColor Color, float Width = 1, float Radius = 0);
 
 /// <summary>
@@ -41,6 +113,24 @@ public sealed record ElementBorder(DrawColor Color, float Width = 1, float Radiu
 /// underline, strikethrough, background); runs that change layout are measured too. Text with runs is not
 /// drawn from the bitmap glyph cache.
 /// </summary>
+/// <remarks>
+/// <para>An element with text must be a leaf: give it no children (rule SGUI002), or layout throws
+/// <see cref="NotSupportedException"/>. To put text in a styled box, nest a text element inside a container.</para>
+/// <para>Without <paramref name="Wrap"/> the text is one line and ends in an ellipsis when it is cut short. With
+/// it, a Fit or Grow width needs every ancestor to be a <see cref="ElementDirection.Column"/> with a Fixed or Grow
+/// width (rule SGUI001), and a Fixed width must be larger than twice the padding (rule SGUI005); otherwise layout
+/// throws. Wrapped text also needs an <see cref="ITextLayoutMeasurer"/> (the host's measurer is one).</para>
+/// <para><paramref name="Style"/> needs a font family, a size above 0 and a weight from 1 to 999 (rule SGUI007).</para>
+/// </remarks>
+/// <param name="Content">The text to draw.</param>
+/// <param name="Style">Font family, size in logical units (DIPs) and weight.</param>
+/// <param name="Color">The text colour.</param>
+/// <param name="Wrap">Wraps the text over lines at the element's width instead of drawing one line.</param>
+/// <param name="CacheBitmap">
+/// Draws the text from the renderer's GPU glyph cache, which is faster for short labels drawn every frame.
+/// Ignored when <paramref name="Runs"/> is set.
+/// </param>
+/// <param name="Runs">Optional styled ranges of <paramref name="Content"/>.</param>
 public sealed record ElementText(
     string Content,
     TextStyle Style,
@@ -50,33 +140,65 @@ public sealed record ElementText(
     TextRuns? Runs = null);
 
 /// <summary>Paint-only image stretched to the element bounds; does not supply an intrinsic layout size.</summary>
+/// <remarks>Give the element a Fixed or Grow size: the image has no size of its own, so Fit gives it only its padding.</remarks>
+/// <param name="Image">The image to draw.</param>
 public sealed record ElementImage(PixelImage Image);
 
 /// <summary>Paint-only zero-copy GPU shared texture stretched to the element bounds; does not supply an intrinsic layout size.</summary>
+/// <remarks>When an element has both this and an <see cref="ElementImage"/>, only the shared texture is drawn.</remarks>
+/// <param name="Texture">The texture frame to draw.</param>
 public sealed record ElementSharedTexture(SharedTextureFrame Texture);
 
 /// <summary>Strongly-typed interaction command pairing an action name with an optional typed payload.</summary>
+/// <param name="Name">The action name the application matches on. Must not be empty or white space when used on an element.</param>
+/// <param name="Payload">Optional data for the action, such as the item it applies to.</param>
 public readonly record struct UiAction(string Name, object? Payload = null)
 {
+    /// <summary>Returns the same action with a different payload.</summary>
+    /// <param name="payload">The new payload.</param>
+    /// <returns>A copy of this action carrying <paramref name="payload"/>.</returns>
     public UiAction With(object? payload) => new(Name, payload);
 
+    /// <summary>Makes an action from a command object: its type name is the action name and the object is the payload.</summary>
+    /// <typeparam name="TCommand">The command type; its simple name becomes <see cref="Name"/>.</typeparam>
+    /// <param name="command">The command, kept as <see cref="Payload"/>.</param>
+    /// <returns>The action for <paramref name="command"/>.</returns>
     public static UiAction For<TCommand>(TCommand command) where TCommand : notnull =>
         new(typeof(TCommand).Name, command);
 
+    /// <summary>Makes an action with no payload from its name.</summary>
+    /// <param name="name">The action name.</param>
     public static implicit operator UiAction(string name) => new(name);
 }
 
 /// <summary>A point of a box, for placing a floating element against what it is attached to.</summary>
 public enum ElementAnchor
 {
+    /// <summary>The top-left corner.</summary>
     LeftTop,
+
+    /// <summary>The middle of the left edge.</summary>
     LeftCenter,
+
+    /// <summary>The bottom-left corner.</summary>
     LeftBottom,
+
+    /// <summary>The middle of the top edge.</summary>
     CenterTop,
+
+    /// <summary>The centre of the box.</summary>
     CenterCenter,
+
+    /// <summary>The middle of the bottom edge.</summary>
     CenterBottom,
+
+    /// <summary>The top-right corner.</summary>
     RightTop,
+
+    /// <summary>The middle of the right edge.</summary>
     RightCenter,
+
+    /// <summary>The bottom-right corner.</summary>
     RightBottom
 }
 
@@ -95,6 +217,13 @@ public enum FloatingAttach
 /// than its children need (they keep their sizes and are cut off where they pass its edge), so content that can't shrink
 /// (text) never pushes the element's own parents past their room. Children cut off this way are not hit-tested there.
 /// </summary>
+/// <remarks>
+/// The offsets must be finite (rule SGUI007); otherwise
+/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throws
+/// <see cref="ArgumentOutOfRangeException"/>. Floating descendants are not cut by this clip.
+/// </remarks>
+/// <param name="Horizontal">Whether content is cut at the left and right edges.</param>
+/// <param name="Vertical">Whether content is cut at the top and bottom edges.</param>
 /// <param name="OffsetX">
 /// How far the children are scrolled left, in logical units: they are laid out <c>OffsetX</c> further left than they
 /// would be. Ignored unless <paramref name="Horizontal"/> is clipped. The application owns the value and its range
@@ -109,6 +238,19 @@ public sealed record ElementClip(bool Horizontal = true, bool Vertical = true, f
 /// hit-tested after the rest of the frame, higher <see cref="ZIndex"/> later. Its own size follows its layout; Grow
 /// sizes to the attached box. While <see cref="CapturesPointer"/>, a point inside it never reaches what lies beneath.
 /// </summary>
+/// <remarks>
+/// The offsets must be finite (rule SGUI007); otherwise
+/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throws
+/// <see cref="ArgumentOutOfRangeException"/>. Enum values outside their defined members make it throw
+/// <see cref="ArgumentException"/>. A floating element is not cut by its ancestors' clips.
+/// </remarks>
+/// <param name="AttachTo">What the element is placed against.</param>
+/// <param name="ElementPoint">The point of this element that is placed.</param>
+/// <param name="ParentPoint">The point of the attached box it is placed on.</param>
+/// <param name="OffsetX">Added to the placed position, in logical units (DIPs); positive moves right.</param>
+/// <param name="OffsetY">Added to the placed position, in logical units (DIPs); positive moves down.</param>
+/// <param name="ZIndex">Paint and hit-test order among floating elements; higher is on top. Ties keep description order.</param>
+/// <param name="CapturesPointer">Whether the element hides what lies beneath it from hit-testing and cursor resolution.</param>
 public sealed record ElementFloating(
     FloatingAttach AttachTo = FloatingAttach.Parent,
     ElementAnchor ElementPoint = ElementAnchor.LeftTop,
@@ -119,8 +261,22 @@ public sealed record ElementFloating(
     bool CapturesPointer = true);
 
 /// <summary>Opt in to pointer targeting; application code owns the action and its state.</summary>
+/// <remarks>
+/// <para>The element must have a named id and <paramref name="Action"/> must not be empty or white space
+/// (rule SGUI003); otherwise <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/>
+/// throws <see cref="ArgumentException"/>. <paramref name="Radius"/> must be finite and 0 or more (rule SGUI007), or it
+/// throws <see cref="ArgumentOutOfRangeException"/>.</para>
+/// <para>This only makes the element a target for <see cref="ElementFrame.HitTest"/>; what a press, hover or
+/// focus means is up to the application.</para>
+/// </remarks>
+/// <param name="Action">The action name the application matches on when this element is hit.</param>
+/// <param name="Radius">Corner radius of the hit area in logical units (DIPs); usually the background's radius.</param>
+/// <param name="Payload">Optional data for the action, such as the item this element shows.</param>
 public sealed record ElementInteraction(string Action, float Radius = 0, object? Payload = null)
 {
+    /// <summary>Makes an interaction from a <see cref="UiAction"/>, taking its name and payload.</summary>
+    /// <param name="action">The action; its name must not be empty or white space (rule SGUI003).</param>
+    /// <param name="radius">Corner radius of the hit area in logical units (DIPs); finite and 0 or more.</param>
     public ElementInteraction(UiAction action, float radius = 0)
         : this(action.Name, radius, action.Payload)
     {
@@ -134,6 +290,10 @@ public sealed record ElementInteraction(string Action, float Radius = 0, object?
 /// Marker for application-owned, paint-only element data. Implementations should be immutable;
 /// the default renderer ignores aspects it does not explicitly handle.
 /// </summary>
+/// <remarks>
+/// Draw your aspects by passing a subclass of <see cref="ElementAspectRenderer"/> to the layout adapter and reading
+/// <see cref="ElementOptions.PaintAspects"/> there.
+/// </remarks>
 public interface IElementPaintAspect
 {
 }
@@ -141,35 +301,94 @@ public interface IElementPaintAspect
 /// <summary>Platform-neutral semantic cursor shape for an element or host override.</summary>
 public enum UiCursor
 {
+    /// <summary>The normal arrow.</summary>
     Default,
+
+    /// <summary>A pointing hand, for links and buttons.</summary>
     Pointer,
+
+    /// <summary>The text I-beam.</summary>
     Text,
+
+    /// <summary>A crosshair, for precise picking.</summary>
     Crosshair,
+
+    /// <summary>Four arrows, for moving something.</summary>
     Move,
+
+    /// <summary>The "not allowed" sign.</summary>
     NotAllowed,
+
+    /// <summary>The busy cursor; the application is not taking input.</summary>
     Wait,
+
+    /// <summary>The arrow with a busy indicator; the application still takes input.</summary>
     Progress,
+
+    /// <summary>The arrow with a question mark.</summary>
     Help,
+
+    /// <summary>A left-right resize arrow.</summary>
     ResizeHorizontal,
+
+    /// <summary>An up-down resize arrow.</summary>
     ResizeVertical,
+
+    /// <summary>A diagonal resize arrow from top-left to bottom-right.</summary>
     ResizeNwSe,
+
+    /// <summary>A diagonal resize arrow from top-right to bottom-left.</summary>
     ResizeNeSw,
+
+    /// <summary>No cursor is shown.</summary>
     None
 }
 
-/// <summary>Independent opt-in data; no native resources, behavior, or widget type.</summary>
+/// <summary>
+/// The optional aspects of one element: layout, paint, text, interaction, cursor, floating and clipping. Plain data
+/// with no native resources, behaviour or widget type.
+/// </summary>
+/// <remarks>
+/// Every aspect is optional and they combine freely, with two limits checked by layout: an element with
+/// <see cref="Text"/> can't have children (rule SGUI002), and one with <see cref="Interaction"/> needs a named id
+/// (rule SGUI003). Background, border, image, shared texture, editable text and paint aspects are paint-only: they
+/// never change the element's size.
+/// </remarks>
 public sealed record ElementOptions
 {
     private IReadOnlyList<IElementPaintAspect> paintAspects = Array.Empty<IElementPaintAspect>();
 
+    /// <summary>Direction, padding, gap and size requests. Defaults to a Fit-sized column with no padding or gap.</summary>
     public ElementLayout Layout { get; init; } = new();
+
+    /// <summary>A fill behind the content. Paint-only.</summary>
     public ElementBackground? Background { get; init; }
+
+    /// <summary>A border drawn inside the bounds, over the children. Paint-only.</summary>
     public ElementBorder? Border { get; init; }
+
+    /// <summary>An image stretched to the bounds. Paint-only; give the element a Fixed or Grow size.</summary>
     public ElementImage? Image { get; init; }
+
+    /// <summary>A GPU shared texture stretched to the bounds. Paint-only; drawn instead of <see cref="Image"/> when both are set.</summary>
     public ElementSharedTexture? SharedTexture { get; init; }
+
+    /// <summary>Text drawn in the bounds; a Fit size follows its measured size. The element must be a leaf (rule SGUI002).</summary>
     public ElementText? Text { get; init; }
+
+    /// <summary>
+    /// An editable field to draw, from <see cref="TextEditor.Snapshot"/>. Paint-only: it does not size the element,
+    /// so give the element a Fixed or Grow size. Drawn instead of <see cref="Text"/> when both are set.
+    /// </summary>
     public TextEditorSnapshot? EditableText { get; init; }
+
+    /// <summary>Makes the element a hit-test target. Needs a named id and a non-empty action (rule SGUI003).</summary>
     public ElementInteraction? Interaction { get; init; }
+
+    /// <summary>
+    /// The cursor shown over the element. Null leaves the cursor to whatever lies beneath; the topmost element under
+    /// the pointer with a cursor set wins.
+    /// </summary>
     public UiCursor? Cursor { get; init; }
 
     /// <summary>Places the element over the layout rather than in its parent's flow (an overlay, a popup).</summary>
@@ -179,6 +398,8 @@ public sealed record ElementOptions
     public ElementClip? Clip { get; init; }
 
     /// <summary>Application-defined paint data, copied when assigned and ignored by default.</summary>
+    /// <exception cref="ArgumentNullException">The assigned list is null.</exception>
+    /// <exception cref="ArgumentException">The assigned list contains a null item.</exception>
     public IReadOnlyList<IElementPaintAspect> PaintAspects
     {
         get => paintAspects;
@@ -196,7 +417,13 @@ public sealed record ElementOptions
     }
 }
 
-/// <summary>A transient description, not persistent interaction state or a render command.</summary>
+/// <summary>
+/// One element of a description: its id, options and children. Descriptions are rebuilt every pass, so keep state
+/// such as hover, focus or scroll position in the application, keyed by named ids.
+/// </summary>
+/// <param name="Id">The element's id, unique among its siblings, or null for an anonymous layout node.</param>
+/// <param name="Options">What the element shows and how it lays out.</param>
+/// <param name="Children">The child elements, in layout and paint order.</param>
 public sealed record ElementDescription(
     string? Id,
     ElementOptions Options,
@@ -206,12 +433,70 @@ public sealed record ElementDescription(
 /// One description pass on the owning UI thread. Named IDs are local to their parent;
 /// null IDs are anonymous layout nodes and must not be used for persistent state.
 /// </summary>
+/// <remarks>
+/// Make a new builder for each pass, open elements with <see cref="OpenElement"/> inside <c>using</c> blocks so
+/// they nest, then call <see cref="Complete"/> and hand the result to layout (or return it from
+/// <c>WindowsUiWindow.Describe</c>). The builder checks ids and nesting; the rules on element options are checked
+/// when the description is laid out, and the build analyzer reports most of them as SGUI001 to SGUI007 warnings.
+/// </remarks>
+/// <example>
+/// A column with a text label and a button, then the finished description:
+/// <code>
+/// var ui = new UiBuilder();
+/// TextStyle body = new("Segoe UI", 14);
+/// DrawColor ink = new(0.92f, 0.94f, 0.97f);
+/// using (ui.OpenElement("panel", new ElementOptions
+///        {
+///            Layout = new ElementLayout(ElementDirection.Column, Padding: 16, Gap: 8) { Width = ElementSize.Grow },
+///            Background = new ElementBackground(new DrawColor(0.10f, 0.11f, 0.14f), Radius: 8)
+///        }))
+/// {
+///     using (ui.OpenElement("title", new ElementOptions { Text = new ElementText("Settings", body, ink) }))
+///     {
+///     }
+///
+///     // Interactive: a named id and an action. Only interactive elements are hit, so clicks on the label reach "save".
+///     using (ui.OpenElement("save", new ElementOptions
+///            {
+///                Layout = new ElementLayout(Padding: 8),
+///                Background = new ElementBackground(new DrawColor(0.25f, 0.50f, 0.90f), Radius: 6),
+///                Interaction = new ElementInteraction("save", Radius: 6),
+///                Cursor = UiCursor.Pointer
+///            }))
+///     {
+///         using (ui.OpenElement("label", new ElementOptions { Text = new ElementText("Save", body, ink) }))
+///         {
+///         }
+///     }
+/// }
+///
+/// IReadOnlyList&lt;ElementDescription&gt; roots = ui.Complete();
+/// </code>
+/// </example>
 public sealed class UiBuilder
 {
     private readonly List<Node> roots = [];
     private readonly Stack<Node> parents = new();
     private bool completed;
 
+    /// <summary>
+    /// Opens an element as a child of the innermost open element (or as a root), and returns the scope that closes it.
+    /// Elements opened before the scope is disposed become its children.
+    /// </summary>
+    /// <remarks>
+    /// Always dispose the scope, with a <c>using</c> statement or declaration (rule SGUI006): an unclosed scope makes
+    /// <see cref="Complete"/> throw, and scopes closed out of order throw <see cref="InvalidOperationException"/>.
+    /// </remarks>
+    /// <param name="id">
+    /// The element's id, unique among its siblings (rule SGUI004), or null for an anonymous layout node. Use a named
+    /// id for anything interactive or anything you look up later with <see cref="ElementAddress"/>.
+    /// </param>
+    /// <param name="options">What the element shows and how it lays out; null for an empty Fit-sized column.</param>
+    /// <returns>The scope to dispose when the element's children are done.</returns>
+    /// <exception cref="InvalidOperationException"><see cref="Complete"/> has already been called on this builder.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="id"/> is empty or white space, or a sibling already has the same id (rule SGUI004).
+    /// </exception>
     public IDisposable OpenElement(string? id = null, ElementOptions? options = null)
     {
         if (completed)
@@ -237,6 +522,10 @@ public sealed class UiBuilder
     }
 
     /// <summary>Finish after all scopes close. Returned children cannot be mutated through the builder.</summary>
+    /// <returns>The root elements, in the order they were opened.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// An element scope is still open (rule SGUI006), or this builder has already completed.
+    /// </exception>
     public IReadOnlyList<ElementDescription> Complete()
     {
         if (completed)

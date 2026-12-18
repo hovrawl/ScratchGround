@@ -1,9 +1,25 @@
 namespace ScratchGround;
 
 /// <summary>Converts individual element aspects into renderer-neutral drawing commands.</summary>
+/// <remarks>
+/// <para>
+/// Subclass it to draw your own <see cref="IElementPaintAspect"/> data or to change how built-in aspects look, and
+/// pass it to the <see cref="ClayLayoutAdapter"/> constructor. Each method is called once per element on every
+/// layout pass, in paint order: background, underlay, text, then (after the element's children) border and overlay.
+/// Call the base method to keep the built-in drawing.
+/// </para>
+/// <para>
+/// A null list or a null command throws <see cref="ArgumentNullException"/> during layout. Keep any
+/// <see cref="PushClipCommand"/> paired with a <see cref="PopClipCommand"/> in the same returned list, or drawing
+/// throws. See <see cref="DrawCommand"/> for the values each command accepts.
+/// </para>
+/// </remarks>
 public class ElementAspectRenderer
 {
     /// <summary>Creates commands painted before an element's text and children.</summary>
+    /// <remarks>By default, a <see cref="RoundedRectangleCommand"/> for <see cref="ElementOptions.Background"/>.</remarks>
+    /// <param name="element">The arranged element, with its bounds in logical units (DIPs) and its options.</param>
+    /// <returns>The commands to draw, in order; an empty list for none. Never null, and no null items.</returns>
     public virtual IReadOnlyList<DrawCommand> CreateBackgroundCommands(ArrangedElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
@@ -13,6 +29,12 @@ public class ElementAspectRenderer
     }
 
     /// <summary>Creates commands painted after the background and before text and children.</summary>
+    /// <remarks>
+    /// By default, a <see cref="SharedTextureCommand"/> for <see cref="ElementOptions.SharedTexture"/>, or else an
+    /// <see cref="ImageCommand"/> for <see cref="ElementOptions.Image"/>.
+    /// </remarks>
+    /// <param name="element">The arranged element, with its bounds in logical units (DIPs) and its options.</param>
+    /// <returns>The commands to draw, in order; an empty list for none. Never null, and no null items.</returns>
     public virtual IReadOnlyList<DrawCommand> CreateUnderlayCommands(ArrangedElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
@@ -26,7 +48,13 @@ public class ElementAspectRenderer
             : Array.Empty<DrawCommand>();
     }
 
-    /// <summary>Creates commands painted after the background and before children.</summary>
+    /// <summary>Creates commands painted after the background and underlay, and before children.</summary>
+    /// <remarks>
+    /// By default, a <see cref="TextEditorCommand"/> for <see cref="ElementOptions.EditableText"/>, or else a
+    /// <see cref="TextBoxCommand"/> for <see cref="ElementOptions.Text"/>, inset by the element's padding.
+    /// </remarks>
+    /// <param name="element">The arranged element, with its bounds in logical units (DIPs) and its options.</param>
+    /// <returns>The commands to draw, in order; an empty list for none. Never null, and no null items.</returns>
     public virtual IReadOnlyList<DrawCommand> CreateTextCommands(ArrangedElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
@@ -52,6 +80,12 @@ public class ElementAspectRenderer
     }
 
     /// <summary>Creates commands painted after an element's children.</summary>
+    /// <remarks>
+    /// By default, a <see cref="RoundedBorderCommand"/> for <see cref="ElementOptions.Border"/> when its width is above 0.
+    /// It is drawn outside the element's own clip, so a clipped element's border is not cut.
+    /// </remarks>
+    /// <param name="element">The arranged element, with its bounds in logical units (DIPs) and its options.</param>
+    /// <returns>The commands to draw, in order; an empty list for none. Never null, and no null items.</returns>
     public virtual IReadOnlyList<DrawCommand> CreateBorderCommands(ArrangedElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
@@ -61,6 +95,9 @@ public class ElementAspectRenderer
     }
 
     /// <summary>Creates commands painted after an element's children and built-in border.</summary>
+    /// <remarks>Draws nothing by default.</remarks>
+    /// <param name="element">The arranged element, with its bounds in logical units (DIPs) and its options.</param>
+    /// <returns>The commands to draw, in order; an empty list for none. Never null, and no null items.</returns>
     public virtual IReadOnlyList<DrawCommand> CreateOverlayCommands(ArrangedElement element)
     {
         ArgumentNullException.ThrowIfNull(element);

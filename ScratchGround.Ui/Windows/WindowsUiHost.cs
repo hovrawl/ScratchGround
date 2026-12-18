@@ -17,13 +17,30 @@ using Windows.Win32.UI.WindowsAndMessaging;
 namespace ScratchGround;
 
 /// <summary>
-/// A directly managed, borderless Windows host. It owns its HWND, message loop, Direct2D/DirectWrite
-/// resources, and one DirectComposition surface. Application descriptions and interaction policy remain caller-owned.
+/// A borderless Win32 window with Direct2D/DirectWrite drawing on a DirectComposition surface and its own message
+/// loop. The app supplies the UI description and all interaction policy.
 /// </summary>
 /// <remarks>
-/// Create and run the host on the UI thread, then dispose it on that same thread. <see cref="Run"/> owns a blocking
-/// message loop and its native resources for the duration of the call; this API does not attach to an external HWND
-/// or message pump.
+/// <para>
+/// Most apps derive from <see cref="WindowsUiWindow"/>, which creates the host, wires its hooks and exposes it as
+/// <see cref="WindowsUiWindow.Host"/>; use the host directly only for custom wiring through
+/// <see cref="Run"/> and <see cref="WindowsUiHostCallbacks"/>.
+/// </para>
+/// <para>
+/// Everything runs on the thread that constructed the host: create it, call <see cref="Run"/> and dispose it on that
+/// thread, normally an <c>[STAThread]</c> <c>Main</c>. Members throw <see cref="InvalidOperationException"/> on any
+/// other thread, except <see cref="PostInvalidate"/>, <see cref="PostClose"/>, <see cref="Bounds"/>,
+/// <see cref="Dpi"/> and the static monitor queries. <see cref="Run"/> owns the native window and its resources only
+/// for the duration of the call; the host does not attach to another window or message loop.
+/// </para>
+/// <para>
+/// The window is borderless, with no frame, title bar or resize edges. It does not move or resize unless the app
+/// calls <see cref="SetBounds"/>, and it does not follow DPI changes by itself.
+/// </para>
+/// <para>
+/// An exception thrown from the description callback or any hook closes the window, ends <see cref="Run"/>, and is
+/// rethrown from it with its original stack trace.
+/// </para>
 /// </remarks>
 public sealed unsafe class WindowsUiHost : IDisposable
 {
@@ -100,6 +117,11 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private readonly Stopwatch clock = new();
     private readonly WindowsUiAnimationTiming animationTiming = new();
 
+    /// <summary>Creates a host from window options. The native window is created when <see cref="Run"/>
+    /// starts.</summary>
+    /// <param name="options">The window's title, bounds and behaviour.</param>
+    /// <remarks>The calling thread becomes the host's UI thread.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
     public WindowsUiHost(WindowsUiHostOptions options)
     {
         this.options = options ?? throw new ArgumentNullException(nameof(options));
@@ -113,22 +135,40 @@ public sealed unsafe class WindowsUiHost : IDisposable
     /// <summary>The primary monitor geometry in physical virtual-desktop pixels.</summary>
     public static WindowsMonitorInfo PrimaryMonitor => WindowsMonitorQueries.Primary();
 
-    /// <summary>The monitor nearest a signed physical virtual-desktop point.</summary>
+    /// <summary>The monitor containing a point, or the nearest monitor when no monitor contains it.</summary>
+    /// <param name="x">Virtual-desktop x in physical pixels; may be negative.</param>
+    /// <param name="y">Virtual-desktop y in physical pixels; may be negative.</param>
+    /// <returns>That monitor's bounds, work area and DPI.</returns>
     public static WindowsMonitorInfo MonitorAt(int x, int y) => WindowsMonitorQueries.AtPoint(x, y);
 
-    /// <summary>The monitor containing the current mouse cursor, or the nearest monitor.</summary>
+    /// <summary>The monitor containing the current mouse cursor, or the nearest monitor. A good place to open a new
+    /// window.</summary>
+    /// <exception cref="Win32Exception">Windows could not report the cursor position.</exception>
     public static WindowsMonitorInfo CursorMonitor => WindowsMonitorQueries.AtCursor();
 
     /// <summary>All connected display monitors ordered primary-first, then left-to-right.</summary>
     public static IReadOnlyList<WindowsMonitorDescriptor> AllMonitors => WindowsMonitorQueries.AllMonitors();
 
-    /// <summary>Current physical window bounds in virtual-desktop pixels.</summary>
+    /// <summary>The window's current position and size in virtual-desktop physical pixels.</summary>
     public ScreenPixelRect Bounds => bounds;
 
-    /// <summary>Current effective window DPI.</summary>
+    /// <summary>The window's current DPI (96 is 100% scaling); 0 before <see cref="Run"/> creates the
+    /// window.</summary>
     public uint Dpi => dpi;
 
-    /// <summary>Moves and resizes the active host using physical pixels and the destination monitor's DPI.</summary>
+    /// <summary>Moves and resizes the running window and redraws it at the new size.</summary>
+    /// <param name="newBounds">The new position and size in virtual-desktop physical pixels.</param>
+    /// <param name="newDpi">The DPI to lay out and draw at, normally the destination monitor's
+    /// (<see cref="MonitorAt"/>).</param>
+    /// <remarks>This is the only way the window moves or resizes; the host has no frame for the user to drag. Call it
+    /// from a drag or resize interaction the app implements, converting logical sizes with
+    /// <see cref="WindowsUiGeometry.ToPixels"/>. The description is laid out again in the new size.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="newBounds"/> has a width or height of 0 or less
+    /// or edges that don't fit in an <see cref="int"/>, or <paramref name="newDpi"/> is 0.</exception>
+    /// <exception cref="InvalidOperationException">The window is not running, or this is not the host's
+    /// thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
+    /// <exception cref="Win32Exception">Windows refused to move or resize the window.</exception>
     public void SetBounds(ScreenPixelRect newBounds, uint newDpi)
     {
         EnsureOwnerThread();
@@ -221,9 +261,29 @@ public sealed unsafe class WindowsUiHost : IDisposable
     }
 
     /// <summary>
-    /// Runs until the window closes. The description callback is called for the initial frame and after each
-    /// activation; it receives the host's shared DirectWrite measurer. The activation callback owns application policy.
+    /// Creates and shows the window, then runs its message loop until the window closes.
     /// </summary>
+    /// <param name="describe">Builds the UI description. Called for the first frame and every redraw (after an
+    /// activation, an input or hotkey hook that returns true, each animation frame, <see cref="Invalidate"/> and
+    /// <see cref="SetBounds"/>). It receives the host's DirectWrite text measurer.</param>
+    /// <param name="activate">Called when the user clicks an element that has
+    /// <see cref="ElementOptions.Interaction"/> (primary press and release on the same element); the host redraws
+    /// afterwards. Null to ignore clicks.</param>
+    /// <param name="callbacks">The app's input, animation and presentation hooks, or null for none.</param>
+    /// <returns>The exit code: 0 after a normal close.</returns>
+    /// <remarks>Blocks the calling thread until the window closes. Dispose the host after it returns or
+    /// throws.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="describe"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="callbacks"/> breaks a pairing rule (see
+    /// <see cref="WindowsUiHostCallbacks"/>), or <see cref="WindowsUiHostOptions.HotKey"/> is set without
+    /// <see cref="WindowsUiHostCallbacks.GlobalHotKeyPressed"/>.</exception>
+    /// <exception cref="InvalidOperationException">The host is already running, or this is not the host's
+    /// thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
+    /// <exception cref="Win32Exception">Windows refused to create the window or register
+    /// <see cref="WindowsUiHostOptions.HotKey"/> (another program may own it).</exception>
+    /// <exception cref="Exception">Any exception thrown from <paramref name="describe"/>,
+    /// <paramref name="activate"/> or a hook, rethrown after the window closes.</exception>
     public int Run(
         Func<ITextLayoutMeasurer, IReadOnlyList<ElementDescription>> describe,
         Action<ArrangedElement>? activate = null,
@@ -295,7 +355,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             devices = new WindowsGraphicsDevice();
             text = new WindowsTextService();
             renderer = new WindowsCommandRenderer(devices, text);
-            layout = new ClayLayoutAdapter(text);
+            layout = new ClayLayoutAdapter(text, capacity: options.LayoutCapacity);
             BuildCompositionTree();
             BuildAndDraw(describe);
             callbacks?.Started?.Invoke();
@@ -394,7 +454,13 @@ public sealed unsafe class WindowsUiHost : IDisposable
         devices.Composition->Commit();
     }
 
-    /// <summary>Coalesces a frame request into one UI-thread message; it never starts a render loop.</summary>
+    /// <summary>Requests one redraw: the description is built and drawn again soon on the UI thread. Several requests
+    /// before that redraw make one frame.</summary>
+    /// <remarks>Call it when app state changes outside an input hook, for example from a timer. From another thread
+    /// use <see cref="PostInvalidate"/>. Does nothing before the window exists.</remarks>
+    /// <exception cref="InvalidOperationException">This is not the host's thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
+    /// <exception cref="Win32Exception">Posting the request to the window failed.</exception>
     public void Invalidate()
     {
         ThrowIfDisposed();
@@ -412,7 +478,11 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
     }
 
-    /// <summary>Thread-safe coalesced frame request for background workers; no-ops if the host is closed or disposed.</summary>
+    /// <summary>Requests one redraw from any thread, for example when background work finishes. Does nothing if the
+    /// window is not running or the host is disposed, and never throws.</summary>
+    /// <remarks>Several requests before the redraw make one frame. Hand the background result to the UI thread
+    /// yourself (for example through a thread-safe field or queue that <see cref="WindowsUiWindow.Describe"/>
+    /// reads).</remarks>
     public void PostInvalidate()
     {
         if (Volatile.Read(ref disposed))
@@ -434,9 +504,13 @@ public sealed unsafe class WindowsUiHost : IDisposable
     }
 
     /// <summary>
-    /// Sets or clears a host-level cursor override (for pointer-capture drags or non-UI-driven cursor updates).
-    /// Pass null to return to element-driven cursor resolution.
+    /// Sets or clears a cursor that wins over the elements' <see cref="ElementOptions.Cursor"/>, for example to keep
+    /// a resize cursor during a drag that leaves the element.
     /// </summary>
+    /// <param name="cursor">The cursor to show, or null to go back to the cursor of the element under the
+    /// pointer.</param>
+    /// <exception cref="InvalidOperationException">This is not the host's thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
     public void SetCursorOverride(UiCursor? cursor)
     {
         ThrowIfDisposed();
@@ -451,10 +525,14 @@ public sealed unsafe class WindowsUiHost : IDisposable
     }
 
     /// <summary>
-    /// Explicitly captures mouse input to the host window (for application-owned drag or resize operations).
-    /// Call <see cref="ReleasePointerCapture"/> when the interaction ends; unexpected capture loss delivers
-    /// <see cref="WindowsUiInputKind.PointerCaptureLost"/>.
+    /// Sends all mouse input to this window, even outside it, until <see cref="ReleasePointerCapture"/>, for drags
+    /// and resizes the app implements.
     /// </summary>
+    /// <remarks>Call <see cref="ReleasePointerCapture"/> when the drag ends; the capture outlives the button release.
+    /// If Windows or another window takes capture away, <see cref="WindowsUiInputKind.PointerCaptureLost"/> arrives
+    /// instead. Does nothing when the window is not running.</remarks>
+    /// <exception cref="InvalidOperationException">This is not the host's thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
     public void CapturePointer()
     {
         ThrowIfDisposed();
@@ -471,7 +549,9 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
     }
 
-    /// <summary>Releases an explicit pointer capture acquired via <see cref="CapturePointer"/>.</summary>
+    /// <summary>Ends a capture started with <see cref="CapturePointer"/>. Does nothing when there is none.</summary>
+    /// <exception cref="InvalidOperationException">This is not the host's thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
     public void ReleasePointerCapture()
     {
         ThrowIfDisposed();
@@ -488,7 +568,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
     }
 
-    /// <summary>Requests a normal close through the host's message queue.</summary>
+    /// <summary>Asks the window to close. The close happens after the current hook returns, and then
+    /// <see cref="Run"/> returns 0.</summary>
+    /// <remarks>From another thread use <see cref="PostClose"/>. Does nothing before the window exists.</remarks>
+    /// <exception cref="InvalidOperationException">This is not the host's thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
+    /// <exception cref="Win32Exception">Posting the close request failed.</exception>
     public void Close()
     {
         ThrowIfDisposed();
@@ -499,7 +584,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
     }
 
-    /// <summary>Thread-safe close request for background workers; no-ops if the host is closed or disposed.</summary>
+    /// <summary>Asks the window to close from any thread. Does nothing if the window is not running or the host is
+    /// disposed, and never throws.</summary>
     public void PostClose()
     {
         if (Volatile.Read(ref disposed))
@@ -516,7 +602,13 @@ public sealed unsafe class WindowsUiHost : IDisposable
         PInvoke.PostMessage(hwnd, PInvoke.WM_CLOSE, default, default);
     }
 
-    /// <summary>Minimises the active host and hides its separate presentation window until the host is restored.</summary>
+    /// <summary>Minimises the running window to the taskbar. A presentation window
+    /// (<see cref="WindowsUiHostOptions.PresentationPaddingDips"/>) is hidden until the window is restored.</summary>
+    /// <remarks>With <see cref="WindowsUiHostOptions.ShowInTaskbar"/> off there is no taskbar button to restore it
+    /// from; hide the surface with <see cref="WindowsUiWindow.PresentSurface"/> instead.</remarks>
+    /// <exception cref="InvalidOperationException">The window is not running, or this is not the host's
+    /// thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
     public void Minimize()
     {
         ThrowIfDisposed();
@@ -531,7 +623,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
         PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_MINIMIZE);
     }
 
-    /// <summary>Brings the active host window to the foreground so it receives keyboard input.</summary>
+    /// <summary>Brings the running window to the foreground so it receives keyboard input, for example after a
+    /// global hotkey shows it.</summary>
+    /// <returns>True when the window is now the foreground window. Windows can refuse; false means it did, or the
+    /// window is not running.</returns>
+    /// <exception cref="InvalidOperationException">This is not the host's thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
     public bool Activate()
     {
         ThrowIfDisposed();
@@ -571,7 +668,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
         return PInvoke.GetForegroundWindow().Value == window.Value;
     }
 
-    /// <summary>Re-asserts topmost Z-order for the host and its presentation window without activating them.</summary>
+    /// <summary>Puts a <see cref="WindowsUiHostOptions.Topmost"/> window (and its presentation window) back on top
+    /// without activating it, for example after another topmost window covered it. Does nothing for other windows or
+    /// when the window is not running.</summary>
+    /// <exception cref="InvalidOperationException">This is not the host's thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
+    /// <exception cref="Win32Exception">Windows refused to change the window order.</exception>
     public void EnsureTopmost()
     {
         ThrowIfDisposed();
@@ -584,7 +686,19 @@ public sealed unsafe class WindowsUiHost : IDisposable
         EnsureHostZOrder();
     }
 
-    /// <summary>Shows an owner-bound Windows file picker and returns a selected filesystem path, or null on cancel.</summary>
+    /// <summary>Shows the Windows Open dialog over this window and waits for the user to pick an existing
+    /// file.</summary>
+    /// <param name="title">The dialog title. Must not be empty or whitespace.</param>
+    /// <param name="filters">The file type choices; at least one, each with a non-empty name and pattern.</param>
+    /// <returns>The full path of the chosen file, or null when the user cancels.</returns>
+    /// <remarks>Blocks the calling hook until the dialog closes.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="title"/>, a filter name or a filter pattern is empty or
+    /// whitespace, or <paramref name="filters"/> is empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="title"/>, <paramref name="filters"/>, or a filter name
+    /// or pattern is null.</exception>
+    /// <exception cref="InvalidOperationException">The window has not been created, or this is not the host's
+    /// thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
     public string? ShowOpenFileDialog(string title, IReadOnlyList<WindowsUiFileDialogFilter> filters)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
@@ -603,13 +717,25 @@ public sealed unsafe class WindowsUiHost : IDisposable
         return ShowFileDialog(title, filters, pickFolder: false);
     }
 
-    /// <summary>Shows an owner-bound Windows folder picker and returns a selected filesystem path, or null on cancel.</summary>
+    /// <summary>Shows the Windows folder picker over this window and waits for the user to pick a folder.</summary>
+    /// <param name="title">The dialog title. Must not be empty or whitespace.</param>
+    /// <returns>The full path of the chosen folder, or null when the user cancels.</returns>
+    /// <remarks>Blocks the calling hook until the dialog closes.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="title"/> is empty or whitespace.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="title"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The window has not been created, or this is not the host's
+    /// thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
     public string? ShowFolderDialog(string title)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         return ShowFileDialog(title, [], pickFolder: true);
     }
 
+    /// <summary>Releases the host. Call it after <see cref="Run"/> returns, on the host's thread; later calls do
+    /// nothing.</summary>
+    /// <exception cref="InvalidOperationException">The window is still running (close it through
+    /// <see cref="Close"/> first), or this is not the host's thread.</exception>
     public void Dispose()
     {
         if (disposed)
@@ -628,8 +754,23 @@ public sealed unsafe class WindowsUiHost : IDisposable
         disposed = true;
     }
 
-    /// <summary>Shows an owner-bound Save As picker with overwrite confirmation; returns null on cancellation.</summary>
-    /// <param name="defaultExtension">Extension without a leading dot, for example "epub".</param>
+    /// <summary>Shows the Windows Save As dialog over this window and waits for the user to choose a file name. The
+    /// dialog asks before overwriting an existing file.</summary>
+    /// <param name="title">The dialog title. Must not be empty or whitespace.</param>
+    /// <param name="filters">The file type choices; at least one, each with a non-empty name and pattern.</param>
+    /// <param name="suggestedFileName">The file name filled in when the dialog opens. Must not be empty or
+    /// whitespace.</param>
+    /// <param name="defaultExtension">Extension without a leading dot, for example "epub", added when the user types
+    /// a name without one.</param>
+    /// <returns>The full path to save to, or null when the user cancels. Nothing is written; saving is the
+    /// app's.</returns>
+    /// <remarks>Blocks the calling hook until the dialog closes.</remarks>
+    /// <exception cref="ArgumentException">A string argument, a filter name or a filter pattern is empty or
+    /// whitespace, or <paramref name="filters"/> is empty.</exception>
+    /// <exception cref="ArgumentNullException">An argument, a filter name or a filter pattern is null.</exception>
+    /// <exception cref="InvalidOperationException">The window has not been created, or this is not the host's
+    /// thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
     public string? ShowSaveFileDialog(string title, IReadOnlyList<WindowsUiFileDialogFilter> filters,
         string suggestedFileName, string defaultExtension)
     {
@@ -1220,8 +1361,19 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private static LRESULT PresentationWindowProcedure(HWND hwnd, uint message, WPARAM wParam, LPARAM lParam) =>
         message == PInvoke.WM_CLOSE ? default : PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
 
-    /// <summary>Registers one global binding on the owning UI thread after the window is created.
-    /// Remove the current binding before registering another. Native registration failures are reported to the caller.</summary>
+    /// <summary>Registers a system-wide hotkey while the window is running. Only one can be registered at a time;
+    /// call <see cref="UnregisterGlobalHotKey()"/> before registering another.</summary>
+    /// <param name="hotKey">The chord to register.</param>
+    /// <remarks>Presses arrive through <see cref="WindowsUiHostCallbacks.GlobalHotKeyPressed"/>
+    /// (<see cref="WindowsUiWindow.OnGlobalHotKeyPressed"/>), which must be supplied. The registration ends when the
+    /// window closes. <see cref="WindowsUiHostOptions.HotKey"/> registers one for you at startup.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="hotKey"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The window is not running, no hotkey hook was supplied, a hotkey
+    /// is already registered, the host has used up its registration ids, or this is not the host's
+    /// thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
+    /// <exception cref="Win32Exception">Windows refused the chord, usually because another program already owns
+    /// it.</exception>
     public void RegisterGlobalHotKey(WindowsUiHotKey hotKey)
     {
         ArgumentNullException.ThrowIfNull(hotKey);
@@ -1285,7 +1437,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
         hotKeyRegistered = true;
     }
 
-    /// <summary>Removes the active global binding on the owning UI thread; does nothing when none is registered.</summary>
+    /// <summary>Removes the registered system-wide hotkey; does nothing when none is registered.</summary>
+    /// <exception cref="InvalidOperationException">This is not the host's thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
+    /// <exception cref="Win32Exception">Windows refused to remove the registration.</exception>
     public void UnregisterGlobalHotKey()
     {
         ThrowIfDisposed();

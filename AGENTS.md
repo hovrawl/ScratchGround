@@ -2,9 +2,9 @@
 
 ## Purpose
 
-This is an experiment in building a reusable Windows .NET GUI library and applications from scratch. The user wants to learn each layer side by side rather than receive a large, opaque framework implementation. The library removes repeated platform/UI boilerplate while application state, composition choices, and interaction policy stay bespoke.
+ScratchGround is a Windows .NET UI library the user builds and uses in their own apps, published as the `ScratchGround.Ui` package. It is past the experimental stage; the user still wants to understand each layer rather than receive a large, opaque framework implementation. The library handles the minimum it can and lets apps decide from there: it removes repeated platform/UI boilerplate (including unwanted Windows behaviour) while application state, composition choices, and interaction policy stay bespoke. The apps under `Apps/` are example apps; `ScratchGround.Designer` is a tool for making apps.
 
-Read `README.md`, `ScratchGround.Ui/README.md`, `PLAN.md`, and `scratch.md` before proposing significant changes. Inspect the actual source and Git status: documentation describes intent, but must not override newer user work. `archive/ScratchGround` is the original comparison experiment; new reusable behavior belongs in `ScratchGround.Ui` and is demonstrated by consumers such as `ScratchGround.Dock`.
+Read `README.md`, `ScratchGround.Ui/README.md`, `docs/` (start at `docs/README.md`), `PLAN.md`, and `scratch.md` before proposing significant changes. Inspect the actual source and Git status: documentation describes intent, but must not override newer user work. `archive/ScratchGround` is the original comparison experiment; new reusable behavior belongs in `ScratchGround.Ui` and is demonstrated by consumers such as `ScratchGround.Dock`.
 
 ## Collaboration
 
@@ -57,4 +57,4 @@ Update `PLAN.md` at each completed checkpoint with:
 - Decisions, limitations, and the next small step.
 - A commit reference when a checkpoint was actually committed.
 
-Keep the README's current-state and next-checkpoint sections aligned. Preserve `scratch.md` as the original design notes unless the user requests changes to it.
+Keep the documentation aligned with the code: update the XML docs on any public API you change (the build generates `ScratchGround.Ui.xml` for IntelliSense), the affected page under `docs/`, and `docs/ui/pitfalls.md` plus a build rule in `ScratchGround.Ui.Analyzers` when you add a runtime check that source can reveal. The root README describes the solution, not checkpoint status; that lives in `PLAN.md`. Preserve `scratch.md` as the original design notes unless the user requests changes to it.

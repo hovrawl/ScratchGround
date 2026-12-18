@@ -1,14 +1,35 @@
 ﻿namespace ScratchGround;
 
 /// <summary>A normalized curve endpoint and the easing used to approach it.</summary>
+/// <param name="Progress">Where the keyframe sits, above 0 and up to 1; each keyframe must be later than the one before.</param>
+/// <param name="Value">The curve's value at <paramref name="Progress"/>; must be finite.</param>
+/// <param name="Easing">Eases the segment from the previous keyframe (or the initial value) to this one.</param>
 public readonly record struct ScalarKeyframe(float Progress, float Value, Func<float, float> Easing);
 
 /// <summary>An immutable, stateless piecewise scalar curve.</summary>
-/// <remarks>Easing callbacks should be pure and deterministic.</remarks>
+/// <remarks>
+/// Easing callbacks should be pure and deterministic. Sample it with progress you compute yourself, for example
+/// elapsed time divided by duration.
+/// </remarks>
 public sealed class ScalarKeyframeCurve
 {
     private readonly ScalarKeyframe[] keyframes;
 
+    /// <summary>Creates a curve that starts at <paramref name="initialValue"/> and passes through the keyframes.</summary>
+    /// <param name="initialValue">The value at progress 0; must be finite.</param>
+    /// <param name="keyframes">
+    /// At least one keyframe, in increasing progress order, each with a finite value and an easing, the last at
+    /// progress 1. The keyframes are copied.
+    /// </param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="initialValue"/> or a keyframe value is not finite, or a keyframe's progress is not above 0 and
+    /// at most 1.
+    /// </exception>
+    /// <exception cref="ArgumentNullException"><paramref name="keyframes"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// There are no keyframes, progress does not increase, a keyframe has no easing, or the last keyframe is not at
+    /// progress 1.
+    /// </exception>
     public ScalarKeyframeCurve(float initialValue, IReadOnlyList<ScalarKeyframe> keyframes)
     {
         if (!float.IsFinite(initialValue))
@@ -62,9 +83,14 @@ public sealed class ScalarKeyframeCurve
         }
     }
 
+    /// <summary>The value at progress 0.</summary>
     public float InitialValue { get; }
 
     /// <summary>Evaluates the curve; finite progress outside [0, 1] clamps to its endpoint values.</summary>
+    /// <param name="progress">Where to sample, usually from 0 to 1.</param>
+    /// <returns>The curve's value at <paramref name="progress"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="progress"/> is not finite.</exception>
+    /// <exception cref="InvalidOperationException">An easing function returned a non-finite value.</exception>
     public float Evaluate(float progress)
     {
         if (!float.IsFinite(progress))

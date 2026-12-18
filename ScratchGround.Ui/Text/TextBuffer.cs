@@ -4,8 +4,21 @@ using System.Text;
 namespace ScratchGround;
 
 /// <summary>Pure text editing with UTF-16 selection indices and grapheme-safe edits and navigation.</summary>
+/// <remarks>
+/// <para>
+/// <see cref="TextEditor"/> is built on it; use it directly only when writing an editor of your own. Edits and
+/// moves work on whole user-perceived characters, so a surrogate pair or a letter with its accent marks is never
+/// split.
+/// </para>
+/// <para>
+/// Text is normalized on the way in: each line break (CR, LF, CRLF, NEL, LS, PS) becomes <c>\n</c> in a multi-line
+/// buffer or a space in a single-line one, tabs become spaces, and other control characters and unpaired
+/// surrogates are dropped.
+/// </para>
+/// </remarks>
 public sealed class TextBuffer
 {
+    /// <summary>The most edits kept for undo; past it, the oldest edit is forgotten.</summary>
     public const int HistoryCapacity = 100;
 
     private readonly bool multiLine;
@@ -16,6 +29,10 @@ public sealed class TextBuffer
     private readonly record struct Snapshot(string Text, int Anchor, int Caret);
     private readonly record struct Edit(Snapshot Before, Snapshot After);
 
+    /// <summary>Creates a buffer holding <paramref name="text"/>, with the caret at the start and no undo history.</summary>
+    /// <param name="text">The starting text; it is normalized (see the remarks on <see cref="TextBuffer"/>).</param>
+    /// <param name="multiLine">True to keep line breaks; false to turn them into spaces.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
     public TextBuffer(string text, bool multiLine)
     {
         this.multiLine = multiLine;
@@ -23,14 +40,23 @@ public sealed class TextBuffer
         boundaries = GetBoundaries(Text);
     }
 
+    /// <summary>The current, normalized text.</summary>
     public string Text { get; private set; }
 
+    /// <summary>
+    /// The caret and selection. You may set it directly, for example from a click; the next edit or move snaps it
+    /// to whole characters first.
+    /// </summary>
     public TextSelectionModel Selection { get; } = new();
 
+    /// <summary>True when there is an edit to undo.</summary>
     public bool CanUndo => historyPosition > 0;
 
+    /// <summary>True when there is an undone edit to redo. Any new edit clears it.</summary>
     public bool CanRedo => historyPosition < history.Count;
 
+    /// <summary>Restores the text and selection from before the last edit.</summary>
+    /// <returns>True when an edit was undone; false when there was nothing to undo.</returns>
     public bool Undo()
     {
         if (!CanUndo)
@@ -42,6 +68,8 @@ public sealed class TextBuffer
         return true;
     }
 
+    /// <summary>Applies the last undone edit again, with the selection it left.</summary>
+    /// <returns>True when an edit was redone; false when there was nothing to redo.</returns>
     public bool Redo()
     {
         if (!CanRedo)
@@ -68,7 +96,13 @@ public sealed class TextBuffer
         ? Text[Boundary(Selection.Start, false)..Boundary(Selection.End, true)]
         : string.Empty;
 
-    /// <summary>Returns whether text changed. Empty or entirely filtered input is a no-op.</summary>
+    /// <summary>
+    /// Replaces the selection, or inserts at the caret, and puts the caret after the new text. Returns whether text
+    /// changed. Empty or entirely filtered input is a no-op.
+    /// </summary>
+    /// <param name="value">The text to insert; it is normalized like the buffer's text.</param>
+    /// <returns>True when the text changed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
     public bool Insert(string value)
     {
         value = Normalize(value, multiLine);
@@ -77,6 +111,8 @@ public sealed class TextBuffer
         return value.Length > 0 && Replace(Selection.Start, Selection.Length, value);
     }
 
+    /// <summary>Deletes the selection, or with none, the whole character before the caret.</summary>
+    /// <returns>True when the text changed; false at the start of the text with nothing selected.</returns>
     public bool Backspace()
     {
         NormalizeSelection();
@@ -91,6 +127,8 @@ public sealed class TextBuffer
         return start != caret && Replace(start, caret - start, string.Empty);
     }
 
+    /// <summary>Deletes the selection, or with none, the whole character after the caret.</summary>
+    /// <returns>True when the text changed; false at the end of the text with nothing selected.</returns>
     public bool Delete()
     {
         NormalizeSelection();
@@ -105,6 +143,12 @@ public sealed class TextBuffer
         return end != caret && Replace(caret, end - caret, string.Empty);
     }
 
+    /// <summary>
+    /// Moves the caret one whole character left or right (the arrow keys). Without <paramref name="extend"/>, a
+    /// selection collapses to its left or right end instead.
+    /// </summary>
+    /// <param name="right">True to move right (towards the end); false to move left.</param>
+    /// <param name="extend">True to extend the selection (Shift held); false to move the caret alone.</param>
     public void MoveHorizontal(bool right, bool extend)
     {
         // From a pointer index inside a cluster, the first arrow reaches its edge, not the next cluster.
@@ -122,6 +166,11 @@ public sealed class TextBuffer
     }
 
     /// <summary>Moves by word blocks, skipping whitespace; without Shift, starts at the directional selection end.</summary>
+    /// <param name="right">
+    /// True to move right past the current word and the spaces after it; false to move left to the start of the
+    /// previous word.
+    /// </param>
+    /// <param name="extend">True to extend the selection (Shift held); false to move the caret alone.</param>
     public void MoveWord(bool right, bool extend)
     {
         NormalizeSelection();
@@ -136,6 +185,8 @@ public sealed class TextBuffer
     /// Deletes the selection, or with none, from the caret to the word boundary that <see cref="MoveWord"/> would reach
     /// in the same direction (Ctrl+Backspace / Ctrl+Delete). Returns whether text changed.
     /// </summary>
+    /// <param name="forward">True to delete towards the end (Ctrl+Delete); false towards the start (Ctrl+Backspace).</param>
+    /// <returns>True when the text changed.</returns>
     public bool DeleteWord(bool forward)
     {
         NormalizeSelection();
@@ -186,6 +237,8 @@ public sealed class TextBuffer
     }
 
     /// <summary>Clamps to the text and snaps an interior cluster index backward to its start.</summary>
+    /// <param name="index">The UTF-16 index to move the caret to.</param>
+    /// <param name="extend">True to extend the selection to it; false to place the caret there with nothing selected.</param>
     public void MoveTo(int index, bool extend)
     {
         NormalizeSelection();
@@ -202,6 +255,9 @@ public sealed class TextBuffer
     }
 
     /// <summary>Home/End use logical paragraphs, not wrapped rows; document selects the whole text's bounds.</summary>
+    /// <param name="end">True to move to the end (End); false to the start (Home).</param>
+    /// <param name="extend">True to extend the selection (Shift held); false to move the caret alone.</param>
+    /// <param name="document">True to go to the start or end of the whole text (Ctrl+Home, Ctrl+End).</param>
     public void MoveLineBoundary(bool end, bool extend, bool document = false)
     {
         NormalizeSelection();
