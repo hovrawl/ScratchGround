@@ -3,6 +3,13 @@ using System.Runtime.CompilerServices;
 namespace ScratchGround;
 
 /// <summary>One element's resting bounds in logical units, with its authored identity and options.</summary>
+/// <param name="Path">
+/// The element's unique path in the frame, built from its ancestors' ids (or positions, for anonymous elements).
+/// Treat it as an opaque key; build lookups with <see cref="ElementAddress"/>.
+/// </param>
+/// <param name="Id">The id the element was opened with, or null for an anonymous element.</param>
+/// <param name="Bounds">The element's bounds in logical units (DIPs), relative to the viewport's top-left.</param>
+/// <param name="Options">The options the element was described with.</param>
 public sealed record ArrangedElement(string Path, string? Id, DrawRect Bounds, ElementOptions Options)
 {
     private IReadOnlyList<string> clipAncestors = Array.Empty<string>();
@@ -13,6 +20,7 @@ public sealed record ArrangedElement(string Path, string? Id, DrawRect Bounds, E
     /// frame, so a presentation transform that moves an ancestor moves its clip too. Layout fills this; an element
     /// made by hand has none.
     /// </summary>
+    /// <exception cref="ArgumentNullException">The assigned list is null.</exception>
     public IReadOnlyList<string> ClipAncestors
     {
         get => clipAncestors;
@@ -31,6 +39,14 @@ public sealed record ArrangedElement(string Path, string? Id, DrawRect Bounds, E
 /// clipping ancestors (<see cref="ArrangedElement.ClipAncestors"/>). This is not a full input
 /// tree; identity validation belongs to the adapter.
 /// </summary>
+/// <remarks>
+/// Frames are immutable. <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/>
+/// makes one; <see cref="ElementPresentation"/> makes moved copies for animation. All coordinates are logical units
+/// (DIPs); use the <c>Pixels</c> overloads to hit-test with client pixels.
+/// </remarks>
+/// <param name="Viewport">The area laid out, in logical units (DIPs); points outside it hit nothing.</param>
+/// <param name="Commands">The drawing commands, in paint order.</param>
+/// <param name="Elements">The elements, in paint order: description order, with floating elements after the rest.</param>
 public sealed record ElementFrame(
     DrawRect Viewport, IReadOnlyList<DrawCommand> Commands, IReadOnlyList<ArrangedElement> Elements)
 {
@@ -44,6 +60,10 @@ public sealed record ElementFrame(
     /// Finds a named element in this resting or presented frame. Returns null when the route is absent;
     /// duplicate matching paths in a manually created frame are rejected as ambiguous.
     /// </summary>
+    /// <param name="address">The element's route of named ids.</param>
+    /// <returns>The element, or null when the frame has none at that address.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="address"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The frame holds more than one element with that path.</exception>
     public ArrangedElement? FindElement(ElementAddress address)
     {
         ArgumentNullException.ThrowIfNull(address);
@@ -52,9 +72,12 @@ public sealed record ElementFrame(
     }
     
     /// <summary>
-    /// Finds a named element in this resting or presented frame. Returns null when the route is absent;
-    /// duplicate matching paths in a manually created frame are rejected as ambiguous.
+    /// Finds an element by its <see cref="ArrangedElement.Path"/> in this resting or presented frame. Returns null
+    /// when the path is absent; duplicate matching paths in a manually created frame are rejected as ambiguous.
     /// </summary>
+    /// <param name="path">A path taken from an <see cref="ArrangedElement"/> of a frame from the same description.</param>
+    /// <returns>The element, or null when the frame has none with that path.</returns>
+    /// <exception cref="InvalidOperationException">The frame holds more than one element with that path.</exception>
     public ArrangedElement? FindElement(string path)
     {
        
@@ -81,6 +104,13 @@ public sealed record ElementFrame(
     /// Returns the last interactive element containing a logical point. Rectangle left/top
     /// edges are inclusive and right/bottom edges exclusive; rounded corner arcs are inclusive.
     /// </summary>
+    /// <remarks>
+    /// Only elements with <see cref="ElementOptions.Interaction"/> are hit. A point cut off by a clipping ancestor
+    /// misses, and a floating element that captures the pointer hides everything beneath it.
+    /// </remarks>
+    /// <param name="x">The horizontal position in logical units (DIPs).</param>
+    /// <param name="y">The vertical position in logical units (DIPs).</param>
+    /// <returns>The topmost interactive element at the point, or null.</returns>
     public ArrangedElement? HitTest(float x, float y)
     {
         if (!float.IsFinite(x) || !float.IsFinite(y) || !Contains(Viewport, x, y))
@@ -107,7 +137,15 @@ public sealed record ElementFrame(
         return null;
     }
 
-    /// <summary>Converts signed client pixels to fractional logical units without rounding.</summary>
+    /// <summary>
+    /// Hit-tests a point given in client pixels, converting it to logical units without rounding. See
+    /// <see cref="HitTest"/>.
+    /// </summary>
+    /// <param name="x">The horizontal position in client pixels; may be negative.</param>
+    /// <param name="y">The vertical position in client pixels; may be negative.</param>
+    /// <param name="dpi">The window's DPI; 96 means one pixel per logical unit.</param>
+    /// <returns>The topmost interactive element at the point, or null.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="dpi"/> is 0.</exception>
     public ArrangedElement? HitTestPixels(int x, int y, uint dpi)
     {
         if (dpi == 0)
@@ -123,6 +161,9 @@ public sealed record ElementFrame(
     /// and returning the first non-null <see cref="ElementOptions.Cursor"/> whose bounds contain the point.
     /// Falls back to <see cref="UiCursor.Default"/>.
     /// </summary>
+    /// <param name="x">The horizontal position in logical units (DIPs).</param>
+    /// <param name="y">The vertical position in logical units (DIPs).</param>
+    /// <returns>The cursor to show at the point.</returns>
     public UiCursor ResolveCursor(float x, float y)
     {
         if (!float.IsFinite(x) || !float.IsFinite(y) || !Contains(Viewport, x, y))
@@ -154,6 +195,11 @@ public sealed record ElementFrame(
     }
 
     /// <summary>Converts signed client pixels to fractional logical units and resolves the cursor.</summary>
+    /// <param name="x">The horizontal position in client pixels; may be negative.</param>
+    /// <param name="y">The vertical position in client pixels; may be negative.</param>
+    /// <param name="dpi">The window's DPI; 96 means one pixel per logical unit.</param>
+    /// <returns>The cursor to show at the point.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="dpi"/> is 0.</exception>
     public UiCursor ResolveCursorPixels(int x, int y, uint dpi)
     {
         if (dpi == 0)

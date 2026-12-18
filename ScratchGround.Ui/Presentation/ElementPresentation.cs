@@ -1,9 +1,31 @@
 namespace ScratchGround;
 
 /// <summary>Pure presentation transforms over an arranged frame; does not change layout results.</summary>
+/// <remarks>
+/// Use these to animate: arrange the resting frame, then present a moved copy driven by a
+/// <see cref="ScalarTransition"/> or <see cref="BoundsTransition"/>. The copy moves both the elements and their
+/// drawing commands, so hit-testing follows what is drawn. They need a frame from
+/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> (or one with
+/// <see cref="ElementFrame.CommandSources"/> filled in). Paths come from <see cref="ArrangedElement.Path"/>, for
+/// example <c>frame.FindElement(address)!.Path</c>.
+/// </remarks>
 public static class ElementPresentation
 {
     /// <summary>Returns a copy with the selected element and slash-delimited descendants translated.</summary>
+    /// <param name="frame">The frame to copy.</param>
+    /// <param name="elementPath">The <see cref="ArrangedElement.Path"/> of the subtree's root element.</param>
+    /// <param name="offsetX">How far to move right, in logical units (DIPs).</param>
+    /// <param name="offsetY">How far to move down, in logical units (DIPs).</param>
+    /// <returns>A copy of <paramref name="frame"/> with the subtree moved.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="frame"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An offset is not finite.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="elementPath"/> is empty or not in the frame.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The frame's command sources don't line up with its commands, or the move produced non-finite geometry.
+    /// </exception>
+    /// <exception cref="NotSupportedException">The frame holds a drawing command layout never produces.</exception>
     public static ElementFrame TranslateSubtree(ElementFrame frame, string elementPath, float offsetX, float offsetY)
     {
         ArgumentNullException.ThrowIfNull(frame);
@@ -70,6 +92,27 @@ public static class ElementPresentation
     }
 
     /// <summary>Returns a copy with the selected element's subtree mapped into the requested bounds.</summary>
+    /// <remarks>
+    /// The element gets <paramref name="targetBounds"/> exactly; its descendants are scaled and moved with it. Corner
+    /// radii and line widths scale by the smaller of the two scale factors. Text keeps its font size: only its box
+    /// moves and resizes, so scaling down can cut it off.
+    /// </remarks>
+    /// <param name="frame">The frame to copy.</param>
+    /// <param name="elementPath">The <see cref="ArrangedElement.Path"/> of the subtree's root element.</param>
+    /// <param name="targetBounds">Where the element goes, in logical units (DIPs); finite with sizes of 0 or more.</param>
+    /// <returns>A copy of <paramref name="frame"/> with the subtree mapped.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="frame"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="targetBounds"/> is not finite or has a negative size, or the mapping gives a non-finite scale.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="elementPath"/> is empty or not in the frame, or the element has zero width or height.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The path matches more than one element, the frame's command sources don't line up with its commands, or the
+    /// mapping produced non-finite geometry.
+    /// </exception>
+    /// <exception cref="NotSupportedException">The frame holds a drawing command or path segment it can't map.</exception>
     public static ElementFrame MapSubtreeToBounds(ElementFrame frame, string elementPath, DrawRect targetBounds)
     {
         ArgumentNullException.ThrowIfNull(frame);
