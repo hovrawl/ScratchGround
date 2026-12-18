@@ -221,6 +221,10 @@ public sealed class TextEditor
                 case TextEditorKey.End:
                     buffer.MoveLineBoundary(key == TextEditorKey.End, shift, document: true);
                     break;
+                case TextEditorKey.Backspace:
+                case TextEditorKey.Delete:
+                    edited = buffer.DeleteWord(forward: key == TextEditorKey.Delete);
+                    break;
                 default:
                     return false;
             }

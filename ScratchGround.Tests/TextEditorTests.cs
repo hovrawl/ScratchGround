@@ -25,6 +25,27 @@ public sealed class TextEditorTests
     }
 
     [Fact]
+    public void ControlBackspaceAndControlDeleteRemoveWholeWords()
+    {
+        var layout = new TestTextLayout();
+        var editor = new TextEditor("one two three", Style);
+        editor.SetBounds(new(0, 0, 200, 40), layout);
+        editor.SetFocused(true);
+        Assert.True(editor.KeyDown(TextEditorKey.End, false, false, layout));
+
+        Assert.True(editor.KeyDown(TextEditorKey.Backspace, control: true, shift: false, layout));
+        Assert.Equal("one two ", editor.Text);
+
+        Assert.True(editor.KeyDown(TextEditorKey.Home, false, false, layout));
+        Assert.True(editor.KeyDown(TextEditorKey.Delete, control: true, shift: false, layout));
+        Assert.Equal("two ", editor.Text);
+        Assert.Equal(0, editor.CaretIndex);
+
+        Assert.True(editor.KeyDown(TextEditorKey.Z, control: true, shift: false, layout));
+        Assert.Equal("one two ", editor.Text);
+    }
+
+    [Fact]
     public void MultilineEditorNormalizesNewlinesScrollsAndSupportsUndoAndSelectAll()
     {
         var layout = new TestTextLayout();

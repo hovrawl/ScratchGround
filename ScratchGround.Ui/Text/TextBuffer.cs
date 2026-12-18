@@ -129,6 +129,31 @@ public sealed class TextBuffer
             ? (right ? Selection.End : Selection.Start)
             : Selection.Caret;
 
+        MoveTo(WordBoundary(index, right), extend);
+    }
+
+    /// <summary>
+    /// Deletes the selection, or with none, from the caret to the word boundary that <see cref="MoveWord"/> would reach
+    /// in the same direction (Ctrl+Backspace / Ctrl+Delete). Returns whether text changed.
+    /// </summary>
+    public bool DeleteWord(bool forward)
+    {
+        NormalizeSelection();
+
+        if (Selection.HasSelection)
+        {
+            return Replace(Selection.Start, Selection.Length, string.Empty);
+        }
+
+        int caret = Selection.Caret;
+        int target = WordBoundary(caret, forward);
+        int start = Math.Min(caret, target);
+        int end = Math.Max(caret, target);
+        return end != start && Replace(start, end - start, string.Empty);
+    }
+
+    private int WordBoundary(int index, bool right)
+    {
         if (right)
         {
             if (index < Text.Length && !char.IsWhiteSpace(Text[index]))
@@ -157,7 +182,7 @@ public sealed class TextBuffer
             }
         }
 
-        MoveTo(index, extend);
+        return index;
     }
 
     /// <summary>Clamps to the text and snaps an interior cluster index backward to its start.</summary>
