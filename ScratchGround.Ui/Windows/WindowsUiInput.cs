@@ -12,7 +12,13 @@ public enum WindowsUiInputKind
     Character,
     PointerWheel,
     CaretBlink,
-    FocusLost
+    FocusLost,
+
+    /// <summary>Files or folders were dropped on the window from Explorer or the desktop. Only sent when
+    /// <see cref="WindowsUiHostOptions.AcceptsFileDrops"/> is on. <see cref="WindowsUiInputEvent.Paths"/> holds their
+    /// full paths, and the client position and element path say where they landed. Nothing is copied or opened:
+    /// what a drop means is up to the app.</summary>
+    FilesDropped
 }
 
 /// <summary>
@@ -159,7 +165,8 @@ public readonly record struct WindowsUiInputEvent(
     char Character = '\0',
     int WheelDelta = 0,
     bool HorizontalWheel = false,
-    WindowsUiPointerButton Button = WindowsUiPointerButton.Primary);
+    WindowsUiPointerButton Button = WindowsUiPointerButton.Primary,
+    IReadOnlyList<string>? Paths = null);
 
 /// <summary>Application-owned input, frame advancement, and presentation policy for a managed host.</summary>
 public sealed record WindowsUiHostCallbacks

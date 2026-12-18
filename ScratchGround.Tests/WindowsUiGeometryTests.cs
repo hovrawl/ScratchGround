@@ -63,6 +63,15 @@ public sealed class WindowsUiGeometryTests
     }
 
     [Fact]
+    public void FileDropsAreOffUnlessTheHostAsksForThem()
+    {
+        var bounds = new ScreenPixelRect(0, 0, 900, 600);
+
+        Assert.False(new WindowsUiHostOptions("Visualiser", bounds).AcceptsFileDrops);
+        Assert.True(new WindowsUiHostOptions("Dock", bounds, acceptsFileDrops: true).AcceptsFileDrops);
+    }
+
+    [Fact]
     public void RejectsInvalidPresentationPaddingAndDpi()
     {
         var bounds = new ScreenPixelRect(0, 0, 100, 100);
