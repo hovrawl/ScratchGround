@@ -33,6 +33,22 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 19. Managed Clay port (`Hovrawl.Clay.Net` 0.6.0) | Merged to main (`73e4e74`); ScratchGround tests pass on Linux, Windows app checks pending | `ClayLayoutAdapter` uses the C# port of Clay from the clay.net repository instead of the native binding. Fit text uses `SizingAxis.FitShrink` instead of a horizontal clip, so the 100 Fit-label limit is gone |
 | 20. Documentation and build-time guards | In review (stacked PRs: `claude/docs-1-guards`, `-2-xml-comments`, `-3-guides`, `-4-readme`) | SGUI001–SGUI007 are build errors and ship inside the `ScratchGround.Ui` package; `WindowsUiHostOptions.LayoutCapacity`; XML docs on the whole public API (shipped as `ScratchGround.Ui.xml`); guides under `docs/`; a README in every project; the root README describes the solution and checkpoint status lives here |
 
+## Editor atoms (`feature/editor-atoms`) — draft PR, desktop validation pending
+
+- Why: the HomeSpace Dock agent chat wants pasted blocks and attached items as inline pills in its composer, which
+  needs ranges that edit as one unit. The library only asks the app for the ranges; what a pill is stays with the app.
+- What changed: `TextEditor.Atoms` (`Func<string, TextRuns?>`, cached per text) makes each run one atom: the caret
+  snaps out of it (in the direction of travel, or to the nearer edge for clicks), Backspace/Delete next to it remove
+  it whole, Control+Backspace/Delete and any selection grow to cover it. `PasteTransform` rewrites Control+V text.
+  `Select(start, length)` and `Insert(text, layout)` edit from code as one undoable step (empty text deletes the
+  selection). `TextEditorSnapshot.Runs` (new last parameter, default null) carries the atoms' colour and background
+  runs; `WindowsTextService.DrawEditor` fills their backgrounds under the selection and draws their colours.
+  Atoms that set weight, italic, underline or strikethrough, or end past the text, throw `InvalidOperationException`.
+- Files: `ScratchGround.Ui/Text/TextEditor.cs`, `ScratchGround.Ui/Windows/WindowsTextService.cs`,
+  `docs/ui/text-and-editing.md`, `ScratchGround.Tests/TextEditorAtomTests.cs` (10 tests).
+- Not checked yet: drawing on Windows (pill backgrounds, colours, selection over a pill). Atoms are not mapped for
+  screen readers, like the rest of the editor.
+
 ## Build-time guards (`claude/docs-1-guards`) — in review
 
 - Why: descriptions that throw at runtime end `WindowsUiHost.Run` (the host rethrows the first callback failure), so the
