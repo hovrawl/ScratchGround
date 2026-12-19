@@ -1,0 +1,89 @@
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.FileProviders;
+
+// The app owns this server: its page, its headers, its routes. ScratchGround's browser host only needs the published
+// WebAssembly files (_framework/ and _content/) to be reachable from the page.
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+WebApplication app = builder.Build();
+
+string clientRoot = Path.GetFullPath(app.Configuration["ClientRoot"] ??
+                                     Path.Combine(app.Environment.ContentRootPath, "..", "..", "artifacts",
+                                         "web-client", "wwwroot"));
+if (!Directory.Exists(Path.Combine(clientRoot, "_framework")))
+{
+    app.Logger.LogError(
+        "No published WebAssembly app at {ClientRoot}. Run: dotnet publish Apps/ScratchGround.Web.Client -c Release " +
+        "-o artifacts/web-client (or pass --ClientRoot <folder holding _framework>).", clientRoot);
+}
+
+// A strict content security policy: no inline script and no eval. WebAssembly needs 'wasm-unsafe-eval' to compile.
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.ContentSecurityPolicy =
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; " +
+        "connect-src 'self'; object-src 'none'; base-uri 'none'";
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    await next();
+});
+
+// The page and its script come from this app's wwwroot.
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = NoCache });
+
+// The WebAssembly app's files, served precompressed (Brotli, then gzip) when the browser accepts it.
+var clientFiles = new PhysicalFileProvider(Directory.Exists(clientRoot) ? clientRoot : app.Environment.ContentRootPath);
+var contentTypes = new FileExtensionContentTypeProvider();
+contentTypes.Mappings[".dat"] = "application/octet-stream";
+contentTypes.Mappings[".wasm"] = "application/wasm";
+contentTypes.Mappings[".webcil"] = "application/octet-stream";
+app.Use(async (context, next) =>
+{
+    string path = context.Request.Path.Value ?? "";
+    string accept = context.Request.Headers.AcceptEncoding.ToString();
+    foreach ((string encoding, string extension) in new[] { ("br", ".br"), ("gzip", ".gz") })
+    {
+        if (accept.Contains(encoding, StringComparison.OrdinalIgnoreCase) &&
+            contentTypes.TryGetContentType(path, out string? type) &&
+            clientFiles.GetFileInfo(path + extension).Exists)
+        {
+            context.Request.Path = path + extension;
+            context.Response.Headers.ContentEncoding = encoding;
+            context.Response.Headers.Vary = "Accept-Encoding";
+            context.Items["content-type"] = type;
+            break;
+        }
+    }
+
+    await next();
+});
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = clientFiles,
+    ContentTypeProvider = new PrecompressedContentTypes(contentTypes),
+    OnPrepareResponse = context =>
+    {
+        if (context.Context.Items["content-type"] is string type)
+        {
+            context.Context.Response.ContentType = type;
+        }
+
+        NoCache(context);
+    }
+});
+
+app.Run();
+
+static void NoCache(StaticFileResponseContext context) =>
+    context.Context.Response.Headers.CacheControl = "no-cache";
+
+/// <summary>Content types for precompressed files: <c>dotnet.js.br</c> is served as JavaScript.</summary>
+internal sealed class PrecompressedContentTypes(FileExtensionContentTypeProvider inner) : IContentTypeProvider
+{
+    public bool TryGetContentType(string subpath, out string contentType)
+    {
+        string path = subpath.EndsWith(".br", StringComparison.Ordinal) || subpath.EndsWith(".gz", StringComparison.Ordinal)
+            ? subpath[..^3]
+            : subpath;
+        return inner.TryGetContentType(path, out contentType!);
+    }
+}

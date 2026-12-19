@@ -22,6 +22,7 @@ SGUI build rules) and the API docs for IntelliSense. [Getting started](docs/gett
 | --- | --- |
 | [ScratchGround.Ui](ScratchGround.Ui/) | The Windows host and the package Windows apps reference: `ScratchGround.Ui`. `net11.0-windows`, Native AOT safe. |
 | [ScratchGround.Ui.Core](ScratchGround.Ui.Core/) | The platform-neutral core every host builds on: describing, layout, presentation, draw commands, text editing. `net11.0`, published as `ScratchGround.Ui.Core` and brought in by each host package. |
+| [ScratchGround.Ui.Browser](ScratchGround.Ui.Browser/) | The browser host: draws scenes on a canvas in the app's own web page, on .NET's WebAssembly runtime. `net11.0`, published as `ScratchGround.Ui.Browser`. |
 | [ScratchGround.Ui.Mac](ScratchGround.Ui.Mac/), [ScratchGround.Ui.Ios](ScratchGround.Ui.Ios/) | Stubs marking the planned macOS and iPadOS/iOS hosts. Not built yet and not in the solution. |
 | [ScratchGround.Ui.Analyzers](ScratchGround.Ui.Analyzers/) | Build rules SGUI001–SGUI007: layouts that would throw at runtime become build errors. Shipped inside `ScratchGround.Ui.Core`, so every host package brings them. |
 | [ScratchGround.Designer](ScratchGround.Designer/) | A tool for making ScratchGround apps: visual scene editing with live preview, model binding, shapes, animations and C# code generation. |
@@ -30,6 +31,7 @@ SGUI build rules) and the API docs for IntelliSense. [Getting started](docs/gett
 | [Apps/ScratchGround.Emoter](Apps/ScratchGround.Emoter/) | Example: a background emoji picker with a tray icon, keyboard hook and virtualised grid. |
 | [Apps/ScratchGround.Visualiser](Apps/ScratchGround.Visualiser/) | Example: a program-flow visualiser for C# projects with a pan/zoom canvas. |
 | [Apps/Scratch.Library](Apps/Scratch.Library/) | Example: an e-book library with background downloads, images and file dialogs. |
+| [Apps/ScratchGround.Web.Client](Apps/ScratchGround.Web.Client/), [Apps/ScratchGround.Web.Server](Apps/ScratchGround.Web.Server/) | Example: a scene in the browser, with the page and the ASP.NET Core server the app owns. |
 | [Apps/ScratchGround.Consumer](Apps/ScratchGround.Consumer/) | Example: using layout without a window; a quick Native AOT check. |
 | `archive/` | The original app the library came from, kept for history. Not maintained. |
 
@@ -40,6 +42,7 @@ Every project folder has its own README.md.
 - [Getting started](docs/getting-started.md) and [How ScratchGround.Ui works](docs/ui/concepts.md)
 - [Describing UI](docs/ui/describing-ui.md), [Text and editing](docs/ui/text-and-editing.md),
   [Animation and presentation](docs/ui/animation-and-presentation.md), [The Windows host](docs/ui/windows-host.md),
+  [The browser host](docs/ui/browser-host.md),
   [Drawing and custom aspects](docs/ui/drawing-and-custom-aspects.md)
 - [What can go wrong](docs/ui/pitfalls.md) and [Build rules](docs/analyzers.md)
 - [The Designer](docs/designer.md) and [Example apps](docs/examples.md)
@@ -47,9 +50,9 @@ Every project folder has its own README.md.
 
 ## Things to know
 
-- **Windows only** for drawing and windows today (Windows 10/11, x64). The core (`ScratchGround.Ui.Core`: layout,
-  descriptions, draw commands, text editing) runs anywhere .NET 11 does; other platform hosts are planned beside the
-  Windows one ([platform backends](docs/research/platform-backends.md)).
+- **Windows and the browser** for drawing (Windows 10/11 x64, and current browsers through WebAssembly). The core
+  (`ScratchGround.Ui.Core`: layout, descriptions, draw commands, text editing) runs anywhere .NET 11 does; Mac and
+  iPad hosts are planned ([platform backends](docs/research/platform-backends.md)).
 - **One UI thread.** Construct, run and dispose a window on the same `[STAThread]` thread; workers call
   `Host.PostInvalidate()`.
 - **A crash closes the window.** An exception in `Describe` or any hook ends `Run`. The SGUI rules stop most layout
@@ -69,6 +72,10 @@ dotnet test ScratchGround.slnx
 dotnet run --project Apps\ScratchGround.Dock
 dotnet run --project ScratchGround.Designer
 .\publish.ps1                     # Native AOT publish of Consumer, Dock and Emoter into .\Publish
+
+# The browser example (any OS): publish the WebAssembly app, then run its server
+dotnet publish Apps/ScratchGround.Web.Client -c Release -o artifacts/web-client
+dotnet run --project Apps/ScratchGround.Web.Server
 ```
 
 Restoring needs access to the `github-hovrawl` package feed for `Hovrawl.Clay.Net` (see
@@ -77,10 +84,10 @@ desktop session.
 
 ## Publishing the package
 
-`.github/workflows/publish-ui.yml` builds and packs `ScratchGround.Ui.Core` and `ScratchGround.Ui` on every push and
-pull request to `main`, and pushes both to GitHub Packages for a release, a `v*` or `ui-v*` tag, or a manual run (with
-an optional version). `ScratchGround.Ui` depends on `ScratchGround.Ui.Core`, so the two always go out together with the
-same version. The version comes from `<Version>` in each project file unless the tag or run gives one.
+`.github/workflows/publish-ui.yml` builds and packs `ScratchGround.Ui.Core`, `ScratchGround.Ui` and
+`ScratchGround.Ui.Browser` on every push and pull request to `main`, and pushes them to GitHub Packages for a release, a `v*` or `ui-v*` tag, or a manual run (with
+an optional version). Both hosts depend on `ScratchGround.Ui.Core`, so the packages always go out together with the same
+version. The version comes from `<Version>` in each project file unless the tag or run gives one.
 
 ## Working on the library
 

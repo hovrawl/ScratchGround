@@ -61,12 +61,14 @@ jobs:
             --store-password-in-clear-text `
             --configfile nuget.config
 
-      # ScratchGround.Ui (the Windows host) depends on ScratchGround.Ui.Core, so both packages are built, packed and
-      # pushed together with the same version.
-      - name: Build ScratchGround.Ui and ScratchGround.Ui.Core
-        run: dotnet build ScratchGround.Ui/ScratchGround.Ui.csproj --configuration Release
+      # Both hosts (ScratchGround.Ui for Windows, ScratchGround.Ui.Browser) depend on ScratchGround.Ui.Core, so all
+      # three packages are built, packed and pushed together with the same version.
+      - name: Build ScratchGround.Ui, ScratchGround.Ui.Browser and ScratchGround.Ui.Core
+        run: |
+          dotnet build ScratchGround.Ui/ScratchGround.Ui.csproj --configuration Release
+          dotnet build ScratchGround.Ui.Browser/ScratchGround.Ui.Browser.csproj --configuration Release
 
-      - name: Pack ScratchGround.Ui.Core and ScratchGround.Ui
+      - name: Pack ScratchGround.Ui.Core, ScratchGround.Ui and ScratchGround.Ui.Browser
         shell: pwsh
         run: |
           $versionArg = @()
@@ -77,6 +79,7 @@ jobs:
           }
           dotnet pack ScratchGround.Ui.Core/ScratchGround.Ui.Core.csproj --configuration Release --no-build --output "${{ env.NuGetDirectory }}" @versionArg
           dotnet pack ScratchGround.Ui/ScratchGround.Ui.csproj --configuration Release --no-build --output "${{ env.NuGetDirectory }}" @versionArg
+          dotnet pack ScratchGround.Ui.Browser/ScratchGround.Ui.Browser.csproj --configuration Release --no-build --output "${{ env.NuGetDirectory }}" @versionArg
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v4

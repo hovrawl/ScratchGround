@@ -1,0 +1,580 @@
+// ScratchGround browser host: the JavaScript half of ScratchGround.Ui.Browser.
+//
+// It owns nothing on the page. The app's own page places a <canvas> and starts the .NET runtime; the C# host
+// (BrowserUiHost) imports this module and calls mount() with that canvas's id. This module then forwards the
+// canvas's input to C#, schedules frames with requestAnimationFrame only when C# asks for one, measures text with
+// the canvas's own text metrics, and replays each frame's draw list on the Canvas 2D context.
+//
+// Text input goes through a hidden <textarea> placed next to the canvas while the scene reports a focused text editor,
+// so typing, IME composition, emoji pickers, dictation, mobile keyboards and paste all work as they do in any text
+// field. Otherwise the canvas itself holds focus and receives keys.
+//
+// The draw list arrives as one Float64Array of opcodes and arguments plus one string table per frame, so a frame is
+// one call from C# into JavaScript, not one call per draw command. Keep the opcodes in step with
+// BrowserCommandEncoder.cs.
+
+const OP_FILL_ROUND_RECT = 1;
+const OP_ROUND_BORDER = 2;
+const OP_LINE = 3;
+const OP_ELLIPSE = 4;
+const OP_PATH = 5;
+const OP_PUSH_CLIP = 6;
+const OP_POP_CLIP = 7;
+const OP_IMAGE = 8;
+const OP_TEXT = 9;
+const OP_FILL_RECT = 10;
+
+const MOD_SHIFT = 1, MOD_CONTROL = 2, MOD_ALT = 4, MOD_META = 8;
+const POINTER_MOVE = 0, POINTER_DOWN = 1, POINTER_UP = 2, POINTER_LEAVE = 3, POINTER_CANCEL = 4;
+
+const hosts = new Map();
+let exportsPromise = null;
+let interop = null;
+let measureContext = null;
+
+async function loadExports() {
+    if (!exportsPromise) {
+        const runtime = globalThis.getDotnetRuntime(0);
+        exportsPromise = runtime.getAssemblyExports("ScratchGround.Ui.Browser.dll");
+    }
+    const exported = await exportsPromise;
+    interop = exported.ScratchGround.BrowserInterop;
+}
+
+function modifiers(e) {
+    return (e.shiftKey ? MOD_SHIFT : 0) | (e.ctrlKey ? MOD_CONTROL : 0) | (e.altKey ? MOD_ALT : 0) |
+        (e.metaKey ? MOD_META : 0);
+}
+
+function pointerKind(e) {
+    return e.pointerType === "touch" ? 1 : e.pointerType === "pen" ? 2 : 0;
+}
+
+function offset(canvas, e) {
+    const rect = canvas.getBoundingClientRect();
+    return [e.clientX - rect.left, e.clientY - rect.top];
+}
+
+// Text that a key types: one character (a surrogate pair counts as one), not a shortcut. Ctrl+Alt is AltGr on
+// Windows keyboards, which types text.
+function typedText(e) {
+    if (e.isComposing || e.keyCode === 229) {
+        return null;
+    }
+    const shortcut = (e.ctrlKey && !e.altKey) || e.metaKey;
+    if (shortcut || typeof e.key !== "string" || [...e.key].length !== 1) {
+        return null;
+    }
+    return e.key;
+}
+
+// Clipboard shortcuts keep the browser's default action, so copy, cut and paste events still fire.
+function isClipboardShortcut(e) {
+    return (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyC" || e.code === "KeyX" || e.code === "KeyV");
+}
+
+export async function mount(hostId, canvasId) {
+    if (!interop) {
+        await loadExports();
+    }
+    const canvas = document.getElementById(canvasId);
+    if (!(canvas instanceof HTMLCanvasElement)) {
+        throw new Error(`ScratchGround: no <canvas> with id '${canvasId}' on the page.`);
+    }
+    if (hosts.has(hostId)) {
+        throw new Error(`ScratchGround: host ${hostId} is already mounted.`);
+    }
+
+    const context = canvas.getContext("2d", { alpha: true });
+    const input = createTextInput(canvas);
+    const host = {
+        canvas, context, input, frameRequest: 0, caretTimer: 0, images: new Map(), listeners: [], observer: null,
+        dprQuery: null, dpr: window.devicePixelRatio || 1, cssWidth: 0, cssHeight: 0, cursor: "", focused: false,
+        textInput: false, composing: false, inputX: 0, inputY: 0
+    };
+    hosts.set(hostId, host);
+
+    if (canvas.tabIndex < 0) {
+        canvas.tabIndex = 0;
+    }
+    canvas.style.touchAction = "none";
+    canvas.insertAdjacentElement("afterend", input);
+
+    const listen = (target, type, handler, options) => {
+        target.addEventListener(type, handler, options);
+        host.listeners.push([target, type, handler, options]);
+    };
+
+    const resize = () => {
+        const rect = canvas.getBoundingClientRect();
+        host.cssWidth = rect.width;
+        host.cssHeight = rect.height;
+        host.dpr = window.devicePixelRatio || 1;
+        const width = Math.max(0, Math.round(rect.width * host.dpr));
+        const height = Math.max(0, Math.round(rect.height * host.dpr));
+        if (canvas.width !== width || canvas.height !== height) {
+            canvas.width = width;
+            canvas.height = height;
+        }
+        interop.OnResize(hostId, rect.width, rect.height, host.dpr);
+    };
+
+    host.observer = new ResizeObserver(resize);
+    host.observer.observe(canvas);
+    const watchScale = () => {
+        host.dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+        const changed = () => {
+            host.dprQuery.removeEventListener("change", changed);
+            resize();
+            watchScale();
+        };
+        host.dprQuery.addEventListener("change", changed);
+        host.dprQueryHandler = changed;
+    };
+    watchScale();
+
+    listen(canvas, "pointerdown", e => {
+        const [x, y] = offset(canvas, e);
+        host.inputX = x;
+        host.inputY = y;
+        focusTarget(host);
+        interop.OnPointer(hostId, POINTER_DOWN, x, y, e.button, pointerKind(e), e.pointerId, modifiers(e));
+        e.preventDefault();
+    });
+    listen(canvas, "pointermove", e => {
+        const [x, y] = offset(canvas, e);
+        interop.OnPointer(hostId, POINTER_MOVE, x, y, -1, pointerKind(e), e.pointerId, modifiers(e));
+    });
+    listen(canvas, "pointerup", e => {
+        const [x, y] = offset(canvas, e);
+        interop.OnPointer(hostId, POINTER_UP, x, y, e.button, pointerKind(e), e.pointerId, modifiers(e));
+    });
+    listen(canvas, "pointercancel", e => {
+        interop.OnPointer(hostId, POINTER_CANCEL, -1, -1, e.button, pointerKind(e), e.pointerId, modifiers(e));
+    });
+    listen(canvas, "pointerleave", e => {
+        if (!canvas.hasPointerCapture(e.pointerId)) {
+            interop.OnPointer(hostId, POINTER_LEAVE, -1, -1, -1, pointerKind(e), e.pointerId, modifiers(e));
+        }
+    });
+    listen(canvas, "lostpointercapture", e => interop.OnLostPointerCapture(hostId, e.pointerId));
+    listen(canvas, "contextmenu", e => e.preventDefault());
+    listen(canvas, "wheel", e => {
+        const [x, y] = offset(canvas, e);
+        if (interop.OnWheel(hostId, x, y, e.deltaX, e.deltaY, e.deltaMode, modifiers(e))) {
+            e.preventDefault();
+        }
+    }, { passive: false });
+    const keydown = e => {
+        if (e.isComposing || e.keyCode === 229) {
+            return;
+        }
+        let handled = interop.OnKey(hostId, true, e.code, e.repeat, modifiers(e));
+        const text = typedText(e);
+        // The canvas gets no input events, so a key's text is sent from here. In the text field the input event
+        // sends it, which also covers IME, dead keys and on-screen keyboards, so the key is never cancelled.
+        if (e.target === canvas && text !== null) {
+            handled = interop.OnText(hostId, text) || handled;
+        }
+        if (handled && !isClipboardShortcut(e) && !(e.target === input && text !== null)) {
+            e.preventDefault();
+        }
+    };
+    const keyup = e => {
+        if (interop.OnKey(hostId, false, e.code, false, modifiers(e))) {
+            e.preventDefault();
+        }
+    };
+    const flushInput = () => {
+        const text = input.value.replace(/\r\n?/g, "\n");
+        input.value = "";
+        if (text) {
+            interop.OnText(hostId, text);
+        }
+    };
+    listen(canvas, "keydown", keydown);
+    listen(canvas, "keyup", keyup);
+    listen(input, "keydown", keydown);
+    listen(input, "keyup", keyup);
+    listen(input, "compositionstart", () => { host.composing = true; });
+    listen(input, "compositionend", () => { host.composing = false; flushInput(); });
+    listen(input, "input", e => {
+        if (host.composing || e.isComposing) {
+            return;
+        }
+        // Enter and the delete keys already arrived as keys; only inserted text is sent.
+        if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph" ||
+            e.inputType.startsWith("delete")) {
+            input.value = "";
+            return;
+        }
+        flushInput();
+    });
+    listen(canvas, "paste", e => {
+        const text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+        if (text && interop.OnText(hostId, text.replace(/\r\n?/g, "\n"))) {
+            e.preventDefault();
+        }
+    });
+    const focusIn = () => {
+        if (!host.focused) {
+            host.focused = true;
+            interop.OnFocus(hostId, true);
+        }
+    };
+    const focusOut = e => {
+        if (e.relatedTarget === canvas || e.relatedTarget === input) {
+            return;
+        }
+        host.focused = false;
+        interop.OnFocus(hostId, false);
+    };
+    listen(canvas, "focus", focusIn);
+    listen(input, "focus", focusIn);
+    listen(canvas, "blur", focusOut);
+    listen(input, "blur", focusOut);
+
+    resize();
+}
+
+export function unmount(hostId) {
+    const host = hosts.get(hostId);
+    if (!host) {
+        return;
+    }
+    hosts.delete(hostId);
+    if (host.frameRequest) {
+        cancelAnimationFrame(host.frameRequest);
+    }
+    if (host.caretTimer) {
+        clearInterval(host.caretTimer);
+    }
+    host.observer?.disconnect();
+    if (host.dprQuery && host.dprQueryHandler) {
+        host.dprQuery.removeEventListener("change", host.dprQueryHandler);
+    }
+    for (const [target, type, handler, options] of host.listeners) {
+        target.removeEventListener(type, handler, options);
+    }
+    host.images.clear();
+    host.input.remove();
+    host.canvas.style.cursor = "";
+}
+
+function createTextInput(canvas) {
+    const input = document.createElement("textarea");
+    input.setAttribute("aria-label", canvas.getAttribute("aria-label") || "Text input");
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("autocapitalize", "off");
+    input.setAttribute("autocorrect", "off");
+    input.setAttribute("spellcheck", "false");
+    input.tabIndex = -1;
+    // Invisible and out of the page's flow, but focusable and placed at the canvas so the input method's candidate
+    // window opens nearby. 16px text stops mobile browsers from zooming the page when it takes focus.
+    Object.assign(input.style, {
+        position: "fixed", left: "0px", top: "0px", width: "1px", height: "1px", padding: "0", border: "0",
+        margin: "0", opacity: "0", resize: "none", overflow: "hidden", whiteSpace: "pre", fontSize: "16px",
+        pointerEvents: "none", caretColor: "transparent", background: "transparent", color: "transparent"
+    });
+    return input;
+}
+
+// Focuses the element that should take keys: the hidden text field while a text editor is focused, else the canvas.
+function focusTarget(host) {
+    const target = host.textInput ? host.input : host.canvas;
+    if (host.textInput) {
+        const rect = host.canvas.getBoundingClientRect();
+        host.input.style.left = `${Math.round(rect.left + host.inputX)}px`;
+        host.input.style.top = `${Math.round(rect.top + host.inputY)}px`;
+    }
+    if (document.activeElement !== target) {
+        target.focus({ preventScroll: true });
+    }
+}
+
+// Called when the scene's text editor gains or loses focus.
+export function setTextInput(hostId, active) {
+    const host = hosts.get(hostId);
+    if (!host || host.textInput === active) {
+        return;
+    }
+    host.textInput = active;
+    if (host.focused) {
+        focusTarget(host);
+    }
+}
+
+export function requestFrame(hostId) {
+    const host = hosts.get(hostId);
+    if (!host || host.frameRequest) {
+        return;
+    }
+    host.frameRequest = requestAnimationFrame(time => {
+        host.frameRequest = 0;
+        if (hosts.has(hostId)) {
+            interop.OnFrame(hostId, time);
+        }
+    });
+}
+
+export function now() {
+    return performance.now();
+}
+
+export function setCaretTimer(hostId, intervalMs) {
+    const host = hosts.get(hostId);
+    if (!host) {
+        return;
+    }
+    if (host.caretTimer) {
+        clearInterval(host.caretTimer);
+        host.caretTimer = 0;
+    }
+    if (intervalMs > 0) {
+        host.caretTimer = setInterval(() => interop.OnCaretTick(hostId), intervalMs);
+    }
+}
+
+export function setCursor(hostId, cursor) {
+    const host = hosts.get(hostId);
+    if (host && host.cursor !== cursor) {
+        host.cursor = cursor;
+        host.canvas.style.cursor = cursor;
+    }
+}
+
+export function setPointerCapture(hostId, pointerId, capture) {
+    const host = hosts.get(hostId);
+    if (!host) {
+        return;
+    }
+    try {
+        if (capture) {
+            host.canvas.setPointerCapture(pointerId);
+        } else if (host.canvas.hasPointerCapture(pointerId)) {
+            host.canvas.releasePointerCapture(pointerId);
+        }
+    } catch {
+        // The pointer is already gone (lifted or cancelled); there is nothing to capture or release.
+    }
+}
+
+export function focus(hostId) {
+    const host = hosts.get(hostId);
+    if (host) {
+        focusTarget(host);
+    }
+}
+
+export function writeClipboard(text) {
+    if (!navigator.clipboard) {
+        return false;
+    }
+    navigator.clipboard.writeText(text).catch(() => { });
+    return true;
+}
+
+function measureCtx() {
+    if (!measureContext) {
+        measureContext = new OffscreenCanvas(1, 1).getContext("2d");
+    }
+    return measureContext;
+}
+
+export function measureText(font, text) {
+    const ctx = measureCtx();
+    ctx.font = font;
+    return ctx.measureText(text).width;
+}
+
+export function fontMetrics(font) {
+    const ctx = measureCtx();
+    ctx.font = font;
+    const m = ctx.measureText("Mg");
+    return [m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent, m.fontBoundingBoxDescent ?? m.actualBoundingBoxDescent];
+}
+
+export function uploadImage(hostId, imageId, width, height, pixels) {
+    const host = hosts.get(hostId);
+    if (!host) {
+        return;
+    }
+    const bytes = new Uint8ClampedArray(pixels.slice().buffer);
+    const surface = new OffscreenCanvas(width, height);
+    surface.getContext("2d").putImageData(new ImageData(bytes, width, height), 0, 0);
+    host.images.set(imageId, surface);
+}
+
+export function releaseImage(hostId, imageId) {
+    hosts.get(hostId)?.images.delete(imageId);
+}
+
+function color(ops, i) {
+    return `rgba(${Math.round(ops[i] * 255)},${Math.round(ops[i + 1] * 255)},${Math.round(ops[i + 2] * 255)},${ops[i + 3]})`;
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+    if (radius > 0) {
+        ctx.roundRect(x, y, w, h, radius);
+    } else {
+        ctx.rect(x, y, w, h);
+    }
+}
+
+// Draws one frame. ops is a view of the C# op buffer; dirty is [x, y, width, height] in CSS pixels, or empty for the
+// whole canvas.
+export function draw(hostId, opsView, strings, full, dirtyX, dirtyY, dirtyWidth, dirtyHeight, clearRgba) {
+    const host = hosts.get(hostId);
+    if (!host) {
+        return;
+    }
+    const ops = opsView.slice();
+    const ctx = host.context;
+    const dpr = host.dpr;
+    ctx.save();
+    // Clear and clip in whole device pixels, so a partial redraw at a fractional pixel ratio leaves no seam.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    let left = 0, top = 0, right = host.canvas.width, bottom = host.canvas.height;
+    if (!full) {
+        left = Math.max(0, Math.floor(dirtyX * dpr));
+        top = Math.max(0, Math.floor(dirtyY * dpr));
+        right = Math.min(host.canvas.width, Math.ceil((dirtyX + dirtyWidth) * dpr));
+        bottom = Math.min(host.canvas.height, Math.ceil((dirtyY + dirtyHeight) * dpr));
+        ctx.beginPath();
+        ctx.rect(left, top, right - left, bottom - top);
+        ctx.clip();
+    }
+    ctx.clearRect(left, top, right - left, bottom - top);
+    if (clearRgba && clearRgba.length === 4 && clearRgba[3] > 0) {
+        ctx.fillStyle = color(clearRgba, 0);
+        ctx.fillRect(left, top, right - left, bottom - top);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    let clips = 0;
+    let i = 0;
+    while (i < ops.length) {
+        switch (ops[i]) {
+            case OP_FILL_ROUND_RECT: {
+                ctx.fillStyle = color(ops, i + 6);
+                roundRectPath(ctx, ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4], ops[i + 5]);
+                ctx.fill();
+                i += 10;
+                break;
+            }
+            case OP_ROUND_BORDER: {
+                // The border lies inside the bounds, as Direct2D draws it on Windows.
+                const width = ops[i + 6];
+                const half = width / 2;
+                ctx.strokeStyle = color(ops, i + 7);
+                ctx.lineWidth = width;
+                roundRectPath(ctx, ops[i + 1] + half, ops[i + 2] + half, ops[i + 3] - width, ops[i + 4] - width,
+                    Math.max(0, ops[i + 5] - half));
+                ctx.stroke();
+                i += 11;
+                break;
+            }
+            case OP_LINE: {
+                ctx.strokeStyle = color(ops, i + 6);
+                ctx.lineWidth = ops[i + 5];
+                ctx.beginPath();
+                ctx.moveTo(ops[i + 1], ops[i + 2]);
+                ctx.lineTo(ops[i + 3], ops[i + 4]);
+                ctx.stroke();
+                i += 10;
+                break;
+            }
+            case OP_ELLIPSE: {
+                const x = ops[i + 1], y = ops[i + 2], w = ops[i + 3], h = ops[i + 4];
+                ctx.beginPath();
+                ctx.ellipse(x + w / 2, y + h / 2, Math.max(0, w / 2), Math.max(0, h / 2), 0, 0, Math.PI * 2);
+                if (ops[i + 5]) {
+                    ctx.fillStyle = color(ops, i + 6);
+                    ctx.fill();
+                }
+                if (ops[i + 10]) {
+                    ctx.strokeStyle = color(ops, i + 11);
+                    ctx.lineWidth = ops[i + 15];
+                    ctx.stroke();
+                }
+                i += 16;
+                break;
+            }
+            case OP_PATH: {
+                const path = new Path2D(strings[ops[i + 1]]);
+                if (ops[i + 3]) {
+                    ctx.fillStyle = color(ops, i + 4);
+                    ctx.fill(path, ops[i + 2] ? "nonzero" : "evenodd");
+                }
+                if (ops[i + 8]) {
+                    ctx.strokeStyle = color(ops, i + 9);
+                    ctx.lineWidth = ops[i + 13];
+                    ctx.stroke(path);
+                }
+                i += 14;
+                break;
+            }
+            case OP_PUSH_CLIP: {
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4]);
+                ctx.clip();
+                clips++;
+                i += 5;
+                break;
+            }
+            case OP_POP_CLIP: {
+                if (clips > 0) {
+                    ctx.restore();
+                    clips--;
+                }
+                i += 1;
+                break;
+            }
+            case OP_IMAGE: {
+                const image = host.images.get(ops[i + 5]);
+                if (image) {
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.drawImage(image, ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4]);
+                }
+                i += 6;
+                break;
+            }
+            case OP_TEXT: {
+                const x = ops[i + 1], baseline = ops[i + 2];
+                ctx.font = strings[ops[i + 3]];
+                ctx.fillStyle = color(ops, i + 5);
+                ctx.textBaseline = "alphabetic";
+                ctx.fillText(strings[ops[i + 4]], x, baseline);
+                const flags = ops[i + 9];
+                if (flags) {
+                    const width = ops[i + 10];
+                    const size = ops[i + 11];
+                    const thickness = Math.max(1, size / 14);
+                    if (flags & 1) {
+                        ctx.fillRect(x, baseline + size * 0.12, width, thickness);
+                    }
+                    if (flags & 2) {
+                        ctx.fillRect(x, baseline - size * 0.3, width, thickness);
+                    }
+                }
+                i += 12;
+                break;
+            }
+            case OP_FILL_RECT: {
+                ctx.fillStyle = color(ops, i + 5);
+                ctx.fillRect(ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4]);
+                i += 9;
+                break;
+            }
+            default:
+                throw new Error(`ScratchGround: unknown draw op ${ops[i]} at ${i}.`);
+        }
+    }
+    while (clips-- > 0) {
+        ctx.restore();
+    }
+    ctx.restore();
+}

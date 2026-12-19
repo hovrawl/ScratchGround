@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- The browser host for ScratchGround, on .NET's own WebAssembly runtime (browser-wasm). A plain class library: the
+       Razor SDK is only here so wwwroot/scratchground.js ships as a static web asset at
+       _content/ScratchGround.Ui.Browser/scratchground.js in the app's publish output. No Razor or Blazor is used. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <PackageId>ScratchGround.Ui.Browser</PackageId>
+    <Version>0.2.0</Version>
+    <Authors>hovrawl</Authors>
+    <Description>The browser host for ScratchGround: draws ScratchGround.Ui.Core scenes on a canvas the app's own page places, on .NET's WebAssembly runtime.</Description>
+    <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Everything here runs in a browser, where the JavaScript interop exists. Like the Windows host's CA1416
+         suppression, this keeps the platform analyzer quiet inside the host instead of marking the whole assembly
+         browser-only, which would warn in every app that uses it. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Ui.Core\ScratchGround.Ui.Core.csproj" PrivateAssets="none" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ScratchGround.Tests" />
+  </ItemGroup>
+
+</Project>

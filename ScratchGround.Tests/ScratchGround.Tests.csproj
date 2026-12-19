@@ -23,6 +23,7 @@
     <ProjectReference Include="..\ScratchGround.Ui\ScratchGround.Ui.csproj">
       <Aliases>global,ScratchUi</Aliases>
     </ProjectReference>
+    <ProjectReference Include="..\ScratchGround.Ui.Browser\ScratchGround.Ui.Browser.csproj" />
     <ProjectReference Include="..\ScratchGround.Ui.Analyzers\ScratchGround.Ui.Analyzers.csproj" />
     <ProjectReference Include="..\ScratchGround.Designer\ScratchGround.Designer.csproj" />
     <ProjectReference Include="..\Apps\ScratchGround.Dock\ScratchGround.Dock.csproj" />

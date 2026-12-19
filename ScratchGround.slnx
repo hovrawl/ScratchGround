@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="ScratchGround.Ui.Core/ScratchGround.Ui.Core.csproj" />
   <Project Path="ScratchGround.Ui/ScratchGround.Ui.csproj" />
+  <Project Path="ScratchGround.Ui.Browser/ScratchGround.Ui.Browser.csproj" />
   <Project Path="ScratchGround.Ui.Analyzers/ScratchGround.Ui.Analyzers.csproj" />
   <Project Path="ScratchGround.Designer/ScratchGround.Designer.csproj" />
   <Project Path="ScratchGround.Tests/ScratchGround.Tests.csproj" />
@@ -11,6 +12,8 @@
     <Project Path="Apps/ScratchGround.Dock/ScratchGround.Dock.csproj" />
     <Project Path="Apps/ScratchGround.Emoter/ScratchGround.Emoter.csproj" />
     <Project Path="Apps/ScratchGround.Visualiser/ScratchGround.Visualiser.csproj" />
+    <Project Path="Apps/ScratchGround.Web.Client/ScratchGround.Web.Client.csproj" />
+    <Project Path="Apps/ScratchGround.Web.Server/ScratchGround.Web.Server.csproj" />
   </Folder>
   <Folder Name="/archive/">
     <Project Path="archive/ScratchGround/ScratchGround.csproj" />
