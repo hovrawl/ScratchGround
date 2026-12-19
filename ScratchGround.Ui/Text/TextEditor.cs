@@ -98,6 +98,10 @@ public sealed record TextEditorAppearance(
 /// <param name="HorizontalScroll">How far a single-line editor is scrolled, in logical units (DIPs).</param>
 /// <param name="VerticalScroll">How far a multi-line editor is scrolled, in logical units (DIPs).</param>
 /// <param name="Appearance">Colours and dimensions.</param>
+/// <param name="Runs">
+/// Colour and background runs to draw over the text, or null for none. <see cref="TextEditor.Snapshot(bool)"/> fills
+/// it from <see cref="TextEditor.Atoms"/>.
+/// </param>
 public sealed record TextEditorSnapshot(
     string Text,
     TextStyle Style,
@@ -110,7 +114,8 @@ public sealed record TextEditorSnapshot(
     bool CaretVisible,
     float HorizontalScroll,
     float VerticalScroll,
-    TextEditorAppearance Appearance);
+    TextEditorAppearance Appearance,
+    TextRuns? Runs = null);
 
 /// <summary>Renderer-neutral editing mechanics for one application-owned editable field.</summary>
 /// <remarks>
@@ -127,6 +132,13 @@ public sealed record TextEditorSnapshot(
 /// <see cref="ElementOptions.EditableText"/> of an element with an <see cref="ElementOptions.Interaction"/>, so
 /// pointer events name it. Coordinates are logical units (DIPs) in the frame's space; convert client pixels with
 /// <c>pixels * 96f / dpi</c>.
+/// </para>
+/// <para>
+/// Atoms: set <see cref="Atoms"/> to mark ranges of the text that edit as one piece, such as a pasted-text pill
+/// or a mention. The caret never stops inside one, Backspace and Delete remove it whole, and a selection that cuts
+/// into one grows to cover it. Each atom's colour and background are drawn. What makes a range an atom is up to the
+/// app; the editor only asks for the ranges. <see cref="PasteTransform"/> lets the app rewrite pasted text first,
+/// and <see cref="Select"/> with <see cref="Insert"/> lets it change the text in code, as one undoable edit.
 /// </para>
 /// <para>
 /// Not implemented: IME composition (input methods for Chinese, Japanese, Korean and others) and accessibility
@@ -204,6 +216,9 @@ public sealed class TextEditor
     private bool caretTrailing;
     private bool pressed;
     private bool dragging;
+    private Func<string, TextRuns?>? atoms;
+    private string? atomsText;
+    private TextRuns? atomRuns;
 
     /// <summary>Creates persistent managed state for one single-line or multi-line field.</summary>
     /// <param name="text">The starting text. Line breaks become spaces in a single-line editor, tabs become spaces, and other control characters are dropped.</param>
@@ -249,6 +264,48 @@ public sealed class TextEditor
     public float HorizontalScrollOffset => horizontalScroll.Offset;
     /// <summary>The height of the tallest row, in logical units (DIPs), as of the last <see cref="SetBounds"/> or edit; 0 before.</summary>
     public float LineHeight => lineHeight;
+
+    /// <summary>
+    /// Finds the atoms in a text: ranges that edit as one piece. Null (the default) for none.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The editor calls it with the current text when the text changes, and keeps the result until the text changes
+    /// again; set the property again to make it ask afresh. Each run in the result is one atom: the caret skips over
+    /// it, Backspace and Delete next to it remove all of it, and a selection that cuts into it grows to cover it.
+    /// Its <see cref="TextRun.Color"/> and <see cref="TextRun.Background"/> are drawn; leave both null for an atom
+    /// that looks like plain text.
+    /// </para>
+    /// <para>
+    /// Return runs built with <see cref="TextRuns.Create"/> for the text given. Runs may only set a colour and a
+    /// background, because weight, italic, underline and strikethrough would change the layout the editor measures
+    /// with.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown by the next edit, move or snapshot when the function returns runs that go past the end of the text or
+    /// set a weight, italic, underline or strikethrough.
+    /// </exception>
+    public Func<string, TextRuns?>? Atoms
+    {
+        get => atoms;
+        set
+        {
+            atoms = value;
+            atomsText = null;
+            atomRuns = null;
+        }
+    }
+
+    /// <summary>
+    /// Rewrites clipboard text before Control+V inserts it, or null (the default) to insert it as it is. Return the
+    /// text to insert, or an empty string to ignore the paste.
+    /// </summary>
+    /// <remarks>
+    /// The result is normalized like typed text (line breaks become spaces in a single-line editor, tabs become
+    /// spaces, other control characters are dropped) and replaces the selection as one undoable edit.
+    /// </remarks>
+    public Func<string, string>? PasteTransform { get; set; }
 
     /// <summary>Updates the viewport in DIPs and recomputes wrapping/scroll limits without losing edit state.</summary>
     /// <remarks>
@@ -329,6 +386,56 @@ public sealed class TextEditor
         buffer.Selection.SelectAll(Text.Length);
     }
 
+    /// <summary>
+    /// Selects <paramref name="length"/> UTF-16 chars from <paramref name="start"/>, with the caret at the end. The
+    /// range is clamped to the text and grows to cover whole <see cref="Atoms"/>. A length of 0 places the caret
+    /// (outside any atom). Does not scroll; redraw afterwards.
+    /// </summary>
+    /// <param name="start">The first UTF-16 index to select.</param>
+    /// <param name="length">The number of UTF-16 chars to select; 0 or more.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="start"/> or <paramref name="length"/> is negative.</exception>
+    public void Select(int start, int length)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(start);
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        preferredCaretX = null;
+        caretTrailing = false;
+        int end = (int)Math.Min((long)start + length, Text.Length);
+        buffer.Selection.Place(Math.Min(start, Text.Length), Text.Length);
+        buffer.Selection.ExtendTo(end, Text.Length);
+        SnapToAtoms(0);
+    }
+
+    /// <summary>
+    /// Replaces the selection, or inserts at the caret, as one undoable edit, and puts the caret after the new
+    /// text. Use it to insert text from code, such as a pill picked from a menu. Empty text deletes the selection.
+    /// </summary>
+    /// <remarks>The text is normalized like typed text. The editor scrolls to keep the caret in view.</remarks>
+    /// <param name="value">The text to insert.</param>
+    /// <param name="layout">The text layout used to draw the editor.</param>
+    /// <returns>True when the text changed, so the app should redraw.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="value"/> or <paramref name="layout"/> is null.</exception>
+    public bool Insert(string value, ITextEditorLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(layout);
+        utf16Input.Reset();
+        clickCounter.Reset();
+        preferredCaretX = null;
+        caretTrailing = false;
+        bool edited = value.Length == 0
+            ? HasSelection && buffer.Delete()
+            : buffer.Insert(value);
+        if (edited)
+        {
+            SnapToAtoms(1);
+            RefreshMetrics(layout);
+        }
+
+        EnsureCaretVisible(layout);
+        return edited;
+    }
+
     /// <summary>Handles command keys; Escape and Tab intentionally remain with the application's focus policy.</summary>
     /// <remarks>
     /// See <see cref="TextEditorKey"/> for what each key does. Send letters typed without Control to
@@ -350,6 +457,8 @@ public sealed class TextEditor
     {
         ArgumentNullException.ThrowIfNull(layout);
         bool edited = false;
+        SnapToAtoms(0);
+        int previousCaret = CaretIndex;
         if (control)
         {
             switch (key)
@@ -377,7 +486,12 @@ public sealed class TextEditor
                     break;
                 case TextEditorKey.V:
                     string? pasted = clipboard?.ReadText();
-                    if (pasted is not null)
+                    if (pasted is not null && PasteTransform is { } transform)
+                    {
+                        pasted = transform(pasted);
+                    }
+
+                    if (!string.IsNullOrEmpty(pasted))
                     {
                         edited = buffer.Insert(pasted);
                     }
@@ -399,7 +513,9 @@ public sealed class TextEditor
                     break;
                 case TextEditorKey.Backspace:
                 case TextEditorKey.Delete:
-                    edited = buffer.DeleteWord(forward: key == TextEditorKey.Delete);
+                    edited = CurrentAtoms() is null || HasSelection
+                        ? buffer.DeleteWord(forward: key == TextEditorKey.Delete)
+                        : DeleteWordAroundAtoms(forward: key == TextEditorKey.Delete);
                     break;
                 default:
                     return false;
@@ -433,9 +549,11 @@ public sealed class TextEditor
                     buffer.MoveLineBoundary(key == TextEditorKey.End, shift);
                     break;
                 case TextEditorKey.Backspace:
+                    SelectAdjacentAtom(forward: false);
                     edited = buffer.Backspace();
                     break;
                 case TextEditorKey.Delete:
+                    SelectAdjacentAtom(forward: true);
                     edited = buffer.Delete();
                     break;
                 default:
@@ -450,6 +568,8 @@ public sealed class TextEditor
             preferredCaretX = null;
             caretTrailing = false;
         }
+
+        SnapToAtoms(key is TextEditorKey.Up or TextEditorKey.Down ? 0 : Math.Sign(CaretIndex - previousCaret));
 
         if (edited)
         {
@@ -492,8 +612,10 @@ public sealed class TextEditor
             return false;
         }
 
+        SnapToAtoms(0);
         (int anchor, int caret) = (buffer.Selection.Anchor, buffer.Selection.Caret);
         bool edited = buffer.Insert(typed);
+        SnapToAtoms(1);
         bool selectionChanged = anchor != buffer.Selection.Anchor || caret != buffer.Selection.Caret;
         if (!edited && !selectionChanged)
         {
@@ -539,6 +661,7 @@ public sealed class TextEditor
             buffer.Selection.Place(index, Text.Length);
             caretTrailing = trailing;
             dragging = true;
+            SnapToAtoms(0);
         }
         else
         {
@@ -548,6 +671,7 @@ public sealed class TextEditor
                 : LineSelection.LineAt(Text, character);
             buffer.Selection.Place(start, Text.Length);
             buffer.Selection.ExtendTo(start + length, Text.Length);
+            SnapToAtoms(0);
         }
 
         EnsureCaretVisible(layout);
@@ -589,6 +713,7 @@ public sealed class TextEditor
         bool previousTrailing = caretTrailing;
         buffer.Selection.ExtendTo(index, Text.Length);
         caretTrailing = trailing && CaretIndex == index;
+        SnapToAtoms(0);
         return previous != CaretIndex || previousTrailing != caretTrailing;
     }
 
@@ -628,7 +753,131 @@ public sealed class TextEditor
         Focused && caretVisible,
         horizontalScroll.Offset,
         verticalScroll.Offset,
-        Appearance);
+        Appearance,
+        CurrentAtoms());
+
+    private TextRuns? CurrentAtoms()
+    {
+        if (atoms is null)
+        {
+            return null;
+        }
+
+        string text = Text;
+        if (!ReferenceEquals(atomsText, text))
+        {
+            TextRuns? runs = atoms(text);
+            if (runs is not null)
+            {
+                TextRun last = runs.Runs[^1];
+                if (last.Start + last.Length > text.Length)
+                {
+                    throw new InvalidOperationException("Atom runs must be inside the editor's text.");
+                }
+
+                if (runs.AffectsLayout)
+                {
+                    throw new InvalidOperationException(
+                        "Atom runs may only set a colour and a background, not a weight, italic, underline or strikethrough.");
+                }
+            }
+
+            atomsText = text;
+            atomRuns = runs;
+        }
+
+        return atomRuns;
+    }
+
+    /// <summary>
+    /// Moves a caret or selection end that sits inside an atom to the atom's edge. A collapsed caret goes the way it
+    /// was moving (<paramref name="direction"/> 1 for the end, -1 for the start, 0 for the nearer edge); a selection
+    /// grows outward so it covers whole atoms.
+    /// </summary>
+    private void SnapToAtoms(int direction)
+    {
+        if (CurrentAtoms() is not { } runs)
+        {
+            return;
+        }
+
+        int anchor = buffer.Selection.Anchor;
+        int caret = buffer.Selection.Caret;
+        int newAnchor;
+        int newCaret;
+        if (anchor == caret)
+        {
+            newAnchor = newCaret = SnapIndex(runs, caret, direction);
+        }
+        else
+        {
+            bool forward = caret > anchor;
+            newAnchor = SnapIndex(runs, anchor, forward ? -1 : 1);
+            newCaret = SnapIndex(runs, caret, forward ? 1 : -1);
+        }
+
+        if (newAnchor == anchor && newCaret == caret)
+        {
+            return;
+        }
+
+        buffer.Selection.Place(newAnchor, Text.Length);
+        buffer.Selection.ExtendTo(newCaret, Text.Length);
+        caretTrailing = false;
+    }
+
+    private static int SnapIndex(TextRuns runs, int index, int direction)
+    {
+        foreach (TextRun run in runs.Runs)
+        {
+            int end = run.Start + run.Length;
+            if (index <= run.Start)
+            {
+                break;
+            }
+
+            if (index < end)
+            {
+                return direction switch
+                {
+                    > 0 => end,
+                    < 0 => run.Start,
+                    _ => index - run.Start <= end - index ? run.Start : end
+                };
+            }
+        }
+
+        return index;
+    }
+
+    /// <summary>Selects the atom just before (or after) a collapsed caret, so one Backspace or Delete removes it.</summary>
+    private void SelectAdjacentAtom(bool forward)
+    {
+        if (HasSelection || CurrentAtoms() is not { } runs)
+        {
+            return;
+        }
+
+        int caret = CaretIndex;
+        foreach (TextRun run in runs.Runs)
+        {
+            int end = run.Start + run.Length;
+            if (forward ? run.Start == caret : end == caret)
+            {
+                buffer.Selection.Place(run.Start, Text.Length);
+                buffer.Selection.ExtendTo(end, Text.Length);
+                return;
+            }
+        }
+    }
+
+    /// <summary>Ctrl+Backspace and Ctrl+Delete with atoms: the word range grows to cover any atom it cuts.</summary>
+    private bool DeleteWordAroundAtoms(bool forward)
+    {
+        buffer.MoveWord(forward, extend: true);
+        SnapToAtoms(forward ? 1 : -1);
+        return HasSelection && buffer.Delete();
+    }
 
     private (float X, float Y) TextPoint(float x, float y)
     {

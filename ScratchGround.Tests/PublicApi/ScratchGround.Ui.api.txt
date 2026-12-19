@@ -1067,6 +1067,7 @@
   ScratchGround.TextBuffer :: Property System.String Text
   ScratchGround.TextEditor :: Constructor Void .ctor(System.String, ScratchGround.TextStyle, Boolean, ScratchGround.TextEditorAppearance)
   ScratchGround.TextEditor :: Method Boolean Character(Char, ScratchGround.ITextEditorLayout)
+  ScratchGround.TextEditor :: Method Boolean Insert(System.String, ScratchGround.ITextEditorLayout)
   ScratchGround.TextEditor :: Method Boolean KeyDown(ScratchGround.TextEditorKey, Boolean, Boolean, ScratchGround.ITextEditorLayout, ScratchGround.ITextClipboard)
   ScratchGround.TextEditor :: Method Boolean PointerMove(Single, Single, ScratchGround.ITextEditorLayout)
   ScratchGround.TextEditor :: Method Boolean Scroll(Int32)
@@ -1084,13 +1085,18 @@
   ScratchGround.TextEditor :: Method Single get_HorizontalScrollOffset()
   ScratchGround.TextEditor :: Method Single get_LineHeight()
   ScratchGround.TextEditor :: Method Single get_VerticalScrollOffset()
+  ScratchGround.TextEditor :: Method System.Func`2[System.String,ScratchGround.TextRuns] get_Atoms()
+  ScratchGround.TextEditor :: Method System.Func`2[System.String,System.String] get_PasteTransform()
   ScratchGround.TextEditor :: Method System.String get_Text()
   ScratchGround.TextEditor :: Method Void ClearInteraction()
   ScratchGround.TextEditor :: Method Void PointerDown(Single, Single, Double, ScratchGround.ITextEditorLayout)
   ScratchGround.TextEditor :: Method Void PointerUp()
+  ScratchGround.TextEditor :: Method Void Select(Int32, Int32)
   ScratchGround.TextEditor :: Method Void SelectAll()
   ScratchGround.TextEditor :: Method Void SetBounds(ScratchGround.DrawRect, ScratchGround.ITextEditorLayout)
   ScratchGround.TextEditor :: Method Void SetFocused(Boolean)
+  ScratchGround.TextEditor :: Method Void set_Atoms(System.Func`2[System.String,ScratchGround.TextRuns])
+  ScratchGround.TextEditor :: Method Void set_PasteTransform(System.Func`2[System.String,System.String])
   ScratchGround.TextEditor :: Property Boolean CanRedo
   ScratchGround.TextEditor :: Property Boolean CanUndo
   ScratchGround.TextEditor :: Property Boolean Focused
@@ -1104,6 +1110,8 @@
   ScratchGround.TextEditor :: Property Single HorizontalScrollOffset
   ScratchGround.TextEditor :: Property Single LineHeight
   ScratchGround.TextEditor :: Property Single VerticalScrollOffset
+  ScratchGround.TextEditor :: Property System.Func`2[System.String,ScratchGround.TextRuns] Atoms
+  ScratchGround.TextEditor :: Property System.Func`2[System.String,System.String] PasteTransform
   ScratchGround.TextEditor :: Property System.String Text
   ScratchGround.TextEditorAppearance :: Constructor Void .ctor(ScratchGround.DrawColor, ScratchGround.DrawColor, ScratchGround.DrawColor, ScratchGround.DrawColor, ScratchGround.DrawColor, ScratchGround.DrawColor, Single, Single, Single, Single, Single, Single)
   ScratchGround.TextEditorAppearance :: Method Boolean Equals(ScratchGround.TextEditorAppearance)
@@ -1189,7 +1197,7 @@
   ScratchGround.TextEditorKey :: Field ScratchGround.TextEditorKey X
   ScratchGround.TextEditorKey :: Field ScratchGround.TextEditorKey Y
   ScratchGround.TextEditorKey :: Field ScratchGround.TextEditorKey Z
-  ScratchGround.TextEditorSnapshot :: Constructor Void .ctor(System.String, ScratchGround.TextStyle, Boolean, Int32, Int32, Int32, Boolean, Boolean, Boolean, Single, Single, ScratchGround.TextEditorAppearance)
+  ScratchGround.TextEditorSnapshot :: Constructor Void .ctor(System.String, ScratchGround.TextStyle, Boolean, Int32, Int32, Int32, Boolean, Boolean, Boolean, Single, Single, ScratchGround.TextEditorAppearance, ScratchGround.TextRuns)
   ScratchGround.TextEditorSnapshot :: Method Boolean Equals(ScratchGround.TextEditorSnapshot)
   ScratchGround.TextEditorSnapshot :: Method Boolean Equals(System.Object)
   ScratchGround.TextEditorSnapshot :: Method Boolean get_CaretTrailing()
@@ -1204,12 +1212,13 @@
   ScratchGround.TextEditorSnapshot :: Method Int32 get_SelectionStart()
   ScratchGround.TextEditorSnapshot :: Method ScratchGround.TextEditorAppearance get_Appearance()
   ScratchGround.TextEditorSnapshot :: Method ScratchGround.TextEditorSnapshot <Clone>$()
+  ScratchGround.TextEditorSnapshot :: Method ScratchGround.TextRuns get_Runs()
   ScratchGround.TextEditorSnapshot :: Method ScratchGround.TextStyle get_Style()
   ScratchGround.TextEditorSnapshot :: Method Single get_HorizontalScroll()
   ScratchGround.TextEditorSnapshot :: Method Single get_VerticalScroll()
   ScratchGround.TextEditorSnapshot :: Method System.String ToString()
   ScratchGround.TextEditorSnapshot :: Method System.String get_Text()
-  ScratchGround.TextEditorSnapshot :: Method Void Deconstruct(System.String ByRef, ScratchGround.TextStyle ByRef, Boolean ByRef, Int32 ByRef, Int32 ByRef, Int32 ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, Single ByRef, Single ByRef, ScratchGround.TextEditorAppearance ByRef)
+  ScratchGround.TextEditorSnapshot :: Method Void Deconstruct(System.String ByRef, ScratchGround.TextStyle ByRef, Boolean ByRef, Int32 ByRef, Int32 ByRef, Int32 ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, Single ByRef, Single ByRef, ScratchGround.TextEditorAppearance ByRef, ScratchGround.TextRuns ByRef)
   ScratchGround.TextEditorSnapshot :: Method Void set_Appearance(ScratchGround.TextEditorAppearance)
   ScratchGround.TextEditorSnapshot :: Method Void set_CaretIndex(Int32)
   ScratchGround.TextEditorSnapshot :: Method Void set_CaretTrailing(Boolean)
@@ -1217,6 +1226,7 @@
   ScratchGround.TextEditorSnapshot :: Method Void set_Focused(Boolean)
   ScratchGround.TextEditorSnapshot :: Method Void set_HorizontalScroll(Single)
   ScratchGround.TextEditorSnapshot :: Method Void set_MultiLine(Boolean)
+  ScratchGround.TextEditorSnapshot :: Method Void set_Runs(ScratchGround.TextRuns)
   ScratchGround.TextEditorSnapshot :: Method Void set_SelectionLength(Int32)
   ScratchGround.TextEditorSnapshot :: Method Void set_SelectionStart(Int32)
   ScratchGround.TextEditorSnapshot :: Method Void set_Style(ScratchGround.TextStyle)
@@ -1230,6 +1240,7 @@
   ScratchGround.TextEditorSnapshot :: Property Int32 SelectionLength
   ScratchGround.TextEditorSnapshot :: Property Int32 SelectionStart
   ScratchGround.TextEditorSnapshot :: Property ScratchGround.TextEditorAppearance Appearance
+  ScratchGround.TextEditorSnapshot :: Property ScratchGround.TextRuns Runs
   ScratchGround.TextEditorSnapshot :: Property ScratchGround.TextStyle Style
   ScratchGround.TextEditorSnapshot :: Property Single HorizontalScroll
   ScratchGround.TextEditorSnapshot :: Property Single VerticalScroll

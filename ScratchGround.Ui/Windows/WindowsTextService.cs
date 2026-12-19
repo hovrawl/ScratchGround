@@ -204,41 +204,22 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
     }
 
     /// <summary>
-    /// Draws a layout whose runs have backgrounds or colours. Backgrounds are filled first; colours are set as
+    /// Draws a layout whose runs have backgrounds or colours. Backgrounds are filled first (unless the caller already
+    /// filled them, as the editor does under its selection); colours are set as
     /// drawing effects (reusing pooled brushes when available) and cleared again, because the layout
     /// is cached and shared with plain draws of the same text.
     /// </summary>
     private void DrawStyled(
         ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, CachedLayout cached, int textLength, TextRuns runs,
-        float x, float y, D2D1_COLOR_F color, WindowsGraphicsDevice? brushPool)
+        float x, float y, D2D1_COLOR_F color, WindowsGraphicsDevice? brushPool, bool fillBackgrounds = true,
+        bool allowClip = true)
     {
-        float dpiX;
-        float dpiY;
-        context->GetDpi(&dpiX, &dpiY);
-        float originX = Align(x, dpiX / 96f);
-        float originY = AlignBaseline(y, cached.Baseline, dpiY / 96f);
-        IDWriteTextLayout* layout = cached.LayoutPtr;
-
-        foreach (TextRun run in runs.Runs)
+        if (fillBackgrounds)
         {
-            if (run.Background is { } background && Clamp(run, textLength) is { } range)
-            {
-                D2D1_COLOR_F fill = NativeColor(background);
-                brush->SetColor(&fill);
-                foreach (TextRect box in HitRects(cached, range.startPosition, range.length))
-                {
-                    var rect = new D2D_RECT_F
-                    {
-                        left = originX + box.Left,
-                        top = originY + box.Top,
-                        right = originX + box.Left + box.Width,
-                        bottom = originY + box.Top + box.Height
-                    };
-                    context->FillRectangle(&rect, (ID2D1Brush*)brush);
-                }
-            }
+            FillRunBackgrounds(context, brush, cached, textLength, runs, x, y);
         }
 
+        IDWriteTextLayout* layout = cached.LayoutPtr;
         List<nint>? ownedBrushes = null;
         bool hasEffects = false;
         try
@@ -265,7 +246,7 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
                 }
             }
 
-            Draw(context, brush, cached, x, y, color);
+            Draw(context, brush, cached, x, y, color, allowClip);
         }
         finally
         {
@@ -279,6 +260,37 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
                 foreach (nint each in ownedBrushes)
                 {
                     WindowsComOwner.Release(each);
+                }
+            }
+        }
+    }
+
+    /// <summary>Fills the backgrounds of <paramref name="runs"/> behind a layout drawn at <paramref name="x"/>, <paramref name="y"/>.</summary>
+    private static void FillRunBackgrounds(
+        ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, CachedLayout cached, int textLength, TextRuns runs,
+        float x, float y)
+    {
+        float dpiX;
+        float dpiY;
+        context->GetDpi(&dpiX, &dpiY);
+        float originX = Align(x, dpiX / 96f);
+        float originY = AlignBaseline(y, cached.Baseline, dpiY / 96f);
+        foreach (TextRun run in runs.Runs)
+        {
+            if (run.Background is { } background && Clamp(run, textLength) is { } range)
+            {
+                D2D1_COLOR_F fill = NativeColor(background);
+                brush->SetColor(&fill);
+                foreach (TextRect box in HitRects(cached, range.startPosition, range.length))
+                {
+                    var rect = new D2D_RECT_F
+                    {
+                        left = originX + box.Left,
+                        top = originY + box.Top,
+                        right = originX + box.Left + box.Width,
+                        bottom = originY + box.Top + box.Height
+                    };
+                    context->FillRectangle(&rect, (ID2D1Brush*)brush);
                 }
             }
         }
@@ -344,16 +356,32 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         context->PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_ALIASED);
         try
         {
+            CachedLayout? cached = snapshot.Text.Length > 0
+                ? GetCached(snapshot.Text, snapshot.Style, shape.MaxWidth, Unconstrained, shape.Wrap, false)
+                : null;
+            TextRuns? runs = cached is not null && snapshot.Runs is { AffectsLayout: false } styled ? styled : null;
+            if (cached is not null && runs is not null)
+            {
+                // Atom backgrounds go under the selection, so a selected pill still shows as selected.
+                FillRunBackgrounds(context, brush, cached, snapshot.Text.Length, runs, originX, originY);
+            }
+
             if (snapshot.Focused && snapshot.SelectionLength > 0)
             {
                 FillSelection(context, brush, snapshot, shape, originX, originY);
             }
 
-            if (snapshot.Text.Length > 0)
+            if (cached is not null)
             {
-                CachedLayout cached = GetCached(snapshot.Text, snapshot.Style, shape.MaxWidth, Unconstrained,
-                    shape.Wrap, false);
-                Draw(context, brush, cached, originX, originY, NativeColor(appearance.TextColor), allowClip: false);
+                if (runs is null)
+                {
+                    Draw(context, brush, cached, originX, originY, NativeColor(appearance.TextColor), allowClip: false);
+                }
+                else
+                {
+                    DrawStyled(context, brush, cached, snapshot.Text.Length, runs, originX, originY,
+                        NativeColor(appearance.TextColor), brushPool: null, fillBackgrounds: false, allowClip: false);
+                }
             }
 
             if (snapshot.CaretVisible)
