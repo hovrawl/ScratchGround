@@ -1,6 +1,6 @@
 # Supporting NetWasm beside dotnet wasm
 
-Plan, 2026-12-19. Nothing here is built yet. Builds on [WASM backend](wasm-backend.md) and the browser host as built
+Plan, 2026-12-19. Steps 1 and 2 are built (branch `browser/callbacks-net10`); steps 3 and 4 are not. Builds on [WASM backend](wasm-backend.md) and the browser host as built
 on .NET's own runtime ([The browser host](../ui/browser-host.md)). NetWasm facts come from its repository at commit
 `b090efc5` (2026-12-18), read locally; file references below are to that repository.
 
@@ -62,7 +62,7 @@ on .NET's own runtime ([The browser host](../ui/browser-host.md)). NetWasm facts
 | Export names | Per assembly and class | One namespace across all assemblies; names must be unique | Gone with the host change (no exports left) |
 | `Span<T>` as `MemoryView` | An `IMemoryView` object, valid during the call | A plain typed array (`Float64Array`, `Uint8Array`) over wasm memory, valid during the call | `scratchground.js` already calls `.slice()`, which copies on both; nothing to change |
 | `double[]` | A JavaScript array | A `Float64Array` | Indexing works on both; nothing to change |
-| `JSHost.ImportAsync` | Any URL at runtime | Name and URL must be constants, bound at build time | `BrowserUiHostOptions.ModuleUrl` is ignored under NetWasm (`#if NETWASM`) |
+| `JSHost.ImportAsync` | Any URL at runtime | Name and URL must be constants, bound at build time | The default URL is passed as a constant; a custom `ModuleUrl` is for .NET's runtime only |
 | Content security policy | `script-src 'self' 'wasm-unsafe-eval'` | `script-src 'self' blob: 'wasm-unsafe-eval'` | The NetWasm page adds `blob:` |
 | Caching | Fingerprinted files can be cached | Unfingerprinted files must revalidate (no-cache plus ETag), or the startup integrity check fails | The example server already sends `no-cache` |
 | Globalization | Full ICU (or invariant if chosen) | Invariant culture only for now | ScratchGround formats nothing by culture; apps should know |
@@ -87,12 +87,18 @@ Today the module calls `interop.OnPointer(hostId, ...)` and nine other `[JSExpor
 Option 1 changes only `BrowserInterop.cs`, `BrowserUiHost.HandleEvent` and the module's listeners. It can be checked
 fully on dotnet wasm with the existing headless browser run and tests before NetWasm is involved.
 
+*Built (2026-12-20, option 1):* `BrowserInterop.Mount` takes `Func<int, string?, bool> onEvent` and
+`Action<double> onFrame`; the module keeps an event's numbers in an eight-number buffer that C# copies with
+`readEvent`; the event kinds are in `BrowserEvents.cs`. No `[JSExport]` is left. The default module URL is now a
+constant passed to `JSHost.ImportAsync` as one; a custom `ModuleUrl` still works on .NET's runtime but may not build
+under NetWasm. The demo behaves as before in headless Chromium.
+
 ## Projects
 
 | Project | Targets | Notes |
 | --- | --- | --- |
-| `ScratchGround.Ui.Core` | `net10.0;net11.0` | No source changes found (a `net10.0` copy compiles) |
-| `ScratchGround.Ui.Browser` | `net10.0;net11.0` | The callback change; `#if NETWASM` is not needed in the library, since NetWasm adopts the Microsoft-built `net10.0` assembly |
+| `ScratchGround.Ui.Core` | `net10.0;net11.0` | Built: no source changes were needed; the analyzer is packed once |
+| `ScratchGround.Ui.Browser` | `net10.0;net11.0` | Built, with the callback change; `#if NETWASM` is not needed in the library, since NetWasm adopts the Microsoft-built `net10.0` assembly |
 | `Apps/ScratchGround.Web.Scenes` (new) | `net10.0;net11.0` | `DemoCanvas` moved out of the client, shared by both apps |
 | `Apps/ScratchGround.Web.Client` | `net11.0`, Microsoft WebAssembly SDK | As now |
 | `Apps/ScratchGround.Web.NetWasm` (new) | `net10.0-netwasm`, NetWasm SDK, `JsModule` | `[JSExport] Task Mount()`; not in the main solution until it builds on every machine (it downloads its tools on restore) |

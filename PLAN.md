@@ -1448,3 +1448,18 @@ compiles for NetWasm's interop contracts; the planned changes are callbacks at m
 has no `getAssemblyExports`), `net10.0` targets on the core and browser host (NetWasm targets `net10.0-netwasm`; copies
 of both build for `net10.0` with no source changes), a shared scenes project, a NetWasm example app outside the main
 solution, and `blob:` in that page's content security policy. Four decisions are listed for the user.
+
+## NetWasm groundwork: callbacks and net10.0 (2026-12-20, branch browser/callbacks-net10, stacked on docs/netwasm-plan)
+
+Steps 1 and 2 of the [NetWasm plan](docs/research/netwasm-plan.md), at the user's go-ahead; checked on dotnet wasm only.
+
+- `BrowserInterop` has no `[JSExport]` left: `Mount` hands the module an event callback (`Func<int, string?, bool>`)
+  and a frame callback (`Action<double>`). An event's numbers wait in a buffer in `scratchground.js` and C# copies
+  them with `readEvent`; kinds and argument order are in `BrowserEvents.cs`. `BrowserUiHost.HandleEvent` dispatches
+  to the existing handlers, so input behaviour is unchanged.
+- The default module URL is a constant passed straight to `JSHost.ImportAsync`, as NetWasm needs.
+- `ScratchGround.Ui.Core` and `ScratchGround.Ui.Browser` target `net10.0;net11.0`; the analyzer is packed once.
+- Checks (Linux cloud box): solution builds with 0 errors; tests 1,499 passed, the same 26 Win32-only failures, 3
+  skipped; both packages pack with `lib/net10.0` and `lib/net11.0`. The demo in headless Chromium behaved as before
+  (clicks, typing with emoji, Enter, paste, wheel, animation, resize; no console errors).
+- Next, if wanted: step 3 of the plan, the shared scenes project and the NetWasm example app.

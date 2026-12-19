@@ -11,9 +11,9 @@ public sealed record BrowserUiHostOptions(string CanvasId)
     /// <summary>
     /// Where to load scratchground.js from. The default is where the .NET WebAssembly build puts this package's
     /// static file, relative to the runtime's <c>_framework</c> folder. Change it only if the app serves the file
-    /// somewhere else.
+    /// somewhere else, and only on .NET's own runtime: NetWasm binds modules at build time from their constant URL.
     /// </summary>
-    public string ModuleUrl { get; init; } = "../_content/ScratchGround.Ui.Browser/scratchground.js";
+    public string ModuleUrl { get; init; } = BrowserInterop.DefaultModuleUrl;
 
     /// <summary>A colour to fill the canvas with under every frame, or null (the default) to leave it transparent so
     /// the page shows through where the scene draws nothing.</summary>

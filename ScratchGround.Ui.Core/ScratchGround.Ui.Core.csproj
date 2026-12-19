@@ -4,7 +4,9 @@
        draw command list, text editing and the frame core. Every platform host (ScratchGround.Ui for Windows,
        ScratchGround.Ui.Browser, and later Mac and iOS) builds on it. It has no platform calls. -->
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
+    <!-- net10.0 as well, for NetWasm, which compiles apps for net10.0-netwasm only
+         (docs/research/netwasm-plan.md). Windows and .NET's own WebAssembly runtime use net11.0. -->
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -50,7 +52,8 @@
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackUiAnalyzer</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
 
-  <Target Name="PackUiAnalyzer">
+  <!-- The analyzer is the same for every target framework, so it is added once. -->
+  <Target Name="PackUiAnalyzer" Condition="'$(TargetFramework)' == 'net11.0'">
     <MSBuild Projects="..\ScratchGround.Ui.Analyzers\ScratchGround.Ui.Analyzers.csproj"
              Targets="GetTargetPath"
              Properties="Configuration=$(Configuration);TargetFramework=netstandard2.0">
