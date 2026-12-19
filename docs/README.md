@@ -35,3 +35,4 @@ and each app under [Apps](../Apps/).
 
 - [PLAN.md](../PLAN.md): the milestone history and decisions behind the library.
 - [fluent-gpu-research.md](fluent-gpu-research.md): research notes on Fluent-style GPU effects.
+- [research/](research/README.md): notes on possible directions, such as a browser (WASM) backend and iPad and Mac support.
