@@ -1463,3 +1463,23 @@ Steps 1 and 2 of the [NetWasm plan](docs/research/netwasm-plan.md), at the user'
   skipped; both packages pack with `lib/net10.0` and `lib/net11.0`. The demo in headless Chromium behaved as before
   (clicks, typing with emoji, Enter, paste, wheel, animation, resize; no console errors).
 - Next, if wanted: step 3 of the plan, the shared scenes project and the NetWasm example app.
+
+## NetWasm example app (2026-12-20, branch browser/netwasm-example, stacked on browser/callbacks-net10)
+
+Step 3 of the [NetWasm plan](docs/research/netwasm-plan.md), at the user's go-ahead.
+
+- `Apps/ScratchGround.Web.Scenes` (`net10.0;net11.0`) holds `DemoCanvas`, moved out of the client; both apps run it.
+- `Apps/ScratchGround.Web.NetWasm`: `NetWasm.Sdk/0.17.1`, `net10.0-netwasm`, `JsModule`; one export,
+  `scratchGroundDemoMount`, mounts the scene. Not in `ScratchGround.slnx`, since restore downloads NetWasm's tools
+  (about 330 MB of packages).
+- NetWasm adopted the plain `net10.0` `ScratchGround.Ui.Browser` unchanged, including the callbacks at mount and the
+  `Span<double>` import, and bundled `scratchground.js` from its static web assets.
+- `BrowserUiHostOptions.ModuleUrl` is removed: NetWasm refuses to build any reachable `JSHost.ImportAsync` whose URL is
+  not a constant (NWSDK112), even behind a branch. The module now always loads from the package's static web asset.
+- `ScratchGround.Web.Server` serves the NetWasm build at `/netwasm/` with `blob:` added to that page's script policy,
+  and maps `.mjs` and NetWasm's symbol files; each page links to the other.
+- Checks (Linux cloud box): solution builds; tests 1,499 passed, the same 26 Win32-only failures, 3 skipped. In
+  headless Chromium both builds passed the same run (clicks, typing with emoji, Enter, paste, wheel, animation,
+  resize; no console errors), and the canvas was pixel-identical between them before the animation started.
+  Published size: NetWasm 1.25 MB (0.32 MB gzipped) against 9.7 MB (3.7 MB gzipped) for .NET's runtime; start to
+  first frame on localhost about 140 ms against 410 ms. Real-browser frame time and memory (step 4) are not measured.

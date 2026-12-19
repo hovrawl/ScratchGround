@@ -2,7 +2,8 @@ using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 
 // The app owns this server: its page, its headers, its routes. ScratchGround's browser host only needs the published
-// WebAssembly files (_framework/ and _content/) to be reachable from the page.
+// WebAssembly files (_framework/ and _content/) to be reachable from the page. The same demo built with NetWasm is
+// served at /netwasm/ when its publish output is there, so the two builds can be compared side by side.
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 WebApplication app = builder.Build();
 
@@ -16,11 +17,21 @@ if (!Directory.Exists(Path.Combine(clientRoot, "_framework")))
         "-o artifacts/web-client (or pass --ClientRoot <folder holding _framework>).", clientRoot);
 }
 
+string netWasmRoot = Path.GetFullPath(app.Configuration["NetWasmRoot"] ??
+                                      Path.Combine(app.Environment.ContentRootPath, "..", "..", "artifacts",
+                                          "web-netwasm"));
+bool hasNetWasm = File.Exists(Path.Combine(netWasmRoot, "index.html"));
+
 // A strict content security policy: no inline script and no eval. WebAssembly needs 'wasm-unsafe-eval' to compile.
+// NetWasm checks each of its JavaScript modules' bytes and imports them from blob: URLs, so its page also allows
+// blob: scripts.
 app.Use(async (context, next) =>
 {
+    string scripts = context.Request.Path.StartsWithSegments("/netwasm")
+        ? "script-src 'self' blob: 'wasm-unsafe-eval'"
+        : "script-src 'self' 'wasm-unsafe-eval'";
     context.Response.Headers.ContentSecurityPolicy =
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; " +
+        $"default-src 'self'; {scripts}; style-src 'self'; img-src 'self' data:; " +
         "connect-src 'self'; object-src 'none'; base-uri 'none'";
     context.Response.Headers.XContentTypeOptions = "nosniff";
     await next();
@@ -34,6 +45,9 @@ app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = NoCache });
 var clientFiles = new PhysicalFileProvider(Directory.Exists(clientRoot) ? clientRoot : app.Environment.ContentRootPath);
 var contentTypes = new FileExtensionContentTypeProvider();
 contentTypes.Mappings[".dat"] = "application/octet-stream";
+contentTypes.Mappings[".mjs"] = "text/javascript";
+contentTypes.Mappings[".type-symbols"] = "application/octet-stream";
+contentTypes.Mappings[".method-symbols"] = "application/octet-stream";
 contentTypes.Mappings[".wasm"] = "application/wasm";
 contentTypes.Mappings[".webcil"] = "application/octet-stream";
 app.Use(async (context, next) =>
@@ -70,6 +84,39 @@ app.UseStaticFiles(new StaticFileOptions
         NoCache(context);
     }
 });
+
+// The NetWasm build: its own page and its browser/ folder, published with
+// dotnet publish Apps/ScratchGround.Web.NetWasm -c Release -o artifacts/web-netwasm.
+if (hasNetWasm)
+{
+    var netWasmFiles = new PhysicalFileProvider(netWasmRoot);
+    app.Use(async (context, next) =>
+    {
+        // The page's relative URLs need the trailing slash.
+        if (context.Request.Path.Value == "/netwasm")
+        {
+            context.Response.Redirect("/netwasm/");
+            return;
+        }
+
+        await next();
+    });
+    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = netWasmFiles, RequestPath = "/netwasm" });
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = netWasmFiles,
+        RequestPath = "/netwasm",
+        ContentTypeProvider = contentTypes,
+        OnPrepareResponse = NoCache
+    });
+}
+else
+{
+    app.Logger.LogInformation(
+        "No NetWasm build at {NetWasmRoot}, so /netwasm/ is not served. Run: dotnet publish " +
+        "Apps/ScratchGround.Web.NetWasm -c Release -o artifacts/web-netwasm (or pass --NetWasmRoot <folder>).",
+        netWasmRoot);
+}
 
 app.Run();
 

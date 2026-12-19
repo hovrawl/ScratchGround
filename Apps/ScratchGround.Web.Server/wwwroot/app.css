@@ -39,3 +39,8 @@ main {
   top: 12px;
   margin: 0;
 }
+
+header a {
+  margin-left: auto;
+  color: #8ab4ff;
+}

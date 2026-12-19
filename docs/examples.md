@@ -230,20 +230,23 @@ further; new work goes into `ScratchGround.Ui` and the apps above.
 
 ## ScratchGround.Web
 
-A scene running in the browser on .NET's WebAssembly runtime, in two projects: `Apps/ScratchGround.Web.Client` builds
-the WebAssembly app, and `Apps/ScratchGround.Web.Server` is the app's own ASP.NET Core server with its own page,
-script and headers. Unlike the other examples it runs on any OS:
+A scene running in the browser, on .NET's WebAssembly runtime and on NetWasm. `Apps/ScratchGround.Web.Scenes` holds
+the scene, `Apps/ScratchGround.Web.Client` builds it on .NET's runtime, `Apps/ScratchGround.Web.NetWasm` builds the
+same scene with NetWasm, and `Apps/ScratchGround.Web.Server` is the app's own ASP.NET Core server with its own pages,
+scripts and headers. Unlike the other examples it runs on any OS:
 
 ```
 dotnet publish Apps/ScratchGround.Web.Client -c Release -o artifacts/web-client
+dotnet publish Apps/ScratchGround.Web.NetWasm -c Release -o artifacts/web-netwasm   # optional, served at /netwasm/
 dotnet run --project Apps/ScratchGround.Web.Server
 ```
 
 | Feature | Where to look |
 | --- | --- |
 | A `BrowserUiCanvas` mounted from `Main` on the page's canvas | `ScratchGround.Web.Client/Program.cs` |
-| Hover, clicks, `TextEditor`s driven by the shared `UiInputEvent`, styled runs, an image, shapes and an animation | `ScratchGround.Web.Client/DemoCanvas.cs` |
-| The page and its entry script starting the runtime | `ScratchGround.Web.Server/wwwroot` |
+| Hover, clicks, `TextEditor`s driven by the shared `UiInputEvent`, styled runs, an image, shapes and an animation | `ScratchGround.Web.Scenes/DemoCanvas.cs` |
+| The same scene mounted from a NetWasm export instead of `Main` | `ScratchGround.Web.NetWasm/Program.cs`, `app.mjs` |
+| The page and its entry script starting the runtime | `ScratchGround.Web.Server/wwwroot` (NetWasm: `ScratchGround.Web.NetWasm/index.html`) |
 | Serving the published files precompressed with a strict content security policy | `ScratchGround.Web.Server/Program.cs` |
 
 See [The browser host](ui/browser-host.md).

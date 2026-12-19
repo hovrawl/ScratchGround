@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScratchGround in the browser (NetWasm)</title>
+  <link rel="stylesheet" href="../app.css">
+</head>
+<body>
+  <header>
+    <strong>ScratchGround.Web on NetWasm</strong>
+    <span>The same demo scene, compiled by NetWasm instead of .NET's own WebAssembly runtime.</span>
+    <a href="../">The .NET build</a>
+  </header>
+  <main>
+    <canvas id="scratchground" aria-label="ScratchGround demo"></canvas>
+    <p id="status">Loading…</p>
+  </main>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>

@@ -13,6 +13,7 @@
     <Project Path="Apps/ScratchGround.Emoter/ScratchGround.Emoter.csproj" />
     <Project Path="Apps/ScratchGround.Visualiser/ScratchGround.Visualiser.csproj" />
     <Project Path="Apps/ScratchGround.Web.Client/ScratchGround.Web.Client.csproj" />
+    <Project Path="Apps/ScratchGround.Web.Scenes/ScratchGround.Web.Scenes.csproj" />
     <Project Path="Apps/ScratchGround.Web.Server/ScratchGround.Web.Server.csproj" />
   </Folder>
   <Folder Name="/archive/">

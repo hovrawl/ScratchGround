@@ -135,4 +135,5 @@ Every draw command the Windows host draws is drawn here, with these exceptions:
 - No accessibility tree: screen readers see the canvas and its `aria-label`.
 - Bold and italic text runs (see Drawing).
 - File drops, the async clipboard read, and drag and drop between the page and the canvas.
-- A NetWasm build: see [supporting NetWasm beside dotnet wasm](../research/netwasm-plan.md).
+- NetWasm is an example, not yet a supported runtime: `Apps/ScratchGround.Web.NetWasm` runs the demo on it, and
+  [supporting NetWasm beside dotnet wasm](../research/netwasm-plan.md) lists what is still to check.

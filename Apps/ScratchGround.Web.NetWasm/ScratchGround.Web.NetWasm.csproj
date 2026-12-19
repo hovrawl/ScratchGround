@@ -1,0 +1,24 @@
+<Project Sdk="NetWasm.Sdk/0.17.1">
+
+  <!-- Example: the ScratchGround.Web demo on NetWasm instead of .NET's own WebAssembly runtime. The scene is the
+       same ScratchGround.Web.Scenes project that ScratchGround.Web.Client runs; ScratchGround.Web.Server serves
+       this build's publish output at /netwasm/. The NetWasm SDK and its build tools restore from nuget.org, so
+       the project stays out of ScratchGround.slnx. See README.md and docs/research/netwasm-plan.md. -->
+  <PropertyGroup>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Web.Scenes\ScratchGround.Web.Scenes.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="index.html;app.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
