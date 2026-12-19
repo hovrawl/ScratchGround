@@ -1,7 +1,7 @@
 # Research
 
-Notes on directions ScratchGround might take. They are research, not plans of record: the library stays Windows-only
-until a change of direction is agreed (see [AGENTS.md](../../AGENTS.md)). Each note records the commit it was checked
+Notes on directions ScratchGround might take. They are research, not plans of record, except where a note says it was
+built. The core split and the browser host on dotnet wasm were built on 2026-12-19 (see [PLAN.md](../../PLAN.md)). Each note records the commit it was checked
 against, so read it with the current source.
 
 | Note | Date | Question |
@@ -9,6 +9,7 @@ against, so read it with the current source.
 | [WASM backend](wasm-backend.md) | 2026-12-16 | Could ScratchGround run in a browser tab, with a canvas host and a Canvas 2D or WebGPU renderer? |
 | [ScratchGround on iPad and Mac](apple-ipad-and-mac.md) | 2026-12-19 | Could ScratchGround run on iPadOS and macOS, and could an iPad Passenger IDE build on another machine? |
 | [Platform backends without hurting Windows](platform-backends.md) | 2026-12-19 | How to add web and iPad hosts as separate projects on the shared draw commands, with Windows unchanged and apps owning their server or app shell. Read this first. |
+| [Supporting NetWasm beside dotnet wasm](netwasm-plan.md) | 2026-12-19 | What differs between Microsoft's WebAssembly runtime and NetWasm, and how one browser host can support both. Plan; not built. |
 | [fluent-gpu rendering](../fluent-gpu-research.md) | 2026-12-08 | What a Direct3D 12 renderer does that ScratchGround's Direct2D one doesn't, and what was adopted. |
 
 ## What the platform notes share

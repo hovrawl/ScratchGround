@@ -1440,3 +1440,11 @@ Step 5 of the [platform backends](docs/research/platform-backends.md) order: the
 - Awaiting the user: the manual checklist in `Apps/ScratchGround.Web.Client/README.md` in a desktop browser (IME,
   real clipboard, touch, Firefox and Safari).
 - Limitations: inline IME preedit, accessibility, bold/italic text runs, file drops, async clipboard read.
+
+## NetWasm plan (2026-12-19, branch docs/netwasm-plan, stacked on browser/dotnet-wasm)
+
+Docs only: [Supporting NetWasm beside dotnet wasm](docs/research/netwasm-plan.md). The browser host's C# already
+compiles for NetWasm's interop contracts; the planned changes are callbacks at mount in place of `[JSExport]` (NetWasm
+has no `getAssemblyExports`), `net10.0` targets on the core and browser host (NetWasm targets `net10.0-netwasm`; copies
+of both build for `net10.0` with no source changes), a shared scenes project, a NetWasm example app outside the main
+solution, and `blob:` in that page's content security policy. Four decisions are listed for the user.
