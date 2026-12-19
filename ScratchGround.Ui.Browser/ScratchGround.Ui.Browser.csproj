@@ -4,7 +4,8 @@
        Razor SDK is only here so wwwroot/scratchground.js ships as a static web asset at
        _content/ScratchGround.Ui.Browser/scratchground.js in the app's publish output. No Razor or Blazor is used. -->
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
+    <!-- net10.0 as well, so NetWasm (net10.0-netwasm only) can compile apps that use this host. -->
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

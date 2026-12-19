@@ -25,8 +25,7 @@ namespace ScratchGround;
 /// </remarks>
 public sealed class BrowserUiHost : IDisposable
 {
-    private static readonly Dictionary<int, BrowserUiHost> MountedHosts = [];
-    private static readonly Dictionary<string, Task> ModuleLoads = new(StringComparer.Ordinal);
+        private static readonly Dictionary<string, Task> ModuleLoads = new(StringComparer.Ordinal);
     private static int nextId;
 
     private readonly FrameCore core = new();
@@ -36,6 +35,7 @@ public sealed class BrowserUiHost : IDisposable
     private readonly BrowserCommandEncoder encoder;
     private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly double[]? clearColor;
+    private readonly double[] eventArgs = new double[BrowserEvents.MaxArguments];
     private BrowserUiCanvas? scene;
     private Func<ElementFrame, ElementFrame>? present;
     private int id;
@@ -118,8 +118,6 @@ public sealed class BrowserUiHost : IDisposable
 
     internal int Id => id;
 
-    internal static BrowserUiHost? Find(int hostId) => MountedHosts.GetValueOrDefault(hostId);
-
     /// <summary>Asks for a redraw: the scene is described and drawn on the next animation frame.</summary>
     /// <remarks>Call it when app state changes outside an input hook, for example when data loads. Calls before the
     /// next frame share one redraw.</remarks>
@@ -174,7 +172,6 @@ public sealed class BrowserUiHost : IDisposable
         }
 
         mounted = false;
-        MountedHosts.Remove(id);
         try
         {
             BrowserInterop.Unmount(id);
@@ -209,18 +206,16 @@ public sealed class BrowserUiHost : IDisposable
         present = canvas.InvokePresentFrame;
         await LoadModule(Options.ModuleUrl);
         id = ++nextId;
-        MountedHosts[id] = this;
         mounted = true;
         startMilliseconds = BrowserInterop.Now();
         try
         {
-            await BrowserInterop.Mount(id, Options.CanvasId);
+            await BrowserInterop.Mount(id, Options.CanvasId, HandleEvent, HandleFrame);
         }
         catch
         {
             mounted = false;
-            MountedHosts.Remove(id);
-            throw;
+                throw;
         }
     }
 
@@ -228,11 +223,60 @@ public sealed class BrowserUiHost : IDisposable
     {
         if (!ModuleLoads.TryGetValue(url, out Task? load) || load.IsFaulted)
         {
-            load = JSHost.ImportAsync(BrowserInterop.ModuleName, url);
+            // NetWasm binds imported modules at build time and needs a constant URL, so the usual case passes the
+            // constant itself.
+            load = url == BrowserInterop.DefaultModuleUrl
+                ? JSHost.ImportAsync(BrowserInterop.ModuleName, BrowserInterop.DefaultModuleUrl)
+                : JSHost.ImportAsync(BrowserInterop.ModuleName, url);
             ModuleLoads[url] = load;
         }
 
         return load;
+    }
+
+    /// <summary>The single entry for everything but frames: scratchground.js calls it with an event kind and, for
+    /// keys and text, a string; the event's numbers are read back with <see cref="BrowserInterop.ReadEvent"/>.</summary>
+    /// <returns>For keys, wheel and text, whether the scene handled it, so the page's default action is
+    /// stopped.</returns>
+    internal bool HandleEvent(int kind, string? text)
+    {
+        if (!mounted)
+        {
+            return false;
+        }
+
+        double[] a = eventArgs;
+        if (BrowserEvents.HasArguments(kind))
+        {
+            BrowserInterop.ReadEvent(a);
+        }
+
+        switch (kind)
+        {
+            case BrowserEvents.Resize:
+                HandleResize(a[0], a[1], a[2]);
+                return false;
+            case BrowserEvents.Pointer:
+                HandlePointer((int)a[0], (float)a[1], (float)a[2], (int)a[3], (int)a[4], (int)a[5], (int)a[6]);
+                return false;
+            case BrowserEvents.LostPointerCapture:
+                HandleLostPointerCapture((int)a[0]);
+                return false;
+            case BrowserEvents.Wheel:
+                return HandleWheel((float)a[0], (float)a[1], a[2], a[3], (int)a[4], (int)a[5]);
+            case BrowserEvents.Key:
+                return HandleKey(a[0] != 0, text ?? "", a[1] != 0, (int)a[2]);
+            case BrowserEvents.Text:
+                return HandleText(text ?? "");
+            case BrowserEvents.Focus:
+                HandleFocus(a[0] != 0);
+                return false;
+            case BrowserEvents.CaretTick:
+                HandleCaretTick();
+                return false;
+            default:
+                return false;
+        }
     }
 
     internal void HandleResize(double width, double height, double ratio) => Guard(() =>

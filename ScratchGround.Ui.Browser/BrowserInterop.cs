@@ -3,16 +3,33 @@ using System.Runtime.InteropServices.JavaScript;
 namespace ScratchGround;
 
 /// <summary>
-/// The calls between the C# host and wwwroot/scratchground.js. Imports run JavaScript synchronously on the browser's
-/// main thread; exports are what the module calls for input, resizes and frames. Every export catches its host's
-/// failures, so no managed exception crosses into the page.
+/// The calls between the C# host and wwwroot/scratchground.js. Every call goes from C# into JavaScript; JavaScript
+/// reaches C# only through the two callbacks <see cref="Mount"/> hands it, one for frames and one for input and
+/// resizes.
 /// </summary>
+/// <remarks>
+/// There are deliberately no <c>[JSExport]</c> methods. A module can only find exports through
+/// <c>getAssemblyExports</c> on .NET's own WebAssembly runtime; NetWasm has no such call, and it gives exports only to
+/// the page through the object its loader returns. Callbacks passed in at mount work the same on both runtimes. .NET
+/// passes delegates of up to three arguments, so an event's numbers travel separately: JavaScript keeps them in a
+/// small buffer and C# copies them out with <see cref="ReadEvent"/> while handling the event.
+/// </remarks>
 internal static partial class BrowserInterop
 {
     internal const string ModuleName = "ScratchGround.Ui.Browser";
 
+    /// <summary>Where the build puts scratchground.js, relative to the runtime's <c>_framework</c> folder. A constant,
+    /// because NetWasm binds imported modules at build time and needs their URL as one.</summary>
+    internal const string DefaultModuleUrl = "../_content/ScratchGround.Ui.Browser/scratchground.js";
+
     [JSImport("mount", ModuleName)]
-    internal static partial Task Mount(int hostId, string canvasId);
+    internal static partial Task Mount(int hostId, string canvasId,
+        [JSMarshalAs<JSType.Function<JSType.Number, JSType.String, JSType.Boolean>>] Func<int, string?, bool> onEvent,
+        [JSMarshalAs<JSType.Function<JSType.Number>>] Action<double> onFrame);
+
+    /// <summary>Copies the numbers of the event being handled into <paramref name="into"/>.</summary>
+    [JSImport("readEvent", ModuleName)]
+    internal static partial void ReadEvent([JSMarshalAs<JSType.MemoryView>] Span<double> into);
 
     [JSImport("unmount", ModuleName)]
     internal static partial void Unmount(int hostId);
@@ -61,43 +78,4 @@ internal static partial class BrowserInterop
         [JSMarshalAs<JSType.Array<JSType.String>>] string[] strings,
         bool full, double dirtyX, double dirtyY, double dirtyWidth, double dirtyHeight,
         [JSMarshalAs<JSType.Array<JSType.Number>>] double[]? clearColor);
-
-    [JSExport]
-    internal static void OnResize(int hostId, double cssWidth, double cssHeight, double devicePixelRatio) =>
-        BrowserUiHost.Find(hostId)?.HandleResize(cssWidth, cssHeight, devicePixelRatio);
-
-    [JSExport]
-    internal static void OnFrame(int hostId, double timeMilliseconds) =>
-        BrowserUiHost.Find(hostId)?.HandleFrame(timeMilliseconds);
-
-    [JSExport]
-    internal static void OnPointer(int hostId, int action, double x, double y, int button, int pointerKind,
-        int pointerId, int modifiers) =>
-        BrowserUiHost.Find(hostId)?.HandlePointer(action, (float)x, (float)y, button, pointerKind, pointerId,
-            modifiers);
-
-    [JSExport]
-    internal static void OnLostPointerCapture(int hostId, int pointerId) =>
-        BrowserUiHost.Find(hostId)?.HandleLostPointerCapture(pointerId);
-
-    [JSExport]
-    internal static bool OnWheel(int hostId, double x, double y, double deltaX, double deltaY, int deltaMode,
-        int modifiers) =>
-        BrowserUiHost.Find(hostId)?.HandleWheel((float)x, (float)y, deltaX, deltaY, deltaMode, modifiers) ?? false;
-
-    [JSExport]
-    internal static bool OnKey(int hostId, bool down, string code, bool repeat, int modifiers) =>
-        BrowserUiHost.Find(hostId)?.HandleKey(down, code, repeat, modifiers) ?? false;
-
-    [JSExport]
-    internal static bool OnText(int hostId, string text) =>
-        BrowserUiHost.Find(hostId)?.HandleText(text) ?? false;
-
-    [JSExport]
-    internal static void OnFocus(int hostId, bool focused) =>
-        BrowserUiHost.Find(hostId)?.HandleFocus(focused);
-
-    [JSExport]
-    internal static void OnCaretTick(int hostId) =>
-        BrowserUiHost.Find(hostId)?.HandleCaretTick();
 }

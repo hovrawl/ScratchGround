@@ -1,9 +1,14 @@
 // ScratchGround browser host: the JavaScript half of ScratchGround.Ui.Browser.
 //
 // It owns nothing on the page. The app's own page places a <canvas> and starts the .NET runtime; the C# host
-// (BrowserUiHost) imports this module and calls mount() with that canvas's id. This module then forwards the
-// canvas's input to C#, schedules frames with requestAnimationFrame only when C# asks for one, measures text with
-// the canvas's own text metrics, and replays each frame's draw list on the Canvas 2D context.
+// (BrowserUiHost) imports this module and calls mount() with that canvas's id and two callbacks. This module then
+// forwards the canvas's input to C# through those callbacks, schedules frames with requestAnimationFrame only when C#
+// asks for one, measures text with the canvas's own text metrics, and replays each frame's draw list on the Canvas 2D
+// context.
+//
+// C# is reached only through the callbacks, never through assembly exports, so the module works the same on .NET's
+// own WebAssembly runtime and on NetWasm. An event's numbers wait in eventArgs; C# copies them out with readEvent()
+// while it handles the event. Keep the EVENT_ constants in step with BrowserEvents.cs.
 //
 // Text input goes through a hidden <textarea> placed next to the canvas while the scene reports a focused text editor,
 // so typing, IME composition, emoji pickers, dictation, mobile keyboards and paste all work as they do in any text
@@ -24,21 +29,28 @@ const OP_IMAGE = 8;
 const OP_TEXT = 9;
 const OP_FILL_RECT = 10;
 
+const EVENT_RESIZE = 0, EVENT_POINTER = 1, EVENT_LOST_CAPTURE = 2, EVENT_WHEEL = 3, EVENT_KEY = 4, EVENT_TEXT = 5,
+    EVENT_FOCUS = 6, EVENT_CARET = 7;
+
 const MOD_SHIFT = 1, MOD_CONTROL = 2, MOD_ALT = 4, MOD_META = 8;
 const POINTER_MOVE = 0, POINTER_DOWN = 1, POINTER_UP = 2, POINTER_LEAVE = 3, POINTER_CANCEL = 4;
 
 const hosts = new Map();
-let exportsPromise = null;
-let interop = null;
+const eventArgs = new Float64Array(8);
 let measureContext = null;
 
-async function loadExports() {
-    if (!exportsPromise) {
-        const runtime = globalThis.getDotnetRuntime(0);
-        exportsPromise = runtime.getAssemblyExports("ScratchGround.Ui.Browser.dll");
+// Sends one event to C#: the numbers go in eventArgs, the text (a key code, typed text) as the callback's argument.
+function emit(host, kind, text, ...numbers) {
+    eventArgs.fill(0);
+    for (let i = 0; i < numbers.length; i++) {
+        eventArgs[i] = numbers[i];
     }
-    const exported = await exportsPromise;
-    interop = exported.ScratchGround.BrowserInterop;
+    return host.onEvent(kind, text ?? null) === true;
+}
+
+// Copies the numbers of the event C# is handling into its buffer (a typed array on NetWasm, a memory view on .NET).
+export function readEvent(into) {
+    into.set(eventArgs);
 }
 
 function modifiers(e) {
@@ -73,10 +85,7 @@ function isClipboardShortcut(e) {
     return (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyC" || e.code === "KeyX" || e.code === "KeyV");
 }
 
-export async function mount(hostId, canvasId) {
-    if (!interop) {
-        await loadExports();
-    }
+export async function mount(hostId, canvasId, onEvent, onFrame) {
     const canvas = document.getElementById(canvasId);
     if (!(canvas instanceof HTMLCanvasElement)) {
         throw new Error(`ScratchGround: no <canvas> with id '${canvasId}' on the page.`);
@@ -90,7 +99,7 @@ export async function mount(hostId, canvasId) {
     const host = {
         canvas, context, input, frameRequest: 0, caretTimer: 0, images: new Map(), listeners: [], observer: null,
         dprQuery: null, dpr: window.devicePixelRatio || 1, cssWidth: 0, cssHeight: 0, cursor: "", focused: false,
-        textInput: false, composing: false, inputX: 0, inputY: 0
+        textInput: false, composing: false, inputX: 0, inputY: 0, onEvent, onFrame
     };
     hosts.set(hostId, host);
 
@@ -116,7 +125,7 @@ export async function mount(hostId, canvasId) {
             canvas.width = width;
             canvas.height = height;
         }
-        interop.OnResize(hostId, rect.width, rect.height, host.dpr);
+        emit(host, EVENT_RESIZE, null, rect.width, rect.height, host.dpr);
     };
 
     host.observer = new ResizeObserver(resize);
@@ -138,30 +147,30 @@ export async function mount(hostId, canvasId) {
         host.inputX = x;
         host.inputY = y;
         focusTarget(host);
-        interop.OnPointer(hostId, POINTER_DOWN, x, y, e.button, pointerKind(e), e.pointerId, modifiers(e));
+        emit(host, EVENT_POINTER, null, POINTER_DOWN, x, y, e.button, pointerKind(e), e.pointerId, modifiers(e));
         e.preventDefault();
     });
     listen(canvas, "pointermove", e => {
         const [x, y] = offset(canvas, e);
-        interop.OnPointer(hostId, POINTER_MOVE, x, y, -1, pointerKind(e), e.pointerId, modifiers(e));
+        emit(host, EVENT_POINTER, null, POINTER_MOVE, x, y, -1, pointerKind(e), e.pointerId, modifiers(e));
     });
     listen(canvas, "pointerup", e => {
         const [x, y] = offset(canvas, e);
-        interop.OnPointer(hostId, POINTER_UP, x, y, e.button, pointerKind(e), e.pointerId, modifiers(e));
+        emit(host, EVENT_POINTER, null, POINTER_UP, x, y, e.button, pointerKind(e), e.pointerId, modifiers(e));
     });
     listen(canvas, "pointercancel", e => {
-        interop.OnPointer(hostId, POINTER_CANCEL, -1, -1, e.button, pointerKind(e), e.pointerId, modifiers(e));
+        emit(host, EVENT_POINTER, null, POINTER_CANCEL, -1, -1, e.button, pointerKind(e), e.pointerId, modifiers(e));
     });
     listen(canvas, "pointerleave", e => {
         if (!canvas.hasPointerCapture(e.pointerId)) {
-            interop.OnPointer(hostId, POINTER_LEAVE, -1, -1, -1, pointerKind(e), e.pointerId, modifiers(e));
+            emit(host, EVENT_POINTER, null, POINTER_LEAVE, -1, -1, -1, pointerKind(e), e.pointerId, modifiers(e));
         }
     });
-    listen(canvas, "lostpointercapture", e => interop.OnLostPointerCapture(hostId, e.pointerId));
+    listen(canvas, "lostpointercapture", e => emit(host, EVENT_LOST_CAPTURE, null, e.pointerId));
     listen(canvas, "contextmenu", e => e.preventDefault());
     listen(canvas, "wheel", e => {
         const [x, y] = offset(canvas, e);
-        if (interop.OnWheel(hostId, x, y, e.deltaX, e.deltaY, e.deltaMode, modifiers(e))) {
+        if (emit(host, EVENT_WHEEL, null, x, y, e.deltaX, e.deltaY, e.deltaMode, modifiers(e))) {
             e.preventDefault();
         }
     }, { passive: false });
@@ -169,19 +178,19 @@ export async function mount(hostId, canvasId) {
         if (e.isComposing || e.keyCode === 229) {
             return;
         }
-        let handled = interop.OnKey(hostId, true, e.code, e.repeat, modifiers(e));
+        let handled = emit(host, EVENT_KEY, e.code, 1, e.repeat ? 1 : 0, modifiers(e));
         const text = typedText(e);
         // The canvas gets no input events, so a key's text is sent from here. In the text field the input event
         // sends it, which also covers IME, dead keys and on-screen keyboards, so the key is never cancelled.
         if (e.target === canvas && text !== null) {
-            handled = interop.OnText(hostId, text) || handled;
+            handled = emit(host, EVENT_TEXT, text) || handled;
         }
         if (handled && !isClipboardShortcut(e) && !(e.target === input && text !== null)) {
             e.preventDefault();
         }
     };
     const keyup = e => {
-        if (interop.OnKey(hostId, false, e.code, false, modifiers(e))) {
+        if (emit(host, EVENT_KEY, e.code, 0, 0, modifiers(e))) {
             e.preventDefault();
         }
     };
@@ -189,7 +198,7 @@ export async function mount(hostId, canvasId) {
         const text = input.value.replace(/\r\n?/g, "\n");
         input.value = "";
         if (text) {
-            interop.OnText(hostId, text);
+            emit(host, EVENT_TEXT, text);
         }
     };
     listen(canvas, "keydown", keydown);
@@ -212,14 +221,14 @@ export async function mount(hostId, canvasId) {
     });
     listen(canvas, "paste", e => {
         const text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
-        if (text && interop.OnText(hostId, text.replace(/\r\n?/g, "\n"))) {
+        if (text && emit(host, EVENT_TEXT, text.replace(/\r\n?/g, "\n"))) {
             e.preventDefault();
         }
     });
     const focusIn = () => {
         if (!host.focused) {
             host.focused = true;
-            interop.OnFocus(hostId, true);
+            emit(host, EVENT_FOCUS, null, 1);
         }
     };
     const focusOut = e => {
@@ -227,7 +236,7 @@ export async function mount(hostId, canvasId) {
             return;
         }
         host.focused = false;
-        interop.OnFocus(hostId, false);
+        emit(host, EVENT_FOCUS, null, 0);
     };
     listen(canvas, "focus", focusIn);
     listen(input, "focus", focusIn);
@@ -312,7 +321,7 @@ export function requestFrame(hostId) {
     host.frameRequest = requestAnimationFrame(time => {
         host.frameRequest = 0;
         if (hosts.has(hostId)) {
-            interop.OnFrame(hostId, time);
+            host.onFrame(time);
         }
     });
 }
@@ -331,7 +340,7 @@ export function setCaretTimer(hostId, intervalMs) {
         host.caretTimer = 0;
     }
     if (intervalMs > 0) {
-        host.caretTimer = setInterval(() => interop.OnCaretTick(hostId), intervalMs);
+        host.caretTimer = setInterval(() => emit(host, EVENT_CARET), intervalMs);
     }
 }
 
