@@ -1369,3 +1369,29 @@ First step toward other platform hosts ([research](docs/research/platform-backen
   passed, the same 26 Win32-only failures as `main` in the cloud box, 3 skipped.
 - Awaiting the user: the Windows frame-log scenario and behaviour checklist on `main` and on the branch.
 - Next small step, if wanted: shared input types beside the Windows ones.
+
+## Core split: ScratchGround.Ui.Core under the Windows host (2026-12-19, branch refactor/core-split)
+
+Step 4 of the [platform backends](docs/research/platform-backends.md) order, done as package shape A, so other
+platform hosts can sit beside the Windows one.
+
+- What moved: `Animation`, `Authoring`, `Hosting` (`FrameCore`), `Layout`, `Presentation`, `Rendering` and `Text` went
+  from `ScratchGround.Ui` to the new `ScratchGround.Ui.Core` project (`net11.0`, `IsAotCompatible`, `IsTrimmable`,
+  browser listed as a supported platform). `ScratchGround.Ui` keeps `Windows/` and CsWin32 and references the core.
+  Namespaces are unchanged (`ScratchGround`), so no app source changes.
+- `SharedTextureSurface` closed its DXGI handle with CsWin32's `CloseHandle`; the core has no Win32 bindings (a second
+  generated `Windows.Win32` set would clash with the Windows host's), so it now closes the handle through
+  `SafeWaitHandle`, which calls `CloseHandle` on Windows, guarded by `OperatingSystem.IsWindows()`.
+  `FrameStats` skips the working-set line in the browser.
+- Packaging: the SGUI analyzers now ship in `ScratchGround.Ui.Core`; `ScratchGround.Ui` depends on it with all assets
+  (`PrivateAssets="none"`), so a Windows app referencing only `ScratchGround.Ui` still gets the rules (checked with a
+  throwaway package consumer: SGUI004 fired). The publish workflow packs and pushes both packages with one version.
+  `Directory.Build.targets` attaches the analyzer to apps referencing the Windows host, the core or the browser host.
+- Stubs: `ScratchGround.Ui.Mac` (`net11.0-macos`) and `ScratchGround.Ui.Ios` (`net11.0-ios`) hold a project file and a
+  README describing the planned host. They are not in `ScratchGround.slnx`, since they need Xcode and the Apple
+  workloads.
+- Checks: `PublicApiTests` now snapshots core plus Windows host together and the snapshot file is unchanged, so the
+  public surface a Windows app sees is identical. New tests: the core exports no `Windows*` type and references no
+  host. Tests (Linux cloud box): the same 26 Win32-only failures as `main`, everything else passes.
+- Awaiting the user: a Windows build and a run of Dock to confirm nothing changed; a package restore from the feed once
+  both packages are published.

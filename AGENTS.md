@@ -17,8 +17,8 @@ Read `README.md`, `ScratchGround.Ui/README.md`, `docs/` (start at `docs/README.m
 
 ## Current technology constraints
 
-- Windows-only; currently `net11.0-windows`.
-- CsWin32 is the chosen Win32 binding generator. Library-host requests belong in `ScratchGround.Ui/NativeMethods.txt`; the archived original retains its own requests in `archive/ScratchGround/NativeMethods.txt`. Avoid handwritten extern declarations when generation supports the API.
+- Split into a platform-neutral core and platform hosts. `ScratchGround.Ui.Core` (`net11.0`) holds describing, layout, presentation, animation maths, draw commands, text editing and the internal `FrameCore`; it has no platform calls and must not reference a host. `ScratchGround.Ui` (`net11.0-windows`) is the Windows host and the package Windows apps reference; Windows remains the reference platform and must not get slower or lose behaviour for other hosts' sake (see `docs/research/platform-backends.md` and `docs/performance/`). `ScratchGround.Ui.Mac` and `ScratchGround.Ui.Ios` are stubs outside the solution.
+- CsWin32 is the chosen Win32 binding generator, used only in the Windows host. Library-host requests belong in `ScratchGround.Ui/NativeMethods.txt`; the archived original retains its own requests in `archive/ScratchGround/NativeMethods.txt`. Avoid handwritten extern declarations when generation supports the API.
 - No Silk.NET. Do not introduce WPF, WinForms, WinUI, Avalonia, or another conventional UI framework without discussing a change of direction.
 - Direct2D, DirectWrite, and DirectComposition through the Windows bindings are integrated in `ScratchGround.Ui/Windows`; preserve the Windows-only direction. Clay is integrated for layout. Do not introduce Skia or another renderer without discussing a change of direction.
 - Platform warning `CA1416` is intentionally suppressed through `NoWarn`. Preserve that decision unless asked to revisit it; suppression does not remove runtime OS requirements.

@@ -221,8 +221,9 @@ internal sealed class FrameStats
             $"Garbage collections: gen0 {GC.CollectionCount(0) - collectionsAtStart[0]}, gen1 {GC.CollectionCount(1) - collectionsAtStart[1]}, gen2 {GC.CollectionCount(2) - collectionsAtStart[2]}");
         summary.AppendLine(CultureInfo.InvariantCulture,
             $"Managed heap at end: {GC.GetTotalMemory(false)}");
-        using (Process process = Process.GetCurrentProcess())
+        if (!OperatingSystem.IsBrowser())
         {
+            using Process process = Process.GetCurrentProcess();
             summary.AppendLine(CultureInfo.InvariantCulture,
                 $"Working set at end: {process.WorkingSet64}, peak: {process.PeakWorkingSet64}");
         }

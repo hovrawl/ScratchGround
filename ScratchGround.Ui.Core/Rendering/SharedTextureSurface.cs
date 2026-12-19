@@ -1,5 +1,4 @@
-using Windows.Win32;
-using Windows.Win32.Foundation;
+using Microsoft.Win32.SafeHandles;
 
 namespace ScratchGround;
 
@@ -217,9 +216,12 @@ public sealed class SharedTextureSurface : IDisposable
 
     private static void CloseNativeHandle(nint handle)
     {
-        if (handle != 0)
+        // A DXGI shared handle is a Windows kernel handle, closed with CloseHandle. SafeWaitHandle closes its handle
+        // that way on Windows, which keeps this shared core free of Win32 bindings. Shared textures only exist on
+        // Windows, so no other platform has a handle to close.
+        if (handle != 0 && OperatingSystem.IsWindows())
         {
-            PInvoke.CloseHandle(new HANDLE(handle));
+            new SafeWaitHandle(handle, ownsHandle: true).Dispose();
         }
     }
 }

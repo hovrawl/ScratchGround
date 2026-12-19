@@ -27,7 +27,10 @@ tool for making apps, and example apps. Start with Getting started, then read th
 
 ## Each project's own notes
 
-Every project folder has a README.md: [ScratchGround.Ui](../ScratchGround.Ui/README.md),
+Every project folder has a README.md: [ScratchGround.Ui](../ScratchGround.Ui/README.md) (the Windows host),
+[ScratchGround.Ui.Core](../ScratchGround.Ui.Core/README.md) (the shared core),
+[ScratchGround.Ui.Mac](../ScratchGround.Ui.Mac/README.md) and [ScratchGround.Ui.Ios](../ScratchGround.Ui.Ios/README.md)
+(stubs for planned hosts),
 [ScratchGround.Ui.Analyzers](../ScratchGround.Ui.Analyzers/README.md),
 [ScratchGround.Designer](../ScratchGround.Designer/README.md), [ScratchGround.Tests](../ScratchGround.Tests/README.md),
 and each app under [Apps](../Apps/).

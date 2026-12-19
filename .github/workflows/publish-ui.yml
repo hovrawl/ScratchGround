@@ -1,12 +1,12 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 
-name: Publish ScratchGround.Ui NuGet Package
+name: Publish ScratchGround.Ui NuGet Packages
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Optional package version override (defaults to ScratchGround.Ui.csproj <Version>)'
+        description: 'Optional package version override (defaults to <Version> in the project files)'
         required: false
         type: string
   push:
@@ -61,10 +61,12 @@ jobs:
             --store-password-in-clear-text `
             --configfile nuget.config
 
-      - name: Build ScratchGround.Ui
+      # ScratchGround.Ui (the Windows host) depends on ScratchGround.Ui.Core, so both packages are built, packed and
+      # pushed together with the same version.
+      - name: Build ScratchGround.Ui and ScratchGround.Ui.Core
         run: dotnet build ScratchGround.Ui/ScratchGround.Ui.csproj --configuration Release
 
-      - name: Pack ScratchGround.Ui
+      - name: Pack ScratchGround.Ui.Core and ScratchGround.Ui
         shell: pwsh
         run: |
           $versionArg = @()
@@ -73,6 +75,7 @@ jobs:
           } elseif ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^(?:ui-)?v(.+)$') {
             $versionArg = @("-p:PackageVersion=$($Matches[1])")
           }
+          dotnet pack ScratchGround.Ui.Core/ScratchGround.Ui.Core.csproj --configuration Release --no-build --output "${{ env.NuGetDirectory }}" @versionArg
           dotnet pack ScratchGround.Ui/ScratchGround.Ui.csproj --configuration Release --no-build --output "${{ env.NuGetDirectory }}" @versionArg
 
       - name: Upload package artifact

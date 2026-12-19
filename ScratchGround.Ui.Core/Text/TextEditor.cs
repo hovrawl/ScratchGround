@@ -136,7 +136,7 @@ public sealed record TextEditorSnapshot(
 /// </para>
 /// </remarks>
 /// <example>
-/// Routing input in a <see cref="WindowsUiWindow"/> (the Dock example app does the same for several editors):
+/// Routing input in a <c>WindowsUiWindow</c> (the Dock example app does the same for several editors):
 /// <code>
 /// readonly TextEditor note = new("Hello", new TextStyle("Segoe UI", 14), multiLine: true);
 /// readonly CaretBlinkModel blink = new();

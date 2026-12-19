@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Stub: marks where the macOS host will live. It holds no code yet and is not in ScratchGround.slnx, because
+       building net11.0-macos needs a Mac with Xcode and the macos workload. See README.md for the intent. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0-macos</TargetFramework>
+    <SupportedOSPlatformVersion>15.2</SupportedOSPlatformVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <PackageId>ScratchGround.Ui.Mac</PackageId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Ui.Core\ScratchGround.Ui.Core.csproj" />
+  </ItemGroup>
+
+</Project>

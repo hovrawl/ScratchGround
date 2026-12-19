@@ -12,7 +12,7 @@ namespace ScratchGround;
 /// every element opened with <see cref="UiBuilder.OpenElement"/> counts, anonymous ones included, and a description
 /// with more elements than the tier allows makes
 /// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throw
-/// <see cref="ArgumentException"/>. Set it for a host window with <see cref="WindowsUiHostOptions.LayoutCapacity"/>, or
+/// <see cref="ArgumentException"/>. Set it for a host window with <c>WindowsUiHostOptions.LayoutCapacity</c>, or
 /// pass it to the <see cref="ClayLayoutAdapter"/> constructor. Long lists still cost time per element: describe only the
 /// visible rows.
 /// </remarks>
@@ -26,7 +26,7 @@ public enum LayoutCapacity
     Large,
     /// <summary>Up to 2047 authored elements.</summary>
     ExtraLarge,
-    /// <summary>No limit. The default for <see cref="ClayLayoutAdapter"/> and <see cref="WindowsUiHostOptions"/>.</summary>
+    /// <summary>No limit. The default for <see cref="ClayLayoutAdapter"/> and <c>WindowsUiHostOptions</c>.</summary>
     Unlimited
 }
 
@@ -35,7 +35,7 @@ public enum LayoutCapacity
 /// drawing commands for their backgrounds, text, images, clips and borders.
 /// </summary>
 /// <remarks>
-/// <para><see cref="WindowsUiHost"/> makes and owns one of these per window; create one yourself only to lay out
+/// <para>Each platform host (<c>WindowsUiHost</c> on Windows) makes and owns one of these per surface; create one yourself only to lay out
 /// descriptions outside a host, for example in tests or for offscreen drawing.</para>
 /// <para>Box geometry comes from the managed Clay port (Hovrawl.Clay.Net), with one layout context per adapter and no
 /// native state. Text is measured whole by the <see cref="ITextMeasurer"/> you pass in, which must measure the way the
