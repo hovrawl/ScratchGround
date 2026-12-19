@@ -16,6 +16,7 @@ tool for making apps, and example apps. Start with Getting started, then read th
 | [Drawing and custom aspects](ui/drawing-and-custom-aspects.md) | Drawing commands, custom painting, images and shared GPU textures |
 | [What can go wrong](ui/pitfalls.md) | A window closes unexpectedly, or before a large layout |
 | [Build rules](analyzers.md) | You see an SGUI error, or want to change a rule's severity |
+| [Performance checks](performance/README.md) | Measuring speed and memory before and after a change to the library or a host |
 
 ## Tools and examples
 

@@ -116,6 +116,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private WindowsUiHostCallbacks? callbacks;
     private readonly Stopwatch clock = new();
     private readonly WindowsUiAnimationTiming animationTiming = new();
+    private readonly FrameStats? frameStats = FrameStats.FromEnvironment();
 
     /// <summary>Creates a host from window options. The native window is created when <see cref="Run"/>
     /// starts.</summary>
@@ -416,7 +417,9 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         void BuildAndDraw(Func<ITextLayoutMeasurer, IReadOnlyList<ElementDescription>> build)
         {
+            frameStats?.BeginFrame();
             IReadOnlyList<ElementDescription> descriptions = build(text!);
+            frameStats?.MarkDescribed();
             RenderFrame(descriptions);
         }
     }
@@ -1339,9 +1342,25 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             try
             {
-                return ActiveWindows.TryGetValue((nint)hwnd.Value, out WindowsUiHost? instance) && instance is not null
-                    ? instance.WindowProcedure(hwnd, message, wParam, lParam)
-                    : PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
+                if (!ActiveWindows.TryGetValue((nint)hwnd.Value, out WindowsUiHost? instance) || instance is null)
+                {
+                    return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
+                }
+
+                if (instance.frameStats is { } stats && IsInputMessage(message))
+                {
+                    stats.BeginInput(message);
+                    try
+                    {
+                        return instance.WindowProcedure(hwnd, message, wParam, lParam);
+                    }
+                    finally
+                    {
+                        stats.EndInput();
+                    }
+                }
+
+                return instance.WindowProcedure(hwnd, message, wParam, lParam);
             }
             finally
             {
@@ -1356,6 +1375,9 @@ public sealed unsafe class WindowsUiHost : IDisposable
             return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
         }
     }
+
+    // Keyboard (WM_KEYDOWN to WM_UNICHAR) and client mouse (WM_MOUSEMOVE to WM_MOUSEHWHEEL) messages.
+    private static bool IsInputMessage(uint message) => message is >= 0x0100 and <= 0x0109 or >= 0x0200 and <= 0x020E;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static LRESULT PresentationWindowProcedure(HWND hwnd, uint message, WPARAM wParam, LPARAM lParam) =>
@@ -2267,7 +2289,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
             return;
         }
 
-        RenderFrame(describe(text!));
+        frameStats?.BeginFrame();
+        IReadOnlyList<ElementDescription> descriptions = describe(text!);
+        frameStats?.MarkDescribed();
+        RenderFrame(descriptions);
     }
 
     private void RenderFrame(IReadOnlyList<ElementDescription> descriptions)
@@ -2286,6 +2311,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         float height = bounds.Height * 96f / dpi;
         ElementFrame arranged = layout!.Arrange(descriptions, width, height);
         frame = callbacks?.PresentFrame?.Invoke(arranged) ?? arranged;
+        frameStats?.MarkArranged();
         bool hadPendingAtlas = renderer?.HasPendingAtlasWork == true;
         bool focusChanged = activeChrome.HasFocusAwareBorder && renderedWindowActive != windowActive;
         DirtyRegionResult dirty = surfaceInitialized && !hadPendingAtlas && !chromeChanged && !focusChanged
@@ -2358,6 +2384,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         UpdateResolvedCursor(applyImmediately: pointerInsideClient || cursorOverride.HasValue);
         SynchronizeAnimationTimer();
+        frameStats?.EndFrame((int)dirty.Kind);
     }
 
     private void ApplyChromeChange(WindowsUiWindowChrome nextChrome)
@@ -2637,6 +2664,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         text = null;
         Attempt(() => devices?.Dispose());
         devices = null;
+        frameStats?.Write();
 
         if (classRegistered)
         {
