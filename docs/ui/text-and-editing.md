@@ -265,6 +265,36 @@ var title = new TextEditor("", Body, appearance: appearance);
 
 Every dimension must be finite and 0 or more, or the `TextEditor` constructor throws.
 
+### Atoms: pills inside an editor
+
+Some apps put a piece of text in an editor that should edit as one unit: a pasted block shown as a short label, a
+mention, an attached file. Set `Atoms` to a function that finds those ranges in a text. The editor calls it when the
+text changes and keeps the answer until the text changes again (set the property again to ask afresh).
+
+```csharp
+note.Atoms = text => TextRuns.Create(text.Length,
+    Regex.Matches(text, @"\u2060[^\u2060]*\u2060").Select(match =>
+        new TextRun(match.Index, match.Length, Background: new DrawColor(0.20f, 0.30f, 0.50f))));
+```
+
+Each run is one atom:
+
+- The caret never stops inside one. Arrow keys jump over it, and a click inside it puts the caret at the nearer edge.
+- Backspace just after it, or Delete just before it, removes all of it. Control+Backspace and Control+Delete remove
+  it whole too.
+- A selection that cuts into one, by Shift+arrow, drag, double click or `Select`, grows to cover it.
+- Its `Color` and `Background` are drawn, with the background under the selection. Runs may set only those two:
+  weight, italic, underline and strikethrough would change the layout the editor measures with, so the editor
+  throws `InvalidOperationException` for them.
+
+What marks an atom in the text is the app's choice; the editor only asks for the ranges. Two more members help with
+pills:
+
+- `PasteTransform` rewrites clipboard text before Control+V inserts it, for example to turn a long paste into a
+  pill's text. Return an empty string to ignore the paste.
+- `Select(start, length)` and `Insert(text, layout)` change the text from code as one undoable edit: insert a pill
+  at the caret, or select one and insert an empty string to remove it.
+
 ## Limits
 
 - **No IME composition.** Input methods for Chinese, Japanese, Korean and other languages that compose text are not
@@ -274,6 +304,7 @@ Every dimension must be finite and 0 or more, or the `TextEditor` constructor th
   implementation.
 - Single-line editors turn line breaks into spaces; both kinds turn tabs into spaces and drop other control
   characters from the starting text.
-- `TextEditor` is plain text: runs and styling apply to `ElementText` labels only.
+- `TextEditor` draws only colour and background runs, and only for its `Atoms`. Weight, italic and the other styles
+  apply to `ElementText` labels only.
 
 See [pitfalls](pitfalls.md) for the full list of text configurations that throw.
