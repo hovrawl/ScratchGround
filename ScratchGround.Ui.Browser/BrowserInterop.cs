@@ -18,9 +18,10 @@ internal static partial class BrowserInterop
 {
     internal const string ModuleName = "ScratchGround.Ui.Browser";
 
-    /// <summary>Where the build puts scratchground.js, relative to the runtime's <c>_framework</c> folder. A constant,
-    /// because NetWasm binds imported modules at build time and needs their URL as one.</summary>
-    internal const string DefaultModuleUrl = "../_content/ScratchGround.Ui.Browser/scratchground.js";
+    /// <summary>Where the build puts scratchground.js, relative to .NET's <c>_framework</c> folder. A constant,
+    /// because NetWasm binds imported modules at build time and needs their URL as one; NetWasm bundles the file
+    /// from this package's static web assets.</summary>
+    internal const string ModuleUrl = "../_content/ScratchGround.Ui.Browser/scratchground.js";
 
     [JSImport("mount", ModuleName)]
     internal static partial Task Mount(int hostId, string canvasId,

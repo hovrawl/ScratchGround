@@ -54,18 +54,15 @@
   ScratchGround.BrowserUiHostOptions :: Method System.Nullable`1[ScratchGround.DrawColor] get_ClearColor()
   ScratchGround.BrowserUiHostOptions :: Method System.String ToString()
   ScratchGround.BrowserUiHostOptions :: Method System.String get_CanvasId()
-  ScratchGround.BrowserUiHostOptions :: Method System.String get_ModuleUrl()
   ScratchGround.BrowserUiHostOptions :: Method Void Deconstruct(System.String ByRef)
   ScratchGround.BrowserUiHostOptions :: Method Void set_CanvasId(System.String)
   ScratchGround.BrowserUiHostOptions :: Method Void set_CaretBlinkMilliseconds(Int32)
   ScratchGround.BrowserUiHostOptions :: Method Void set_ClearColor(System.Nullable`1[ScratchGround.DrawColor])
   ScratchGround.BrowserUiHostOptions :: Method Void set_LayoutCapacity(ScratchGround.LayoutCapacity)
-  ScratchGround.BrowserUiHostOptions :: Method Void set_ModuleUrl(System.String)
   ScratchGround.BrowserUiHostOptions :: Property Int32 CaretBlinkMilliseconds
   ScratchGround.BrowserUiHostOptions :: Property ScratchGround.LayoutCapacity LayoutCapacity
   ScratchGround.BrowserUiHostOptions :: Property System.Nullable`1[ScratchGround.DrawColor] ClearColor
   ScratchGround.BrowserUiHostOptions :: Property System.String CanvasId
-  ScratchGround.BrowserUiHostOptions :: Property System.String ModuleUrl
 type abstract class ScratchGround.BrowserUiCanvas
 type sealed class ScratchGround.BrowserUiHost
 type sealed class ScratchGround.BrowserUiHostOptions

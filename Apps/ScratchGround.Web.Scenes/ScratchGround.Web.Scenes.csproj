@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Example: the demo scene, shared by both browser builds of ScratchGround.Web: ScratchGround.Web.Client on
+       .NET's own WebAssembly runtime (net11.0) and ScratchGround.Web.NetWasm on NetWasm (net10.0). -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\ScratchGround.Ui.Browser\ScratchGround.Ui.Browser.csproj" />
+  </ItemGroup>
+
+</Project>

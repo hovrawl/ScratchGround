@@ -1,13 +1,13 @@
 using ScratchGround;
 
-namespace ScratchGround.Web.Client;
+namespace ScratchGround.Web.Scenes;
 
 /// <summary>
 /// A small scene that exercises the browser host: text and wrapping, interactive elements with hover and click, two
 /// text editors (focus, typing, selection, caret blink, clipboard, scrolling), styled text runs, an image, vector
 /// shapes, and an animation that only runs while it is switched on.
 /// </summary>
-internal sealed class DemoCanvas : BrowserUiCanvas
+public sealed class DemoCanvas : BrowserUiCanvas
 {
     private static readonly TextStyle Title = new("Segoe UI", 26, 600);
     private static readonly TextStyle Body = new("Segoe UI", 15);
@@ -41,9 +41,14 @@ internal sealed class DemoCanvas : BrowserUiCanvas
     private double phase;
     private string lastInput = "Nothing yet";
 
-    public DemoCanvas(string canvasId)
+    private readonly string runtime;
+
+    /// <param name="canvasId">The id of the page's canvas.</param>
+    /// <param name="runtime">The runtime the scene names in its intro, such as ".NET's WebAssembly runtime".</param>
+    public DemoCanvas(string canvasId, string runtime)
         : base(new BrowserUiHostOptions(canvasId) { ClearColor = Page })
     {
+        this.runtime = runtime;
         editors = new Dictionary<string, TextEditor>(StringComparer.Ordinal)
         {
             ["name"] = new("Type here, then try Ctrl+A, Ctrl+C and Ctrl+V", Body),
@@ -68,7 +73,7 @@ internal sealed class DemoCanvas : BrowserUiCanvas
         {
             Text(ui, "title", "ScratchGround in the browser", Title, Ink);
             Text(ui, "intro",
-                "This canvas is a ScratchGround scene running on .NET's WebAssembly runtime. The page around it and " +
+                $"This canvas is a ScratchGround scene running on {runtime}. The page around it and " +
                 "the server that sent it belong to the app; ScratchGround only draws into the canvas it was given.",
                 Body, Muted, wrap: true);
 

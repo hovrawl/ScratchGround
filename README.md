@@ -31,7 +31,8 @@ SGUI build rules) and the API docs for IntelliSense. [Getting started](docs/gett
 | [Apps/ScratchGround.Emoter](Apps/ScratchGround.Emoter/) | Example: a background emoji picker with a tray icon, keyboard hook and virtualised grid. |
 | [Apps/ScratchGround.Visualiser](Apps/ScratchGround.Visualiser/) | Example: a program-flow visualiser for C# projects with a pan/zoom canvas. |
 | [Apps/Scratch.Library](Apps/Scratch.Library/) | Example: an e-book library with background downloads, images and file dialogs. |
-| [Apps/ScratchGround.Web.Client](Apps/ScratchGround.Web.Client/), [Apps/ScratchGround.Web.Server](Apps/ScratchGround.Web.Server/) | Example: a scene in the browser, with the page and the ASP.NET Core server the app owns. |
+| [Apps/ScratchGround.Web.Client](Apps/ScratchGround.Web.Client/), [Apps/ScratchGround.Web.Server](Apps/ScratchGround.Web.Server/), [Apps/ScratchGround.Web.Scenes](Apps/ScratchGround.Web.Scenes/) | Example: a scene in the browser, with the page and the ASP.NET Core server the app owns. |
+| [Apps/ScratchGround.Web.NetWasm](Apps/ScratchGround.Web.NetWasm/) | Example: the same browser scene compiled by NetWasm. Outside the main solution, since it downloads NetWasm's tools. |
 | [Apps/ScratchGround.Consumer](Apps/ScratchGround.Consumer/) | Example: using layout without a window; a quick Native AOT check. |
 | `archive/` | The original app the library came from, kept for history. Not maintained. |
 
@@ -76,6 +77,8 @@ dotnet run --project ScratchGround.Designer
 # The browser example (any OS): publish the WebAssembly app, then run its server
 dotnet publish Apps/ScratchGround.Web.Client -c Release -o artifacts/web-client
 dotnet run --project Apps/ScratchGround.Web.Server
+# Optional: the same scene on NetWasm, served at /netwasm/
+dotnet publish Apps/ScratchGround.Web.NetWasm -c Release -o artifacts/web-netwasm
 ```
 
 Restoring needs access to the `github-hovrawl` package feed for `Hovrawl.Clay.Net` (see

@@ -1,6 +1,7 @@
 # Supporting NetWasm beside dotnet wasm
 
-Plan, 2026-12-19. Steps 1 and 2 are built (branch `browser/callbacks-net10`); steps 3 and 4 are not. Builds on [WASM backend](wasm-backend.md) and the browser host as built
+Plan, 2026-12-19. Steps 1 and 2 are built (branch `browser/callbacks-net10`), and step 3 (branch
+`browser/netwasm-example`); step 4 is not. Builds on [WASM backend](wasm-backend.md) and the browser host as built
 on .NET's own runtime ([The browser host](../ui/browser-host.md)). NetWasm facts come from its repository at commit
 `b090efc5` (2026-12-18), read locally; file references below are to that repository.
 
@@ -24,11 +25,12 @@ on .NET's own runtime ([The browser host](../ui/browser-host.md)). NetWasm facts
 
 - An ahead-of-time compiler from .NET IL to one `.wasm` file with its own runtime, garbage collectors and core
   library, built for the browser and other WebAssembly hosts. Pre-1.0, no security audit yet (`docs/security.md`).
-- SDK `NetWasm.Sdk/0.4.2`, target framework `net10.0-netwasm`, from any .NET SDK 10.0.303 or later, .NET 11 included
-  (`docs/sdk-quickstart.md`). The build defines `NETWASM`. Restore downloads one tools package of about 90 MB
-  (compiler, Node, wasm-ld, Binaryen); nothing else is installed.
-- The package is 0.4.2 (`eng/release-manifest.json`), but its changelog lists releases up to 0.18.0. Which numbering
-  is current is unclear.
+- SDK `NetWasm.Sdk`, target framework `net10.0-netwasm`, from any .NET SDK 10.0.303 or later, .NET 11 included
+  (`docs/sdk-quickstart.md`). The build defines `NETWASM`.
+- *Checked in step 3:* nuget.org has 0.17.1 as the newest stable release (0.18.0 is in preview). The repository's
+  templates say 0.4.2, which is an old release without `net10.0-netwasm` (that came in 0.15.0), so the example uses
+  `NetWasm.Sdk/0.17.1`. Restore downloads about 330 MB of packages (the toolchain alone is 175 MB, the Linux host tools
+  109 MB), over 1 GB unpacked in the NuGet cache; nothing else is installed.
 - **Licence:** the runtime, core library, JavaScript host and generated code are MIT (garbage collectors Apache-2.0),
   so built apps can carry any licence. The compiler and SDK are under the NetWasm Community License: free for
   individuals, education, unpaid open source and organisations under 250 staff and USD 10M revenue; larger
@@ -53,7 +55,7 @@ on .NET's own runtime ([The browser host](../ui/browser-host.md)). NetWasm facts
 
 | Area | dotnet wasm (built) | NetWasm | What ScratchGround does about it |
 | --- | --- | --- | --- |
-| App project | `Microsoft.NET.Sdk.WebAssembly`, `net11.0`, `Exe` | `NetWasm.Sdk/0.4.2`, `net10.0-netwasm`, `OutputType` `JsModule` | A second, thin app project; the scene code is shared |
+| App project | `Microsoft.NET.Sdk.WebAssembly`, `net11.0`, `Exe` | `NetWasm.Sdk/0.17.1`, `net10.0-netwasm`, `OutputType` `JsModule` | A second, thin app project; the scene code is shared |
 | Framework | Microsoft's runtime and libraries | NetWasm's own core library (`NetWasm.App`) | Libraries need a `net10.0` target; unsupported APIs throw `PlatformNotSupportedException` at the call |
 | Output | `_framework/dotnet.js`, the runtime `.wasm`, one file per assembly | `browser/<App>.mjs` (the loader), one `<App>.wasm` with only reachable code, manifests | The page imports a different file |
 | Page start | `dotnet.create()` then `runMain()` | `const app = await open()` then call an export, such as `app.Mount()` | Two small entry scripts; the page's HTML stays the same |
@@ -62,7 +64,7 @@ on .NET's own runtime ([The browser host](../ui/browser-host.md)). NetWasm facts
 | Export names | Per assembly and class | One namespace across all assemblies; names must be unique | Gone with the host change (no exports left) |
 | `Span<T>` as `MemoryView` | An `IMemoryView` object, valid during the call | A plain typed array (`Float64Array`, `Uint8Array`) over wasm memory, valid during the call | `scratchground.js` already calls `.slice()`, which copies on both; nothing to change |
 | `double[]` | A JavaScript array | A `Float64Array` | Indexing works on both; nothing to change |
-| `JSHost.ImportAsync` | Any URL at runtime | Name and URL must be constants, bound at build time | The default URL is passed as a constant; a custom `ModuleUrl` is for .NET's runtime only |
+| `JSHost.ImportAsync` | Any URL at runtime | Name and URL must be constants, bound at build time | One constant URL; `ModuleUrl` was removed, since any non-constant call fails NetWasm's build |
 | Content security policy | `script-src 'self' 'wasm-unsafe-eval'` | `script-src 'self' blob: 'wasm-unsafe-eval'` | The NetWasm page adds `blob:` |
 | Caching | Fingerprinted files can be cached | Unfingerprinted files must revalidate (no-cache plus ETag), or the startup integrity check fails | The example server already sends `no-cache` |
 | Globalization | Full ICU (or invariant if chosen) | Invariant culture only for now | ScratchGround formats nothing by culture; apps should know |
@@ -90,8 +92,8 @@ fully on dotnet wasm with the existing headless browser run and tests before Net
 *Built (2026-12-20, option 1):* `BrowserInterop.Mount` takes `Func<int, string?, bool> onEvent` and
 `Action<double> onFrame`; the module keeps an event's numbers in an eight-number buffer that C# copies with
 `readEvent`; the event kinds are in `BrowserEvents.cs`. No `[JSExport]` is left. The default module URL is now a
-constant passed to `JSHost.ImportAsync` as one; a custom `ModuleUrl` still works on .NET's runtime but may not build
-under NetWasm. The demo behaves as before in headless Chromium.
+constant passed to `JSHost.ImportAsync` as one; a custom `ModuleUrl` still worked on .NET's runtime but might not build
+under NetWasm (step 3 found it doesn't, and removed it). The demo behaves as before in headless Chromium.
 
 ## Projects
 
@@ -99,12 +101,20 @@ under NetWasm. The demo behaves as before in headless Chromium.
 | --- | --- | --- |
 | `ScratchGround.Ui.Core` | `net10.0;net11.0` | Built: no source changes were needed; the analyzer is packed once |
 | `ScratchGround.Ui.Browser` | `net10.0;net11.0` | Built, with the callback change; `#if NETWASM` is not needed in the library, since NetWasm adopts the Microsoft-built `net10.0` assembly |
-| `Apps/ScratchGround.Web.Scenes` (new) | `net10.0;net11.0` | `DemoCanvas` moved out of the client, shared by both apps |
-| `Apps/ScratchGround.Web.Client` | `net11.0`, Microsoft WebAssembly SDK | As now |
-| `Apps/ScratchGround.Web.NetWasm` (new) | `net10.0-netwasm`, NetWasm SDK, `JsModule` | `[JSExport] Task Mount()`; not in the main solution until it builds on every machine (it downloads its tools on restore) |
-| `Apps/ScratchGround.Web.Server` | `net11.0` | A second page (`netwasm.html`, its own `app.js`) and `blob:` in that page's policy; serves either publish folder |
+| `Apps/ScratchGround.Web.Scenes` | `net10.0;net11.0` | Built: `DemoCanvas` moved out of the client, shared by both apps |
+| `Apps/ScratchGround.Web.Client` | `net11.0`, Microsoft WebAssembly SDK | Runs the shared scene |
+| `Apps/ScratchGround.Web.NetWasm` | `net10.0-netwasm`, NetWasm SDK 0.17.1, `JsModule` | Built: one export, `scratchGroundDemoMount`; its own `index.html` and `app.mjs`; not in the main solution (it downloads its tools on restore) |
+| `Apps/ScratchGround.Web.Server` | `net11.0` | Built: serves the NetWasm publish folder at `/netwasm/`, with `blob:` in that page's script policy |
 
 Windows is untouched: none of this changes `ScratchGround.Ui` or the Windows apps.
+
+*Built (step 3):* NetWasm compiled the plain `net10.0` browser host with no changes beyond removing `ModuleUrl`
+(NWSDK112: an `ImportAsync` whose URL isn't a constant stops the build even when only a custom option reaches it). The
+callbacks at mount, the `Span<double>` import and the bundled `scratchground.js` all worked. In headless Chromium at
+pixel ratio 1.5 the NetWasm build passed the same run as the .NET build with no console errors, and the canvas was
+pixel-identical between the two before the animation started. Published: 1.25 MB (0.32 MB gzipped) against 9.7 MB
+(3.7 MB gzipped); start to first frame on localhost about 140 ms against 410 ms. These are rough, unthrottled numbers
+from one machine, not step 4.
 
 ## Checks before calling it supported
 
@@ -116,10 +126,9 @@ Windows is untouched: none of this changes `ScratchGround.Ui` or the Windows app
 
 ## Unknowns
 
-1. NetWasm's version numbering (package 0.4.2 against a changelog at 0.18.0).
-2. Whether NetWasm fully adopts a plain `net10.0` library (not `net10.0-browser`), including its imports; its code
-   doesn't check the target, but its docs only mention `-browser`. Step 3 settles it.
-3. NetWasm's limit on delegate arguments; option 1 stays within Microsoft's limit of three, so it should hold.
+1. *Settled:* the current release is 0.17.1 on nuget.org; 0.4.2 was an old template value.
+2. *Settled:* NetWasm adopts the plain `net10.0` library, imports included.
+3. *Settled:* the two callbacks (two arguments and one) work.
 4. Whether a ScratchGround package could ever count as "for use with" NetWasm under its licence. Keeping the NetWasm SDK
    out of every ScratchGround package avoids the question.
 

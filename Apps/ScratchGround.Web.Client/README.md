@@ -5,7 +5,9 @@ swatches with hover and click, a single-line and a multi-line `TextEditor` (focu
 copy and paste, wheel scrolling), styled text runs, an image, vector shapes (ellipse, path, arc) and an animation that
 only runs while switched on.
 
-This project builds only the WebAssembly app (`_framework/` and `_content/`). The page and the server are
+This project builds only the WebAssembly app (`_framework/` and `_content/`). The scene itself is in
+[ScratchGround.Web.Scenes](../ScratchGround.Web.Scenes/README.md), which the NetWasm build
+([ScratchGround.Web.NetWasm](../ScratchGround.Web.NetWasm/README.md)) shares. The page and the server are
 [ScratchGround.Web.Server](../ScratchGround.Web.Server/README.md)'s, the way a real app owns its own.
 
 ## Run it
@@ -22,7 +24,7 @@ Then open the address the server prints (http://localhost:5000 by default, or pa
 | Feature | Where to look |
 | --- | --- |
 | Mounting a `BrowserUiCanvas` from `Main` | `Program.cs` |
-| Describing UI, hover state from `UiInputEvent.ElementPath`, activation | `DemoCanvas.Describe`, `OnInput`, `OnActivate` |
+| Describing UI, hover state from `UiInputEvent.ElementPath`, activation (in Scenes) | `DemoCanvas.Describe`, `OnInput`, `OnActivate` |
 | Routing shared input to `TextEditor`s, Enter as a key, the browser clipboard | `DemoCanvas.HandleEditors` |
 | Editor snapshots and extra draw commands added in `PresentFrame` | `DemoCanvas.PresentFrame`, `Shapes` |
 | Animation only while active | `HasActiveAnimations`, `AdvanceAnimations` |

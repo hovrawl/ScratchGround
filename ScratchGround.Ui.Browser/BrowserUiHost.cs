@@ -25,7 +25,7 @@ namespace ScratchGround;
 /// </remarks>
 public sealed class BrowserUiHost : IDisposable
 {
-        private static readonly Dictionary<string, Task> ModuleLoads = new(StringComparer.Ordinal);
+    private static Task? moduleLoad;
     private static int nextId;
 
     private readonly FrameCore core = new();
@@ -204,7 +204,7 @@ public sealed class BrowserUiHost : IDisposable
 
         scene = canvas;
         present = canvas.InvokePresentFrame;
-        await LoadModule(Options.ModuleUrl);
+        await LoadModule();
         id = ++nextId;
         mounted = true;
         startMilliseconds = BrowserInterop.Now();
@@ -215,23 +215,18 @@ public sealed class BrowserUiHost : IDisposable
         catch
         {
             mounted = false;
-                throw;
+            throw;
         }
     }
 
-    private static Task LoadModule(string url)
+    private static Task LoadModule()
     {
-        if (!ModuleLoads.TryGetValue(url, out Task? load) || load.IsFaulted)
-        {
-            // NetWasm binds imported modules at build time and needs a constant URL, so the usual case passes the
-            // constant itself.
-            load = url == BrowserInterop.DefaultModuleUrl
-                ? JSHost.ImportAsync(BrowserInterop.ModuleName, BrowserInterop.DefaultModuleUrl)
-                : JSHost.ImportAsync(BrowserInterop.ModuleName, url);
-            ModuleLoads[url] = load;
-        }
+        // NetWasm binds imported modules at build time and needs the name and URL as constants, so there is one URL:
+        // the package's static web asset.
+        if (moduleLoad is null || moduleLoad.IsFaulted)
+            moduleLoad = JSHost.ImportAsync(BrowserInterop.ModuleName, BrowserInterop.ModuleUrl);
 
-        return load;
+        return moduleLoad;
     }
 
     /// <summary>The single entry for everything but frames: scratchground.js calls it with an event kind and, for

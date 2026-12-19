@@ -46,7 +46,7 @@ Two runtimes are realistic today; pick Mono browser-wasm to prove the seams and 
 
 |  | .NET `browser-wasm` (Mono) | NetWasm |
 | --- | --- | --- |
-| Status | Supported by Microsoft. .NET 11 keeps Mono for WebAssembly ([.NET blog](https://devblogs.microsoft.com/dotnet/coreclr-progress-and-mono-timeline-dotnet-maui/)). | Pre-1.0, on NuGet, SDK 0.4.2 pinned to .NET SDK 11.0.101 in its `global.json`. |
+| Status | Supported by Microsoft. .NET 11 keeps Mono for WebAssembly ([.NET blog](https://devblogs.microsoft.com/dotnet/coreclr-progress-and-mono-timeline-dotnet-maui/)). | Pre-1.0, on NuGet (0.17.1 the newest stable release on 2026-12-20; see the [NetWasm plan](netwasm-plan.md)). |
 | Output | `dotnet.js` + runtime + app assemblies, optionally AOT-compiled | One `.wasm` with only reachable code and its own GC |
 | JS interop | `[JSImport]` / `[JSExport]` | Same attributes, generates a typed JS module |
 | Native C (Clay) | `NativeFileReference` + Emscripten via the `wasm-tools` workload ([docs](https://learn.microsoft.com/en-us/aspnet/core/blazor/webassembly-native-dependencies)) | `[LibraryImport]` to a static `.a` via a `NativeLibrary` item; no Emscripten needed to consume a prebuilt archive |
