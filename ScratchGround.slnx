@@ -3,6 +3,7 @@
   <Project Path="ScratchGround.Ui.Analyzers/ScratchGround.Ui.Analyzers.csproj" />
   <Project Path="ScratchGround.Designer/ScratchGround.Designer.csproj" />
   <Project Path="ScratchGround.Tests/ScratchGround.Tests.csproj" />
+  <Project Path="ScratchGround.Benchmarks/ScratchGround.Benchmarks.csproj" />
   <Folder Name="/Apps/">
     <Project Path="Apps/Scratch.Library/Scratch.Library.csproj" />
     <Project Path="Apps/ScratchGround.Consumer/ScratchGround.Consumer.csproj" />

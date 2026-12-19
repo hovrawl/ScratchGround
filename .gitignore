@@ -10,3 +10,6 @@
 
 # Native bridge build output
 native/*/build/
+
+# Benchmark output
+BenchmarkDotNet.Artifacts/
