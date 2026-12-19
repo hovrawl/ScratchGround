@@ -77,10 +77,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private WindowsCommandRenderer? renderer;
     private WindowsCompositorClock? compositorClock;
     private ClayLayoutAdapter? layout;
-    private ElementFrame? frame;
-    private IReadOnlyList<DrawCommand>? previousRenderedCommands;
+    private readonly FrameCore frameCore = new();
     private uint dpi;
-    private bool surfaceInitialized;
     private bool classRegistered;
     private bool presentationClassRegistered;
     private bool running;
@@ -110,7 +108,6 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private WindowsUiSurfacePresentation? surfacePresentation;
     private WindowsUiSurfaceAnimation? activeSurfaceAnimation;
     private bool disposed;
-    private string? pressedPath;
     private bool explicitPointerCapture;
     private Exception? callbackFailure;
     private WindowsUiHostCallbacks? callbacks;
@@ -234,14 +231,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 previousSurface = surface;
                 surface = replacementSurface;
                 replacementSurface = null;
-                surfaceInitialized = false;
-                previousRenderedCommands = null;
+                frameCore.ForgetRendered();
             }
 
             if (dpi != newDpi)
             {
-                surfaceInitialized = false;
-                previousRenderedCommands = null;
+                frameCore.ForgetRendered();
             }
 
             bounds = newBounds;
@@ -565,7 +560,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
 
         explicitPointerCapture = false;
-        if (!window.IsNull && pressedPath is null && PInvoke.GetCapture().Value == window.Value)
+        if (!window.IsNull && !frameCore.HasPress && PInvoke.GetCapture().Value == window.Value)
         {
             PInvoke.ReleaseCapture();
         }
@@ -1593,9 +1588,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
             {
                 int x = ClientX(lParam);
                 int y = ClientY(lParam);
-                ArrangedElement? target = frame?.HitTestPixels(x, y, dpi);
-                pressedPath = target?.Options.Interaction is null ? null : target.Path;
-                if (pressedPath is not null)
+                ArrangedElement? target = frameCore.Press(x, y, dpi);
+                if (frameCore.HasPress)
                 {
                     PInvoke.SetCapture(hwnd);
                 }
@@ -1606,20 +1600,18 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             if (message == PInvoke.WM_LBUTTONUP)
             {
-                string? pressed = pressedPath;
-                pressedPath = null;
                 int x = ClientX(lParam);
                 int y = ClientY(lParam);
-                ArrangedElement? released = frame?.HitTestPixels(x, y, dpi);
-                DispatchInput(CreateInput(WindowsUiInputKind.PointerUp, x, y, released?.Path));
+                PointerRelease release = frameCore.Release(x, y, dpi);
+                DispatchInput(CreateInput(WindowsUiInputKind.PointerUp, x, y, release.Released?.Path));
                 if (!explicitPointerCapture && PInvoke.GetCapture().Value == hwnd.Value)
                 {
                     PInvoke.ReleaseCapture();
                 }
 
-                if (pressed is not null && released?.Path == pressed && released.Options.Interaction is not null)
+                if (release.Activated is { } activated)
                 {
-                    activate?.Invoke(released);
+                    activate?.Invoke(activated);
                     Invalidate();
                     SynchronizeAnimationTimer();
                     return default;
@@ -1632,7 +1624,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             {
                 int x = ClientX(lParam);
                 int y = ClientY(lParam);
-                ArrangedElement? target = frame?.HitTestPixels(x, y, dpi);
+                ArrangedElement? target = frameCore.HitTest(x, y, dpi);
                 WindowsUiInputKind kind = message == PInvoke.WM_MBUTTONDOWN
                     ? WindowsUiInputKind.PointerDown
                     : WindowsUiInputKind.PointerUp;
@@ -1644,7 +1636,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             {
                 int x = ClientX(lParam);
                 int y = ClientY(lParam);
-                ArrangedElement? target = frame?.HitTestPixels(x, y, dpi);
+                ArrangedElement? target = frameCore.HitTest(x, y, dpi);
                 WindowsUiInputKind kind = message == PInvoke.WM_RBUTTONDOWN
                     ? WindowsUiInputKind.PointerDown
                     : WindowsUiInputKind.PointerUp;
@@ -1672,7 +1664,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 pointerInsideClient = true;
                 lastPointerX = x;
                 lastPointerY = y;
-                string? path = frame?.HitTestPixels(x, y, dpi)?.Path;
+                string? path = frameCore.HitTest(x, y, dpi)?.Path;
                 DispatchInput(CreateInput(WindowsUiInputKind.PointerMoved, x, y, path));
                 UpdateResolvedCursor(applyImmediately: true);
                 return default;
@@ -1687,7 +1679,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                         "Converting the wheel position to client coordinates failed.");
                 }
 
-                string? path = frame?.HitTestPixels(point.X, point.Y, dpi)?.Path;
+                string? path = frameCore.HitTest(point.X, point.Y, dpi)?.Path;
                 int wheelDelta = unchecked((short)((ulong)wParam.Value >> 16));
                 DispatchInput(CreateInput(WindowsUiInputKind.PointerWheel, point.X, point.Y, path,
                     wheelDelta: wheelDelta, horizontalWheel: message == PInvoke.WM_MOUSEHWHEEL));
@@ -1700,7 +1692,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 (IReadOnlyList<string> paths, int x, int y) = ReadDroppedFiles(new HDROP((nint)wParam.Value));
                 if (options.AcceptsFileDrops && surfaceAcceptsInput && paths.Count > 0)
                 {
-                    string? path = frame?.HitTestPixels(x, y, dpi)?.Path;
+                    string? path = frameCore.HitTest(x, y, dpi)?.Path;
                     DispatchInput(CreateInput(WindowsUiInputKind.FilesDropped, x, y, path, paths: paths));
                 }
 
@@ -1717,9 +1709,9 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             if (message == PInvoke.WM_CAPTURECHANGED)
             {
-                if (lParam.Value != (nint)hwnd.Value && (pressedPath is not null || explicitPointerCapture))
+                if (lParam.Value != (nint)hwnd.Value && (frameCore.HasPress || explicitPointerCapture))
                 {
-                    pressedPath = null;
+                    frameCore.CancelPress();
                     explicitPointerCapture = false;
                     DispatchInput(CreateInput(WindowsUiInputKind.PointerCaptureLost, -1, -1, null));
                 }
@@ -1729,7 +1721,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
             if (message == PInvoke.WM_KILLFOCUS)
             {
-                pressedPath = null;
+                frameCore.CancelPress();
                 explicitPointerCapture = false;
                 if (PInvoke.GetCapture().Value == hwnd.Value)
                 {
@@ -1846,7 +1838,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         WindowsUiKey? key = null, bool isRepeat = false, char character = '\0', int wheelDelta = 0,
         bool horizontalWheel = false, WindowsUiPointerButton button = WindowsUiPointerButton.Primary,
         IReadOnlyList<string>? paths = null) =>
-        new(kind, frame, elementPath, key, x, y, dpi, clock.Elapsed.TotalSeconds, isRepeat,
+        new(kind, frameCore.Frame, elementPath, key, x, y, dpi, clock.Elapsed.TotalSeconds, isRepeat,
             IsKeyDown(VIRTUAL_KEY.VK_SHIFT), IsKeyDown(VIRTUAL_KEY.VK_CONTROL), IsKeyDown(VIRTUAL_KEY.VK_MENU),
             character, wheelDelta, horizontalWheel, button, paths);
 
@@ -2123,7 +2115,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
     private void CancelNativeInput()
     {
-        pressedPath = null;
+        frameCore.CancelPress();
         trackingMouseLeave = false;
         if (PInvoke.GetCapture().Value == window.Value)
         {
@@ -2307,16 +2299,15 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         WindowsUiChromeGeometry geometry = ChromeGeometry(bounds, dpi, activeChrome);
         int shadowMarginPx = geometry.ShadowMarginPixels;
-        float width = bounds.Width * 96f / dpi;
-        float height = bounds.Height * 96f / dpi;
-        ElementFrame arranged = layout!.Arrange(descriptions, width, height);
-        frame = callbacks?.PresentFrame?.Invoke(arranged) ?? arranged;
+        float width = FrameCore.ToDips(bounds.Width, dpi);
+        float height = FrameCore.ToDips(bounds.Height, dpi);
+        ElementFrame frame = frameCore.Arrange(layout!, descriptions, bounds.Width, bounds.Height, dpi,
+            callbacks?.PresentFrame);
         frameStats?.MarkArranged();
         bool hadPendingAtlas = renderer?.HasPendingAtlasWork == true;
         bool focusChanged = activeChrome.HasFocusAwareBorder && renderedWindowActive != windowActive;
-        DirtyRegionResult dirty = surfaceInitialized && !hadPendingAtlas && !chromeChanged && !focusChanged
-            ? FrameDirtyRegion.Compute(previousRenderedCommands, frame.Commands, bounds.Width, bounds.Height, dpi)
-            : DirtyRegionResult.FullSurface;
+        DirtyRegionResult dirty = frameCore.DirtyRegion(hadPendingAtlas || chromeChanged || focusChanged,
+            bounds.Width, bounds.Height, dpi);
 
         for (int attempt = 0; attempt < 2; attempt++)
         {
@@ -2362,9 +2353,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
                     throw new InvalidOperationException("Graphics device recovery failed after device loss.");
                 }
 
-                surfaceInitialized = true;
+                frameCore.MarkRendered();
                 renderedWindowActive = windowActive;
-                previousRenderedCommands = frame.Commands;
             }
 
             try
@@ -2443,8 +2433,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 visual->SetOffsetX(newGeometry.PresentationPaddingPixels);
                 visual->SetOffsetY(newGeometry.PresentationPaddingPixels);
                 surfacePresentation = null;
-                surfaceInitialized = false;
-                previousRenderedCommands = null;
+                frameCore.ForgetRendered();
             }
             finally
             {
@@ -2475,18 +2464,14 @@ public sealed unsafe class WindowsUiHost : IDisposable
         surfaceAnimations.Clear();
         activeSurfaceAnimation = null;
         surfacePresentation = null;
-        surfaceInitialized = false;
-        previousRenderedCommands = null;
+        frameCore.ForgetRendered();
 
         BuildCompositionTree();
     }
 
     private void UpdateResolvedCursor(bool applyImmediately)
     {
-        UiCursor next = cursorOverride
-            ?? (pointerInsideClient && frame is not null
-                ? frame.ResolveCursorPixels(lastPointerX, lastPointerY, dpi)
-                : UiCursor.Default);
+        UiCursor next = cursorOverride ?? frameCore.ResolveCursor(pointerInsideClient, lastPointerX, lastPointerY, dpi);
 
         bool changed = next != activeCursor;
         activeCursor = next;
@@ -2566,8 +2551,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         surfaceAnimations.Clear();
         activeSurfaceAnimation = null;
         surfacePresentation = null;
-        surfaceInitialized = false;
-        previousRenderedCommands = null;
+        frameCore.ForgetRendered();
 
         renderer?.Dispose();
         renderer = null;

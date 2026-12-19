@@ -1351,3 +1351,21 @@ Text with runs is not drawn from the bitmap glyph cache.
   little too wide. With runs, one layout carries everything.
 - Tests: `TextRunsTests` (validation, value equality, which runs affect layout) pass in the cloud box. Drawing is
   not verified: needs the Windows desktop.
+
+## Benchmarks and the frame core (2026-12-19, branches perf/baselines and refactor/frame-core)
+
+First step toward other platform hosts ([research](docs/research/platform-backends.md)), with no public API change.
+
+- Measuring: `ScratchGround.Benchmarks` (BenchmarkDotNet, memory diagnoser) covers describe, layout, frame build,
+  dirty area, hit testing and clicks on the Dock scene and a 400-row list. `FrameStats` (internal) logs real frames
+  and input on Windows when `SCRATCHGROUND_FRAME_STATS` names a file. `PublicApiTests` fails when the public surface
+  of ScratchGround.Ui changes, until the snapshot in `ScratchGround.Tests/PublicApi` is regenerated on purpose.
+  How to run all three: [docs/performance](docs/performance/README.md).
+- Frame core: `Hosting/FrameCore.cs` (internal) now owns the presented frame, layout at the surface size, the dirty
+  area against the last rendered frame, hit testing, the press/release/activation bookkeeping and cursor resolution.
+  `WindowsUiHost` calls it; its messages, capture, drawing, device-loss retry and composition are unchanged.
+- Results (Linux cloud box): allocations identical in every benchmark; frame build and clicks through `FrameCore`
+  equal to the old inline logic within noise ([comparison](docs/performance/frame-core-comparison.md)). Tests: 1,465
+  passed, the same 26 Win32-only failures as `main` in the cloud box, 3 skipped.
+- Awaiting the user: the Windows frame-log scenario and behaviour checklist on `main` and on the branch.
+- Next small step, if wanted: shared input types beside the Windows ones.
