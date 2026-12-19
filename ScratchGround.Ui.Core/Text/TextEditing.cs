@@ -109,8 +109,8 @@ public sealed class ClickCounter(double intervalSeconds, int slopX, int slopY)
 
 /// <summary>Whether the caret is currently drawn. A click or key press makes it solid for a full interval.</summary>
 /// <remarks>
-/// The app owns the timing. With <see cref="WindowsUiWindow"/>, the host sends
-/// <see cref="WindowsUiInputKind.CaretBlink"/> input while <c>IsTextEditorFocused</c> returns true: call
+/// The app owns the timing. With <c>WindowsUiWindow</c>, the host sends
+/// <c>WindowsUiInputKind.CaretBlink</c> input while <c>IsTextEditorFocused</c> returns true: call
 /// <see cref="Toggle"/> for each, <see cref="Reset"/> on typing, clicks and focus changes, and pass
 /// <see cref="Visible"/> to <see cref="TextEditor.Snapshot(bool)"/>.
 /// </remarks>

@@ -1,0 +1,72 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The platform-neutral part of ScratchGround: describing, Clay layout, presentation, animation, hit testing, the
+       draw command list, text editing and the frame core. Every platform host (ScratchGround.Ui for Windows,
+       ScratchGround.Ui.Browser, and later Mac and iOS) builds on it. It has no platform calls. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Lets the code compile into WebAssembly apps without platform warnings. -->
+    <IsTrimmable>true</IsTrimmable>
+    <PackageId>ScratchGround.Ui.Core</PackageId>
+    <Version>0.2.0</Version>
+    <Authors>hovrawl</Authors>
+    <Description>The platform-neutral core of ScratchGround: element descriptions, Clay layout, presentation, animation, hit testing, draw commands and text editing. Reference a platform host package (ScratchGround.Ui for Windows) to show it.</Description>
+    <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- Ship ScratchGround.Ui.Core.xml next to the assembly so IntelliSense shows these docs in apps that use it. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Hovrawl.Clay.Net" Version="0.6.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <!-- Ship the SGUI layout and usage rules inside this package, so every app that describes UI with ScratchGround
+       (through any platform host package, which depends on this one) gets build errors for descriptions that would
+       throw at runtime. In this repository Directory.Build.targets attaches the analyzer to project references
+       instead. -->
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Ui.Analyzers\ScratchGround.Ui.Analyzers.csproj"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackUiAnalyzer</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <Target Name="PackUiAnalyzer">
+    <MSBuild Projects="..\ScratchGround.Ui.Analyzers\ScratchGround.Ui.Analyzers.csproj"
+             Targets="GetTargetPath"
+             Properties="Configuration=$(Configuration);TargetFramework=netstandard2.0">
+      <Output TaskParameter="TargetOutputs" ItemName="UiAnalyzerAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(UiAnalyzerAssembly)" PackagePath="analyzers/dotnet/cs" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The platform hosts drive the internal frame core, layout and renderer hooks. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="ScratchGround.Ui" />
+    <InternalsVisibleTo Include="ScratchGround.Ui.Browser" />
+    <InternalsVisibleTo Include="ScratchGround.Tests" />
+    <InternalsVisibleTo Include="ScratchGround.Benchmarks" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Stub: marks where the iPadOS and iOS host will live. It holds no code yet and is not in ScratchGround.slnx,
+       because building net11.0-ios needs a Mac with Xcode and the ios workload. See README.md for the intent. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0-ios</TargetFramework>
+    <SupportedOSPlatformVersion>18.2</SupportedOSPlatformVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <PackageId>ScratchGround.Ui.Ios</PackageId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Ui.Core\ScratchGround.Ui.Core.csproj" />
+  </ItemGroup>
+
+</Project>

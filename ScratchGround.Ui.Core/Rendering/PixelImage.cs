@@ -3,7 +3,7 @@ namespace ScratchGround;
 /// <summary>Immutable, tightly packed top-down 32-bit premultiplied BGRA pixels; no native resources.</summary>
 /// <remarks>
 /// Show one with <see cref="ElementOptions.Image"/> or an <see cref="ImageCommand"/>. To load an image file, use
-/// <see cref="WindowsImageDecoder"/>; for pixels that change every frame, use a <see cref="PixelSurface"/>. Direct2D
+/// <c>WindowsImageDecoder</c>; for pixels that change every frame, use a <see cref="PixelSurface"/>. Direct2D
 /// limits bitmaps to the GPU's maximum texture size (commonly 16384 pixels per side), so keep images within that.
 /// </remarks>
 public sealed class PixelImage

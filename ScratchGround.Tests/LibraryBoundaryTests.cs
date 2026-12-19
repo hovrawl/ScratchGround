@@ -9,28 +9,40 @@ public class LibraryBoundaryTests
     [Fact]
     public void ReusableUiTypesBelongToStandaloneLibraryWithoutApplicationDependency()
     {
-        Assembly library = typeof(UiBuilder).Assembly;
+        Assembly core = typeof(UiBuilder).Assembly;
+        Assembly windows = typeof(WindowsUiHost).Assembly;
 
-        Assert.Equal("ScratchGround.Ui", library.GetName().Name);
-        Assert.Same(library, typeof(ClayLayoutAdapter).Assembly);
-        Assert.Same(library, typeof(ElementPresentation).Assembly);
-        Assert.Same(library, typeof(ScalarTransition).Assembly);
-        Assert.Same(library, typeof(BoundsTransition).Assembly);
-        Assert.Same(library, typeof(ScalarKeyframeCurve).Assembly);
-        Assert.Same(library, typeof(WindowsUiHotKey).Assembly);
-        Assert.Same(library, typeof(WindowsUiSurfacePresentation).Assembly);
-        Assert.Same(library, typeof(WindowsUiSurfaceAnimation).Assembly);
-        Assert.Same(library, typeof(WindowsUiAnimationTrack).Assembly);
-        Assert.Same(library, typeof(TextBuffer).Assembly);
-        Assert.Same(library, typeof(TextSelectionModel).Assembly);
-        Assert.Same(library, typeof(ClickCounter).Assembly);
-        Assert.Same(library, typeof(CaretBlinkModel).Assembly);
-        Assert.Same(library, typeof(TextNavigation).Assembly);
-        Assert.Same(library, typeof(ScrollModel).Assembly);
-        Assert.Same(library, typeof(Utf16Input).Assembly);
-        Assert.Same(library, typeof(WordSelection).Assembly);
-        Assert.Same(library, typeof(LineSelection).Assembly);
-        Assert.DoesNotContain(library.GetReferencedAssemblies(), reference => reference.Name == "ScratchGround");
+        Assert.Equal("ScratchGround.Ui.Core", core.GetName().Name);
+        Assert.Equal("ScratchGround.Ui", windows.GetName().Name);
+        Assert.Same(core, typeof(ClayLayoutAdapter).Assembly);
+        Assert.Same(core, typeof(ElementPresentation).Assembly);
+        Assert.Same(core, typeof(ScalarTransition).Assembly);
+        Assert.Same(core, typeof(BoundsTransition).Assembly);
+        Assert.Same(core, typeof(ScalarKeyframeCurve).Assembly);
+        Assert.Same(windows, typeof(WindowsUiHotKey).Assembly);
+        Assert.Same(windows, typeof(WindowsUiSurfacePresentation).Assembly);
+        Assert.Same(windows, typeof(WindowsUiSurfaceAnimation).Assembly);
+        Assert.Same(windows, typeof(WindowsUiAnimationTrack).Assembly);
+        Assert.Same(core, typeof(TextBuffer).Assembly);
+        Assert.Same(core, typeof(TextSelectionModel).Assembly);
+        Assert.Same(core, typeof(ClickCounter).Assembly);
+        Assert.Same(core, typeof(CaretBlinkModel).Assembly);
+        Assert.Same(core, typeof(TextNavigation).Assembly);
+        Assert.Same(core, typeof(ScrollModel).Assembly);
+        Assert.Same(core, typeof(Utf16Input).Assembly);
+        Assert.Same(core, typeof(WordSelection).Assembly);
+        Assert.Same(core, typeof(LineSelection).Assembly);
+        Assert.DoesNotContain(core.GetReferencedAssemblies(), reference => reference.Name == "ScratchGround");
+        Assert.DoesNotContain(windows.GetReferencedAssemblies(), reference => reference.Name == "ScratchGround");
+    }
+
+    [Fact]
+    public void SharedCoreDependsOnNoPlatformHost()
+    {
+        // Every platform host builds on the core, so the core must not reach back into any of them.
+        Assembly core = typeof(UiBuilder).Assembly;
+        Assert.DoesNotContain(core.GetReferencedAssemblies(),
+            reference => reference.Name is not null && reference.Name.StartsWith("ScratchGround.Ui", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -51,8 +63,8 @@ public class LibraryBoundaryTests
     [Fact]
     public void ManagedWindowsHostBelongsToTheLibraryAndKeepsGeneratedTypesPrivate()
     {
-        Assembly library = typeof(UiBuilder).Assembly;
-        Assert.Same(library, typeof(WindowsUiHost).Assembly);
+        Assembly library = typeof(WindowsUiHost).Assembly;
+        Assert.Equal("ScratchGround.Ui", library.GetName().Name);
 
         Type[] publicApiTypes = typeof(WindowsUiHost).GetConstructors()
             .SelectMany(constructor => constructor.GetParameters().Select(parameter => parameter.ParameterType))

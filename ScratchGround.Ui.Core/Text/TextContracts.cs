@@ -164,7 +164,7 @@ public interface ITextEditorLayout : ITextLayoutMeasurer
 }
 
 /// <summary>Clipboard operations supplied to an editor; implementations report failure without losing edits.</summary>
-/// <remarks>On Windows, use <see cref="WindowsTextClipboard"/>. Tests can supply an in-memory one.</remarks>
+/// <remarks>On Windows, use <c>WindowsTextClipboard</c>. Tests can supply an in-memory one.</remarks>
 public interface ITextClipboard
 {
     /// <summary>Reads text from the clipboard.</summary>

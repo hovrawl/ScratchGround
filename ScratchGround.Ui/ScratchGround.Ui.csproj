@@ -11,7 +11,7 @@
     <PackageId>ScratchGround.Ui</PackageId>
     <Version>0.2.0</Version>
     <Authors>hovrawl</Authors>
-    <Description>Reusable Windows-native .NET UI library built on Win32, Direct2D, DirectWrite, DirectComposition, and Clay.</Description>
+    <Description>Reusable Windows-native .NET UI library built on Win32, Direct2D, DirectWrite, DirectComposition, and Clay. The Windows host for ScratchGround.Ui.Core.</Description>
     <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -19,8 +19,10 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <!-- The shared core (layout, descriptions, draw commands, text editing, frame core). It also carries the SGUI
+       analyzers, so Windows apps that reference only this package still get them. -->
   <ItemGroup>
-    <PackageReference Include="Hovrawl.Clay.Net" Version="0.6.0" />
+    <ProjectReference Include="..\ScratchGround.Ui.Core\ScratchGround.Ui.Core.csproj" PrivateAssets="none" />
   </ItemGroup>
 
   <!-- The generated Win32 interop is internal, so its API docs would only bloat ScratchGround.Ui.xml (6.8 MB). -->
@@ -31,32 +33,6 @@
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
-
-  <!-- Ship the SGUI layout and usage rules inside the package, so apps that reference ScratchGround.Ui get build
-       errors for descriptions that would throw at runtime. In this repository Directory.Build.targets attaches the
-       analyzer to project references instead. -->
-  <ItemGroup>
-    <ProjectReference Include="..\ScratchGround.Ui.Analyzers\ScratchGround.Ui.Analyzers.csproj"
-                      ReferenceOutputAssembly="false"
-                      PrivateAssets="all"
-                      SetTargetFramework="TargetFramework=netstandard2.0"
-                      SkipGetTargetFrameworkProperties="true" />
-  </ItemGroup>
-
-  <PropertyGroup>
-    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackUiAnalyzer</TargetsForTfmSpecificContentInPackage>
-  </PropertyGroup>
-
-  <Target Name="PackUiAnalyzer">
-    <MSBuild Projects="..\ScratchGround.Ui.Analyzers\ScratchGround.Ui.Analyzers.csproj"
-             Targets="GetTargetPath"
-             Properties="Configuration=$(Configuration);TargetFramework=netstandard2.0">
-      <Output TaskParameter="TargetOutputs" ItemName="UiAnalyzerAssembly" />
-    </MSBuild>
-    <ItemGroup>
-      <TfmSpecificPackageFile Include="@(UiAnalyzerAssembly)" PackagePath="analyzers/dotnet/cs" />
-    </ItemGroup>
-  </Target>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.371">

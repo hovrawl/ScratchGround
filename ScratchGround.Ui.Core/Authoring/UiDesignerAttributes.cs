@@ -26,7 +26,7 @@ public sealed class UiSceneAttribute(string? name = null) : Attribute
 }
 
 /// <summary>
-/// Optional attribute marking a <see cref="WindowsUiWindow"/>, view class, or describe method
+/// Optional attribute marking a <c>WindowsUiWindow</c>, view class, or describe method
 /// as an editable view for visual tooling without requiring a separate Scene class.
 /// </summary>
 /// <remarks>Only tooling reads this attribute; it has no effect at runtime.</remarks>

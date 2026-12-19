@@ -221,7 +221,8 @@ Each step is one pull request, reviewed on Windows before the next starts.
 
 ## Open decisions
 
-1. Package shape: A (suggested), B or C.
+1. Package shape: A (suggested), B or C. *Built as A on 2026-12-19 (branch `refactor/core-split`):
+   `ScratchGround.Ui.Core` under `ScratchGround.Ui`; still open to switching to B.*
 2. Whether shared scenes use the new `UiInput` only, or whether the Windows-only `WindowsUiInputEvent` should become a
    view over it in a later breaking release.
 3. Which platform proves the split first: browser (suggested, cheapest) or iPad.

@@ -4,8 +4,8 @@ using System.Text;
 namespace ScratchGround.Tests;
 
 /// <summary>
-/// Guards ScratchGround.Ui's public surface: any added, removed or changed public or protected member fails this test
-/// until the snapshot is updated on purpose.
+/// Guards the public surface a Windows app sees (ScratchGround.Ui.Core plus the Windows host, ScratchGround.Ui): any
+/// added, removed or changed public or protected member fails this test until the snapshot is updated on purpose.
 /// </summary>
 /// <remarks>
 /// To accept a deliberate change, run the tests with <c>SCRATCHGROUND_UPDATE_API=1</c>; the snapshot file in
@@ -18,7 +18,8 @@ public sealed class PublicApiTests
     [Fact]
     public void PublicSurfaceMatchesSnapshot()
     {
-        string actual = Describe(typeof(UiBuilder).Assembly);
+        // One snapshot for both assemblies, so moving a type between the core and the Windows host is not an API change.
+        string actual = Describe(typeof(UiBuilder).Assembly, typeof(WindowsUiWindow).Assembly);
         string snapshotPath = Path.Combine(SourceDirectory(), "PublicApi", SnapshotFile);
 
         if (Environment.GetEnvironmentVariable("SCRATCHGROUND_UPDATE_API") == "1")
@@ -31,12 +32,20 @@ public sealed class PublicApiTests
         Assert.Equal(expected, actual);
     }
 
-    private static string Describe(Assembly assembly)
+    [Fact]
+    public void CoreHasNoWindowsTypes()
+    {
+        // The shared core is what every platform host builds on; Windows-named types belong in the Windows host.
+        Assert.NotEqual(typeof(UiBuilder).Assembly, typeof(WindowsUiWindow).Assembly);
+        Assert.DoesNotContain(typeof(UiBuilder).Assembly.GetExportedTypes(), type => type.Name.StartsWith("Windows"));
+    }
+
+    private static string Describe(params Assembly[] assemblies)
     {
         const BindingFlags Members = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
                                      BindingFlags.Static | BindingFlags.DeclaredOnly;
         var lines = new List<string>();
-        foreach (Type type in assembly.GetExportedTypes())
+        foreach (Type type in assemblies.SelectMany(assembly => assembly.GetExportedTypes()))
         {
             lines.Add($"type {Kind(type)} {type.FullName}" +
                       (type.BaseType is { } baseType && baseType != typeof(object) && baseType != typeof(ValueType) &&

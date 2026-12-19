@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="ScratchGround.Ui.Core/ScratchGround.Ui.Core.csproj" />
   <Project Path="ScratchGround.Ui/ScratchGround.Ui.csproj" />
   <Project Path="ScratchGround.Ui.Analyzers/ScratchGround.Ui.Analyzers.csproj" />
   <Project Path="ScratchGround.Designer/ScratchGround.Designer.csproj" />

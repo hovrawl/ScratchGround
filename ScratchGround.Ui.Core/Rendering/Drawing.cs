@@ -112,7 +112,7 @@ public sealed record PathFigure(DrawPoint Start, IReadOnlyList<PathSegment> Segm
 /// commands from layout: <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/>
 /// builds them from each element's <see cref="ElementOptions"/>. To draw something layout does not, override an
 /// <see cref="ElementAspectRenderer"/> method, or add commands to the frame in
-/// <see cref="WindowsUiWindow.PresentFrame(ElementFrame)"/>.
+/// <c>WindowsUiWindow.PresentFrame</c>.
 /// </para>
 /// <para>
 /// Only the command types in this library can be drawn: the renderer throws <see cref="NotSupportedException"/>

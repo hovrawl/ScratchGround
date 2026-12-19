@@ -28,7 +28,6 @@ MONITORINFOEXW
 MONITORINFOF_PRIMARY
 OpenClipboard
 CloseClipboard
-CloseHandle
 CoCreateInstance
 CoInitializeEx
 CoTaskMemFree

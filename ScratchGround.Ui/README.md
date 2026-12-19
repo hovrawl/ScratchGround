@@ -5,9 +5,12 @@ out (with the managed Clay engine), draws it with Direct2D, DirectWrite and Dire
 you. It removes the Win32 and rendering boilerplate and leaves state, focus, input meaning and widgets to your app.
 
 - Target: `net11.0-windows` (Windows 10/11, x64). Native AOT and trimming safe.
+- This package is the Windows host. It depends on `ScratchGround.Ui.Core`, the platform-neutral core (descriptions,
+  layout, presentation, draw commands, text editing), which comes with it; apps reference only this package. All types
+  are in the `ScratchGround` namespace either way.
 - Package feed: `https://nuget.pkg.github.com/hovrawl/index.json` (GitHub Packages; reading needs a token with
   `read:packages`).
-- Includes the API docs for IntelliSense and the SGUI build rules, which turn layouts that would crash at runtime into
+- Includes the API docs for IntelliSense, and (through `ScratchGround.Ui.Core`) the SGUI build rules, which turn layouts that would crash at runtime into
   build errors.
 
 ## Install

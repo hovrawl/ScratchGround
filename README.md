@@ -13,15 +13,17 @@ This repository holds the library, the build rules that ship with it, the Design
 <PackageReference Include="ScratchGround.Ui" Version="0.2.0" />
 ```
 
-The package comes from the hovrawl GitHub Packages feed and brings the API docs for IntelliSense and the SGUI build
-rules. [Getting started](docs/getting-started.md) sets up the feed and a first window in about ten minutes.
+The package comes from the hovrawl GitHub Packages feed. It brings `ScratchGround.Ui.Core` (the shared core, with the
+SGUI build rules) and the API docs for IntelliSense. [Getting started](docs/getting-started.md) sets up the feed and a first window in about ten minutes.
 
 ## What's here
 
 | Project | What it is |
 | --- | --- |
-| [ScratchGround.Ui](ScratchGround.Ui/) | The library, published as the `ScratchGround.Ui` NuGet package. `net11.0-windows`, Native AOT safe. |
-| [ScratchGround.Ui.Analyzers](ScratchGround.Ui.Analyzers/) | Build rules SGUI001–SGUI007: layouts that would throw at runtime become build errors. Shipped inside the package. |
+| [ScratchGround.Ui](ScratchGround.Ui/) | The Windows host and the package Windows apps reference: `ScratchGround.Ui`. `net11.0-windows`, Native AOT safe. |
+| [ScratchGround.Ui.Core](ScratchGround.Ui.Core/) | The platform-neutral core every host builds on: describing, layout, presentation, draw commands, text editing. `net11.0`, published as `ScratchGround.Ui.Core` and brought in by each host package. |
+| [ScratchGround.Ui.Mac](ScratchGround.Ui.Mac/), [ScratchGround.Ui.Ios](ScratchGround.Ui.Ios/) | Stubs marking the planned macOS and iPadOS/iOS hosts. Not built yet and not in the solution. |
+| [ScratchGround.Ui.Analyzers](ScratchGround.Ui.Analyzers/) | Build rules SGUI001–SGUI007: layouts that would throw at runtime become build errors. Shipped inside `ScratchGround.Ui.Core`, so every host package brings them. |
 | [ScratchGround.Designer](ScratchGround.Designer/) | A tool for making ScratchGround apps: visual scene editing with live preview, model binding, shapes, animations and C# code generation. |
 | [ScratchGround.Tests](ScratchGround.Tests/) | Tests for the library, the rules, the Designer and the apps. |
 | [Apps/ScratchGround.Dock](Apps/ScratchGround.Dock/) | Example: a hotkey-summoned panel showing layout, text editing and animation. Start here. |
@@ -45,7 +47,9 @@ Every project folder has its own README.md.
 
 ## Things to know
 
-- **Windows only** for drawing and windows (Windows 10/11, x64). Layout itself runs anywhere .NET 11 does.
+- **Windows only** for drawing and windows today (Windows 10/11, x64). The core (`ScratchGround.Ui.Core`: layout,
+  descriptions, draw commands, text editing) runs anywhere .NET 11 does; other platform hosts are planned beside the
+  Windows one ([platform backends](docs/research/platform-backends.md)).
 - **One UI thread.** Construct, run and dispose a window on the same `[STAThread]` thread; workers call
   `Host.PostInvalidate()`.
 - **A crash closes the window.** An exception in `Describe` or any hook ends `Run`. The SGUI rules stop most layout
@@ -73,12 +77,14 @@ desktop session.
 
 ## Publishing the package
 
-`.github/workflows/publish-ui.yml` builds and packs `ScratchGround.Ui` on every push and pull request to `main`, and
-pushes it to GitHub Packages for a release, a `v*` or `ui-v*` tag, or a manual run (with an optional version). The
-version comes from `<Version>` in `ScratchGround.Ui/ScratchGround.Ui.csproj` unless the tag or run gives one.
+`.github/workflows/publish-ui.yml` builds and packs `ScratchGround.Ui.Core` and `ScratchGround.Ui` on every push and
+pull request to `main`, and pushes both to GitHub Packages for a release, a `v*` or `ui-v*` tag, or a manual run (with
+an optional version). `ScratchGround.Ui` depends on `ScratchGround.Ui.Core`, so the two always go out together with the
+same version. The version comes from `<Version>` in each project file unless the tag or run gives one.
 
 ## Working on the library
 
 Read [AGENTS.md](AGENTS.md) for how changes are made here and [PLAN.md](PLAN.md) for the milestone history and the
-current checkpoint. New reusable behaviour goes in `ScratchGround.Ui`, stays app-agnostic, and gets shown in an example
-app. When a new runtime check can be seen in source, add a build rule for it too.
+current checkpoint. New reusable behaviour goes in `ScratchGround.Ui.Core` when every platform can use it, or in the
+platform's host (`ScratchGround.Ui` for Windows) when only that platform can; either way it stays app-agnostic and gets
+shown in an example app. When a new runtime check can be seen in source, add a build rule for it too.
