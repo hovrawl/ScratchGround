@@ -26,6 +26,7 @@ Text is measured by a fixed-width stand-in (7 DIPs per character), so results do
 Compare runs from the same machine only. Recorded runs:
 
 - [Before the frame core move](benchmarks-before-frame-core.md) (Linux cloud machine, 2026-12-19)
+- [After the frame core move, with a comparison](frame-core-comparison.md) (same machine, same day)
 
 ## Frame log on Windows
 

@@ -30,6 +30,12 @@ public class FramePipelineBenchmarks
     private ElementFrame listFrame = null!;
     private ElementFrame listHoveredFrame = null!;
     private (int X, int Y)[] pointerPath = [];
+    private string? inlinePressedPath;
+    private ElementFrame? inlineFrame;
+    private FrameCore dockCore = null!;
+    private FrameCore listCore = null!;
+    private FrameCore dockClickCore = null!;
+    private FrameCore listClickCore = null!;
 
     /// <summary>Selects the scene for the per-scene benchmarks.</summary>
     [Params("Dock", "List400")]
@@ -50,6 +56,17 @@ public class FramePipelineBenchmarks
         dockFrame = dockLayout.Arrange(dock.Describe(), Width, Height);
         listFrame = listLayout.Arrange(list.Describe(hoveredRow: -1), Width, Height);
         listHoveredFrame = listLayout.Arrange(list.Describe(hoveredRow: 3), Width, Height);
+
+        dockCore = new FrameCore();
+        dockCore.Arrange(dockLayout, dock.Describe(), PixelWidth, PixelHeight, Dpi, null);
+        dockCore.MarkRendered();
+        listCore = new FrameCore();
+        listCore.Arrange(listLayout, list.Describe(hoveredRow: -1), PixelWidth, PixelHeight, Dpi, null);
+        listCore.MarkRendered();
+        dockClickCore = new FrameCore();
+        dockClickCore.Arrange(dockLayout, dock.Describe(), PixelWidth, PixelHeight, Dpi, null);
+        listClickCore = new FrameCore();
+        listClickCore.Arrange(listLayout, list.Describe(hoveredRow: -1), PixelWidth, PixelHeight, Dpi, null);
 
         // A pointer sweeping diagonally across the window, in physical pixels, as WM_MOUSEMOVE delivers it.
         pointerPath = Enumerable.Range(0, 64)
@@ -94,6 +111,69 @@ public class FramePipelineBenchmarks
         DirtyRegionResult listDirty = FrameDirtyRegion.Compute(listFrame.Commands, next.Commands, PixelWidth,
             PixelHeight, Dpi);
         return (int)listDirty.Kind + next.Commands.Count;
+    }
+
+    /// <summary>
+    /// The same work as <see cref="FrameBuild"/>, through <c>FrameCore</c> as the Windows host now runs it: arrange
+    /// and present, then the dirty area against the frame rendered in setup (so each call compares the same two
+    /// frames as <see cref="FrameBuild"/>).
+    /// </summary>
+    [Benchmark]
+    public int CoreFrameBuild()
+    {
+        FrameCore core = Scene == "Dock" ? dockCore : listCore;
+        ClayLayoutAdapter layout = Scene == "Dock" ? dockLayout : listLayout;
+        IReadOnlyList<ElementDescription> descriptions =
+            Scene == "Dock" ? dock.Describe() : list.Describe(hoveredRow: 3);
+        ElementFrame frame = core.Arrange(layout, descriptions, PixelWidth, PixelHeight, Dpi, null);
+        DirtyRegionResult dirty = core.DirtyRegion(false, PixelWidth, PixelHeight, Dpi);
+        return (int)dirty.Kind + frame.Commands.Count;
+    }
+
+    /// <summary>
+    /// 32 clicks (press then release) along the pointer path, written the way the host did before the move: hit test,
+    /// remember the pressed path, hit test the release and compare paths, reading the frame and the pressed
+    /// path from fields as the host did.
+    /// </summary>
+    [Benchmark]
+    public int ClicksInline()
+    {
+        inlineFrame = Scene == "Dock" ? dockFrame : listFrame;
+        int activations = 0;
+        for (int i = 0; i + 1 < pointerPath.Length; i += 2)
+        {
+            (int downX, int downY) = pointerPath[i];
+            ArrangedElement? target = inlineFrame?.HitTestPixels(downX, downY, Dpi);
+            inlinePressedPath = target?.Options.Interaction is null ? null : target.Path;
+            string? pressed = inlinePressedPath;
+            inlinePressedPath = null;
+            ArrangedElement? released = inlineFrame?.HitTestPixels(downX + 1, downY + 1, Dpi);
+            if (pressed is not null && released?.Path == pressed && released.Options.Interaction is not null)
+            {
+                activations++;
+            }
+        }
+
+        return activations;
+    }
+
+    /// <summary>The same 32 clicks through <c>FrameCore.Press</c> and <c>FrameCore.Release</c>.</summary>
+    [Benchmark]
+    public int ClicksCore()
+    {
+        FrameCore core = Scene == "Dock" ? dockClickCore : listClickCore;
+        int activations = 0;
+        for (int i = 0; i + 1 < pointerPath.Length; i += 2)
+        {
+            (int downX, int downY) = pointerPath[i];
+            core.Press(downX, downY, Dpi);
+            if (core.Release(downX + 1, downY + 1, Dpi).Activated is not null)
+            {
+                activations++;
+            }
+        }
+
+        return activations;
     }
 
     /// <summary>The dirty-area comparison alone, between a frame and the same frame with one row hovered.</summary>
