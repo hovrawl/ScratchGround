@@ -103,6 +103,35 @@ internal sealed class FrameCore
         return new PointerRelease(released, activated);
     }
 
+    /// <summary>The element under a point of the presented frame in DIPs, or null. For hosts that report pointer
+    /// positions in logical units (the browser).</summary>
+    internal ArrangedElement? HitTestDips(float x, float y) => frame?.HitTest(x, y);
+
+    /// <summary>A primary press at a point in DIPs; see <see cref="Press(int, int, uint)"/>.</summary>
+    internal ArrangedElement? PressDips(float x, float y)
+    {
+        ArrangedElement? target = HitTestDips(x, y);
+        pressedPath = target?.Options.Interaction is null ? null : target.Path;
+        return target;
+    }
+
+    /// <summary>A primary release at a point in DIPs; see <see cref="Release(int, int, uint)"/>.</summary>
+    internal PointerRelease ReleaseDips(float x, float y)
+    {
+        string? pressed = pressedPath;
+        pressedPath = null;
+        ArrangedElement? released = HitTestDips(x, y);
+        ArrangedElement? activated = pressed is not null && released?.Path == pressed &&
+                                     released.Options.Interaction is not null
+            ? released
+            : null;
+        return new PointerRelease(released, activated);
+    }
+
+    /// <summary>The cursor the presented frame asks for at a point in DIPs, or the default outside the surface.</summary>
+    internal UiCursor ResolveCursorDips(bool pointerInside, float x, float y) =>
+        pointerInside && frame is not null ? frame.ResolveCursor(x, y) : UiCursor.Default;
+
     /// <summary>Ends a press without activating anything (capture or focus was lost).</summary>
     internal void CancelPress() => pressedPath = null;
 

@@ -24,6 +24,7 @@ one.
 | [ScratchGround.Visualiser](#scratchgroundvisualiser) | Program-flow visualiser for C# projects | No |
 | [Scratch.Library](#scratchlibrary) | E-book library for LCP-protected publications | No |
 | [ScratchGround.Consumer](#scratchgroundconsumer) | Console check of the library with no window | Yes |
+| [ScratchGround.Web](#scratchgroundweb) | A scene in the browser, with the page and server the app owns | No (WebAssembly) |
 
 ## ScratchGround.Dock
 
@@ -226,3 +227,23 @@ sample test) and `SCRATCHGROUND_NETCOREDBG` (path to `netcoredbg` for the Visual
 `archive/` holds the original ScratchGround app the library was extracted from, with its old README and history notes.
 It is kept for history, and the test project still references it for legacy regression tests. It is not documented
 further; new work goes into `ScratchGround.Ui` and the apps above.
+
+## ScratchGround.Web
+
+A scene running in the browser on .NET's WebAssembly runtime, in two projects: `Apps/ScratchGround.Web.Client` builds
+the WebAssembly app, and `Apps/ScratchGround.Web.Server` is the app's own ASP.NET Core server with its own page,
+script and headers. Unlike the other examples it runs on any OS:
+
+```
+dotnet publish Apps/ScratchGround.Web.Client -c Release -o artifacts/web-client
+dotnet run --project Apps/ScratchGround.Web.Server
+```
+
+| Feature | Where to look |
+| --- | --- |
+| A `BrowserUiCanvas` mounted from `Main` on the page's canvas | `ScratchGround.Web.Client/Program.cs` |
+| Hover, clicks, `TextEditor`s driven by the shared `UiInputEvent`, styled runs, an image, shapes and an animation | `ScratchGround.Web.Client/DemoCanvas.cs` |
+| The page and its entry script starting the runtime | `ScratchGround.Web.Server/wwwroot` |
+| Serving the published files precompressed with a strict content security policy | `ScratchGround.Web.Server/Program.cs` |
+
+See [The browser host](ui/browser-host.md).

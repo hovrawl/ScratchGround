@@ -1,0 +1,708 @@
+using System.Runtime.InteropServices.JavaScript;
+
+namespace ScratchGround;
+
+/// <summary>
+/// The browser host: the plumbing between a <c>&lt;canvas&gt;</c> on the app's page and the shared ScratchGround
+/// pipeline (describe, Clay layout, presentation, hit testing, draw commands).
+/// </summary>
+/// <remarks>
+/// <para>
+/// The app owns the page, its server and how the .NET runtime starts. A <see cref="BrowserUiCanvas"/> makes one of
+/// these and mounts it on a canvas the page placed; the page's CSS decides the canvas's size, and the host follows it
+/// with a resize observer, drawing at the screen's pixel ratio. Several canvases on one page each get their own host.
+/// </para>
+/// <para>
+/// Frames are drawn from <c>requestAnimationFrame</c>, and only when something changed: an input hook that returned
+/// true, an activation, <see cref="Invalidate"/>, a resize, or running animations. Each frame is one call into
+/// JavaScript, which replays the draw commands on the canvas's 2D context.
+/// </para>
+/// <para>
+/// Everything runs on the browser's main thread, as JavaScript does; call the host only from there (from hooks,
+/// input or code the page runs). An exception thrown from a hook stops the host: it is written to the browser
+/// console, the host unmounts, and <see cref="Stopped"/> faults with it.
+/// </para>
+/// </remarks>
+public sealed class BrowserUiHost : IDisposable
+{
+    private static readonly Dictionary<int, BrowserUiHost> MountedHosts = [];
+    private static readonly Dictionary<string, Task> ModuleLoads = new(StringComparer.Ordinal);
+    private static int nextId;
+
+    private readonly FrameCore core = new();
+    private readonly ClayLayoutAdapter layout;
+    private readonly BrowserTextService text;
+    private readonly BrowserImageCache images;
+    private readonly BrowserCommandEncoder encoder;
+    private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly double[]? clearColor;
+    private BrowserUiCanvas? scene;
+    private Func<ElementFrame, ElementFrame>? present;
+    private int id;
+    private bool mounted;
+    private bool disposed;
+    private bool started;
+    private bool redrawAll = true;
+    private bool frameRequested;
+    private bool animating;
+    private bool caretRunning;
+    private bool textInput;
+    private bool focused;
+    private bool pointerInside;
+    private bool appCapture;
+    private int capturedPointerId = -1;
+    private int lastPointerId = -1;
+    private int releasedPointerId = -1;
+    private int cssWidth;
+    private int cssHeight;
+    private double devicePixelRatio = 1;
+    private double startMilliseconds;
+    private double lastAnimationSeconds;
+    private float pointerX = -1;
+    private float pointerY = -1;
+    private UiCursor? cursorOverride;
+    private UiCursor appliedCursor = UiCursor.Default;
+
+    /// <summary>Creates a host that will draw into the canvas named in <paramref name="options"/>. Nothing touches
+    /// the page until it is mounted.</summary>
+    /// <param name="options">The canvas to use and how to draw.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException">The canvas id is empty.</exception>
+    public BrowserUiHost(BrowserUiHostOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(options.CanvasId);
+        Options = options;
+        text = new BrowserTextService(new CanvasFontMeasure());
+        layout = new ClayLayoutAdapter(text, capacity: options.LayoutCapacity);
+        images = new BrowserImageCache(this);
+        encoder = new BrowserCommandEncoder(text, images);
+        Clipboard = new BrowserTextClipboard();
+        clearColor = options.ClearColor is { } color ? [color.R, color.G, color.B, color.A] : null;
+    }
+
+    /// <summary>The options the host was created with.</summary>
+    public BrowserUiHostOptions Options { get; }
+
+    /// <summary>The canvas's width in logical units (CSS pixels, which are DIPs), as the page laid it out.</summary>
+    public float Width => cssWidth;
+
+    /// <summary>The canvas's height in logical units (CSS pixels, which are DIPs), as the page laid it out.</summary>
+    public float Height => cssHeight;
+
+    /// <summary>Physical pixels per logical unit (the browser's <c>devicePixelRatio</c>): 1 at 100% zoom on a
+    /// standard screen, 2 on most high-density screens.</summary>
+    public double DevicePixelRatio => devicePixelRatio;
+
+    /// <summary>Whether the canvas has keyboard focus.</summary>
+    public bool HasFocus => focused;
+
+    /// <summary>Whether the host is mounted on its canvas.</summary>
+    public bool IsMounted => mounted;
+
+    /// <summary>Seconds since the host was mounted, on the clock its input and animation hooks use.</summary>
+    public double NowSeconds => mounted ? Seconds(BrowserInterop.Now()) : 0;
+
+    /// <summary>The text layout the host measures and draws with, for <see cref="TextEditor"/> calls outside
+    /// <see cref="BrowserUiCanvas.Describe"/>.</summary>
+    public ITextEditorLayout TextLayout => text;
+
+    /// <summary>The browser clipboard, for <see cref="TextEditor.KeyDown"/>.</summary>
+    /// <remarks>Writing works (copy and cut). Browsers don't let a page read the clipboard synchronously, so
+    /// <see cref="ITextClipboard.ReadText"/> returns null; pasted text arrives as <see cref="UiInputKind.Text"/>
+    /// input instead, which an editor inserts like typing.</remarks>
+    public ITextClipboard Clipboard { get; }
+
+    /// <summary>Completes when the host is unmounted, or faults with the exception that stopped it.</summary>
+    public Task Stopped => stopped.Task;
+
+    internal int Id => id;
+
+    internal static BrowserUiHost? Find(int hostId) => MountedHosts.GetValueOrDefault(hostId);
+
+    /// <summary>Asks for a redraw: the scene is described and drawn on the next animation frame.</summary>
+    /// <remarks>Call it when app state changes outside an input hook, for example when data loads. Calls before the
+    /// next frame share one redraw.</remarks>
+    public void Invalidate() => RequestFrame();
+
+    /// <summary>Moves keyboard focus to the canvas.</summary>
+    public void Focus()
+    {
+        if (mounted)
+        {
+            BrowserInterop.Focus(id);
+        }
+    }
+
+    /// <summary>Keeps sending the current pointer's input to this canvas while it moves outside, for drags. Browsers
+    /// end capture when the pointer is released.</summary>
+    public void CapturePointer()
+    {
+        if (mounted && lastPointerId >= 0)
+        {
+            appCapture = true;
+            Capture(lastPointerId);
+        }
+    }
+
+    /// <summary>Ends a capture started with <see cref="CapturePointer"/>.</summary>
+    public void ReleasePointerCapture()
+    {
+        appCapture = false;
+        if (!core.HasPress)
+        {
+            ReleaseCapture();
+        }
+    }
+
+    /// <summary>Shows <paramref name="cursor"/> over the whole canvas, or with null goes back to the cursor each
+    /// element asks for.</summary>
+    /// <param name="cursor">The cursor to show, or null.</param>
+    public void SetCursorOverride(UiCursor? cursor)
+    {
+        cursorOverride = cursor;
+        UpdateCursor();
+    }
+
+    /// <summary>Detaches from the canvas: stops listening to its input and drawing to it. The canvas keeps its last
+    /// frame. <see cref="Stopped"/> completes.</summary>
+    public void Unmount()
+    {
+        if (!mounted)
+        {
+            return;
+        }
+
+        mounted = false;
+        MountedHosts.Remove(id);
+        try
+        {
+            BrowserInterop.Unmount(id);
+        }
+        finally
+        {
+            stopped.TrySetResult();
+        }
+    }
+
+    /// <summary>Unmounts the host. Later calls do nothing.</summary>
+    public void Dispose()
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        disposed = true;
+        Unmount();
+    }
+
+    internal async Task MountAsync(BrowserUiCanvas canvas)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (scene is not null)
+        {
+            throw new InvalidOperationException("A browser host can only be mounted once.");
+        }
+
+        scene = canvas;
+        present = canvas.InvokePresentFrame;
+        await LoadModule(Options.ModuleUrl);
+        id = ++nextId;
+        MountedHosts[id] = this;
+        mounted = true;
+        startMilliseconds = BrowserInterop.Now();
+        try
+        {
+            await BrowserInterop.Mount(id, Options.CanvasId);
+        }
+        catch
+        {
+            mounted = false;
+            MountedHosts.Remove(id);
+            throw;
+        }
+    }
+
+    private static Task LoadModule(string url)
+    {
+        if (!ModuleLoads.TryGetValue(url, out Task? load) || load.IsFaulted)
+        {
+            load = JSHost.ImportAsync(BrowserInterop.ModuleName, url);
+            ModuleLoads[url] = load;
+        }
+
+        return load;
+    }
+
+    internal void HandleResize(double width, double height, double ratio) => Guard(() =>
+    {
+        int newWidth = (int)Math.Round(width);
+        int newHeight = (int)Math.Round(height);
+        if (newWidth == cssWidth && newHeight == cssHeight && ratio == devicePixelRatio && started)
+        {
+            return;
+        }
+
+        cssWidth = newWidth;
+        cssHeight = newHeight;
+        devicePixelRatio = ratio;
+        // A resized canvas is cleared by the browser, so the next frame draws all of it.
+        redrawAll = true;
+        core.ForgetRendered();
+        RequestFrame();
+    });
+
+    internal void HandleFrame(double timeMilliseconds) => Guard(() =>
+    {
+        frameRequested = false;
+        double now = Seconds(timeMilliseconds);
+        if (animating)
+        {
+            scene!.InvokeAdvanceAnimations(now, Math.Max(0, now - lastAnimationSeconds));
+            lastAnimationSeconds = now;
+        }
+
+        Render();
+        if (!started && cssWidth > 0 && cssHeight > 0)
+        {
+            started = true;
+            scene!.InvokeStarted();
+            SynchronizeCaret();
+        }
+
+        SynchronizeAnimation(now);
+    });
+
+    internal void HandlePointer(int action, float x, float y, int button, int pointerKind, int pointerId,
+        int modifiers) => Guard(() =>
+    {
+        lastPointerId = pointerId;
+        var kind = (UiPointerKind)Math.Clamp(pointerKind, 0, 2);
+        switch (action)
+        {
+            case 0:
+                pointerInside = true;
+                pointerX = x;
+                pointerY = y;
+                Dispatch(Input(UiInputKind.PointerMoved, x, y, core.HitTestDips(x, y)?.Path, modifiers) with
+                {
+                    PointerKind = kind
+                });
+                UpdateCursor();
+                break;
+
+            case 1:
+            {
+                pointerInside = true;
+                pointerX = x;
+                pointerY = y;
+                UiPointerButton pressed = Button(button);
+                ArrangedElement? target;
+                if (pressed == UiPointerButton.Primary)
+                {
+                    target = core.PressDips(x, y);
+                    if (core.HasPress)
+                    {
+                        Capture(pointerId);
+                    }
+                }
+                else
+                {
+                    target = core.HitTestDips(x, y);
+                }
+
+                Dispatch(Input(UiInputKind.PointerDown, x, y, target?.Path, modifiers) with
+                {
+                    Button = pressed,
+                    PointerKind = kind
+                });
+                break;
+            }
+
+            case 2:
+            {
+                pointerX = x;
+                pointerY = y;
+                UiPointerButton released = Button(button);
+                if (released != UiPointerButton.Primary)
+                {
+                    Dispatch(Input(UiInputKind.PointerUp, x, y, core.HitTestDips(x, y)?.Path, modifiers) with
+                    {
+                        Button = released,
+                        PointerKind = kind
+                    });
+                    break;
+                }
+
+                PointerRelease release = core.ReleaseDips(x, y);
+                // The browser ends capture itself after a release; that loss is normal, not a cancellation.
+                releasedPointerId = pointerId;
+                appCapture = false;
+                capturedPointerId = -1;
+                Dispatch(Input(UiInputKind.PointerUp, x, y, release.Released?.Path, modifiers) with
+                {
+                    PointerKind = kind
+                });
+                if (release.Activated is { } activated)
+                {
+                    scene!.InvokeActivate(activated);
+                    RequestFrame();
+                    SynchronizeAnimation(NowSeconds);
+                }
+
+                break;
+            }
+
+            case 3:
+                pointerInside = false;
+                Dispatch(Input(UiInputKind.PointerLeft, -1, -1, null, modifiers) with { PointerKind = kind });
+                UpdateCursor();
+                break;
+
+            case 4:
+                CancelPointer();
+                break;
+        }
+    });
+
+    internal void HandleLostPointerCapture(int pointerId) => Guard(() =>
+    {
+        if (pointerId == releasedPointerId)
+        {
+            releasedPointerId = -1;
+            return;
+        }
+
+        if (pointerId == capturedPointerId && (core.HasPress || appCapture))
+        {
+            CancelPointer();
+        }
+    });
+
+    internal bool HandleWheel(float x, float y, double deltaX, double deltaY, int deltaMode, int modifiers) =>
+        GuardResult(() =>
+        {
+            // The DOM reports scrolling in pixels, lines or pages; turn it into Windows wheel units (120 per notch)
+            // so existing scroll code and TextEditor.Scroll work unchanged. Browsers scroll about 100 pixels or
+            // 3 lines per notch.
+            double unitsPerDelta = deltaMode switch { 1 => 40, 2 => 120, _ => 1.2 };
+            string? path = core.HitTestDips(x, y)?.Path;
+            bool handled = false;
+            int vertical = (int)Math.Round(-deltaY * unitsPerDelta);
+            if (vertical != 0)
+            {
+                handled |= Dispatch(Input(UiInputKind.PointerWheel, x, y, path, modifiers) with
+                {
+                    WheelDelta = vertical
+                });
+            }
+
+            int horizontal = (int)Math.Round(deltaX * unitsPerDelta);
+            if (horizontal != 0)
+            {
+                handled |= Dispatch(Input(UiInputKind.PointerWheel, x, y, path, modifiers) with
+                {
+                    WheelDelta = horizontal,
+                    HorizontalWheel = true
+                });
+            }
+
+            return handled;
+        });
+
+    internal bool HandleKey(bool down, string code, bool repeat, int modifiers) => GuardResult(() =>
+    {
+        if (BrowserKeys.FromCode(code) is not { } key)
+        {
+            return false;
+        }
+
+        return Dispatch(Input(down ? UiInputKind.KeyDown : UiInputKind.KeyUp, -1, -1, null, modifiers) with
+        {
+            Key = key,
+            IsRepeat = repeat
+        });
+    });
+
+    internal bool HandleText(string value) => GuardResult(() =>
+        value.Length > 0 && Dispatch(Input(UiInputKind.Text, -1, -1, null, 0) with { Text = value }));
+
+    internal void HandleFocus(bool hasFocus) => Guard(() =>
+    {
+        focused = hasFocus;
+        if (!hasFocus)
+        {
+            core.CancelPress();
+            appCapture = false;
+            ReleaseCapture();
+            Dispatch(Input(UiInputKind.FocusLost, -1, -1, null, 0));
+        }
+
+        SynchronizeCaret();
+    });
+
+    internal void HandleCaretTick() => Guard(() =>
+    {
+        if (caretRunning)
+        {
+            Dispatch(Input(UiInputKind.CaretBlink, -1, -1, null, 0), restartCaret: false);
+        }
+    });
+
+    internal void UploadImage(int imageId, int width, int height, Span<byte> rgba)
+    {
+        if (mounted)
+        {
+            BrowserInterop.UploadImage(id, imageId, width, height, rgba);
+        }
+    }
+
+    internal void ReleaseImage(int imageId)
+    {
+        if (mounted)
+        {
+            BrowserInterop.ReleaseImage(id, imageId);
+        }
+    }
+
+    private void Render()
+    {
+        if (!mounted || cssWidth <= 0 || cssHeight <= 0)
+        {
+            return;
+        }
+
+        IReadOnlyList<ElementDescription> descriptions = scene!.InvokeDescribe(text);
+        ElementFrame frame = core.Arrange(layout, descriptions, cssWidth, cssHeight, 96, present);
+        DirtyRegionResult dirty = core.DirtyRegion(redrawAll, cssWidth, cssHeight, 96);
+        if (dirty.Kind == DirtyRegionKind.Unchanged)
+        {
+            UpdateCursor();
+            return;
+        }
+
+        images.BeginFrame();
+        encoder.Encode(frame.Commands);
+        bool full = dirty.Kind == DirtyRegionKind.FullSurface;
+        PixelDirtyRect rect = dirty.Rect;
+        BrowserInterop.Draw(id, encoder.OpsBuffer, encoder.StringsArray(), full, rect.Left, rect.Top, rect.Width,
+            rect.Height, clearColor);
+        images.EndFrame();
+        core.MarkRendered();
+        redrawAll = false;
+        UpdateCursor();
+    }
+
+    private bool Dispatch(UiInputEvent input, bool restartCaret = true)
+    {
+        bool changed = scene!.InvokeInput(input);
+        if (changed)
+        {
+            RequestFrame();
+        }
+
+        SynchronizeAnimation(input.TimeSeconds);
+        SynchronizeCaret(restartCaret && input.Kind is UiInputKind.PointerDown or UiInputKind.PointerUp or
+            UiInputKind.KeyDown or UiInputKind.Text or UiInputKind.PointerWheel);
+        return changed;
+    }
+
+    private UiInputEvent Input(UiInputKind kind, float x, float y, string? path, int modifiers) =>
+        new(kind, core.Frame, path, null, x, y, NowSeconds,
+            Shift: (modifiers & 1) != 0,
+            Control: (modifiers & 2) != 0,
+            Alt: (modifiers & 4) != 0,
+            Meta: (modifiers & 8) != 0);
+
+    private void CancelPointer()
+    {
+        bool hadCapture = core.HasPress || appCapture;
+        core.CancelPress();
+        appCapture = false;
+        ReleaseCapture();
+        if (hadCapture)
+        {
+            Dispatch(Input(UiInputKind.PointerCaptureLost, -1, -1, null, 0));
+        }
+    }
+
+    private void Capture(int pointerId)
+    {
+        capturedPointerId = pointerId;
+        BrowserInterop.SetPointerCapture(id, pointerId, true);
+    }
+
+    private void ReleaseCapture()
+    {
+        if (capturedPointerId >= 0 && mounted)
+        {
+            int pointerId = capturedPointerId;
+            capturedPointerId = -1;
+            releasedPointerId = pointerId;
+            BrowserInterop.SetPointerCapture(id, pointerId, false);
+        }
+    }
+
+    private void RequestFrame()
+    {
+        if (mounted && !frameRequested)
+        {
+            frameRequested = true;
+            BrowserInterop.RequestFrame(id);
+        }
+    }
+
+    private void SynchronizeAnimation(double now)
+    {
+        if (!mounted || scene is null)
+        {
+            return;
+        }
+
+        bool shouldRun = scene.InvokeHasActiveAnimations();
+        if (shouldRun && !animating)
+        {
+            lastAnimationSeconds = now;
+        }
+
+        animating = shouldRun;
+        if (animating)
+        {
+            RequestFrame();
+        }
+    }
+
+    private void SynchronizeCaret(bool restart = false)
+    {
+        if (!mounted || scene is null)
+        {
+            return;
+        }
+
+        bool editorFocused = scene.InvokeIsTextEditorFocused();
+        if (editorFocused != textInput)
+        {
+            // Keys and text go through a hidden text field while an editor is focused, so input methods, on-screen
+            // keyboards and paste work; the canvas takes keys otherwise.
+            textInput = editorFocused;
+            BrowserInterop.SetTextInput(id, editorFocused);
+        }
+
+        bool shouldRun = focused && editorFocused;
+        if (shouldRun && (!caretRunning || restart))
+        {
+            BrowserInterop.SetCaretTimer(id, Math.Max(50, Options.CaretBlinkMilliseconds));
+            caretRunning = true;
+        }
+        else if (!shouldRun && caretRunning)
+        {
+            BrowserInterop.SetCaretTimer(id, 0);
+            caretRunning = false;
+        }
+    }
+
+    private void UpdateCursor()
+    {
+        if (!mounted)
+        {
+            return;
+        }
+
+        UiCursor next = cursorOverride ?? core.ResolveCursorDips(pointerInside, pointerX, pointerY);
+        if (next != appliedCursor)
+        {
+            appliedCursor = next;
+            BrowserInterop.SetCursor(id, CssCursor(next));
+        }
+    }
+
+    internal static string CssCursor(UiCursor cursor) => cursor switch
+    {
+        UiCursor.Pointer => "pointer",
+        UiCursor.Text => "text",
+        UiCursor.Crosshair => "crosshair",
+        UiCursor.Move => "move",
+        UiCursor.NotAllowed => "not-allowed",
+        UiCursor.Wait => "wait",
+        UiCursor.Progress => "progress",
+        UiCursor.Help => "help",
+        UiCursor.ResizeHorizontal => "ew-resize",
+        UiCursor.ResizeVertical => "ns-resize",
+        UiCursor.ResizeNwSe => "nwse-resize",
+        UiCursor.ResizeNeSw => "nesw-resize",
+        UiCursor.None => "none",
+        _ => "default"
+    };
+
+    private static UiPointerButton Button(int domButton) => domButton switch
+    {
+        1 => UiPointerButton.Middle,
+        2 => UiPointerButton.Secondary,
+        _ => UiPointerButton.Primary
+    };
+
+    private double Seconds(double milliseconds) => Math.Max(0, (milliseconds - startMilliseconds) / 1000);
+
+    private void Guard(Action action)
+    {
+        if (!mounted)
+        {
+            return;
+        }
+
+        try
+        {
+            action();
+        }
+        catch (Exception exception)
+        {
+            Fault(exception);
+        }
+    }
+
+    private bool GuardResult(Func<bool> action)
+    {
+        if (!mounted)
+        {
+            return false;
+        }
+
+        try
+        {
+            return action();
+        }
+        catch (Exception exception)
+        {
+            Fault(exception);
+            return false;
+        }
+    }
+
+    private void Fault(Exception exception)
+    {
+        Console.Error.WriteLine($"ScratchGround: the browser host on '{Options.CanvasId}' stopped: {exception}");
+        stopped.TrySetException(exception);
+        try
+        {
+            Unmount();
+        }
+        catch (Exception unmountFailure)
+        {
+            Console.Error.WriteLine($"ScratchGround: unmounting after the failure also failed: {unmountFailure}");
+        }
+    }
+}
+
+/// <summary>The browser clipboard for <see cref="TextEditor"/>: copy and cut write through the async Clipboard API;
+/// paste arrives as text input (see <see cref="BrowserUiHost.Clipboard"/>).</summary>
+internal sealed class BrowserTextClipboard : ITextClipboard
+{
+    public string? ReadText() => null;
+
+    public bool TryWriteText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return BrowserInterop.WriteClipboard(text);
+    }
+}

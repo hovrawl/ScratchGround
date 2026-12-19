@@ -8,7 +8,8 @@ The platform-neutral part of ScratchGround. It holds everything a ScratchGround 
 - animation maths (`ScalarTransition`, `BoundsTransition`, `ScalarKeyframeCurve`, `Easing`);
 - the draw command list every renderer replays (`DrawCommand` and its records, `FrameDirtyRegion`);
 - the text editing model and the text measuring contracts (`TextEditor`, `ITextMeasurer`, `ITextLayoutMeasurer`);
-- the internal frame core each host drives from its own loop (`FrameCore`).
+- the internal frame core each host drives from its own loop (`FrameCore`);
+- the platform-neutral input every host but Windows delivers (`UiInputEvent`, `UiInputKind`, `UiKey`).
 
 It has no window, no renderer and no platform calls, and targets plain `net11.0`, so it also compiles into
 WebAssembly apps. Native AOT and trimming safe.
@@ -20,7 +21,7 @@ Apps reference a platform host, which brings this package with it:
 | Platform | Package | Host |
 | --- | --- | --- |
 | Windows | `ScratchGround.Ui` | `WindowsUiHost`, `WindowsUiWindow` |
-| Web (WebAssembly) | `ScratchGround.Ui.Browser` (planned) | `BrowserUiHost`, `BrowserUiCanvas` |
+| Web (WebAssembly) | `ScratchGround.Ui.Browser` | `BrowserUiHost`, `BrowserUiCanvas` |
 | macOS | `ScratchGround.Ui.Mac` (stub) | `MacUiHost`, `MacUiWindow` |
 | iPadOS and iOS | `ScratchGround.Ui.Ios` (stub) | `IosUiHost`, `IosUiView` |
 

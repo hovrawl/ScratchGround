@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!-- Example: a ScratchGround scene running in the browser on .NET's WebAssembly runtime. This project only builds
+       the WebAssembly app (_framework/ and _content/). It has no page and no server of its own: the page and the
+       server belong to ScratchGround.Web.Server, the way a real app owns its own. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\ScratchGround.Ui.Browser\ScratchGround.Ui.Browser.csproj" />
+  </ItemGroup>
+
+</Project>

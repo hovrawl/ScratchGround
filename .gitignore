@@ -13,3 +13,6 @@ native/*/build/
 
 # Benchmark output
 BenchmarkDotNet.Artifacts/
+
+# Published WebAssembly example (ScratchGround.Web.Client)
+artifacts/

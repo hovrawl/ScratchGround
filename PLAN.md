@@ -1411,3 +1411,32 @@ platform hosts can sit beside the Windows one.
   host. Tests (Linux cloud box): the same 26 Win32-only failures as `main`, everything else passes.
 - Awaiting the user: a Windows build and a run of Dock to confirm nothing changed; a package restore from the feed once
   both packages are published.
+
+## Browser host on dotnet wasm (2026-12-19, branch browser/dotnet-wasm, stacked on refactor/core-split)
+
+Step 5 of the [platform backends](docs/research/platform-backends.md) order: the browser host, on Microsoft's
+`browser-wasm` runtime first, as agreed. NetWasm is planned separately (docs/research/netwasm-plan.md).
+
+- Shared input in the core: `UiInputEvent`, `UiInputKind`, `UiKey`, `UiPointerButton`, `UiPointerKind`
+  (`Hosting/UiInput.cs`), added beside the Windows types; the Windows host is unchanged. Positions are DIPs, text is a
+  string with no control characters, wheel deltas use Windows units, `Meta` is the Windows/Command key. `FrameCore`
+  gained DIP overloads (`HitTestDips`, `PressDips`, `ReleaseDips`, `ResolveCursorDips`).
+- `ScratchGround.Ui.Browser` (`net11.0`, Razor SDK only to ship `wwwroot/scratchground.js` as a static web asset):
+  `BrowserUiCanvas` (same hooks as `WindowsUiWindow`), `BrowserUiHost` (mount on a canvas id, frames only on change
+  from `requestAnimationFrame`, `FrameCore` for press/activation/cursor, caret timer, capture, errors stop the host and
+  fault `Stopped`), `BrowserTextLayout`/`BrowserTextService` (rows, caret, hit tests and selection from canvas
+  `measureText`, cached), `BrowserCommandEncoder` (one op buffer plus string table per frame, text laid out in C#),
+  `BrowserImageCache`, `BrowserKeys`. A hidden textarea takes keys and text while the scene reports a focused editor
+  (IME, emoji picker, mobile keyboards, paste).
+- Example: `Apps/ScratchGround.Web.Client` (the WebAssembly app) and `Apps/ScratchGround.Web.Server` (the app's own
+  ASP.NET Core server, page and entry script, strict CSP, precompressed files). No WebAssembly template or hosting
+  package.
+- Checks (Linux cloud box): solution builds with 0 errors; tests 1,499 passed, the same 26 Win32-only failures, 3
+  skipped (31 new browser host tests; API snapshot additions only, plus a new browser snapshot). The example was run
+  in headless Chromium 158 at pixel ratio 1.5: page loads under the CSP with no console errors; clicks, hover, swatch
+  picks, focus, typing (including a check mark and an emoji through the text field), selection, Enter, wheel scroll,
+  paste, animation and resize all drew correctly. A seam from partial redraws at fractional pixel ratios was fixed by
+  clearing and clipping in whole device pixels.
+- Awaiting the user: the manual checklist in `Apps/ScratchGround.Web.Client/README.md` in a desktop browser (IME,
+  real clipboard, touch, Firefox and Safari).
+- Limitations: inline IME preedit, accessibility, bold/italic text runs, file drops, async clipboard read.

@@ -12,6 +12,7 @@ tool for making apps, and example apps. Start with Getting started, then read th
 | [Describing UI](ui/describing-ui.md) | Building screens with `UiBuilder` and `ElementOptions`: sizing, text, interaction, overlays, clipping and scrolling |
 | [Text and editing](ui/text-and-editing.md) | Fonts, wrapping, styled runs and editable text fields |
 | [Animation and presentation](ui/animation-and-presentation.md) | Moving, fading and scaling elements or the whole window |
+| [The browser host](ui/browser-host.md) | Drawing a scene on a canvas in your own web page with .NET WebAssembly: setup, the page and server you own, input, text |
 | [The Windows host](ui/windows-host.md) | Window options, input, hotkeys, placement, dialogs, images, file drops, threading, DPI and Native AOT |
 | [Drawing and custom aspects](ui/drawing-and-custom-aspects.md) | Drawing commands, custom painting, images and shared GPU textures |
 | [What can go wrong](ui/pitfalls.md) | A window closes unexpectedly, or before a large layout |
@@ -29,6 +30,7 @@ tool for making apps, and example apps. Start with Getting started, then read th
 
 Every project folder has a README.md: [ScratchGround.Ui](../ScratchGround.Ui/README.md) (the Windows host),
 [ScratchGround.Ui.Core](../ScratchGround.Ui.Core/README.md) (the shared core),
+[ScratchGround.Ui.Browser](../ScratchGround.Ui.Browser/README.md) (the browser host),
 [ScratchGround.Ui.Mac](../ScratchGround.Ui.Mac/README.md) and [ScratchGround.Ui.Ios](../ScratchGround.Ui.Ios/README.md)
 (stubs for planned hosts),
 [ScratchGround.Ui.Analyzers](../ScratchGround.Ui.Analyzers/README.md),

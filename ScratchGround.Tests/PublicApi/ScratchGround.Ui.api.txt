@@ -1430,12 +1430,192 @@
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor ResizeVertical
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor Text
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor Wait
+  ScratchGround.UiInputEvent :: Constructor Void .ctor(ScratchGround.UiInputKind, ScratchGround.ElementFrame, System.String, System.Nullable`1[ScratchGround.UiKey], Single, Single, Double, Boolean, Boolean, Boolean, Boolean, Boolean, System.String, Int32, Boolean, ScratchGround.UiPointerButton, ScratchGround.UiPointerKind)
+  ScratchGround.UiInputEvent :: Method Boolean Equals(ScratchGround.UiInputEvent)
+  ScratchGround.UiInputEvent :: Method Boolean Equals(System.Object)
+  ScratchGround.UiInputEvent :: Method Boolean get_Alt()
+  ScratchGround.UiInputEvent :: Method Boolean get_Control()
+  ScratchGround.UiInputEvent :: Method Boolean get_HorizontalWheel()
+  ScratchGround.UiInputEvent :: Method Boolean get_IsRepeat()
+  ScratchGround.UiInputEvent :: Method Boolean get_Meta()
+  ScratchGround.UiInputEvent :: Method Boolean get_Shift()
+  ScratchGround.UiInputEvent :: Method Boolean op_Equality(ScratchGround.UiInputEvent, ScratchGround.UiInputEvent)
+  ScratchGround.UiInputEvent :: Method Boolean op_Inequality(ScratchGround.UiInputEvent, ScratchGround.UiInputEvent)
+  ScratchGround.UiInputEvent :: Method Double get_TimeSeconds()
+  ScratchGround.UiInputEvent :: Method Int32 GetHashCode()
+  ScratchGround.UiInputEvent :: Method Int32 get_WheelDelta()
+  ScratchGround.UiInputEvent :: Method ScratchGround.ElementFrame get_PresentedFrame()
+  ScratchGround.UiInputEvent :: Method ScratchGround.UiInputKind get_Kind()
+  ScratchGround.UiInputEvent :: Method ScratchGround.UiPointerButton get_Button()
+  ScratchGround.UiInputEvent :: Method ScratchGround.UiPointerKind get_PointerKind()
+  ScratchGround.UiInputEvent :: Method Single get_X()
+  ScratchGround.UiInputEvent :: Method Single get_Y()
+  ScratchGround.UiInputEvent :: Method System.Nullable`1[ScratchGround.UiKey] get_Key()
+  ScratchGround.UiInputEvent :: Method System.String ToString()
+  ScratchGround.UiInputEvent :: Method System.String get_ElementPath()
+  ScratchGround.UiInputEvent :: Method System.String get_Text()
+  ScratchGround.UiInputEvent :: Method Void Deconstruct(ScratchGround.UiInputKind ByRef, ScratchGround.ElementFrame ByRef, System.String ByRef, System.Nullable`1[ScratchGround.UiKey] ByRef, Single ByRef, Single ByRef, Double ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, System.String ByRef, Int32 ByRef, Boolean ByRef, ScratchGround.UiPointerButton ByRef, ScratchGround.UiPointerKind ByRef)
+  ScratchGround.UiInputEvent :: Method Void set_Alt(Boolean)
+  ScratchGround.UiInputEvent :: Method Void set_Button(ScratchGround.UiPointerButton)
+  ScratchGround.UiInputEvent :: Method Void set_Control(Boolean)
+  ScratchGround.UiInputEvent :: Method Void set_ElementPath(System.String)
+  ScratchGround.UiInputEvent :: Method Void set_HorizontalWheel(Boolean)
+  ScratchGround.UiInputEvent :: Method Void set_IsRepeat(Boolean)
+  ScratchGround.UiInputEvent :: Method Void set_Key(System.Nullable`1[ScratchGround.UiKey])
+  ScratchGround.UiInputEvent :: Method Void set_Kind(ScratchGround.UiInputKind)
+  ScratchGround.UiInputEvent :: Method Void set_Meta(Boolean)
+  ScratchGround.UiInputEvent :: Method Void set_PointerKind(ScratchGround.UiPointerKind)
+  ScratchGround.UiInputEvent :: Method Void set_PresentedFrame(ScratchGround.ElementFrame)
+  ScratchGround.UiInputEvent :: Method Void set_Shift(Boolean)
+  ScratchGround.UiInputEvent :: Method Void set_Text(System.String)
+  ScratchGround.UiInputEvent :: Method Void set_TimeSeconds(Double)
+  ScratchGround.UiInputEvent :: Method Void set_WheelDelta(Int32)
+  ScratchGround.UiInputEvent :: Method Void set_X(Single)
+  ScratchGround.UiInputEvent :: Method Void set_Y(Single)
+  ScratchGround.UiInputEvent :: Property Boolean Alt
+  ScratchGround.UiInputEvent :: Property Boolean Control
+  ScratchGround.UiInputEvent :: Property Boolean HorizontalWheel
+  ScratchGround.UiInputEvent :: Property Boolean IsRepeat
+  ScratchGround.UiInputEvent :: Property Boolean Meta
+  ScratchGround.UiInputEvent :: Property Boolean Shift
+  ScratchGround.UiInputEvent :: Property Double TimeSeconds
+  ScratchGround.UiInputEvent :: Property Int32 WheelDelta
+  ScratchGround.UiInputEvent :: Property ScratchGround.ElementFrame PresentedFrame
+  ScratchGround.UiInputEvent :: Property ScratchGround.UiInputKind Kind
+  ScratchGround.UiInputEvent :: Property ScratchGround.UiPointerButton Button
+  ScratchGround.UiInputEvent :: Property ScratchGround.UiPointerKind PointerKind
+  ScratchGround.UiInputEvent :: Property Single X
+  ScratchGround.UiInputEvent :: Property Single Y
+  ScratchGround.UiInputEvent :: Property System.Nullable`1[ScratchGround.UiKey] Key
+  ScratchGround.UiInputEvent :: Property System.String ElementPath
+  ScratchGround.UiInputEvent :: Property System.String Text
+  ScratchGround.UiInputKind :: Field Int32 value__
+  ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind CaretBlink
+  ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind FocusLost
+  ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind KeyDown
+  ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind KeyUp
+  ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind PointerCaptureLost
+  ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind PointerDown
+  ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind PointerLeft
+  ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind PointerMoved
+  ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind PointerUp
+  ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind PointerWheel
+  ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind Text
+  ScratchGround.UiKey :: Field Int32 value__
+  ScratchGround.UiKey :: Field ScratchGround.UiKey A
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Alt
+  ScratchGround.UiKey :: Field ScratchGround.UiKey B
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Backspace
+  ScratchGround.UiKey :: Field ScratchGround.UiKey C
+  ScratchGround.UiKey :: Field ScratchGround.UiKey CapsLock
+  ScratchGround.UiKey :: Field ScratchGround.UiKey ContextMenu
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Control
+  ScratchGround.UiKey :: Field ScratchGround.UiKey D
+  ScratchGround.UiKey :: Field ScratchGround.UiKey D0
+  ScratchGround.UiKey :: Field ScratchGround.UiKey D1
+  ScratchGround.UiKey :: Field ScratchGround.UiKey D2
+  ScratchGround.UiKey :: Field ScratchGround.UiKey D3
+  ScratchGround.UiKey :: Field ScratchGround.UiKey D4
+  ScratchGround.UiKey :: Field ScratchGround.UiKey D5
+  ScratchGround.UiKey :: Field ScratchGround.UiKey D6
+  ScratchGround.UiKey :: Field ScratchGround.UiKey D7
+  ScratchGround.UiKey :: Field ScratchGround.UiKey D8
+  ScratchGround.UiKey :: Field ScratchGround.UiKey D9
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Decimal
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Delete
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Divide
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Down
+  ScratchGround.UiKey :: Field ScratchGround.UiKey E
+  ScratchGround.UiKey :: Field ScratchGround.UiKey End
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Enter
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Escape
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F1
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F10
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F11
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F12
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F13
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F14
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F15
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F16
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F17
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F18
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F19
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F2
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F20
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F21
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F22
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F23
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F24
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F3
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F4
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F5
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F6
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F7
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F8
+  ScratchGround.UiKey :: Field ScratchGround.UiKey F9
+  ScratchGround.UiKey :: Field ScratchGround.UiKey G
+  ScratchGround.UiKey :: Field ScratchGround.UiKey H
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Home
+  ScratchGround.UiKey :: Field ScratchGround.UiKey I
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Insert
+  ScratchGround.UiKey :: Field ScratchGround.UiKey J
+  ScratchGround.UiKey :: Field ScratchGround.UiKey K
+  ScratchGround.UiKey :: Field ScratchGround.UiKey L
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Left
+  ScratchGround.UiKey :: Field ScratchGround.UiKey M
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Meta
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Multiply
+  ScratchGround.UiKey :: Field ScratchGround.UiKey N
+  ScratchGround.UiKey :: Field ScratchGround.UiKey NumLock
+  ScratchGround.UiKey :: Field ScratchGround.UiKey O
+  ScratchGround.UiKey :: Field ScratchGround.UiKey OemBackslash
+  ScratchGround.UiKey :: Field ScratchGround.UiKey OemCloseBrackets
+  ScratchGround.UiKey :: Field ScratchGround.UiKey OemComma
+  ScratchGround.UiKey :: Field ScratchGround.UiKey OemMinus
+  ScratchGround.UiKey :: Field ScratchGround.UiKey OemOpenBrackets
+  ScratchGround.UiKey :: Field ScratchGround.UiKey OemPeriod
+  ScratchGround.UiKey :: Field ScratchGround.UiKey OemPipe
+  ScratchGround.UiKey :: Field ScratchGround.UiKey OemPlus
+  ScratchGround.UiKey :: Field ScratchGround.UiKey OemQuestion
+  ScratchGround.UiKey :: Field ScratchGround.UiKey OemQuotes
+  ScratchGround.UiKey :: Field ScratchGround.UiKey OemSemicolon
+  ScratchGround.UiKey :: Field ScratchGround.UiKey OemTilde
+  ScratchGround.UiKey :: Field ScratchGround.UiKey P
+  ScratchGround.UiKey :: Field ScratchGround.UiKey PageDown
+  ScratchGround.UiKey :: Field ScratchGround.UiKey PageUp
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Pause
+  ScratchGround.UiKey :: Field ScratchGround.UiKey PrintScreen
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Q
+  ScratchGround.UiKey :: Field ScratchGround.UiKey R
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Right
+  ScratchGround.UiKey :: Field ScratchGround.UiKey S
+  ScratchGround.UiKey :: Field ScratchGround.UiKey ScrollLock
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Shift
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Space
+  ScratchGround.UiKey :: Field ScratchGround.UiKey T
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Tab
+  ScratchGround.UiKey :: Field ScratchGround.UiKey U
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Up
+  ScratchGround.UiKey :: Field ScratchGround.UiKey V
+  ScratchGround.UiKey :: Field ScratchGround.UiKey W
+  ScratchGround.UiKey :: Field ScratchGround.UiKey X
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Y
+  ScratchGround.UiKey :: Field ScratchGround.UiKey Z
   ScratchGround.UiModelAttribute :: Constructor Void .ctor(System.String)
   ScratchGround.UiModelAttribute :: Method System.String get_Description()
   ScratchGround.UiModelAttribute :: Method System.String get_Name()
   ScratchGround.UiModelAttribute :: Method Void set_Description(System.String)
   ScratchGround.UiModelAttribute :: Property System.String Description
   ScratchGround.UiModelAttribute :: Property System.String Name
+  ScratchGround.UiPointerButton :: Field Int32 value__
+  ScratchGround.UiPointerButton :: Field ScratchGround.UiPointerButton Middle
+  ScratchGround.UiPointerButton :: Field ScratchGround.UiPointerButton Primary
+  ScratchGround.UiPointerButton :: Field ScratchGround.UiPointerButton Secondary
+  ScratchGround.UiPointerKind :: Field Int32 value__
+  ScratchGround.UiPointerKind :: Field ScratchGround.UiPointerKind Mouse
+  ScratchGround.UiPointerKind :: Field ScratchGround.UiPointerKind Pen
+  ScratchGround.UiPointerKind :: Field ScratchGround.UiPointerKind Touch
   ScratchGround.UiSceneAttribute :: Constructor Void .ctor(System.String)
   ScratchGround.UiSceneAttribute :: Method System.String get_Description()
   ScratchGround.UiSceneAttribute :: Method System.String get_Name()
@@ -2023,6 +2203,10 @@ type enum ScratchGround.PathFillRule
 type enum ScratchGround.SharedTextureFormat
 type enum ScratchGround.TextEditorKey
 type enum ScratchGround.UiCursor
+type enum ScratchGround.UiInputKind
+type enum ScratchGround.UiKey
+type enum ScratchGround.UiPointerButton
+type enum ScratchGround.UiPointerKind
 type enum ScratchGround.WindowsUiBorderStyle
 type enum ScratchGround.WindowsUiInputKind
 type enum ScratchGround.WindowsUiKey
@@ -2124,6 +2308,7 @@ type struct ScratchGround.TextShape
 type struct ScratchGround.TextSize
 type struct ScratchGround.TextStyle
 type struct ScratchGround.UiAction
+type struct ScratchGround.UiInputEvent
 type struct ScratchGround.WindowsMonitorInfo
 type struct ScratchGround.WindowsUiAnimationKeyframe
 type struct ScratchGround.WindowsUiInputEvent
