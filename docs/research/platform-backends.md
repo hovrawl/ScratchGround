@@ -16,9 +16,13 @@ Not a commitment to build either backend. Checked against `main` at 30df50d.
   ScratchGround onto a canvas; on iPad the app owns its app delegate and scenes and places a ScratchGround view. No
   ScratchGround dev server, page template, `index.html` or app delegate that the app has to live inside.
 - **Platform features stay on platform types.** Global hotkeys, app-placed borderless windows and DirectComposition
-  surface animation stay on the Windows host. Pencil, scene sizing and the software keyboard live on the Apple host.
+  surface animation stay on the Windows host. Pencil, scene sizing and the software keyboard live on the iOS host.
   Page visibility and the browser's clipboard rules live on the browser host. No shared interface pretends they are
   the same, and no shared interface has "optional, may be unsupported" members.
+- **Hosts are named by platform, after what each toolkit hands an app.** `WindowsUiHost` with a `WindowsUiWindow`,
+  `MacUiHost` with a `MacUiWindow` (AppKit gives windows, like Win32), `IosUiHost` with an `IosUiView` (UIKit gives
+  views inside system-sized windows, on iPad and iPhone), and `BrowserUiHost` with a `BrowserUiCanvas` (a canvas in
+  the app's page). See Naming below.
 - **Suggested order:** measure Windows first, then pull the host-agnostic frame logic out of `WindowsUiHost` with no
   public API change, then prove the split with a browser host (no Mac or signing needed), then Apple.
 
@@ -41,7 +45,44 @@ These are the checks each step has to pass before it merges.
 | Shared pipeline | `ScratchGround.Ui.Core` (or today's `ScratchGround.Ui`, see Packages) | `net11.0` | `UiBuilder` and elements, `ClayLayoutAdapter`, `ElementFrame` and hit testing, presentation and animation maths, `DrawCommand` and `FrameDirtyRegion`, `TextEditor` and the text contracts, `GlyphAtlasPacker`, and a new frame core (below) |
 | Windows host | `ScratchGround.Ui.Windows` | `net11.0-windows` | Everything in `ScratchGround.Ui/Windows` today: HWND, message loop, Direct2D, DirectWrite, DirectComposition, WIC, hotkeys, monitors, clipboard, file drop |
 | Browser host | `ScratchGround.Ui.Browser` | `net11.0` (`browser-wasm`) | Canvas surface, browser input, Canvas 2D renderer, browser text measuring, a small JS module |
-| Apple host | `ScratchGround.Ui.Apple` | `net11.0-ios`, `net11.0-maccatalyst` | `UIView`-based surface, touch, pencil, keyboard and `UITextInput`, Core Graphics then Metal renderer, Core Text |
+| Mac host | `ScratchGround.Ui.Mac` | `net11.0-macos` | AppKit: `NSWindow` (borderless, app-placed), mouse, trackpad and keyboard, `NSTextInputClient`, global hotkeys and a menu bar icon later |
+| iOS host | `ScratchGround.Ui.Ios` | `net11.0-ios` | UIKit: a `UIView` the app places, touch, Pencil, trackpad, hardware keyboard and `UITextInput` |
+| Apple drawing (internal) | shared source compiled into Mac and iOS | | Core Graphics then Metal renderer, Core Text, ImageIO. Both Apple toolkits draw into a layer the same way, so this is written once. |
+
+### Naming
+
+Each host is named after its platform, and its surface after what that platform's own toolkit gives an app. The
+library supplies the lowest-level plumbing between that surface and the shared draw commands; the app builds
+everything around it the way that platform expects.
+
+| Platform | Toolkit | What the toolkit hands an app | Package | Target | Host | Surface the app uses | The app owns |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Windows | Win32 | A window (HWND) the app creates, places and sizes | `ScratchGround.Ui.Windows` | `net11.0-windows` | `WindowsUiHost` | `WindowsUiWindow` (as today) | `Main`, window placement, chrome, tray |
+| macOS | AppKit | A window (`NSWindow`, content in an `NSView`) the app creates, places and sizes; can be borderless | `ScratchGround.Ui.Mac` | `net11.0-macos` | `MacUiHost` | `MacUiWindow` | App delegate, menu bar, window placement |
+| iPadOS and iOS | UIKit | A view (`UIView`) inside a view controller; the system sizes the window (`UIWindowScene`) | `ScratchGround.Ui.Ios` | `net11.0-ios` | `IosUiHost` | `IosUiView` | App and scene delegates, view controllers, document picker |
+| Web | The DOM | A canvas element in a page | `ScratchGround.Ui.Browser` | `net11.0`, `browser-wasm` | `BrowserUiHost` | `BrowserUiCanvas` | The web server, the page, loading, routing, sign-in |
+
+- **Why not "Mobile":** Android also builds apps from views, but its toolkit (`View`, `SurfaceView`) shares nothing
+  with UIKit. A later Android host would be `AndroidUiHost` with an `AndroidUiView`. Platform names also match .NET's
+  own target names (`windows`, `macos`, `ios`, `browser`).
+- **`Ios`, not `iOS`:** .NET identifier casing turns a short platform name into `Ios`. `iOS` in type names reads
+  better to some; it's a one-time choice (see Open decisions).
+- **iPad and iPhone are one host.** UIKit is the same on both; the app decides its layout from the view's size.
+  The same `IosUiView` can also run on a Mac through Mac Catalyst, but `MacUiHost` is the natural Mac host because it
+  matches the Windows model (app-placed, borderless windows).
+- **Host and surface, as on Windows today:** the app subclasses or places the surface (`WindowsUiWindow`,
+  `MacUiWindow`, `IosUiView`, `BrowserUiCanvas`), which holds one scene and owns one host. The host is the plumbing:
+  surface, input, renderer, text and frame clock.
+
+What every host still does, because each toolkit forces it and apps shouldn't repeat it (the same way the Windows host
+drops the control character Windows types after a Ctrl shortcut):
+
+- **Frame clock:** the Windows compositor clock, a display link on Mac and iOS, `requestAnimationFrame` in the browser.
+- **Text input:** keyboard text and IME composition through each toolkit's own route (`WM_CHAR` today and TSF later,
+  `NSTextInputClient`, `UITextInput`, a hidden text area at the caret in the browser).
+- **Scale:** turning the platform's pixel scale into DIPs, so scenes never see physical pixels.
+- **Platform quirks:** whatever each platform does that apps shouldn't see, such as the Allow Paste prompt on iOS
+  (paste goes through UIKit's own paste action) or the browser's asynchronous clipboard.
 
 ### The frame core
 
@@ -64,19 +105,19 @@ other platform, so it goes first and alone, with the checks above.
 
 ### Window, surface and scene
 
-The three platforms disagree about what a window is, so the shared layer shouldn't define one.
+The platforms disagree about what a window is, so the shared layer shouldn't define one.
 
-| | Windows | iPad | Web |
-| --- | --- | --- | --- |
-| What the app gets | A borderless HWND it places and sizes | A `UIWindowScene` the system sizes; split view, Stage Manager | A `<canvas>` in a page the app wrote |
-| Who decides size | The app (`SetBounds`, monitor queries) | The system; the app can only ask | The page's layout (CSS); the host follows with a resize observer |
-| Several at once | Several windows, each its own HWND | Several scenes | Several canvases in one page, or one canvas with app-drawn panels |
-| Lifetime | `Run()` until closed | Scenes come and go; the app is suspended in the background | The page's lifetime; tabs can be hidden and throttled |
+| | Windows | macOS | iPad | Web |
+| --- | --- | --- | --- | --- |
+| What the app gets | A borderless HWND it places and sizes | A borderless `NSWindow` it places and sizes | A `UIWindowScene` the system sizes; split view, Stage Manager | A `<canvas>` in a page the app wrote |
+| Who decides size | The app (`SetBounds`, monitor queries) | The app (screen queries) | The system; the app can only ask | The page's layout (CSS); the host follows with a resize observer |
+| Several at once | Several windows, each its own HWND | Several windows | Several scenes | Several canvases in one page, or one canvas with app-drawn panels |
+| Lifetime | `Run()` until closed | Until closed; the app keeps running | Scenes come and go; the app is suspended in the background | The page's lifetime; tabs can be hidden and throttled |
 
 So the shared unit is a **scene**: the thing that describes content for one surface (today, the `Describe`,
 `OnActivate`, `OnInput`, `AdvanceAnimations` and `PresentFrame` hooks on `WindowsUiWindow`). Each host has its own
-surface type that holds one scene: `WindowsUiWindow` on Windows (unchanged), a view on Apple, a mounted canvas on the
-web. Placement, chrome, window count and lifetime stay with the platform host and the app.
+surface type that holds one scene: `WindowsUiWindow` on Windows (unchanged), `MacUiWindow` on macOS, `IosUiView` on
+iPad and iPhone, `BrowserUiCanvas` on the web. Placement, chrome, window count and lifetime stay with the platform host and the app.
 
 An app that wants to run on several platforms then looks like this, using Passenger Scratch as the example:
 
@@ -144,11 +185,13 @@ should be shaped so that never happens.
 The spike should prove this with a sample: a plain ASP.NET Core minimal API project that serves its own page and the
 published wasm files and mounts one Dock-like scene, with no WebAssembly project template involved in serving.
 
-## The Apple host: the app owns the app
+## The Mac and iOS hosts: the app owns the app
 
-Same principle. `ScratchGround.Ui.Apple` provides a view (and later an AppKit view) that hosts one scene and drives
-it from a display link. The app writes its own app delegate and scene delegate, chooses its view controllers, uses
-the document picker, and decides how many scenes it has. The host doesn't take over `UIApplicationMain`.
+Same principle. On macOS, `MacUiWindow` is a window the app creates and places, like `WindowsUiWindow`; the app keeps
+its own application delegate and menu bar. On iPad and iPhone, `IosUiView` is a view the app puts in its own view
+controller; the app writes its own app delegate and scene delegate, uses the document picker, and decides how many
+scenes it has. Neither host takes over `NSApplicationMain` or `UIApplicationMain`. Both drive their scene from a
+display link and draw through the shared Apple drawing code.
 
 ## Packages
 
@@ -156,7 +199,7 @@ The question is how to split without making Windows apps change their references
 
 | Option | Windows app references | Change for existing apps | Notes |
 | --- | --- | --- | --- |
-| A. Keep `ScratchGround.Ui` as the Windows package; add `ScratchGround.Ui.Core` under it | `ScratchGround.Ui` (brings Core) | None | Suggested. Browser and Apple packages reference Core only. |
+| A. Keep `ScratchGround.Ui` as the Windows package; add `ScratchGround.Ui.Core` under it | `ScratchGround.Ui` (brings Core) | None | Suggested. Mac, iOS and Browser packages reference Core only. |
 | B. `ScratchGround.Ui` becomes the core; add `ScratchGround.Ui.Windows` | `ScratchGround.Ui` and `ScratchGround.Ui.Windows` | Add one package reference | Cleaner names, one breaking step for consumers |
 | C. One package that multi-targets `net11.0-windows`, `net11.0-ios` and the browser | `ScratchGround.Ui` | None | One package, but every platform's code in one project; harder to keep Windows untouched |
 
@@ -170,7 +213,9 @@ The question is how to split without making Windows apps change their references
    Windows host fills them; nothing existing changes.
 4. **Package split** (option A or B).
 5. **Browser host spike** with the app-owned ASP.NET Core sample. Cheapest proof of the split: no Mac, no signing.
-6. **Apple host**, iPad first, Mac Catalyst after; AppKit only when a Mac app needs hotkeys or app-placed windows.
+6. **Mac and iOS hosts** on the shared Apple drawing code. `MacUiHost` is closest to the Windows model;
+   `IosUiHost` covers iPad and iPhone. Which goes first depends on which app is wanted first (an iPad Passenger needs
+   iOS). Both need a Mac with a current Xcode to build.
 
 Each step is one pull request, reviewed on Windows before the next starts.
 
@@ -180,7 +225,8 @@ Each step is one pull request, reviewed on Windows before the next starts.
 2. Whether shared scenes use the new `UiInput` only, or whether the Windows-only `WindowsUiInputEvent` should become a
    view over it in a later breaking release.
 3. Which platform proves the split first: browser (suggested, cheapest) or iPad.
-4. What counts as a speed regression on Windows (for example, any increase in allocations per frame, or frame time
+4. Type name casing: `IosUiHost` (.NET casing) or `iOSUiHost`.
+5. What counts as a speed regression on Windows (for example, any increase in allocations per frame, or frame time
    more than 5% worse).
 
 ## Sources

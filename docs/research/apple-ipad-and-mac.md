@@ -2,6 +2,11 @@
 
 Research notes, 2026-12-19. Not a commitment to build an Apple backend.
 
+> **Superseded in part:** [Platform backends without hurting Windows](platform-backends.md) replaces this note's
+> package names (`ScratchGround.Ui.Apple`) and its Catalyst-first suggestion for the Mac. The Mac gets its own AppKit
+> host (`MacUiHost`, `MacUiWindow`), matching the Windows model, and iPad and iPhone get `IosUiHost` with an
+> `IosUiView`. The platform details below still apply.
+
 A plan for bringing ScratchGround to iPadOS and macOS, and for an iPad version of the Passenger Scratch IDE that sends builds to another machine. Written against ScratchGround `main` (30df50d) and passenger-scratch `main` (659b03e).
 
 ## The short version
