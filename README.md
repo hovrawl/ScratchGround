@@ -33,6 +33,7 @@ SGUI build rules) and the API docs for IntelliSense. [Getting started](docs/gett
 | [Apps/Scratch.Library](Apps/Scratch.Library/) | Example: an e-book library with background downloads, images and file dialogs. |
 | [Apps/ScratchGround.Web.Client](Apps/ScratchGround.Web.Client/), [Apps/ScratchGround.Web.Server](Apps/ScratchGround.Web.Server/), [Apps/ScratchGround.Web.Scenes](Apps/ScratchGround.Web.Scenes/) | Example: a scene in the browser, with the page and the ASP.NET Core server the app owns. |
 | [Apps/ScratchGround.Web.NetWasm](Apps/ScratchGround.Web.NetWasm/) | Example: the same browser scene compiled by NetWasm. Outside the main solution, since it downloads NetWasm's tools. |
+| [Apps/ScratchGround.Web.AppHost](Apps/ScratchGround.Web.AppHost/) | Example: an Aspire AppHost that publishes both browser builds and starts the server, for local runs. |
 | [Apps/ScratchGround.Consumer](Apps/ScratchGround.Consumer/) | Example: using layout without a window; a quick Native AOT check. |
 | `archive/` | The original app the library came from, kept for history. Not maintained. |
 
@@ -74,11 +75,8 @@ dotnet run --project Apps\ScratchGround.Dock
 dotnet run --project ScratchGround.Designer
 .\publish.ps1                     # Native AOT publish of Consumer, Dock and Emoter into .\Publish
 
-# The browser example (any OS): publish the WebAssembly app, then run its server
-dotnet publish Apps/ScratchGround.Web.Client -c Release -o artifacts/web-client
-dotnet run --project Apps/ScratchGround.Web.Server
-# Optional: the same scene on NetWasm, served at /netwasm/
-dotnet publish Apps/ScratchGround.Web.NetWasm -c Release -o artifacts/web-netwasm
+# The browser examples (any OS): publish both builds and start the server, with the Aspire dashboard
+dotnet run --project Apps/ScratchGround.Web.AppHost
 ```
 
 Restoring needs access to the `github-hovrawl` package feed for `Hovrawl.Clay.Net` (see

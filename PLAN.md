@@ -1483,3 +1483,17 @@ Step 3 of the [NetWasm plan](docs/research/netwasm-plan.md), at the user's go-ah
   resize; no console errors), and the canvas was pixel-identical between them before the animation started.
   Published size: NetWasm 1.25 MB (0.32 MB gzipped) against 9.7 MB (3.7 MB gzipped) for .NET's runtime; start to
   first frame on localhost about 140 ms against 410 ms. Real-browser frame time and memory (step 4) are not measured.
+
+## Aspire AppHost for the browser examples (2026-12-20, branch browser/aspire-apphost)
+
+At the user's ask, after running the server alone showed nothing (it only serves published folders).
+
+- `Apps/ScratchGround.Web.AppHost` (Aspire 17.0.2, `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` on
+  `Microsoft.NET.Sdk`, as Aspire 17 asks): two executable resources run `dotnet publish` for the client and the NetWasm
+  app (Debug by default, `--Configuration Release` to change), and the server starts after both complete, with
+  `ClientRoot` and `NetWasmRoot` set. The dashboard links ".NET build" and "NetWasm build" on the server's row.
+- No change to the server: Microsoft's `UseWebAssemblyDebugging` proxy is now obsolete (ASPDEPR011; IDEs start
+  WebAssembly debugging themselves), so none was added. Whether Visual Studio attaches to this setup is unchecked.
+  NetWasm has no browser or IDE debugger yet.
+- Checked on Linux: both publishes ran, the server started after them, both pages loaded in headless Chromium with no
+  console errors, and the dashboard showed the three resources and both links.

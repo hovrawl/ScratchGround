@@ -20,7 +20,8 @@ Community License, which is free for individuals and for organisations under 250
 
 ## Run it
 
-From the repository root, with any .NET SDK 10.0.303 or later (.NET 11 included):
+Run [ScratchGround.Web.AppHost](../ScratchGround.Web.AppHost/README.md): it publishes this project and the .NET
+build, then starts the server. Or, from the repository root, with any .NET SDK 10.0.303 or later (.NET 11 included):
 
 ```
 dotnet publish Apps/ScratchGround.Web.NetWasm -c Release -o artifacts/web-netwasm

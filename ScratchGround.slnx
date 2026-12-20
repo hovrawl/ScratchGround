@@ -12,6 +12,7 @@
     <Project Path="Apps/ScratchGround.Dock/ScratchGround.Dock.csproj" />
     <Project Path="Apps/ScratchGround.Emoter/ScratchGround.Emoter.csproj" />
     <Project Path="Apps/ScratchGround.Visualiser/ScratchGround.Visualiser.csproj" />
+    <Project Path="Apps/ScratchGround.Web.AppHost/ScratchGround.Web.AppHost.csproj" />
     <Project Path="Apps/ScratchGround.Web.Client/ScratchGround.Web.Client.csproj" />
     <Project Path="Apps/ScratchGround.Web.Scenes/ScratchGround.Web.Scenes.csproj" />
     <Project Path="Apps/ScratchGround.Web.Server/ScratchGround.Web.Server.csproj" />

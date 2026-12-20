@@ -236,6 +236,13 @@ same scene with NetWasm, and `Apps/ScratchGround.Web.Server` is the app's own AS
 scripts and headers. Unlike the other examples it runs on any OS:
 
 ```
+dotnet run --project Apps/ScratchGround.Web.AppHost
+```
+
+`Apps/ScratchGround.Web.AppHost` is an Aspire AppHost that publishes both builds, then starts the server and links both
+pages from its dashboard. Without Aspire, run the two publishes and the server yourself:
+
+```
 dotnet publish Apps/ScratchGround.Web.Client -c Release -o artifacts/web-client
 dotnet publish Apps/ScratchGround.Web.NetWasm -c Release -o artifacts/web-netwasm   # optional, served at /netwasm/
 dotnet run --project Apps/ScratchGround.Web.Server
