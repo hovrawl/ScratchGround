@@ -61,8 +61,8 @@ using (ui.OpenElement("header")) { }      // fine
 using var body = ui.OpenElement("body");  // fine: closes at the end of the block
 ```
 
-Returning the scope from a helper (`IDisposable Panel(UiBuilder ui) => ui.OpenElement("panel");`) is fine; the
-caller's `using` closes it.
+Returning the scope from a helper (`UiBuilder.ElementScope Panel(UiBuilder ui) => ui.OpenElement("panel");`) is fine;
+the caller's `using` closes it without boxing.
 
 ### SGUI007: constant values the library rejects
 
@@ -79,10 +79,38 @@ Flags constants that are out of range for:
 It checks constructor arguments, object initialisers and `with` expressions. Values computed at runtime are not
 checked: clamp them yourself.
 
+### SGUI008: batch subtree transforms outside loops (warning)
+
+Calling `ElementPresentation.TranslateSubtree` or `ElementPresentation.MapSubtreeToBounds` inside a `for`, `foreach`,
+`while`, or `do` loop allocates a full copy of the frame's elements and commands on every iteration. Collect transforms
+into a reusable `FramePresentation` (or `SubtreeTransform` span with `ElementPresentation.Apply`) and build once after
+the loop.
+
+### SGUI009: use the host-supplied `UiBuilder` in `Describe`
+
+`WindowsUiWindow.Describe(UiBuilder ui, ITextLayoutMeasurer layout)` and
+`BrowserUiCanvas.Describe(UiBuilder ui, ITextLayoutMeasurer layout)` receive a host-owned `UiBuilder` whose backing
+buffers are reused across frames. Allocating `new UiBuilder()` inside `Describe` throws away that reuse, and calling
+`ui.Complete()` on the host-owned builder throws `InvalidOperationException` at runtime.
+
+### SGUI010: retain stateful UI objects across frames
+
+Instantiating `ClayLayoutAdapter`, `TextEditor`, `ScrollModel`, `ScrollArea`, `BoundsTransition`, `ScalarTransition`,
+or `CaretBlinkModel` unconditionally inside `Describe` or `PresentFrame` resets its state and allocates every frame.
+Store it in a field on the window or scene and reuse it across frames (lazy `??=` or guarded cache initialisation into a
+field is allowed).
+
+### SGUI011: avoid boxing `UiBuilder.ElementScope` (warning)
+
+`UiBuilder.ElementScope` is a value type so `using (ui.OpenElement(...))` and `using var scope = ui.OpenElement(...);`
+allocate nothing. Assigning or returning it as `IDisposable` or `object` boxes it on the heap for every element. Keep
+the concrete `UiBuilder.ElementScope` type.
+
 ## Changing a rule's severity
 
-Every rule is an error by default. To make one a warning (for example while you migrate old code), add it to an
-`.editorconfig` next to your project:
+Correctness rules (`SGUI001`–`SGUI007`, `SGUI009`, `SGUI010`) are errors by default; performance guidance rules
+(`SGUI008`, `SGUI011`) are warnings by default. To change any rule in your project, add it to an `.editorconfig` next to
+your project:
 
 ```ini
 [*.cs]
@@ -101,9 +129,10 @@ nesting depth, or threads. [What can go wrong](ui/pitfalls.md) lists those.
 
 ## Working on the analyzer
 
-- Source: `ScratchGround.Ui.Analyzers/UiLayoutRulesAnalyzer.cs` (SGUI001–SGUI005) and `UiValueRulesAnalyzer.cs`
-  (SGUI006–SGUI007). It targets `netstandard2.0` as Roslyn requires.
-- Tests: `ScratchGround.Tests/UiLayoutAnalyzerTests.cs` and `UiValueAnalyzerTests.cs` compile small sources and check
-  the diagnostics.
+- Source: `ScratchGround.Ui.Analyzers/UiLayoutRulesAnalyzer.cs` (SGUI001–SGUI005), `UiValueRulesAnalyzer.cs`
+  (SGUI006–SGUI007), and `UiPerformanceRulesAnalyzer.cs` (SGUI008–SGUI011). It targets `netstandard2.0` as Roslyn
+  requires.
+- Tests: `ScratchGround.Tests/UiLayoutAnalyzerTests.cs`, `UiValueAnalyzerTests.cs`, and
+  `UiPerformanceAnalyzerTests.cs` compile small sources and check the diagnostics.
 - Record new or changed rules in `AnalyzerReleases.Unshipped.md`; the release-tracking analyzer warns otherwise.
 - When you add a runtime check to `ScratchGround.Ui`, consider whether a rule can catch it at build time.

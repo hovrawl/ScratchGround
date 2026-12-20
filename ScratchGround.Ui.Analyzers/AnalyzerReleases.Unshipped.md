@@ -7,6 +7,10 @@ Rule ID | Category | Severity | Notes
 --------|----------|----------|------
 SGUI006 | ScratchGround.Ui.Usage | Error | ElementScopeNotClosedRule
 SGUI007 | ScratchGround.Ui.Usage | Error | InvalidConstantValueRule
+SGUI008 | ScratchGround.Ui.Performance | Warning | SubtreeTransformInLoopRule
+SGUI009 | ScratchGround.Ui.Usage | Error | HostDescribeBuilderUsageRule
+SGUI010 | ScratchGround.Ui.Usage | Error | StatefulObjectInFrameMethodRule
+SGUI011 | ScratchGround.Ui.Performance | Warning | BoxedElementScopeRule
 
 ### Changed Rules
 

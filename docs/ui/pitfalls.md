@@ -24,6 +24,10 @@ description that would throw. [Build rules](../analyzers.md) explains how they w
 | SGUI005 | Negative or fractional `Padding`/`Gap`; wrapped `Fixed` text no wider than twice its padding | `ArgumentOutOfRangeException` | Whole numbers of 0 or more; a wider box or less padding |
 | SGUI006 | `ui.OpenElement(...)` whose scope is thrown away | `InvalidOperationException` from `Complete`; later siblings become its children | `using (ui.OpenElement(...)) { }` or `using var _ = ui.OpenElement(...);` |
 | SGUI007 | A constant that is out of range: negative `ElementSize.Fixed`, border width or radius, interaction radius; `NaN`/infinite clip or floating offsets; `TextStyle` with no family, size 0 or less, weight outside 1–999; `TextRun` with negative start, length 0 or less, weight outside 1–999 | `ArgumentOutOfRangeException` from layout, text drawing or `TextRuns.Create` | Valid values; clamp computed values (see below) |
+| SGUI008 | Calling `ElementPresentation.TranslateSubtree` or `MapSubtreeToBounds` inside a loop (warning) | Clones the entire frame's elements and commands on every iteration | Batch transforms with `FramePresentation` or `ElementPresentation.Apply` |
+| SGUI009 | Allocating `new UiBuilder()` or calling `ui.Complete()` inside `WindowsUiWindow.Describe` or `BrowserUiCanvas.Describe` | Defeats host buffer reuse; `ui.Complete()` on the host builder throws `InvalidOperationException` | Write elements directly into the `ui` parameter passed to `Describe` |
+| SGUI010 | Unconditionally creating `ClayLayoutAdapter`, `TextEditor`, `ScrollModel`, `ScrollArea`, `BoundsTransition`, `ScalarTransition`, or `CaretBlinkModel` inside `Describe` or `PresentFrame` | Resets retained state and allocates every frame | Store it in a field on the window or scene (or lazily initialize with `??=`) |
+| SGUI011 | Assigning or returning `UiBuilder.ElementScope` as `IDisposable` or `object` (warning) | Boxes the scope struct on the heap for every element | Use `using (ui.OpenElement(...))` or `using var`, and return `UiBuilder.ElementScope` from helpers |
 
 > **Warning:** The rules only see constants and the structure of your code. A value computed at runtime, such as
 > `ElementSize.Fixed(available - 40)` going negative on a small window, or an offset from a division by zero, passes
@@ -36,7 +40,7 @@ description that would throw. [Build rules](../analyzers.md) explains how they w
 | More elements than a `LayoutCapacity` tier you chose (127 / 511 / 1023 / 2047). There is no limit by default (`Unlimited`) | `ArgumentException` naming `LayoutCapacity` | Pick a larger tier or `Unlimited`, or describe only the visible rows of a long list |
 | Nesting more than 64 levels deep | `ArgumentException` | Flatten the description |
 | Using a `ClayLayoutAdapter` (or the host) from another thread | `InvalidOperationException` | Do work on a worker, then `Host.PostInvalidate()` and describe on the UI thread |
-| Reusing a `UiBuilder` after `Complete`, or calling `Complete` twice | `InvalidOperationException` | A new `UiBuilder` per description |
+| Reusing a `UiBuilder` after `Complete` without calling `Reset()`, calling `Complete` twice, or calling `Complete`/`Reset` on a host-owned `UiBuilder` inside `Describe` | `InvalidOperationException` | Write into the host's `ui` in `Describe`, or call `Reset()` between standalone passes |
 | Closing scopes out of order (manual `Dispose` calls) | `InvalidOperationException` | Use `using` so scopes close in reverse order |
 | Wrapped text in a custom layout path whose measurer is not an `ITextLayoutMeasurer` | `NotSupportedException` | Use the measurer the host passes to `Describe`, or implement `ITextLayoutMeasurer` |
 | Wrapped `Fit`/`Grow` text whose width changes after its height is measured | `InvalidOperationException` | Give the text or its parent a `Fixed` width |
