@@ -4,10 +4,10 @@
   ScratchGround.BrowserUiCanvas :: Method Boolean OnInput(ScratchGround.UiInputEvent)
   ScratchGround.BrowserUiCanvas :: Method ScratchGround.BrowserUiHost get_Host()
   ScratchGround.BrowserUiCanvas :: Method ScratchGround.ElementFrame PresentFrame(ScratchGround.ElementFrame)
-  ScratchGround.BrowserUiCanvas :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription] Describe(ScratchGround.ITextLayoutMeasurer)
   ScratchGround.BrowserUiCanvas :: Method System.Threading.Tasks.Task MountAsync()
   ScratchGround.BrowserUiCanvas :: Method System.Threading.Tasks.Task get_Stopped()
   ScratchGround.BrowserUiCanvas :: Method Void AdvanceAnimations(Double, Double)
+  ScratchGround.BrowserUiCanvas :: Method Void Describe(ScratchGround.UiBuilder, ScratchGround.ITextLayoutMeasurer)
   ScratchGround.BrowserUiCanvas :: Method Void Dispose()
   ScratchGround.BrowserUiCanvas :: Method Void DisposeApplicationResources()
   ScratchGround.BrowserUiCanvas :: Method Void OnActivate(ScratchGround.ArrangedElement)
@@ -31,6 +31,7 @@
   ScratchGround.BrowserUiHost :: Method Void Invalidate()
   ScratchGround.BrowserUiHost :: Method Void ReleasePointerCapture()
   ScratchGround.BrowserUiHost :: Method Void SetCursorOverride(System.Nullable`1[ScratchGround.UiCursor])
+  ScratchGround.BrowserUiHost :: Method Void TrimCaches()
   ScratchGround.BrowserUiHost :: Method Void Unmount()
   ScratchGround.BrowserUiHost :: Property Boolean HasFocus
   ScratchGround.BrowserUiHost :: Property Boolean IsMounted

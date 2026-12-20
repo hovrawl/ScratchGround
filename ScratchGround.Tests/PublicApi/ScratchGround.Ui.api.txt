@@ -66,6 +66,10 @@
   ScratchGround.BoundsTransition :: Property Boolean IsRunning
   ScratchGround.BoundsTransition :: Property ScratchGround.DrawRect Target
   ScratchGround.BoundsTransition :: Property ScratchGround.DrawRect Value
+  ScratchGround.CacheTrimStage :: Field Byte value__
+  ScratchGround.CacheTrimStage :: Field ScratchGround.CacheTrimStage Active
+  ScratchGround.CacheTrimStage :: Field ScratchGround.CacheTrimStage Deep
+  ScratchGround.CacheTrimStage :: Field ScratchGround.CacheTrimStage Shallow
   ScratchGround.CaretBlinkModel :: Constructor Void .ctor()
   ScratchGround.CaretBlinkModel :: Method Boolean Toggle()
   ScratchGround.CaretBlinkModel :: Method Boolean get_Visible()
@@ -90,6 +94,7 @@
   ScratchGround.CaretPosition :: Property Single Y
   ScratchGround.ClayLayoutAdapter :: Constructor Void .ctor(ScratchGround.ITextMeasurer, ScratchGround.ElementAspectRenderer, ScratchGround.LayoutCapacity)
   ScratchGround.ClayLayoutAdapter :: Method Boolean get_HasActiveTransitions()
+  ScratchGround.ClayLayoutAdapter :: Method ScratchGround.ElementFrame Arrange(ScratchGround.UiBuilder, Single, Single, Single)
   ScratchGround.ClayLayoutAdapter :: Method ScratchGround.ElementFrame Arrange(System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription], Single, Single)
   ScratchGround.ClayLayoutAdapter :: Method ScratchGround.ElementFrame Arrange(System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription], Single, Single, Single)
   ScratchGround.ClayLayoutAdapter :: Method ScratchGround.LayoutCapacity get_Capacity()
@@ -246,7 +251,6 @@
   ScratchGround.ElementBackground :: Method Boolean op_Inequality(ScratchGround.ElementBackground, ScratchGround.ElementBackground)
   ScratchGround.ElementBackground :: Method Int32 GetHashCode()
   ScratchGround.ElementBackground :: Method ScratchGround.DrawColor get_Color()
-  ScratchGround.ElementBackground :: Method ScratchGround.ElementBackground <Clone>$()
   ScratchGround.ElementBackground :: Method Single get_Radius()
   ScratchGround.ElementBackground :: Method System.String ToString()
   ScratchGround.ElementBackground :: Method Void Deconstruct(ScratchGround.DrawColor ByRef, Single ByRef)
@@ -261,7 +265,6 @@
   ScratchGround.ElementBorder :: Method Boolean op_Inequality(ScratchGround.ElementBorder, ScratchGround.ElementBorder)
   ScratchGround.ElementBorder :: Method Int32 GetHashCode()
   ScratchGround.ElementBorder :: Method ScratchGround.DrawColor get_Color()
-  ScratchGround.ElementBorder :: Method ScratchGround.ElementBorder <Clone>$()
   ScratchGround.ElementBorder :: Method Single get_Radius()
   ScratchGround.ElementBorder :: Method Single get_Width()
   ScratchGround.ElementBorder :: Method System.String ToString()
@@ -272,6 +275,7 @@
   ScratchGround.ElementBorder :: Property ScratchGround.DrawColor Color
   ScratchGround.ElementBorder :: Property Single Radius
   ScratchGround.ElementBorder :: Property Single Width
+  ScratchGround.ElementClip :: Constructor Void .ctor()
   ScratchGround.ElementClip :: Constructor Void .ctor(Boolean, Boolean, Single, Single)
   ScratchGround.ElementClip :: Method Boolean Equals(ScratchGround.ElementClip)
   ScratchGround.ElementClip :: Method Boolean Equals(System.Object)
@@ -280,7 +284,6 @@
   ScratchGround.ElementClip :: Method Boolean op_Equality(ScratchGround.ElementClip, ScratchGround.ElementClip)
   ScratchGround.ElementClip :: Method Boolean op_Inequality(ScratchGround.ElementClip, ScratchGround.ElementClip)
   ScratchGround.ElementClip :: Method Int32 GetHashCode()
-  ScratchGround.ElementClip :: Method ScratchGround.ElementClip <Clone>$()
   ScratchGround.ElementClip :: Method Single get_OffsetX()
   ScratchGround.ElementClip :: Method Single get_OffsetY()
   ScratchGround.ElementClip :: Method System.String ToString()
@@ -314,6 +317,7 @@
   ScratchGround.ElementDirection :: Field Int32 value__
   ScratchGround.ElementDirection :: Field ScratchGround.ElementDirection Column
   ScratchGround.ElementDirection :: Field ScratchGround.ElementDirection Row
+  ScratchGround.ElementFloating :: Constructor Void .ctor()
   ScratchGround.ElementFloating :: Constructor Void .ctor(ScratchGround.FloatingAttach, ScratchGround.ElementAnchor, ScratchGround.ElementAnchor, Single, Single, Int16, Boolean)
   ScratchGround.ElementFloating :: Method Boolean Equals(ScratchGround.ElementFloating)
   ScratchGround.ElementFloating :: Method Boolean Equals(System.Object)
@@ -324,7 +328,6 @@
   ScratchGround.ElementFloating :: Method Int32 GetHashCode()
   ScratchGround.ElementFloating :: Method ScratchGround.ElementAnchor get_ElementPoint()
   ScratchGround.ElementFloating :: Method ScratchGround.ElementAnchor get_ParentPoint()
-  ScratchGround.ElementFloating :: Method ScratchGround.ElementFloating <Clone>$()
   ScratchGround.ElementFloating :: Method ScratchGround.FloatingAttach get_AttachTo()
   ScratchGround.ElementFloating :: Method Single get_OffsetX()
   ScratchGround.ElementFloating :: Method Single get_OffsetY()
@@ -377,7 +380,6 @@
   ScratchGround.ElementImage :: Method Boolean op_Equality(ScratchGround.ElementImage, ScratchGround.ElementImage)
   ScratchGround.ElementImage :: Method Boolean op_Inequality(ScratchGround.ElementImage, ScratchGround.ElementImage)
   ScratchGround.ElementImage :: Method Int32 GetHashCode()
-  ScratchGround.ElementImage :: Method ScratchGround.ElementImage <Clone>$()
   ScratchGround.ElementImage :: Method ScratchGround.PixelImage get_Image()
   ScratchGround.ElementImage :: Method System.String ToString()
   ScratchGround.ElementImage :: Method Void Deconstruct(ScratchGround.PixelImage ByRef)
@@ -390,7 +392,6 @@
   ScratchGround.ElementInteraction :: Method Boolean op_Equality(ScratchGround.ElementInteraction, ScratchGround.ElementInteraction)
   ScratchGround.ElementInteraction :: Method Boolean op_Inequality(ScratchGround.ElementInteraction, ScratchGround.ElementInteraction)
   ScratchGround.ElementInteraction :: Method Int32 GetHashCode()
-  ScratchGround.ElementInteraction :: Method ScratchGround.ElementInteraction <Clone>$()
   ScratchGround.ElementInteraction :: Method ScratchGround.UiAction get_Command()
   ScratchGround.ElementInteraction :: Method Single get_Radius()
   ScratchGround.ElementInteraction :: Method System.Object get_Payload()
@@ -411,7 +412,6 @@
   ScratchGround.ElementLayout :: Method Boolean op_Inequality(ScratchGround.ElementLayout, ScratchGround.ElementLayout)
   ScratchGround.ElementLayout :: Method Int32 GetHashCode()
   ScratchGround.ElementLayout :: Method ScratchGround.ElementDirection get_Direction()
-  ScratchGround.ElementLayout :: Method ScratchGround.ElementLayout <Clone>$()
   ScratchGround.ElementLayout :: Method ScratchGround.ElementSize get_Height()
   ScratchGround.ElementLayout :: Method ScratchGround.ElementSize get_Width()
   ScratchGround.ElementLayout :: Method Single get_Gap()
@@ -434,44 +434,45 @@
   ScratchGround.ElementOptions :: Method Boolean op_Equality(ScratchGround.ElementOptions, ScratchGround.ElementOptions)
   ScratchGround.ElementOptions :: Method Boolean op_Inequality(ScratchGround.ElementOptions, ScratchGround.ElementOptions)
   ScratchGround.ElementOptions :: Method Int32 GetHashCode()
-  ScratchGround.ElementOptions :: Method ScratchGround.ElementBackground get_Background()
-  ScratchGround.ElementOptions :: Method ScratchGround.ElementBorder get_Border()
-  ScratchGround.ElementOptions :: Method ScratchGround.ElementClip get_Clip()
-  ScratchGround.ElementOptions :: Method ScratchGround.ElementFloating get_Floating()
-  ScratchGround.ElementOptions :: Method ScratchGround.ElementImage get_Image()
-  ScratchGround.ElementOptions :: Method ScratchGround.ElementInteraction get_Interaction()
   ScratchGround.ElementOptions :: Method ScratchGround.ElementLayout get_Layout()
   ScratchGround.ElementOptions :: Method ScratchGround.ElementOptions <Clone>$()
-  ScratchGround.ElementOptions :: Method ScratchGround.ElementSharedTexture get_SharedTexture()
-  ScratchGround.ElementOptions :: Method ScratchGround.ElementText get_Text()
   ScratchGround.ElementOptions :: Method ScratchGround.TextEditorSnapshot get_EditableText()
   ScratchGround.ElementOptions :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.IElementPaintAspect] get_PaintAspects()
+  ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementBackground] get_Background()
+  ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementBorder] get_Border()
+  ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementClip] get_Clip()
+  ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementFloating] get_Floating()
+  ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementImage] get_Image()
+  ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementInteraction] get_Interaction()
+  ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementSharedTexture] get_SharedTexture()
+  ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementText] get_Text()
   ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.UiCursor] get_Cursor()
   ScratchGround.ElementOptions :: Method System.String ToString()
-  ScratchGround.ElementOptions :: Method Void set_Background(ScratchGround.ElementBackground)
-  ScratchGround.ElementOptions :: Method Void set_Border(ScratchGround.ElementBorder)
-  ScratchGround.ElementOptions :: Method Void set_Clip(ScratchGround.ElementClip)
+  ScratchGround.ElementOptions :: Method Void set_Background(System.Nullable`1[ScratchGround.ElementBackground])
+  ScratchGround.ElementOptions :: Method Void set_Border(System.Nullable`1[ScratchGround.ElementBorder])
+  ScratchGround.ElementOptions :: Method Void set_Clip(System.Nullable`1[ScratchGround.ElementClip])
   ScratchGround.ElementOptions :: Method Void set_Cursor(System.Nullable`1[ScratchGround.UiCursor])
   ScratchGround.ElementOptions :: Method Void set_EditableText(ScratchGround.TextEditorSnapshot)
-  ScratchGround.ElementOptions :: Method Void set_Floating(ScratchGround.ElementFloating)
-  ScratchGround.ElementOptions :: Method Void set_Image(ScratchGround.ElementImage)
-  ScratchGround.ElementOptions :: Method Void set_Interaction(ScratchGround.ElementInteraction)
+  ScratchGround.ElementOptions :: Method Void set_Floating(System.Nullable`1[ScratchGround.ElementFloating])
+  ScratchGround.ElementOptions :: Method Void set_Image(System.Nullable`1[ScratchGround.ElementImage])
+  ScratchGround.ElementOptions :: Method Void set_Interaction(System.Nullable`1[ScratchGround.ElementInteraction])
   ScratchGround.ElementOptions :: Method Void set_Layout(ScratchGround.ElementLayout)
   ScratchGround.ElementOptions :: Method Void set_PaintAspects(System.Collections.Generic.IReadOnlyList`1[ScratchGround.IElementPaintAspect])
-  ScratchGround.ElementOptions :: Method Void set_SharedTexture(ScratchGround.ElementSharedTexture)
-  ScratchGround.ElementOptions :: Method Void set_Text(ScratchGround.ElementText)
-  ScratchGround.ElementOptions :: Property ScratchGround.ElementBackground Background
-  ScratchGround.ElementOptions :: Property ScratchGround.ElementBorder Border
-  ScratchGround.ElementOptions :: Property ScratchGround.ElementClip Clip
-  ScratchGround.ElementOptions :: Property ScratchGround.ElementFloating Floating
-  ScratchGround.ElementOptions :: Property ScratchGround.ElementImage Image
-  ScratchGround.ElementOptions :: Property ScratchGround.ElementInteraction Interaction
+  ScratchGround.ElementOptions :: Method Void set_SharedTexture(System.Nullable`1[ScratchGround.ElementSharedTexture])
+  ScratchGround.ElementOptions :: Method Void set_Text(System.Nullable`1[ScratchGround.ElementText])
   ScratchGround.ElementOptions :: Property ScratchGround.ElementLayout Layout
-  ScratchGround.ElementOptions :: Property ScratchGround.ElementSharedTexture SharedTexture
-  ScratchGround.ElementOptions :: Property ScratchGround.ElementText Text
   ScratchGround.ElementOptions :: Property ScratchGround.TextEditorSnapshot EditableText
   ScratchGround.ElementOptions :: Property System.Collections.Generic.IReadOnlyList`1[ScratchGround.IElementPaintAspect] PaintAspects
+  ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementBackground] Background
+  ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementBorder] Border
+  ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementClip] Clip
+  ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementFloating] Floating
+  ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementImage] Image
+  ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementInteraction] Interaction
+  ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementSharedTexture] SharedTexture
+  ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementText] Text
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.UiCursor] Cursor
+  ScratchGround.ElementPresentation :: Method ScratchGround.ElementFrame Apply(ScratchGround.ElementFrame, System.ReadOnlySpan`1[ScratchGround.SubtreeTransform])
   ScratchGround.ElementPresentation :: Method ScratchGround.ElementFrame MapSubtreeToBounds(ScratchGround.ElementFrame, System.String, ScratchGround.DrawRect)
   ScratchGround.ElementPresentation :: Method ScratchGround.ElementFrame TranslateSubtree(ScratchGround.ElementFrame, System.String, Single, Single)
   ScratchGround.ElementSharedTexture :: Constructor Void .ctor(ScratchGround.SharedTextureFrame)
@@ -480,7 +481,6 @@
   ScratchGround.ElementSharedTexture :: Method Boolean op_Equality(ScratchGround.ElementSharedTexture, ScratchGround.ElementSharedTexture)
   ScratchGround.ElementSharedTexture :: Method Boolean op_Inequality(ScratchGround.ElementSharedTexture, ScratchGround.ElementSharedTexture)
   ScratchGround.ElementSharedTexture :: Method Int32 GetHashCode()
-  ScratchGround.ElementSharedTexture :: Method ScratchGround.ElementSharedTexture <Clone>$()
   ScratchGround.ElementSharedTexture :: Method ScratchGround.SharedTextureFrame get_Texture()
   ScratchGround.ElementSharedTexture :: Method System.String ToString()
   ScratchGround.ElementSharedTexture :: Method Void Deconstruct(ScratchGround.SharedTextureFrame ByRef)
@@ -518,7 +518,6 @@
   ScratchGround.ElementText :: Method Boolean op_Inequality(ScratchGround.ElementText, ScratchGround.ElementText)
   ScratchGround.ElementText :: Method Int32 GetHashCode()
   ScratchGround.ElementText :: Method ScratchGround.DrawColor get_Color()
-  ScratchGround.ElementText :: Method ScratchGround.ElementText <Clone>$()
   ScratchGround.ElementText :: Method ScratchGround.TextRuns get_Runs()
   ScratchGround.ElementText :: Method ScratchGround.TextStyle get_Style()
   ScratchGround.ElementText :: Method System.String ToString()
@@ -564,6 +563,17 @@
   ScratchGround.FloatingAttach :: Field Int32 value__
   ScratchGround.FloatingAttach :: Field ScratchGround.FloatingAttach Parent
   ScratchGround.FloatingAttach :: Field ScratchGround.FloatingAttach Root
+  ScratchGround.FramePresentation :: Constructor Void .ctor()
+  ScratchGround.FramePresentation :: Constructor Void .ctor(ScratchGround.ElementFrame)
+  ScratchGround.FramePresentation :: Method ScratchGround.ElementFrame Build()
+  ScratchGround.FramePresentation :: Method ScratchGround.FramePresentation Begin(ScratchGround.ElementFrame)
+  ScratchGround.FramePresentation :: Method ScratchGround.FramePresentation DrawAfterElement(System.String, ScratchGround.DrawCommand)
+  ScratchGround.FramePresentation :: Method ScratchGround.FramePresentation DrawBeforeElement(System.String, ScratchGround.DrawCommand)
+  ScratchGround.FramePresentation :: Method ScratchGround.FramePresentation DrawInFlow(System.String, ScratchGround.DrawCommand)
+  ScratchGround.FramePresentation :: Method ScratchGround.FramePresentation DrawOnTop(System.String, ScratchGround.DrawCommand)
+  ScratchGround.FramePresentation :: Method ScratchGround.FramePresentation MapSubtreeToBounds(System.String, ScratchGround.DrawRect)
+  ScratchGround.FramePresentation :: Method ScratchGround.FramePresentation TranslateSubtree(System.String, Single, Single)
+  ScratchGround.FramePresentation :: Method Void TrimExcess()
   ScratchGround.ITextClipboard :: Method Boolean TryWriteText(System.String)
   ScratchGround.ITextClipboard :: Method System.String ReadText()
   ScratchGround.ITextEditorLayout :: Method Int32 CharacterAt(System.String, ScratchGround.TextStyle, ScratchGround.TextShape, Single, Single)
@@ -576,6 +586,13 @@
   ScratchGround.ITextLayoutMeasurer :: Method ScratchGround.TextSize Measure(System.String, ScratchGround.TextStyle, ScratchGround.TextShape, ScratchGround.TextRuns)
   ScratchGround.ITextMeasurer :: Method ScratchGround.TextSize Measure(System.String, ScratchGround.TextStyle)
   ScratchGround.ITextMeasurer :: Method ScratchGround.TextSize Measure(System.String, ScratchGround.TextStyle, ScratchGround.TextRuns)
+  ScratchGround.IdleCacheTrimPolicy :: Constructor Void .ctor(Double, Double)
+  ScratchGround.IdleCacheTrimPolicy :: Field Double DefaultDeepDelaySeconds
+  ScratchGround.IdleCacheTrimPolicy :: Field Double DefaultShallowDelaySeconds
+  ScratchGround.IdleCacheTrimPolicy :: Method ScratchGround.CacheTrimStage get_Stage()
+  ScratchGround.IdleCacheTrimPolicy :: Method System.Nullable`1[ScratchGround.CacheTrimStage] Advance(Boolean, Double)
+  ScratchGround.IdleCacheTrimPolicy :: Method System.Nullable`1[System.Double] NextDelaySeconds(Double)
+  ScratchGround.IdleCacheTrimPolicy :: Property ScratchGround.CacheTrimStage Stage
   ScratchGround.ImageCommand :: Constructor Void .ctor(ScratchGround.DrawRect, ScratchGround.PixelImage)
   ScratchGround.ImageCommand :: Method Boolean Equals(ScratchGround.DrawCommand)
   ScratchGround.ImageCommand :: Method Boolean Equals(ScratchGround.ImageCommand)
@@ -1009,6 +1026,22 @@
   ScratchGround.SharedTextureSurface :: Property Boolean HasOpenFailure
   ScratchGround.SharedTextureSurface :: Property Int32 LastOpenFailureHResult
   ScratchGround.SharedTextureSurface :: Property ScratchGround.SharedTextureFrame CurrentFrame
+  ScratchGround.SubtreeTransform :: Method Boolean Equals(ScratchGround.SubtreeTransform)
+  ScratchGround.SubtreeTransform :: Method Boolean Equals(System.Object)
+  ScratchGround.SubtreeTransform :: Method Boolean op_Equality(ScratchGround.SubtreeTransform, ScratchGround.SubtreeTransform)
+  ScratchGround.SubtreeTransform :: Method Boolean op_Inequality(ScratchGround.SubtreeTransform, ScratchGround.SubtreeTransform)
+  ScratchGround.SubtreeTransform :: Method Int32 GetHashCode()
+  ScratchGround.SubtreeTransform :: Method ScratchGround.DrawRect get_TargetBounds()
+  ScratchGround.SubtreeTransform :: Method ScratchGround.SubtreeTransform MapToBounds(System.String, ScratchGround.DrawRect)
+  ScratchGround.SubtreeTransform :: Method ScratchGround.SubtreeTransform Translate(System.String, Single, Single)
+  ScratchGround.SubtreeTransform :: Method Single get_OffsetX()
+  ScratchGround.SubtreeTransform :: Method Single get_OffsetY()
+  ScratchGround.SubtreeTransform :: Method System.String ToString()
+  ScratchGround.SubtreeTransform :: Method System.String get_ElementPath()
+  ScratchGround.SubtreeTransform :: Property ScratchGround.DrawRect TargetBounds
+  ScratchGround.SubtreeTransform :: Property Single OffsetX
+  ScratchGround.SubtreeTransform :: Property Single OffsetY
+  ScratchGround.SubtreeTransform :: Property System.String ElementPath
   ScratchGround.TextBoxCommand :: Constructor Void .ctor(System.String, ScratchGround.TextStyle, ScratchGround.DrawRect, Boolean, ScratchGround.DrawColor, Boolean, ScratchGround.TextRuns)
   ScratchGround.TextBoxCommand :: Method Boolean Equals(ScratchGround.DrawCommand)
   ScratchGround.TextBoxCommand :: Method Boolean Equals(ScratchGround.TextBoxCommand)
@@ -1413,8 +1446,11 @@
   ScratchGround.UiAnimationAttribute :: Property System.String Description
   ScratchGround.UiAnimationAttribute :: Property System.String Name
   ScratchGround.UiBuilder :: Constructor Void .ctor()
+  ScratchGround.UiBuilder :: Method ElementScope OpenElement(System.String, ScratchGround.ElementOptions)
   ScratchGround.UiBuilder :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription] Complete()
-  ScratchGround.UiBuilder :: Method System.IDisposable OpenElement(System.String, ScratchGround.ElementOptions)
+  ScratchGround.UiBuilder :: Method Void Reset()
+  ScratchGround.UiBuilder :: NestedType ScratchGround.UiBuilder+ElementScope
+  ScratchGround.UiBuilder+ElementScope :: Method Void Dispose()
   ScratchGround.UiCursor :: Field Int32 value__
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor Crosshair
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor Default
@@ -1754,7 +1790,7 @@
   ScratchGround.WindowsUiGeometry :: Method ScratchGround.ScreenPixelRect InflateForPresentation(ScratchGround.ScreenPixelRect, Single, UInt32)
   ScratchGround.WindowsUiHost :: Constructor Void .ctor(ScratchGround.WindowsUiHostOptions)
   ScratchGround.WindowsUiHost :: Method Boolean Activate()
-  ScratchGround.WindowsUiHost :: Method Int32 Run(System.Func`2[ScratchGround.ITextLayoutMeasurer,System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription]], System.Action`1[ScratchGround.ArrangedElement], ScratchGround.WindowsUiHostCallbacks)
+  ScratchGround.WindowsUiHost :: Method Int32 Run(System.Action`2[ScratchGround.UiBuilder,ScratchGround.ITextLayoutMeasurer], System.Action`1[ScratchGround.ArrangedElement], ScratchGround.WindowsUiHostCallbacks)
   ScratchGround.WindowsUiHost :: Method ScratchGround.ScreenPixelRect get_Bounds()
   ScratchGround.WindowsUiHost :: Method ScratchGround.WindowsMonitorInfo MonitorAt(Int32, Int32)
   ScratchGround.WindowsUiHost :: Method ScratchGround.WindowsMonitorInfo get_CursorMonitor()
@@ -1776,6 +1812,7 @@
   ScratchGround.WindowsUiHost :: Method Void ReleasePointerCapture()
   ScratchGround.WindowsUiHost :: Method Void SetBounds(ScratchGround.ScreenPixelRect, UInt32)
   ScratchGround.WindowsUiHost :: Method Void SetCursorOverride(System.Nullable`1[ScratchGround.UiCursor])
+  ScratchGround.WindowsUiHost :: Method Void TrimCaches(Int32)
   ScratchGround.WindowsUiHost :: Method Void UnregisterGlobalHotKey()
   ScratchGround.WindowsUiHost :: Property ScratchGround.ScreenPixelRect Bounds
   ScratchGround.WindowsUiHost :: Property ScratchGround.WindowsMonitorInfo CursorMonitor
@@ -2112,9 +2149,9 @@
   ScratchGround.WindowsUiWindow :: Method ScratchGround.WindowsUiSurfaceAnimation RequestSurfaceAnimation(Double)
   ScratchGround.WindowsUiWindow :: Method ScratchGround.WindowsUiSurfacePresentation PresentSurface()
   ScratchGround.WindowsUiWindow :: Method ScratchGround.WindowsUiWindowChrome PresentChrome()
-  ScratchGround.WindowsUiWindow :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription] Describe(ScratchGround.ITextLayoutMeasurer)
   ScratchGround.WindowsUiWindow :: Method Void AdvanceAnimations(Double, Double)
   ScratchGround.WindowsUiWindow :: Method Void CompleteSurfaceAnimation(Double)
+  ScratchGround.WindowsUiWindow :: Method Void Describe(ScratchGround.UiBuilder, ScratchGround.ITextLayoutMeasurer)
   ScratchGround.WindowsUiWindow :: Method Void Dispose()
   ScratchGround.WindowsUiWindow :: Method Void DisposeApplicationResources()
   ScratchGround.WindowsUiWindow :: Method Void OnActivate(ScratchGround.ArrangedElement)
@@ -2194,6 +2231,7 @@ type abstract class ScratchGround.DrawCommand
 type abstract class ScratchGround.PathSegment
 type abstract class ScratchGround.WindowsUiWindow
 type class ScratchGround.ElementAspectRenderer
+type enum ScratchGround.CacheTrimStage
 type enum ScratchGround.ElementAnchor
 type enum ScratchGround.ElementDirection
 type enum ScratchGround.ElementSizeMode
@@ -2224,19 +2262,11 @@ type sealed class ScratchGround.ClayLayoutAdapter
 type sealed class ScratchGround.ClickCounter
 type sealed class ScratchGround.CubicBezierToSegment : ScratchGround.PathSegment
 type sealed class ScratchGround.ElementAddress
-type sealed class ScratchGround.ElementBackground
-type sealed class ScratchGround.ElementBorder
-type sealed class ScratchGround.ElementClip
 type sealed class ScratchGround.ElementDescription
-type sealed class ScratchGround.ElementFloating
 type sealed class ScratchGround.ElementFrame
-type sealed class ScratchGround.ElementImage
-type sealed class ScratchGround.ElementInteraction
-type sealed class ScratchGround.ElementLayout
 type sealed class ScratchGround.ElementOptions
-type sealed class ScratchGround.ElementSharedTexture
-type sealed class ScratchGround.ElementText
 type sealed class ScratchGround.EllipseCommand : ScratchGround.DrawCommand
+type sealed class ScratchGround.FramePresentation
 type sealed class ScratchGround.ImageCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.LineSegmentCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.LineToSegment : ScratchGround.PathSegment
@@ -2296,18 +2326,30 @@ type struct ScratchGround.DrawColor
 type struct ScratchGround.DrawCommandSource
 type struct ScratchGround.DrawPoint
 type struct ScratchGround.DrawRect
+type struct ScratchGround.ElementBackground
+type struct ScratchGround.ElementBorder
+type struct ScratchGround.ElementClip
+type struct ScratchGround.ElementFloating
+type struct ScratchGround.ElementImage
+type struct ScratchGround.ElementInteraction
+type struct ScratchGround.ElementLayout
+type struct ScratchGround.ElementSharedTexture
 type struct ScratchGround.ElementSize
+type struct ScratchGround.ElementText
+type struct ScratchGround.IdleCacheTrimPolicy
 type struct ScratchGround.LogicalPoint
 type struct ScratchGround.PixelPoint
 type struct ScratchGround.PixelSize
 type struct ScratchGround.ScalarKeyframe
 type struct ScratchGround.ScreenPixelRect
+type struct ScratchGround.SubtreeTransform
 type struct ScratchGround.TextRect
 type struct ScratchGround.TextRun
 type struct ScratchGround.TextShape
 type struct ScratchGround.TextSize
 type struct ScratchGround.TextStyle
 type struct ScratchGround.UiAction
+type struct ScratchGround.UiBuilder+ElementScope
 type struct ScratchGround.UiInputEvent
 type struct ScratchGround.WindowsMonitorInfo
 type struct ScratchGround.WindowsUiAnimationKeyframe

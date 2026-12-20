@@ -1497,3 +1497,82 @@ At the user's ask, after running the server alone showed nothing (it only serves
   NetWasm has no browser or IDE debugger yet.
 - Checked on Linux: both publishes ran, the server started after them, both pages loaded in headless Chromium with no
   console errors, and the dashboard showed the three resources and both links.
+
+## Low-allocation pipeline, build rules SGUI008–SGUI011, and FramePresentation (2026-12-20, main)
+
+Three checkpoints reducing per-frame managed allocations across `ScratchGround.Ui.Core`, `ScratchGround.Ui`, and
+`ScratchGround.Ui.Browser`, adding static guidance rules, and introducing single-pass presentation batching.
+
+### Checkpoint 1 — Core + Host low-allocation internals, reusable `Describe`, option structs, and idle cache trim
+
+- **Core & layout (`ScratchGround.Ui.Core`)**:
+  - `Authoring/Elements.cs`: converted the 8 nullable element option types (`ElementBackground`, `ElementBorder`,
+    `ElementText`, `ElementImage`, `ElementSharedTexture`, `ElementClip`, `ElementFloating`, `ElementInteraction`) to
+    `readonly record struct` (with explicit parameterless constructors on `ElementClip` and `ElementFloating` to
+    preserve non-zero defaults); kept `ElementOptions` as `sealed record` to avoid large by-value copies. Converted
+    `UiBuilder.ElementScope` to a struct, added `UiBuilder.Reset()`, `TrimExcess()`, and host-pass guards
+    (`BeginHostPass`/`EndHostPass` rejecting `Complete()`/`Reset()` inside `Describe` and any use outside `Describe`).
+  - `Layout/ClayLayoutAdapter.cs`: flat `PreparedNode` struct list, bounded path/single-clip caches, zero-alloc
+    `HashSuffixed`, reusable scratch buffers, default `ElementAspectRenderer` fast path, direct `Arrange(UiBuilder, ...)`,
+    and `TrimPathCaches()`.
+  - `Rendering/RenderCommandBuffer.cs`, `Rendering/Drawing.cs`, `Rendering/FrameDirtyRegion.cs`, `Hosting/FrameCore.cs`:
+    inlined `TextRuns?` onto `RenderCommand` (removing `StyledTextPayload`), added zero-alloc
+    `FrameDirtyRegion.Compute(ReadOnlySpan<RenderCommand>, ...)`, and moved double-buffered `RenderCommandBuffer`
+    encoding and dirty-diffing into `FrameCore` for both Windows and Browser hosts.
+  - `Hosting/IdleCacheTrimPolicy.cs`: pure stage machine (`Active` → `Shallow` → `Deep`) with `NextDelaySeconds`.
+- **Windows & Browser hosts (`ScratchGround.Ui`, `ScratchGround.Ui.Browser`)**:
+  - `WindowsUiWindow.Describe(UiBuilder ui, ITextLayoutMeasurer layout)`, `WindowsUiHost.Run(Action<UiBuilder, ITextLayoutMeasurer>, ...)`,
+    and `BrowserUiCanvas.Describe(UiBuilder ui, ITextLayoutMeasurer layout)` now write into a host-owned reusable
+    `UiBuilder`. Updated all in-repo apps (`Dock`, `Emoter`, `Visualiser`, `Library`, `Web.Scenes`, `Designer`, plus
+    `CSharpSceneGenerator` and `ProjectWriter`).
+  - `WindowsTextService.cs`, `WindowsCommandRenderer.cs`, `WindowsGraphicsDevice.cs`, `WindowsGlyphAtlas.cs`: zero-alloc
+    cache lookup before layout creation, `stackalloc` fast paths in `ReadLines`/`RangeRects`/`HitRects`,
+    `PrepareEncoded(ReadOnlySpan<RenderCommand>, uint)`, and `TrimCaches`.
+  - `WindowsUiHost.cs`: wired automatic one-shot `IdleCacheTrimPolicy` timers for hidden/minimized windows and exposed
+    `TrimCaches(int retainTextLayouts = 128)`. Exposed `TrimCaches()` on `BrowserUiHost`.
+
+### Checkpoint 2 — Build rules `SGUI008`–`SGUI011` (`ScratchGround.Ui.Analyzers`)
+
+- Added `UiPerformanceRulesAnalyzer.cs` (registered in `AnalyzerReleases.Unshipped.md`) with:
+  - `SGUI008` (Warning): calling `ElementPresentation.TranslateSubtree`/`MapSubtreeToBounds` inside a loop.
+  - `SGUI009` (Error): allocating `new UiBuilder()` or calling `UiBuilder.Complete()` inside `WindowsUiWindow.Describe`
+    or `BrowserUiCanvas.Describe`.
+  - `SGUI010` (Error): unconditionally instantiating `ClayLayoutAdapter`, `TextEditor`, `ScrollModel`, `ScrollArea`,
+    `BoundsTransition`, `ScalarTransition`, or `CaretBlinkModel` inside `Describe` or `PresentFrame` (lazy `??=` and
+    guarded field cache initialization allowed).
+  - `SGUI011` (Warning): boxing `UiBuilder.ElementScope` to `IDisposable` or `object`.
+- Added unit tests in `ScratchGround.Tests/UiPerformanceAnalyzerTests.cs` and updated `docs/analyzers.md`,
+  `ScratchGround.Ui.Analyzers/README.md`, and `docs/ui/pitfalls.md`.
+
+### Checkpoint 3 — Single-pass `FramePresentation` builder
+
+- Added `ScratchGround.Ui.Core/Presentation/FramePresentation.cs` (reusable via `Begin(ElementFrame)` / `TrimExcess()`):
+  batches `TranslateSubtree`/`MapSubtreeToBounds` via `ElementPresentation.Apply` and merges custom draw commands
+  (`DrawBeforeElement`, `DrawAfterElement`, `DrawInFlow` before floating elements, `DrawOnTop`) in a single linear
+  pass with aligned `CommandSources`. Returns the original `ElementFrame` unchanged when nothing is queued.
+- Migrated `Apps/ScratchGround.Dock/DockMotion.cs` from per-tile `MapSubtreeToBounds` loops to `FramePresentation`
+  (clearing all 3 `SGUI008` warnings in `Dock`).
+- Added `ScratchGround.Tests/FramePresentationTests.cs` and updated `docs/ui/animation-and-presentation.md` plus
+  host/getting-started docs and `PublicApi` snapshots.
+
+### Benchmarks & checks (Linux cloud box, .NET 11.0.0-rc.3, Release, BenchmarkDotNet in-process)
+
+| Benchmark | Dock before (`frame-core-comparison.md`) | Dock now | Delta | List400 before | List400 now | Delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `Describe` (legacy list) | 26,400 B | 22,720 B | -13.9% | 659,850 B | 597,260 B | -9.5% |
+| `DescribeAndArrange` (legacy list) | 63,512 B | 30,033 B | -52.7% | 1,892,169 B | 815,712 B | -56.9% |
+| `CoreFrameBuild` (host reusable `UiBuilder` + `FrameCore`) | 63,512 B | 21,856 B | **-65.6%** | 1,892,168 B | 574,542 B | **-69.6%** |
+| `DirtyRegion` | 0 B | 0 B | 0 B | 0 B | 0 B | 0 B |
+| `HitTestSweep` | 0 B | 0 B | 0 B | 0 B | 0 B | 0 B |
+
+- Build: full `ScratchGround.slnx` (17 projects, including `net10.0;net11.0` core/browser/web-scenes targets) compiles
+  with 0 errors and 0 new warnings (only the 13 pre-existing `CS1591` warnings in `WindowsUiWindowChrome.cs` and 2
+  `SGUI008` warnings in the untouched `archive/ScratchGround/`).
+- Tests: `PublicApiTests`, `UiPerformanceAnalyzerTests`, `FramePresentationTests`, and all non-Win32 tests pass on
+  Linux; only the 26 pre-existing Win32-only tests fail on Linux.
+- Awaiting the user on Windows / real browser:
+  - Run `Apps/ScratchGround.Dock`, `Emoter`, `Visualiser`, and `Designer` on Windows to verify interactive rendering,
+    tile reflow/collapse/selection animations (`FramePresentation`), and idle cache trim after hiding/minimizing.
+  - Run Native AOT publish on Windows and compare idle/active working set against the previous ~50 MB baseline.
+  - Run `Apps/ScratchGround.Web.AppHost` (`.NET WASM` + `NetWasm`) in a desktop browser to verify `DemoCanvas` with
+    the reusable `UiBuilder`.

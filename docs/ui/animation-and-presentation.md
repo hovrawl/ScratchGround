@@ -154,10 +154,41 @@ protected override void AdvanceAnimations(double elapsedSeconds, double deltaSec
 To animate an element leaving, keep describing it until its exit animation ends, and present it shrinking or
 fading away; the Dock's `DockMotion.IsVisible` and `TrimRemovedItems` do this.
 
+## Batching transforms and custom drawing with FramePresentation
+
+When animating more than one subtree (for example a reflowing grid or dock) or combining transforms with custom
+drawing commands, avoid calling `ElementPresentation.TranslateSubtree` or `MapSubtreeToBounds` in a loop (flagged by
+`SGUI008`), because each call allocates a copy of the whole frame. Instead, keep a reusable `FramePresentation` field
+on your window or scene (or build a `SubtreeTransform` span for `ElementPresentation.Apply`):
+
+```csharp
+private readonly FramePresentation presentation = new();
+
+protected override ElementFrame PresentFrame(ElementFrame arranged)
+{
+    presentation.Begin(arranged);
+    foreach (var (path, bounds) in animatedTiles)
+    {
+        presentation.MapSubtreeToBounds(path, bounds);
+    }
+
+    // Optional custom drawing commands merged in one pass with aligned CommandSources:
+    // - DrawBeforeElement(path, cmd): behind an element (e.g. a card drop shadow)
+    // - DrawAfterElement(path, cmd): over an element and its subtree (e.g. selection badge or vector art)
+    // - DrawInFlow(path, cmd): in normal flow order, underneath floating menus and tooltips
+    // - DrawOnTop(path, cmd): after all commands, including floating overlays
+    return presentation.Build();
+}
+```
+
+When nothing is queued, `Build()` returns `arranged` unchanged without allocating. `Apps/ScratchGround.Dock/DockMotion.cs`
+uses `FramePresentation` to batch tile reflow, add/remove collapse, and press/selection scaling in a single pass.
+
 > **Warning:** `ElementPresentation` needs a frame whose `CommandSources` line up with its `Commands`, as layout
-> makes them. If you add commands in `PresentFrame`, add matching `DrawCommandSource` entries too, or apply
-> `ElementPresentation` first and add commands last; otherwise it throws `InvalidOperationException`. A path that
-> isn't in the frame throws `ArgumentException`, and `MapSubtreeToBounds` throws for an element with zero width or
+> makes them. `FramePresentation` keeps them aligned automatically; if you append commands manually in `PresentFrame`,
+> add matching `DrawCommandSource` entries too, or apply `ElementPresentation` first and add commands last; otherwise it
+> throws `InvalidOperationException`. A path that isn't in the frame throws `ArgumentException`, and `MapSubtreeToBounds`
+> throws for an element with zero width or
 > height, so check that the element is there and has a size.
 
 ## Animating the whole window surface

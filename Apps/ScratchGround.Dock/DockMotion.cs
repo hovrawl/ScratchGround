@@ -1,4 +1,4 @@
-﻿using ScratchGround;
+using ScratchGround;
 
 namespace ScratchGround.Dock;
 
@@ -15,6 +15,10 @@ internal sealed class DockMotion
     private readonly Dictionary<string, ScalarTransition> selections = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DrawRect> priorLayoutBounds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DrawRect> priorReflowBounds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DrawRect> currentLayoutScratch = new(StringComparer.Ordinal);
+    private readonly List<string> tilePathsScratch = [];
+    private readonly List<DrawRect> tileBoundsScratch = [];
+    private readonly FramePresentation presentation = new();
 
     private readonly ScalarKeyframeCurve selectionCurve = new(1,
     [
@@ -245,13 +249,18 @@ internal sealed class DockMotion
     {
         ArgumentNullException.ThrowIfNull(arranged);
         ArgumentNullException.ThrowIfNull(tileIds);
-        ElementFrame presented = arranged;
-        var currentLayout = new Dictionary<string, DrawRect>(StringComparer.Ordinal);
-        foreach (string id in tileIds)
+
+        currentLayoutScratch.Clear();
+        tilePathsScratch.Clear();
+        tileBoundsScratch.Clear();
+
+        for (int index = 0; index < tileIds.Count; index++)
         {
-            ArrangedElement tile = arranged.Elements.Single(element => element.Id == id &&
-                                                                       element.Options.Background is not null);
-            currentLayout.Add(id, tile.Bounds);
+            string id = tileIds[index];
+            ArrangedElement tile = FindTile(arranged, id);
+            tilePathsScratch.Add(tile.Path);
+            tileBoundsScratch.Add(tile.Bounds);
+            currentLayoutScratch.Add(id, tile.Bounds);
 
             if (!AnimationsEnabled || !priorLayoutBounds.TryGetValue(id, out DrawRect oldBounds) ||
                 oldBounds == tile.Bounds)
@@ -277,70 +286,73 @@ internal sealed class DockMotion
         }
 
         priorLayoutBounds.Clear();
-        foreach ((string id, DrawRect bounds) in currentLayout)
+        foreach ((string id, DrawRect bounds) in currentLayoutScratch)
         {
             priorLayoutBounds.Add(id, bounds);
         }
 
-        foreach (string id in tileIds)
-        {
-            if (!reflow.TryGetValue(id, out BoundsTransition? transition) || !transition.IsRunning)
-            {
-                continue;
-            }
-
-            string path = presented.Elements.Single(element => element.Id == id &&
-                                                               element.Options.Background is not null).Path;
-            presented = ElementPresentation.MapSubtreeToBounds(presented, path, transition.Value);
-        }
-
-        var currentReflowBounds = new Dictionary<string, DrawRect>(StringComparer.Ordinal);
-        foreach (string id in tileIds)
-        {
-            ArrangedElement tile = presented.Elements.Single(element => element.Id == id &&
-                                                                        element.Options.Background is not null);
-            currentReflowBounds.Add(id, tile.Bounds);
-        }
-
         priorReflowBounds.Clear();
-        foreach ((string id, DrawRect bounds) in currentReflowBounds)
+        for (int index = 0; index < tileIds.Count; index++)
         {
+            string id = tileIds[index];
+            DrawRect bounds = reflow.TryGetValue(id, out BoundsTransition? transition) && transition.IsRunning
+                ? transition.Value
+                : tileBoundsScratch[index];
+            tileBoundsScratch[index] = bounds;
             priorReflowBounds.Add(id, bounds);
         }
 
         for (int index = 0; index < tileIds.Count; index++)
         {
-            string id = tileIds[index];
-            float progress = ProgressFor(id);
+            float progress = ProgressFor(tileIds[index]);
             if (progress != 1)
             {
-                ArrangedElement tile = presented.Elements.Single(element => element.Id == id &&
-                                                                            element.Options.Background is not null);
-                DrawRect current = tile.Bounds;
-                DrawRect neighbor = index > 0
-                    ? presented.Elements.Single(element => element.Id == tileIds[index - 1] &&
-                                                           element.Options.Background is not null).Bounds
-                    : current;
+                DrawRect current = tileBoundsScratch[index];
+                DrawRect neighbor = index > 0 ? tileBoundsScratch[index - 1] : current;
                 DrawRect small = Collapse(current, neighbor);
-                DrawRect bounds = Lerp(small, current, progress);
-                presented = ElementPresentation.MapSubtreeToBounds(presented, tile.Path, bounds);
+                tileBoundsScratch[index] = Lerp(small, current, progress);
             }
         }
 
-        foreach (string id in tileIds)
+        presentation.Begin(arranged);
+        for (int index = 0; index < tileIds.Count; index++)
         {
+            string id = tileIds[index];
+            DrawRect finalBounds = tileBoundsScratch[index];
             float scale = ScaleFor(id);
-            if (MathF.Abs(scale - 1) < 0.0001f)
+            if (MathF.Abs(scale - 1) >= 0.0001f)
             {
-                continue;
+                finalBounds = Scale(finalBounds, scale);
             }
 
-            ArrangedElement tile = presented.Elements.Single(element => element.Id == id &&
-                                                                        element.Options.Background is not null);
-            presented = ElementPresentation.MapSubtreeToBounds(presented, tile.Path, Scale(tile.Bounds, scale));
+            if (finalBounds != currentLayoutScratch[id])
+            {
+                presentation.MapSubtreeToBounds(tilePathsScratch[index], finalBounds);
+            }
         }
 
-        return presented;
+        return presentation.Build();
+    }
+
+    private static ArrangedElement FindTile(ElementFrame frame, string id)
+    {
+        IReadOnlyList<ArrangedElement> elements = frame.Elements;
+        ArrangedElement? match = null;
+        for (int i = 0; i < elements.Count; i++)
+        {
+            ArrangedElement candidate = elements[i];
+            if (candidate.Id == id && candidate.Options.Background is not null)
+            {
+                if (match is not null)
+                {
+                    throw new InvalidOperationException($"Multiple tile elements matched id '{id}'.");
+                }
+
+                match = candidate;
+            }
+        }
+
+        return match ?? throw new InvalidOperationException($"No tile element matched id '{id}'.");
     }
 
     private float ScaleFor(string id)
