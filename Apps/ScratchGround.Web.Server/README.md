@@ -15,5 +15,6 @@ hosting package or template:
 - When `artifacts/web-netwasm` (or `--NetWasmRoot <folder>`) holds the NetWasm build, it serves it at `/netwasm/`, and
   each page links to the other.
 
-Run it as the client's README says. Publish the client again after changing it; the server reads the files from disk
+Run it through [ScratchGround.Web.AppHost](../ScratchGround.Web.AppHost/README.md), which publishes both builds first,
+or as the client's README says. Publish the client again after changing it; the server reads the files from disk
 on each request, so it needn't restart.

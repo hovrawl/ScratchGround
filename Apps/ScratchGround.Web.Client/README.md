@@ -12,7 +12,10 @@ This project builds only the WebAssembly app (`_framework/` and `_content/`). Th
 
 ## Run it
 
-From the repository root (Windows, macOS or Linux):
+Run [ScratchGround.Web.AppHost](../ScratchGround.Web.AppHost/README.md): it publishes this project and the NetWasm
+build, then starts the server. Running this project on its own doesn't serve the page.
+
+Without Aspire, from the repository root (Windows, macOS or Linux):
 
 ```
 dotnet publish Apps/ScratchGround.Web.Client -c Release -o artifacts/web-client

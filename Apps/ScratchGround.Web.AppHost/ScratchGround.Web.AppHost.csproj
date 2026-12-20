@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Example: the local development loop for the browser examples. Running this publishes ScratchGround.Web.Client
+       (.NET's WebAssembly runtime) and ScratchGround.Web.NetWasm (NetWasm), then starts ScratchGround.Web.Server once
+       both have finished. It is dev tooling only: the server, its page and its headers are the app's own, and a real
+       deployment publishes the two builds and runs the server without it. See README.md. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.2" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
+  </ItemGroup>
+
+</Project>
