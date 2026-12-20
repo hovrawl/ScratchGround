@@ -89,8 +89,8 @@ internal sealed class VisualiserWindow : WindowsUiWindow
         }
     }
 
-    protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout) =>
-        scene.Describe(windowState.IsMaximized, (ITextEditorLayout)layout);
+    protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) =>
+        scene.Describe(ui, windowState.IsMaximized, (ITextEditorLayout)layout);
 
     protected override void OnActivate(ArrangedElement element)
     {

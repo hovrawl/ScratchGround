@@ -131,10 +131,9 @@ internal sealed class HelloWindow : WindowsUiWindow
         return new WindowsUiHostOptions("Hello ScratchGround", WindowsUiGeometry.CenteredWithin(monitor.WorkArea, size));
     }
 
-    // Called for every redraw: describe the whole UI from your state.
-    protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout)
+    // Called for every redraw: describe the whole UI into the host's reusable builder.
+    protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout)
     {
-        var ui = new UiBuilder();
         using (ui.OpenElement("root", new ElementOptions
                {
                    Layout = new ElementLayout(ElementDirection.Column, Padding: 24, Gap: 16)
@@ -161,8 +160,6 @@ internal sealed class HelloWindow : WindowsUiWindow
                 DescribeButton(ui, "close", "Close");
             }
         }
-
-        return ui.Complete();
     }
 
     // A plain method is all a "widget" needs to be.

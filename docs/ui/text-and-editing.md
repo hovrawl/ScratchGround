@@ -89,7 +89,7 @@ change drawing. Build new runs whenever the text changes, so the ranges still me
 so you can size elements from it:
 
 ```csharp
-protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout)
+protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout)
 {
     // Size a label column to its widest entry.
     float widest = labels.Max(label => layout.Measure(label, Body).Width);
@@ -98,7 +98,7 @@ protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasure
     // Height of a paragraph wrapped to 320 units.
     TextSize paragraph = layout.Measure(description, Body, TextShape.WrappedTo(320));
 
-    // build the description with column and paragraph.Height
+    // build the description into ui using column and paragraph.Height
 }
 ```
 
@@ -131,10 +131,9 @@ private ITextEditorLayout layout = null!;
 events name it:
 
 ```csharp
-protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer measurer)
+protected override void Describe(UiBuilder ui, ITextLayoutMeasurer measurer)
 {
     layout = (ITextEditorLayout)measurer;
-    var ui = new UiBuilder();
     using (ui.OpenElement("note", new ElementOptions
            {
                Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Fixed(120) },
@@ -144,8 +143,6 @@ protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasure
            }))
     {
     }
-
-    return ui.Complete();
 }
 ```
 

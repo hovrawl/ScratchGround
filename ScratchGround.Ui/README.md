@@ -52,9 +52,8 @@ internal sealed class HelloWindow : WindowsUiWindow
         return new WindowsUiHostOptions("Hello", WindowsUiGeometry.CenteredWithin(monitor.WorkArea, size));
     }
 
-    protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout)
+    protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout)
     {
-        var ui = new UiBuilder();
         using (ui.OpenElement("root", new ElementOptions
                {
                    Layout = new ElementLayout(ElementDirection.Column, Padding: 24, Gap: 16)
@@ -75,8 +74,6 @@ internal sealed class HelloWindow : WindowsUiWindow
             {
             }
         }
-
-        return ui.Complete();
     }
 
     protected override void OnActivate(ArrangedElement element)

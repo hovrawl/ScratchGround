@@ -59,9 +59,8 @@ public sealed class DemoCanvas : BrowserUiCanvas
         };
     }
 
-    protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout)
+    protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout)
     {
-        var ui = new UiBuilder();
         using (ui.OpenElement("root", new ElementOptions
                {
                    Layout = new ElementLayout(ElementDirection.Column, Padding: 28, Gap: 18)
@@ -155,8 +154,6 @@ public sealed class DemoCanvas : BrowserUiCanvas
                 new TextRun(colourStart, colour.Length, Color: Swatches[picked], Underline: true)
             ]));
         }
-
-        return ui.Complete();
     }
 
     protected override ElementFrame PresentFrame(ElementFrame arrangedFrame)

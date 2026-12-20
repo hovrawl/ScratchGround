@@ -27,10 +27,9 @@ internal sealed class CounterWindow : WindowsUiWindow
     {
     }
 
-    // 1. Describe: build the UI from state, every frame.
-    protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout)
+    // 1. Describe: build the UI into the host's reusable builder, every frame.
+    protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout)
     {
-        var ui = new UiBuilder();
         using (ui.OpenElement("add", new ElementOptions
                {
                    Layout = new ElementLayout(Padding: 12),
@@ -46,8 +45,6 @@ internal sealed class CounterWindow : WindowsUiWindow
             {
             }
         }
-
-        return ui.Complete();
     }
 
     // 5. Input: change state; the host redraws afterwards.

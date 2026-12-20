@@ -125,6 +125,195 @@ internal static class FrameDirtyRegion
         return DirtyRegionResult.Partial(new PixelDirtyRect(pixelLeft, pixelTop, pixelRight, pixelBottom));
     }
 
+    public static DirtyRegionResult Compute(
+        ReadOnlySpan<RenderCommand> previous,
+        ReadOnlySpan<RenderCommand> current,
+        bool hasPrevious,
+        int pixelWidth,
+        int pixelHeight,
+        uint dpi)
+    {
+        if (!hasPrevious || pixelWidth <= 0 || pixelHeight <= 0 || dpi == 0)
+        {
+            return DirtyRegionResult.FullSurface;
+        }
+
+        int prevCount = previous.Length;
+        int currCount = current.Length;
+
+        int prefix = 0;
+        int minCount = Math.Min(prevCount, currCount);
+        while (prefix < minCount && RenderCommandsEqual(in previous[prefix], in current[prefix]))
+        {
+            prefix++;
+        }
+
+        if (prefix == prevCount && prefix == currCount)
+        {
+            return DirtyRegionResult.Unchanged;
+        }
+
+        int suffix = 0;
+        int maxSuffix = minCount - prefix;
+        while (suffix < maxSuffix &&
+               RenderCommandsEqual(in previous[prevCount - 1 - suffix], in current[currCount - 1 - suffix]))
+        {
+            suffix++;
+        }
+
+        int prevEnd = prevCount - suffix;
+        int currEnd = currCount - suffix;
+
+        bool hasBounds = false;
+        float minX = 0;
+        float minY = 0;
+        float maxX = 0;
+        float maxY = 0;
+
+        for (int i = prefix; i < prevEnd; i++)
+        {
+            if (!TryGetLogicalBounds(in previous[i], out float left, out float top, out float right, out float bottom))
+            {
+                return DirtyRegionResult.FullSurface;
+            }
+
+            if (right > left && bottom > top)
+            {
+                Union(ref hasBounds, ref minX, ref minY, ref maxX, ref maxY, left, top, right, bottom);
+            }
+        }
+
+        for (int i = prefix; i < currEnd; i++)
+        {
+            if (!TryGetLogicalBounds(in current[i], out float left, out float top, out float right, out float bottom))
+            {
+                return DirtyRegionResult.FullSurface;
+            }
+
+            if (right > left && bottom > top)
+            {
+                Union(ref hasBounds, ref minX, ref minY, ref maxX, ref maxY, left, top, right, bottom);
+            }
+        }
+
+        if (!hasBounds)
+        {
+            return DirtyRegionResult.Unchanged;
+        }
+
+        double scale = dpi / 96.0;
+        int pixelLeft = Math.Clamp((int)Math.Floor(minX * scale), 0, pixelWidth);
+        int pixelTop = Math.Clamp((int)Math.Floor(minY * scale), 0, pixelHeight);
+        int pixelRight = Math.Clamp((int)Math.Ceiling(maxX * scale), 0, pixelWidth);
+        int pixelBottom = Math.Clamp((int)Math.Ceiling(maxY * scale), 0, pixelHeight);
+
+        if (pixelRight <= pixelLeft || pixelBottom <= pixelTop)
+        {
+            return DirtyRegionResult.Unchanged;
+        }
+
+        long dirtyArea = (long)(pixelRight - pixelLeft) * (pixelBottom - pixelTop);
+        long fullArea = (long)pixelWidth * pixelHeight;
+        if (dirtyArea >= fullArea * FullRedrawAreaRatio)
+        {
+            return DirtyRegionResult.FullSurface;
+        }
+
+        return DirtyRegionResult.Partial(new PixelDirtyRect(pixelLeft, pixelTop, pixelRight, pixelBottom));
+    }
+
+    private static bool RenderCommandsEqual(in RenderCommand left, in RenderCommand right)
+    {
+        if (left.Kind != right.Kind ||
+            left.Flags != right.Flags ||
+            left.Bounds != right.Bounds ||
+            left.PrimaryColor != right.PrimaryColor ||
+            left.SecondaryColor != right.SecondaryColor ||
+            !left.Scalar1.Equals(right.Scalar1) ||
+            !left.Scalar2.Equals(right.Scalar2) ||
+            left.TextStyle != right.TextStyle ||
+            !Equals(left.TextRuns, right.TextRuns))
+        {
+            return false;
+        }
+
+        if (ReferenceEquals(left.Payload, right.Payload))
+        {
+            return true;
+        }
+
+        if (left.Kind == RenderCommandKind.Path &&
+            left.Payload is PathCommand leftPath &&
+            right.Payload is PathCommand rightPath)
+        {
+            return PathsEqual(leftPath, rightPath);
+        }
+
+        return Equals(left.Payload, right.Payload);
+    }
+
+    private static bool TryGetLogicalBounds(
+        in RenderCommand command, out float left, out float top, out float right, out float bottom)
+    {
+        switch (command.Kind)
+        {
+            case RenderCommandKind.RoundedRectangle:
+            case RenderCommandKind.RoundedBorder:
+            case RenderCommandKind.Image:
+            case RenderCommandKind.SharedTexture:
+            case RenderCommandKind.TextBox:
+            case RenderCommandKind.TextEditor:
+                return TryInflateRect(command.Bounds, AntialiasMarginDips, out left, out top, out right, out bottom);
+
+            case RenderCommandKind.Ellipse:
+                if (!float.IsFinite(command.Scalar1) || command.Scalar1 < 0)
+                {
+                    left = top = right = bottom = 0;
+                    return false;
+                }
+
+                float ellipseMargin = AntialiasMarginDips + (command.HasSecondary ? command.Scalar1 * 0.5f : 0f);
+                return TryInflateRect(command.Bounds, ellipseMargin, out left, out top, out right, out bottom);
+
+            case RenderCommandKind.LineSegment:
+                float startX = command.Bounds.X;
+                float startY = command.Bounds.Y;
+                float endX = command.Bounds.Width;
+                float endY = command.Bounds.Height;
+                float width = command.Scalar1;
+                if (!float.IsFinite(startX) || !float.IsFinite(startY) ||
+                    !float.IsFinite(endX) || !float.IsFinite(endY) ||
+                    !float.IsFinite(width) || width <= 0)
+                {
+                    left = top = right = bottom = 0;
+                    return false;
+                }
+
+                float lineMargin = width * 0.5f + AntialiasMarginDips;
+                left = MathF.Min(startX, endX) - lineMargin;
+                top = MathF.Min(startY, endY) - lineMargin;
+                right = MathF.Max(startX, endX) + lineMargin;
+                bottom = MathF.Max(startY, endY) + lineMargin;
+                return IsFiniteRect(left, top, right, bottom);
+
+            case RenderCommandKind.Path:
+                return command.Payload is PathCommand path && TryGetPathBounds(path, out left, out top, out right, out bottom)
+                    ? true
+                    : ZeroBounds(out left, out top, out right, out bottom);
+
+            case RenderCommandKind.PushClip:
+            case RenderCommandKind.PopClip:
+            default:
+                return ZeroBounds(out left, out top, out right, out bottom);
+        }
+    }
+
+    private static bool ZeroBounds(out float left, out float top, out float right, out float bottom)
+    {
+        left = top = right = bottom = 0;
+        return false;
+    }
+
     private static bool CommandsEqual(DrawCommand left, DrawCommand right)
     {
         if (ReferenceEquals(left, right))

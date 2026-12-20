@@ -42,8 +42,8 @@ internal sealed class EmoterWindow : WindowsUiWindow
         instanceGuard?.StartListening(() => trayIcon?.PostExternalSummon());
     }
 
-    protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout) =>
-        scene.Describe((ITextEditorLayout)layout);
+    protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) =>
+        scene.Describe(ui, (ITextEditorLayout)layout);
 
     protected override bool IsTextEditorFocused() => visibility.TargetVisible && scene.HasFocusedTextEditor;
 

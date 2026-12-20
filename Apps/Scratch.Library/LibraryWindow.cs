@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Scratch.Library.Models;
@@ -78,9 +78,8 @@ public class LibraryWindow : WindowsUiWindow
         return (WindowsUiGeometry.CenteredWithin(monitor.WorkArea, pixels), monitor.Dpi);
     }
 
-    protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout)
+    protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout)
     {
-        var ui = new UiBuilder();
         using (ui.OpenElement("root", new()
                {
                    Layout = new(ElementDirection.Column, Padding: 14, Gap: 8)
@@ -220,8 +219,6 @@ public class LibraryWindow : WindowsUiWindow
 
             Label(ui, "status", Shorten(status, 150), TextStyles.DetailStyle, ColorPalette.Muted, growWidth: true);
         }
-
-        return ui.Complete();
     }
 
     protected override void OnActivate(ArrangedElement element)

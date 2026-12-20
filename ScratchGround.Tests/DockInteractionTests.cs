@@ -1,4 +1,4 @@
-﻿using ScratchGround;
+using ScratchGround;
 using ScratchGround.Dock;
 
 namespace ScratchGround.Tests;
@@ -178,7 +178,7 @@ public sealed class DockInteractionTests
         Assert.Equal(new[] { "inbox", "japanese" },
             settled.Elements.Where(element => element.Options.Interaction?.Action.StartsWith("tile:",
                     StringComparison.Ordinal) == true)
-                .Select(element => element.Options.Interaction!.Action[5..]));
+                .Select(element => element.Options.Interaction!.Value.Action[5..]));
         Assert.Equal(new[] { "inbox", "japanese" },
             settled.Elements.Where(element => TileIds.Contains(element.Id, StringComparer.Ordinal) &&
                                               element.Options.Background is not null)
@@ -226,15 +226,15 @@ public sealed class DockInteractionTests
         using var adapter = new ClayLayoutAdapter(new Measuring());
         ElementFrame resting = Present(scene, adapter);
         ArrangedElement add = resting.Elements.Single(element => element.Id == "add");
-        DrawColor restingBorder = add.Options.Border!.Color;
+        DrawColor restingBorder = add.Options.Border!.Value.Color;
 
         Assert.True(scene.HandleInput(Pointer(WindowsUiInputKind.PointerMoved, resting, add.Path, 0)));
         ElementFrame hovered = adapter.Arrange(scene.Describe(), 1120, 720);
-        Assert.NotEqual(restingBorder, hovered.Elements.Single(element => element.Id == "add").Options.Border!.Color);
+        Assert.NotEqual(restingBorder, hovered.Elements.Single(element => element.Id == "add").Options.Border!.Value.Color);
 
         Assert.True(scene.HandleInput(Pointer(WindowsUiInputKind.PointerLeft, hovered, null, 0.01)));
         ElementFrame left = adapter.Arrange(scene.Describe(), 1120, 720);
-        Assert.Equal(restingBorder, left.Elements.Single(element => element.Id == "add").Options.Border!.Color);
+        Assert.Equal(restingBorder, left.Elements.Single(element => element.Id == "add").Options.Border!.Value.Color);
     }
 
     [Fact]

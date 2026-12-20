@@ -59,7 +59,7 @@ A window can run only once. Construct it, run it and dispose it on the same thre
 
 | Override | When it runs | Return |
 | --- | --- | --- |
-| `Describe(ITextLayoutMeasurer layout)` | Every frame (see [concepts](concepts.md#when-a-frame-is-built)) | The root elements |
+| `Describe(UiBuilder ui, ITextLayoutMeasurer layout)` | Every frame (see [concepts](concepts.md#when-a-frame-is-built)) | Writes root elements into the host-owned `UiBuilder` |
 | `OnStarted()` | Once, after the first frame, before the message loop | |
 | `OnActivate(ArrangedElement element)` | Primary press and release on the same interactive element; after `OnInput` sees the `PointerUp` | (always redraws) |
 | `OnInput(WindowsUiInputEvent input)` | Every input event | true to redraw |

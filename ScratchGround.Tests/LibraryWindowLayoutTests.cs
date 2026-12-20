@@ -66,7 +66,7 @@ public sealed class LibraryWindowLayoutTests
         ElementFrame frame = adapter.Arrange(window.Descriptions(measuring), 1120, 720);
         ArrangedElement cancel = Assert.Single(frame.Elements, element => element.Id == "cancel-operation");
         Assert.True(cancel.Bounds.Y + cancel.Bounds.Height < 720);
-        string text = Assert.Single(frame.Elements, element => element.Id == "download-progress").Options.Text!.Content;
+        string text = Assert.Single(frame.Elements, element => element.Id == "download-progress").Options.Text!.Value.Content;
         Assert.Contains(knownTotal ? "50" : "total unknown", text);
 
         window.Activate(cancel);
@@ -245,7 +245,12 @@ public sealed class LibraryWindowLayoutTests
 
     private sealed class TestWindow : LibraryWindow
     {
-        public IReadOnlyList<ElementDescription> Descriptions(ITextLayoutMeasurer measuring) => Describe(measuring);
+        public IReadOnlyList<ElementDescription> Descriptions(ITextLayoutMeasurer measuring)
+        {
+            var ui = new UiBuilder();
+            Describe(ui, measuring);
+            return ui.Complete();
+        }
         public void Activate(ArrangedElement element) => OnActivate(element);
         public void Start() => OnStarted();
         public bool HasAnimations() => HasActiveAnimations();

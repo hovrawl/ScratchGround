@@ -15,16 +15,28 @@ namespace ScratchGround;
 /// </remarks>
 internal sealed class FrameCore
 {
-    private IReadOnlyList<DrawCommand>? previousRenderedCommands;
+    private RenderCommandBuffer currentCommandBuffer = new();
+    private RenderCommandBuffer previousCommandBuffer = new();
+    private bool currentEncoded;
     private bool hasRenderedSurface;
     private string? pressedPath;
     private ElementFrame? frame;
 
-    /// <summary>The presented frame from the last <see cref="Arrange"/>, or null before the first one.</summary>
+    /// <summary>The presented frame from the last <see cref="Arrange(ClayLayoutAdapter, IReadOnlyList{ElementDescription}, int, int, uint, Func{ElementFrame, ElementFrame}?)"/>, or null before the first one.</summary>
     internal ElementFrame? Frame => frame;
 
     /// <summary>True while a primary press on an interactive element is waiting for its release.</summary>
     internal bool HasPress => pressedPath is not null;
+
+    /// <summary>The flat encoded render commands for the current frame, populated on demand by <see cref="DirtyRegion"/> or <see cref="EnsureEncoded"/>.</summary>
+    internal ReadOnlySpan<RenderCommand> EncodedCommands
+    {
+        get
+        {
+            EnsureEncoded();
+            return currentCommandBuffer.Commands;
+        }
+    }
 
     /// <summary>Converts physical pixels at a DPI to logical units (DIPs).</summary>
     internal static float ToDips(int pixels, uint dpi) => pixels * 96f / dpi;
@@ -39,7 +51,33 @@ internal sealed class FrameCore
         ElementFrame arranged = layout.Arrange(descriptions, ToDips(pixelWidth, dpi), ToDips(pixelHeight, dpi));
         ElementFrame presented = present?.Invoke(arranged) ?? arranged;
         frame = presented;
+        currentEncoded = false;
         return presented;
+    }
+
+    /// <summary>
+    /// Lays out a <see cref="UiBuilder"/> pass directly at the surface's size without materializing an intermediate
+    /// <see cref="ElementDescription"/> snapshot, lets the app present it, and keeps the presented frame for drawing
+    /// and hit testing.
+    /// </summary>
+    internal ElementFrame Arrange(ClayLayoutAdapter layout, UiBuilder builder,
+        int pixelWidth, int pixelHeight, uint dpi, Func<ElementFrame, ElementFrame>? present)
+    {
+        ElementFrame arranged = layout.Arrange(builder, ToDips(pixelWidth, dpi), ToDips(pixelHeight, dpi));
+        ElementFrame presented = present?.Invoke(arranged) ?? arranged;
+        frame = presented;
+        currentEncoded = false;
+        return presented;
+    }
+
+    /// <summary>Ensures the current frame's commands are encoded into the active flat command buffer.</summary>
+    internal void EnsureEncoded()
+    {
+        if (!currentEncoded)
+        {
+            currentCommandBuffer.Encode(CurrentFrame.Commands);
+            currentEncoded = true;
+        }
     }
 
     /// <summary>
@@ -50,23 +88,41 @@ internal sealed class FrameCore
     /// <param name="pixelWidth">The surface width in physical pixels.</param>
     /// <param name="pixelHeight">The surface height in physical pixels.</param>
     /// <param name="dpi">The DPI the surface is drawn at.</param>
-    internal DirtyRegionResult DirtyRegion(bool redrawAll, int pixelWidth, int pixelHeight, uint dpi) =>
-        hasRenderedSurface && !redrawAll
-            ? FrameDirtyRegion.Compute(previousRenderedCommands, CurrentFrame.Commands, pixelWidth, pixelHeight, dpi)
-            : DirtyRegionResult.FullSurface;
+    internal DirtyRegionResult DirtyRegion(bool redrawAll, int pixelWidth, int pixelHeight, uint dpi)
+    {
+        if (frame is null)
+        {
+            return DirtyRegionResult.FullSurface;
+        }
 
-    /// <summary>Records that the current frame is now on the surface, so the next frame can redraw only changes.</summary>
+        EnsureEncoded();
+        return hasRenderedSurface && !redrawAll
+            ? FrameDirtyRegion.Compute(
+                previousCommandBuffer.Commands,
+                currentCommandBuffer.Commands,
+                hasPrevious: true,
+                pixelWidth,
+                pixelHeight,
+                dpi)
+            : DirtyRegionResult.FullSurface;
+    }
+
+    /// <summary>Records that the current frame is now on the surface, swapping the double-buffered command storage.</summary>
     internal void MarkRendered()
     {
+        EnsureEncoded();
+        (previousCommandBuffer, currentCommandBuffer) = (currentCommandBuffer, previousCommandBuffer);
         hasRenderedSurface = true;
-        previousRenderedCommands = CurrentFrame.Commands;
+        currentEncoded = false;
     }
 
     /// <summary>Forgets what is on the surface (a new or lost surface), so the next frame redraws all of it.</summary>
     internal void ForgetRendered()
     {
         hasRenderedSurface = false;
-        previousRenderedCommands = null;
+        currentEncoded = false;
+        currentCommandBuffer.Clear();
+        previousCommandBuffer.Clear();
     }
 
     /// <summary>The element under a point of the presented frame, or null.</summary>

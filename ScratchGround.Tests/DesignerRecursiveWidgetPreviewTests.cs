@@ -337,7 +337,7 @@ public sealed class DesignerRecursiveWidgetPreviewTests
         {
             if (!string.IsNullOrEmpty(desc.Options.Text?.Content))
             {
-                texts.Add(desc.Options.Text.Content);
+                texts.Add(desc.Options.Text.Value.Content);
             }
 
             if (desc.Children.Count > 0)

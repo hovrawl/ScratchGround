@@ -256,15 +256,17 @@ public sealed class DesignerActionsAndWindowViewTests
         object sceneInstance = Activator.CreateInstance(sceneType)!;
 
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
-        MethodInfo describeMethod = sceneType.GetMethod("Describe")!;
-        var roots = (IReadOnlyList<ElementDescription>)describeMethod.Invoke(sceneInstance, [measurer])!;
+        var ui = new UiBuilder();
+        MethodInfo describeMethod = sceneType.GetMethod("Describe", [typeof(UiBuilder), typeof(ITextLayoutMeasurer)])!;
+        describeMethod.Invoke(sceneInstance, [ui, measurer]);
+        IReadOnlyList<ElementDescription> roots = ui.Complete();
         ElementDescription openBtn = roots[0].Children[1];
         Assert.Equal("open-message", openBtn.Options.Interaction?.Action);
         Assert.NotNull(openBtn.Options.Interaction?.Payload);
-        Type payloadType = openBtn.Options.Interaction!.Payload!.GetType();
+        Type payloadType = openBtn.Options.Interaction!.Value.Payload!.GetType();
         Assert.Equal("OpenMessageArgs", payloadType.Name);
-        Assert.Equal("msg-42", payloadType.GetProperty("MessageId")!.GetValue(openBtn.Options.Interaction.Payload));
-        Assert.Equal(2, payloadType.GetProperty("Priority")!.GetValue(openBtn.Options.Interaction.Payload));
+        Assert.Equal("msg-42", payloadType.GetProperty("MessageId")!.GetValue(openBtn.Options.Interaction.Value.Payload));
+        Assert.Equal(2, payloadType.GetProperty("Priority")!.GetValue(openBtn.Options.Interaction.Value.Payload));
 
         MethodInfo activateUiAction = sceneType.GetMethod("Activate", [typeof(UiAction), typeof(double)])!;
         bool changed = (bool)activateUiAction.Invoke(sceneInstance, [new UiAction("toggle-expand"), 0.0])!;

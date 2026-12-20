@@ -681,6 +681,17 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         owner.Dispose();
     }
 
+    internal void TrimCaches()
+    {
+        pathGeometries.Clear();
+        foreach (nint brush in cachedSolidBrushes.Values)
+        {
+            WindowsComOwner.Release(brush);
+        }
+
+        cachedSolidBrushes.Clear();
+    }
+
     private static D2D1_ROUNDED_RECT Rounded(DrawRect bounds, float radius) => new()
     {
         rect = new D2D_RECT_F { left = bounds.X, top = bounds.Y, right = bounds.Right, bottom = bounds.Bottom },

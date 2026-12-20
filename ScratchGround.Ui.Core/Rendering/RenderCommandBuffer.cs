@@ -31,6 +31,7 @@ internal readonly struct RenderCommand
     public byte Flags { get; init; }
     public object? Payload { get; init; }
     public TextStyle? TextStyle { get; init; }
+    public TextRuns? TextRuns { get; init; }
 
     public bool HasPrimary => (Flags & FlagPrimary) != 0;
     public bool HasSecondary => (Flags & FlagSecondary) != 0;
@@ -194,8 +195,9 @@ internal sealed class RenderCommandBuffer
                         Bounds = label.Bounds,
                         PrimaryColor = label.Color,
                         Flags = textFlags,
-                        Payload = label.Runs is { } runs ? new StyledTextPayload(label.Text, runs) : label.Text,
-                        TextStyle = label.Style
+                        Payload = label.Text,
+                        TextStyle = label.Style,
+                        TextRuns = label.Runs
                     });
                     break;
 

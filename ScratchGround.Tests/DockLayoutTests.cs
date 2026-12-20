@@ -1,4 +1,4 @@
-﻿using ScratchGround.Dock;
+using ScratchGround.Dock;
 
 namespace ScratchGround.Tests;
 
@@ -29,7 +29,7 @@ public sealed class DockLayoutTests
                 new[] { "add", "remove", "reset", "close", "edit:single-line" }.Concat(
                     TileIds.Take(count).SelectMany(id => new[] { $"tile:{id}", $"edit:{id}" })),
                 frame.Elements.Where(element => element.Options.Interaction is not null)
-                    .Select(element => element.Options.Interaction!.Action));
+                    .Select(element => element.Options.Interaction!.Value.Action));
 
             foreach ((ArrangedElement slot, int index) in slots.Select((slot, index) => (slot, index)))
             {
@@ -81,7 +81,7 @@ public sealed class DockLayoutTests
         Assert.Equal(
             new[] { "single-line", "inbox" },
             oneItem.Elements.Where(element => element.Options.EditableText is not null)
-                .Select(element => element.Options.Interaction!.Action![5..]));
+                .Select(element => element.Options.Interaction!.Value.Action![5..]));
         Assert.Contains(oneItem.Commands.OfType<TextEditorCommand>(), command => !command.Snapshot.MultiLine);
         Assert.Contains(oneItem.Commands.OfType<TextEditorCommand>(), command => command.Snapshot.MultiLine);
     }

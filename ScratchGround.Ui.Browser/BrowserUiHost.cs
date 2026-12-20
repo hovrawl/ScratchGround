@@ -29,6 +29,7 @@ public sealed class BrowserUiHost : IDisposable
     private static int nextId;
 
     private readonly FrameCore core = new();
+    private readonly UiBuilder describeBuilder = new();
     private readonly ClayLayoutAdapter layout;
     private readonly BrowserTextService text;
     private readonly BrowserImageCache images;
@@ -505,6 +506,16 @@ public sealed class BrowserUiHost : IDisposable
         }
     }
 
+    /// <summary>
+    /// Releases transient layout path caches and trims oversized description buffers. Safe to call when hidden or idle.
+    /// </summary>
+    public void TrimCaches()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        layout.TrimPathCaches();
+        describeBuilder.TrimExcess();
+    }
+
     private void Render()
     {
         if (!mounted || cssWidth <= 0 || cssHeight <= 0)
@@ -512,8 +523,18 @@ public sealed class BrowserUiHost : IDisposable
             return;
         }
 
-        IReadOnlyList<ElementDescription> descriptions = scene!.InvokeDescribe(text);
-        ElementFrame frame = core.Arrange(layout, descriptions, cssWidth, cssHeight, 96, present);
+        ElementFrame frame;
+        describeBuilder.BeginHostPass();
+        try
+        {
+            scene!.InvokeDescribe(describeBuilder, text);
+            frame = core.Arrange(layout, describeBuilder, cssWidth, cssHeight, 96, present);
+        }
+        finally
+        {
+            describeBuilder.EndHostPass();
+        }
+
         DirtyRegionResult dirty = core.DirtyRegion(redrawAll, cssWidth, cssHeight, 96);
         if (dirty.Kind == DirtyRegionKind.Unchanged)
         {

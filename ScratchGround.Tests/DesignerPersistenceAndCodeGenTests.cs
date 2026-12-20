@@ -63,7 +63,7 @@ public sealed class DesignerPersistenceAndCodeGenTests
 
         Assert.Contains("namespace MyApp.Views;", code);
         Assert.Contains("public sealed class DashboardScene", code);
-        Assert.Contains("Describe(ITextLayoutMeasurer layout)", code);
+        Assert.Contains("Describe(UiBuilder ui, ITextLayoutMeasurer layout)", code);
         Assert.Contains("DescribeOverlay_actionsMenu()", code);
         Assert.Contains("Activate(string? action", code);
         Assert.Contains("AdvanceAnimations(double elapsedSeconds)", code);

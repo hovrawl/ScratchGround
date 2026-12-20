@@ -107,7 +107,7 @@ public abstract class BrowserUiCanvas : IDisposable
         }
     }
 
-    internal IReadOnlyList<ElementDescription> InvokeDescribe(ITextLayoutMeasurer layout) => Describe(layout);
+    internal void InvokeDescribe(UiBuilder ui, ITextLayoutMeasurer layout) => Describe(ui, layout);
     internal void InvokeActivate(ArrangedElement element) => OnActivate(element);
     internal bool InvokeInput(UiInputEvent input) => OnInput(input);
     internal bool InvokeIsTextEditorFocused() => IsTextEditorFocused();
@@ -121,15 +121,15 @@ public abstract class BrowserUiCanvas : IDisposable
     {
     }
 
-    /// <summary>Describes the whole UI for one frame.</summary>
+    /// <summary>Describes the whole UI for one frame into the host-owned <paramref name="ui"/> builder.</summary>
+    /// <param name="ui">The host-owned reusable builder for this frame. Do not keep or mutate it outside <see cref="Describe"/>.</param>
     /// <param name="layout">The host's text measurer (it also implements <see cref="ITextEditorLayout"/>), for
     /// measuring text while describing.</param>
-    /// <returns>The root elements, normally <c>ui.Complete()</c> from a new <see cref="UiBuilder"/>.</returns>
     /// <remarks>Called for the first frame and on every redraw: after an activation, after <see cref="OnInput"/>
     /// returns true, on every animation frame while <see cref="HasActiveAnimations"/> is true, after
     /// <see cref="BrowserUiHost.Invalidate"/>, and when the canvas is resized. Build the description from app state
     /// and don't change state here. A description that breaks a layout rule throws and stops the host.</remarks>
-    protected abstract IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout);
+    protected abstract void Describe(UiBuilder ui, ITextLayoutMeasurer layout);
 
     /// <summary>Called when the user clicks or taps an interactive element: a primary press and release on the same
     /// element that has <see cref="ElementOptions.Interaction"/>. The host redraws afterwards.</summary>

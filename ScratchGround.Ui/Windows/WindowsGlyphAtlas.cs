@@ -52,8 +52,9 @@ internal sealed unsafe class WindowsGlyphAtlas(WindowsGraphicsDevice devices, Wi
     public bool HasPendingWork { get; private set; }
 
     internal static bool ShouldCache(in RenderCommand command) =>
-        command.CacheBitmap ||
-        (command.Payload is string content && WindowsTextService.NeedsColorFont(content));
+        command.TextRuns is null &&
+        (command.CacheBitmap ||
+         (command.Payload is string content && WindowsTextService.NeedsColorFont(content)));
 
     /// <summary>
     /// Rasterizes up to the per-frame budget of unseen cached text commands before the surface BeginDraw pass.

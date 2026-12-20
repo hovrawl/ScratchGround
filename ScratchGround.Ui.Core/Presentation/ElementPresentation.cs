@@ -1,5 +1,41 @@
 namespace ScratchGround;
 
+/// <summary>
+/// A single subtree presentation transform for batched application via <see cref="ElementPresentation.Apply"/>.
+/// </summary>
+public readonly record struct SubtreeTransform
+{
+    internal readonly bool IsBoundsMapping;
+    /// <summary>The arranged element path of the subtree root to transform.</summary>
+    public string ElementPath { get; }
+
+    /// <summary>Horizontal translation offset in logical units (DIPs) for translation transforms.</summary>
+    public float OffsetX { get; }
+
+    /// <summary>Vertical translation offset in logical units (DIPs) for translation transforms.</summary>
+    public float OffsetY { get; }
+
+    /// <summary>Destination rectangle in logical units (DIPs) for bounds-mapping transforms.</summary>
+    public DrawRect TargetBounds { get; }
+
+    private SubtreeTransform(string elementPath, float offsetX, float offsetY, DrawRect targetBounds, bool isBoundsMapping)
+    {
+        ElementPath = elementPath;
+        OffsetX = offsetX;
+        OffsetY = offsetY;
+        TargetBounds = targetBounds;
+        IsBoundsMapping = isBoundsMapping;
+    }
+
+    /// <summary>Creates a translation transform for <paramref name="elementPath"/> and its descendants.</summary>
+    public static SubtreeTransform Translate(string elementPath, float offsetX, float offsetY) =>
+        new(elementPath, offsetX, offsetY, default, isBoundsMapping: false);
+
+    /// <summary>Creates a bounds-mapping transform for <paramref name="elementPath"/> and its descendants.</summary>
+    public static SubtreeTransform MapToBounds(string elementPath, DrawRect targetBounds) =>
+        new(elementPath, 0, 0, targetBounds, isBoundsMapping: true);
+}
+
 /// <summary>Pure presentation transforms over an arranged frame; does not change layout results.</summary>
 /// <remarks>
 /// Use these to animate: arrange the resting frame, then present a moved copy driven by a
@@ -11,6 +47,71 @@ namespace ScratchGround;
 /// </remarks>
 public static class ElementPresentation
 {
+    /// <summary>
+    /// Applies a sequence of subtree transforms in order, allocating the output element and command arrays once
+    /// instead of cloning the full frame per transform.
+    /// </summary>
+    public static ElementFrame Apply(ElementFrame frame, ReadOnlySpan<SubtreeTransform> transforms)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        if (transforms.IsEmpty)
+        {
+            return frame;
+        }
+
+        if (transforms.Length == 1)
+        {
+            ref readonly SubtreeTransform single = ref transforms[0];
+            return single.IsBoundsMapping
+                ? MapSubtreeToBounds(frame, single.ElementPath, single.TargetBounds)
+                : TranslateSubtree(frame, single.ElementPath, single.OffsetX, single.OffsetY);
+        }
+
+        if (frame.Commands.Count != frame.CommandSources.Count)
+        {
+            throw new InvalidOperationException(
+                "Command provenance must align with the frame's drawing commands before presentation transforms can be applied.");
+        }
+
+        var elements = new ArrangedElement[frame.Elements.Count];
+        for (int index = 0; index < elements.Length; index++)
+        {
+            elements[index] = frame.Elements[index];
+        }
+
+        var commands = new DrawCommand[frame.Commands.Count];
+        for (int index = 0; index < commands.Length; index++)
+        {
+            commands[index] = frame.Commands[index];
+        }
+
+        for (int t = 0; t < transforms.Length; t++)
+        {
+            ref readonly SubtreeTransform transform = ref transforms[t];
+            if (string.IsNullOrWhiteSpace(transform.ElementPath))
+            {
+                throw new ArgumentException("An element path is required.", nameof(transforms));
+            }
+
+            if (transform.IsBoundsMapping)
+            {
+                ApplyMapToBoundsInPlace(elements, commands, frame.CommandSources, transform.ElementPath,
+                    transform.TargetBounds);
+            }
+            else
+            {
+                ApplyTranslateInPlace(elements, commands, frame.CommandSources, transform.ElementPath,
+                    transform.OffsetX, transform.OffsetY);
+            }
+        }
+
+        return frame with
+        {
+            Elements = Array.AsReadOnly(elements),
+            Commands = Array.AsReadOnly(commands)
+        };
+    }
+
     /// <summary>Returns a copy with the selected element and slash-delimited descendants translated.</summary>
     /// <param name="frame">The frame to copy.</param>
     /// <param name="elementPath">The <see cref="ArrangedElement.Path"/> of the subtree's root element.</param>
@@ -195,6 +296,126 @@ public static class ElementPresentation
         };
     }
 
+    private static void ApplyTranslateInPlace(
+        ArrangedElement[] elements,
+        DrawCommand[] commands,
+        IReadOnlyList<DrawCommandSource> commandSources,
+        string elementPath,
+        float offsetX,
+        float offsetY)
+    {
+        if (!float.IsFinite(offsetX))
+        {
+            throw new ArgumentOutOfRangeException(nameof(offsetX), offsetX, "Translation must be finite.");
+        }
+
+        if (!float.IsFinite(offsetY))
+        {
+            throw new ArgumentOutOfRangeException(nameof(offsetY), offsetY, "Translation must be finite.");
+        }
+
+        bool found = false;
+        for (int index = 0; index < elements.Length; index++)
+        {
+            if (elements[index].Path == elementPath)
+            {
+                found = true;
+                break;
+            }
+        }
+
+        if (!found)
+        {
+            throw new ArgumentException($"The frame does not contain element path '{elementPath}'.",
+                nameof(elementPath));
+        }
+
+        for (int index = 0; index < elements.Length; index++)
+        {
+            ArrangedElement element = elements[index];
+            if (IsInSubtree(element.Path, elementPath))
+            {
+                elements[index] = element with { Bounds = Translate(element.Bounds, offsetX, offsetY) };
+            }
+        }
+
+        for (int index = 0; index < commands.Length; index++)
+        {
+            if (IsInSubtree(commandSources[index].ElementPath, elementPath))
+            {
+                commands[index] = Translate(commands[index], offsetX, offsetY);
+            }
+        }
+    }
+
+    private static void ApplyMapToBoundsInPlace(
+        ArrangedElement[] elements,
+        DrawCommand[] commands,
+        IReadOnlyList<DrawCommandSource> commandSources,
+        string elementPath,
+        DrawRect targetBounds)
+    {
+        ValidateBounds(targetBounds, nameof(targetBounds));
+        ArrangedElement? root = null;
+        for (int index = 0; index < elements.Length; index++)
+        {
+            ArrangedElement candidate = elements[index];
+            if (candidate.Path == elementPath)
+            {
+                if (root is not null)
+                {
+                    throw new InvalidOperationException("Sequence contains more than one matching element");
+                }
+
+                root = candidate;
+            }
+        }
+
+        if (root is null)
+        {
+            throw new ArgumentException(
+                $"The frame does not contain element path '{elementPath}'.",
+                nameof(elementPath));
+        }
+
+        DrawRect sourceBounds = root.Bounds;
+        ValidateBounds(sourceBounds, nameof(elements));
+        if (sourceBounds.Width == 0 || sourceBounds.Height == 0)
+        {
+            throw new ArgumentException("The selected element must have non-zero bounds to map its subtree.",
+                nameof(elementPath));
+        }
+
+        float scaleX = targetBounds.Width / sourceBounds.Width;
+        float scaleY = targetBounds.Height / sourceBounds.Height;
+        if (!float.IsFinite(scaleX) || !float.IsFinite(scaleY))
+        {
+            throw new ArgumentOutOfRangeException(nameof(targetBounds), targetBounds,
+                "The target bounds produce a non-finite scale.");
+        }
+
+        float metricScale = Math.Min(scaleX, scaleY);
+        for (int index = 0; index < elements.Length; index++)
+        {
+            ArrangedElement element = elements[index];
+            if (IsInSubtree(element.Path, elementPath))
+            {
+                elements[index] = MapElement(element, sourceBounds, targetBounds, scaleX, scaleY, metricScale,
+                    element.Path == elementPath);
+            }
+        }
+
+        for (int index = 0; index < commands.Length; index++)
+        {
+            string sourcePath = commandSources[index].ElementPath;
+            if (IsInSubtree(sourcePath, elementPath))
+            {
+                commands[index] = MapCommand(commands[index], sourceBounds, targetBounds, scaleX, scaleY, metricScale,
+                    sourcePath == elementPath);
+            }
+        }
+    }
+
     private static bool IsInSubtree(string path, string rootPath) =>
         string.Equals(path, rootPath, StringComparison.Ordinal) ||
         (path.Length > rootPath.Length &&
@@ -249,9 +470,7 @@ public static class ElementPresentation
         },
         PathCommand path => path with
         {
-            Figures = path.Figures
-                .Select(figure => MapFigure(figure, sourceBounds, targetBounds, scaleX, scaleY))
-                .ToArray(),
+            Figures = MapFigures(path.Figures, sourceBounds, targetBounds, scaleX, scaleY),
             StrokeWidth = ScaleMetric(path.StrokeWidth, metricScale)
         },
         PushClipCommand clip => clip with
@@ -350,7 +569,7 @@ public static class ElementPresentation
             },
             PathCommand path => path with
             {
-                Figures = path.Figures.Select(figure => TranslateFigure(figure, offsetX, offsetY)).ToArray()
+                Figures = TranslateFigures(path.Figures, offsetX, offsetY)
             },
             PushClipCommand clip => clip with { Bounds = Translate(clip.Bounds, offsetX, offsetY) },
             PopClipCommand => command,
@@ -385,10 +604,30 @@ public static class ElementPresentation
         return translated;
     }
 
-    private static PathFigure TranslateFigure(PathFigure figure, float offsetX, float offsetY) => new(
-        new DrawPoint(TranslateCoordinate(figure.Start.X, offsetX), TranslateCoordinate(figure.Start.Y, offsetY)),
-        figure.Segments.Select(segment => TranslateSegment(segment, offsetX, offsetY)).ToArray(),
-        figure.IsClosed);
+    private static PathFigure[] TranslateFigures(IReadOnlyList<PathFigure> figures, float offsetX, float offsetY)
+    {
+        var result = new PathFigure[figures.Count];
+        for (int i = 0; i < result.Length; i++)
+        {
+            result[i] = TranslateFigure(figures[i], offsetX, offsetY);
+        }
+
+        return result;
+    }
+
+    private static PathFigure TranslateFigure(PathFigure figure, float offsetX, float offsetY)
+    {
+        var segments = new PathSegment[figure.Segments.Count];
+        for (int i = 0; i < segments.Length; i++)
+        {
+            segments[i] = TranslateSegment(figure.Segments[i], offsetX, offsetY);
+        }
+
+        return new PathFigure(
+            new DrawPoint(TranslateCoordinate(figure.Start.X, offsetX), TranslateCoordinate(figure.Start.Y, offsetY)),
+            segments,
+            figure.IsClosed);
+    }
 
     private static PathSegment TranslateSegment(PathSegment segment, float offsetX, float offsetY) => segment switch
     {
@@ -415,13 +654,34 @@ public static class ElementPresentation
         _ => throw new NotSupportedException($"Unsupported path segment '{segment.GetType().Name}'.")
     };
 
+    private static PathFigure[] MapFigures(
+        IReadOnlyList<PathFigure> figures, DrawRect sourceBounds, DrawRect targetBounds, float scaleX, float scaleY)
+    {
+        var result = new PathFigure[figures.Count];
+        for (int i = 0; i < result.Length; i++)
+        {
+            result[i] = MapFigure(figures[i], sourceBounds, targetBounds, scaleX, scaleY);
+        }
+
+        return result;
+    }
+
     private static PathFigure MapFigure(
-        PathFigure figure, DrawRect sourceBounds, DrawRect targetBounds, float scaleX, float scaleY) => new(
-        new DrawPoint(
-            MapCoordinate(figure.Start.X, sourceBounds.X, targetBounds.X, scaleX),
-            MapCoordinate(figure.Start.Y, sourceBounds.Y, targetBounds.Y, scaleY)),
-        figure.Segments.Select(segment => MapSegment(segment, sourceBounds, targetBounds, scaleX, scaleY)).ToArray(),
-        figure.IsClosed);
+        PathFigure figure, DrawRect sourceBounds, DrawRect targetBounds, float scaleX, float scaleY)
+    {
+        var segments = new PathSegment[figure.Segments.Count];
+        for (int i = 0; i < segments.Length; i++)
+        {
+            segments[i] = MapSegment(figure.Segments[i], sourceBounds, targetBounds, scaleX, scaleY);
+        }
+
+        return new PathFigure(
+            new DrawPoint(
+                MapCoordinate(figure.Start.X, sourceBounds.X, targetBounds.X, scaleX),
+                MapCoordinate(figure.Start.Y, sourceBounds.Y, targetBounds.Y, scaleY)),
+            segments,
+            figure.IsClosed);
+    }
 
     private static PathSegment MapSegment(
         PathSegment segment, DrawRect sourceBounds, DrawRect targetBounds, float scaleX, float scaleY) => segment switch

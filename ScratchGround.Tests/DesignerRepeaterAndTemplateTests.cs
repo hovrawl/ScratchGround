@@ -119,8 +119,10 @@ public sealed class DesignerRepeaterAndTemplateTests
         sceneType.GetProperty("Model")!.SetValue(scene, model);
 
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
-        MethodInfo describe = sceneType.GetMethod("Describe", [typeof(ITextLayoutMeasurer)])!;
-        var roots = (IReadOnlyList<ElementDescription>)describe.Invoke(scene, [measurer])!;
+        var ui = new UiBuilder();
+        MethodInfo describe = sceneType.GetMethod("Describe", [typeof(UiBuilder), typeof(ITextLayoutMeasurer)])!;
+        describe.Invoke(scene, [ui, measurer]);
+        IReadOnlyList<ElementDescription> roots = ui.Complete();
 
         using var adapter = new ClayLayoutAdapter(measurer);
         ElementFrame frame = adapter.Arrange(roots, 480, 320);

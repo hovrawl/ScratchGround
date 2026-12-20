@@ -52,6 +52,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private int activeGlobalHotKeyId;
     private const uint AnimationIntervalMilliseconds = 16;
     private const uint CaretBlinkTimerId = uint.MaxValue;
+    private const uint IdleTrimTimerId = uint.MaxValue - 1;
     private const uint CaretBlinkIntervalMilliseconds = 530;
     private const uint FirstSurfaceAnimationTimerId = 2;
     private const int CancelledDialogHResult = unchecked((int)0x800704C7);
@@ -78,6 +79,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private WindowsCompositorClock? compositorClock;
     private ClayLayoutAdapter? layout;
     private readonly FrameCore frameCore = new();
+    private readonly UiBuilder describeBuilder = new();
+    private IdleCacheTrimPolicy idleCacheTrimPolicy = new();
     private uint dpi;
     private bool classRegistered;
     private bool presentationClassRegistered;
@@ -87,6 +90,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private bool animationTimerActive;
     private bool compositorClockActive;
     private bool caretBlinkTimerActive;
+    private bool idleTrimTimerActive;
     private uint surfaceAnimationTimerId;
     private uint nextSurfaceAnimationTimerId = FirstSurfaceAnimationTimerId;
     private bool trackingMouseLeave;
@@ -281,7 +285,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     /// <exception cref="Exception">Any exception thrown from <paramref name="describe"/>,
     /// <paramref name="activate"/> or a hook, rethrown after the window closes.</exception>
     public int Run(
-        Func<ITextLayoutMeasurer, IReadOnlyList<ElementDescription>> describe,
+        Action<UiBuilder, ITextLayoutMeasurer> describe,
         Action<ArrangedElement>? activate = null,
         WindowsUiHostCallbacks? callbacks = null)
     {
@@ -410,12 +414,20 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
         return exitCode;
 
-        void BuildAndDraw(Func<ITextLayoutMeasurer, IReadOnlyList<ElementDescription>> build)
+        void BuildAndDraw(Action<UiBuilder, ITextLayoutMeasurer> build)
         {
             frameStats?.BeginFrame();
-            IReadOnlyList<ElementDescription> descriptions = build(text!);
-            frameStats?.MarkDescribed();
-            RenderFrame(descriptions);
+            describeBuilder.BeginHostPass();
+            try
+            {
+                build(describeBuilder, text!);
+                frameStats?.MarkDescribed();
+                RenderFrame(describeBuilder);
+            }
+            finally
+            {
+                describeBuilder.EndHostPass();
+            }
         }
     }
 
@@ -566,6 +578,24 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
     }
 
+    /// <summary>
+    /// Releases transient rendering, bitmap, glyph-atlas, and path caches and trims the DirectWrite layout cache
+    /// to <paramref name="retainTextLayouts"/> most-recently-used entries. Safe to call when hidden or idle.
+    /// </summary>
+    /// <param name="retainTextLayouts">Maximum number of most-recently-used text layouts to keep cached.</param>
+    /// <exception cref="InvalidOperationException">This is not the host's thread.</exception>
+    /// <exception cref="ObjectDisposedException">The host has been disposed.</exception>
+    public void TrimCaches(int retainTextLayouts = 128)
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+        text?.TrimCache(retainTextLayouts);
+        renderer?.TrimCaches();
+        devices?.TrimCaches();
+        layout?.TrimPathCaches();
+        describeBuilder.TrimExcess();
+    }
+
     /// <summary>Asks the window to close. The close happens after the current hook returns, and then
     /// <see cref="Run"/> returns 0.</summary>
     /// <remarks>From another thread use <see cref="PostClose"/>. Does nothing before the window exists.</remarks>
@@ -619,6 +649,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         minimized = true;
         SetPresentationWindowVisible(false);
         PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_MINIMIZE);
+        SynchronizeIdleCacheTrim();
     }
 
     /// <summary>Brings the running window to the foreground so it receives keyboard input, for example after a
@@ -1193,6 +1224,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             }
 
             SetPresentationWindowVisible(false);
+            SynchronizeIdleCacheTrim();
 
             return;
         }
@@ -1208,6 +1240,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
 
         EnsureHostZOrder();
+        SynchronizeIdleCacheTrim();
     }
 
     private void EnsureHostZOrder()
@@ -1513,6 +1546,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 window = default;
                 StopAnimationTimer(hwnd);
                 StopSurfaceAnimationTimer(hwnd);
+                StopIdleTrimTimer(hwnd);
                 animationTimerActive = false;
                 if (!suppressQuit)
                 {
@@ -1528,6 +1562,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 {
                     minimized = true;
                     SetPresentationWindowVisible(false);
+                    SynchronizeIdleCacheTrim();
                 }
                 else if (minimized && wParam.Value == PInvoke.SIZE_RESTORED)
                 {
@@ -1536,6 +1571,8 @@ public sealed unsafe class WindowsUiHost : IDisposable
                     {
                         SetPresentationWindowVisible(true);
                     }
+
+                    SynchronizeIdleCacheTrim();
                 }
 
                 return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
@@ -1770,6 +1807,12 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 if (timerId == CaretBlinkTimerId)
                 {
                     DispatchInput(CreateInput(WindowsUiInputKind.CaretBlink, -1, -1, null));
+                    return default;
+                }
+
+                if (timerId == IdleTrimTimerId)
+                {
+                    HandleIdleTrimTick();
                     return default;
                 }
 
@@ -2274,6 +2317,79 @@ public sealed unsafe class WindowsUiHost : IDisposable
 
     private static bool IsKeyDown(VIRTUAL_KEY key) => PInvoke.GetKeyState((int)key) < 0;
 
+    private void SynchronizeIdleCacheTrim()
+    {
+        if (window.IsNull || disposed)
+        {
+            return;
+        }
+
+        bool isHidden = !windowShown || minimized;
+        double now = clock.Elapsed.TotalSeconds;
+        CacheTrimStage? transition = idleCacheTrimPolicy.Advance(isHidden, now);
+        ApplyIdleTrimTransition(transition);
+        ScheduleNextIdleTrimTimer(now);
+    }
+
+    private void HandleIdleTrimTick()
+    {
+        if (window.IsNull || disposed)
+        {
+            return;
+        }
+
+        StopIdleTrimTimer(window);
+        bool isHidden = !windowShown || minimized;
+        double now = clock.Elapsed.TotalSeconds;
+        CacheTrimStage? transition = idleCacheTrimPolicy.Advance(isHidden, now);
+        ApplyIdleTrimTransition(transition);
+        ScheduleNextIdleTrimTimer(now);
+    }
+
+    private void ApplyIdleTrimTransition(CacheTrimStage? transition)
+    {
+        if (transition == CacheTrimStage.Shallow)
+        {
+            TrimCaches(retainTextLayouts: 128);
+        }
+        else if (transition == CacheTrimStage.Deep)
+        {
+            TrimCaches(retainTextLayouts: 0);
+        }
+    }
+
+    private void ScheduleNextIdleTrimTimer(double nowSeconds)
+    {
+        if (window.IsNull || disposed)
+        {
+            return;
+        }
+
+        double? delaySeconds = idleCacheTrimPolicy.NextDelaySeconds(nowSeconds);
+        if (delaySeconds is not { } remaining)
+        {
+            StopIdleTrimTimer(window);
+            return;
+        }
+
+        uint delayMs = (uint)Math.Clamp(Math.Ceiling(remaining * 1000.0), 100, int.MaxValue);
+        if (PInvoke.SetTimer(window, IdleTrimTimerId, delayMs, null) != 0)
+        {
+            idleTrimTimerActive = true;
+        }
+    }
+
+    private void StopIdleTrimTimer(HWND hwnd)
+    {
+        if (!idleTrimTimerActive || hwnd.IsNull)
+        {
+            return;
+        }
+
+        idleTrimTimerActive = false;
+        PInvoke.KillTimer(hwnd, IdleTrimTimerId);
+    }
+
     private void RenderPendingFrame()
     {
         if (describe is null)
@@ -2282,12 +2398,20 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
 
         frameStats?.BeginFrame();
-        IReadOnlyList<ElementDescription> descriptions = describe(text!);
-        frameStats?.MarkDescribed();
-        RenderFrame(descriptions);
+        describeBuilder.BeginHostPass();
+        try
+        {
+            describe(describeBuilder, text!);
+            frameStats?.MarkDescribed();
+            RenderFrame(describeBuilder);
+        }
+        finally
+        {
+            describeBuilder.EndHostPass();
+        }
     }
 
-    private void RenderFrame(IReadOnlyList<ElementDescription> descriptions)
+    private void RenderFrame(UiBuilder builder)
     {
         WindowsUiWindowChrome nextChrome = callbacks?.PresentChrome?.Invoke() ?? options.Chrome;
         bool chromeChanged = nextChrome != activeChrome;
@@ -2301,7 +2425,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         int shadowMarginPx = geometry.ShadowMarginPixels;
         float width = FrameCore.ToDips(bounds.Width, dpi);
         float height = FrameCore.ToDips(bounds.Height, dpi);
-        ElementFrame frame = frameCore.Arrange(layout!, descriptions, bounds.Width, bounds.Height, dpi,
+        ElementFrame frame = frameCore.Arrange(layout!, builder, bounds.Width, bounds.Height, dpi,
             callbacks?.PresentFrame);
         frameStats?.MarkArranged();
         bool hadPendingAtlas = renderer?.HasPendingAtlasWork == true;
@@ -2323,19 +2447,19 @@ public sealed unsafe class WindowsUiHost : IDisposable
                     }
                     : null;
 
-                bool prepared = renderer!.PrepareFrame(frame.Commands, dpi);
+                bool prepared = renderer!.PrepareEncoded(frameCore.EncodedCommands, dpi);
                 bool drawn = prepared && devices!.DrawIntoSurface(
                     surface!,
                     geometry.SurfaceSize.Width,
                     geometry.SurfaceSize.Height,
                     dpi,
                     updateRect,
-                    (Devices: devices!, Renderer: renderer!, Dpi: dpi, Chrome: activeChrome,
+                    (Devices: devices!, Renderer: renderer!, FrameCore: frameCore, Dpi: dpi, Chrome: activeChrome,
                         ContentBounds: new DrawRect(0, 0, width, height), IsActive: windowActive),
                     static (state, context) =>
                     {
                         WindowChromeCommands.DrawShadow(state.Devices, context, state.Chrome, state.ContentBounds);
-                        state.Renderer.DrawPrepared(context, state.Dpi);
+                        state.Renderer.Draw(state.FrameCore.EncodedCommands, context, state.Dpi);
                         WindowChromeCommands.DrawBorder(state.Devices, context, state.Chrome, state.ContentBounds,
                             state.IsActive);
                     },
@@ -2563,7 +2687,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         BuildCompositionTree();
     }
 
-    private Func<ITextLayoutMeasurer, IReadOnlyList<ElementDescription>>? describe;
+    private Action<UiBuilder, ITextLayoutMeasurer>? describe;
     private Action<ArrangedElement>? activate;
 
     private static int ClientX(LPARAM value) => unchecked((short)(value.Value & 0xFFFF));
@@ -2612,6 +2736,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             Attempt(() => StopAnimationTimer(ownedWindow));
             Attempt(() => StopCaretBlinkTimer(ownedWindow));
             Attempt(() => StopSurfaceAnimationTimer(ownedWindow));
+            Attempt(() => StopIdleTrimTimer(ownedWindow));
             Attempt(() =>
             {
                 if (!PInvoke.DestroyWindow(ownedWindow))

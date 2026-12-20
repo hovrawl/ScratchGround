@@ -149,8 +149,8 @@ public class ElementBuilderTests
         var roots = ui.Complete();
         Assert.Equal("label", Assert.Single(roots[0].Children).Id);
         Assert.Equal("label", Assert.Single(roots[1].Children).Id);
-        Assert.Equal("One", roots[0].Children[0].Options.Text!.Content);
-        Assert.Equal("Two", roots[1].Children[0].Options.Text!.Content);
+        Assert.Equal("One", roots[0].Children[0].Options.Text!.Value.Content);
+        Assert.Equal("Two", roots[1].Children[0].Options.Text!.Value.Content);
     }
 
     [Fact]

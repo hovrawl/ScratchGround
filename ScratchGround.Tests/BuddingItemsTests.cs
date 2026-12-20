@@ -1,4 +1,4 @@
-﻿using ScratchGround;
+using ScratchGround;
 
 namespace ScratchGround.Tests;
 
@@ -241,7 +241,7 @@ public class BuddingItemsTests
             LayoutExperiment.BuildDescription(showRemoveButton: true, itemCount: 0), 1000, 420);
         string[] actions = controls.Elements
             .Where(element => element.Options.Interaction is not null)
-            .Select(element => element.Options.Interaction!.Action)
+            .Select(element => element.Options.Interaction!.Value.Action)
             .ToArray();
 
         Assert.Equal(new[] { "increment", "remove", "reset" }, actions);

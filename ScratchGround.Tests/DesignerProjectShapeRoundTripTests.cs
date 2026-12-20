@@ -142,8 +142,10 @@ public sealed class DesignerProjectShapeRoundTripTests
 
         Type sceneType = compiled.GetRequiredType("ConsumerApp.BadgeScene");
         object sceneInstance = Activator.CreateInstance(sceneType)!;
-        MethodInfo describe = sceneType.GetMethod("Describe", [typeof(ITextLayoutMeasurer)])!;
-        var roots = (IReadOnlyList<ElementDescription>)describe.Invoke(sceneInstance, [measurer])!;
+        var ui = new UiBuilder();
+        MethodInfo describe = sceneType.GetMethod("Describe", [typeof(UiBuilder), typeof(ITextLayoutMeasurer)])!;
+        describe.Invoke(sceneInstance, [ui, measurer]);
+        IReadOnlyList<ElementDescription> roots = ui.Complete();
 
         Assert.Single(roots);
         Assert.Single(roots[0].Options.PaintAspects);

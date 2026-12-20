@@ -38,6 +38,12 @@ internal sealed class ListScene(int rows)
     public IReadOnlyList<ElementDescription> Describe(int hoveredRow)
     {
         var ui = new UiBuilder();
+        Describe(ui, hoveredRow);
+        return ui.Complete();
+    }
+
+    public void Describe(UiBuilder ui, int hoveredRow)
+    {
         using (ui.OpenElement("root", new ElementOptions
                {
                    Layout = new ElementLayout(ElementDirection.Column, Padding: 12, Gap: 8)
@@ -93,7 +99,5 @@ internal sealed class ListScene(int rows)
                 }
             }
         }
-
-        return ui.Complete();
     }
 }

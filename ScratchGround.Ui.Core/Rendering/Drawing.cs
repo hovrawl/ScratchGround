@@ -261,9 +261,6 @@ public sealed record TextBoxCommand(
     TextRuns? Runs = null)
     : DrawCommand;
 
-/// <summary>The payload of a text box render command whose text has runs (plain text boxes carry the string).</summary>
-internal sealed record StyledTextPayload(string Text, TextRuns Runs);
-
 /// <summary>Renders an editor snapshot with clipped text, selection, caret, and optional scroll thumb.</summary>
 /// <remarks>Layout builds these from <see cref="ElementOptions.EditableText"/>; the snapshot's appearance sets the background and border.</remarks>
 /// <param name="Bounds">The editor's outer box in logical units (DIPs), background and border included.</param>

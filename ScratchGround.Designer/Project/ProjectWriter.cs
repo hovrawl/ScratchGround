@@ -125,12 +125,14 @@ public static class ProjectWriter
         }
 
         string originalSource = File.ReadAllText(existingScene.FilePath);
+        bool usesProvidedBuilder = ExistingDescribeTakesUiBuilder(originalSource, existingScene.Name);
         string describeBody = CSharpSceneGenerator.GenerateDescribeBody(
             document,
             new CodeGenOptions(
                 NamespaceName: string.IsNullOrWhiteSpace(existingScene.Namespace) ? workspace.RootNamespace : existingScene.Namespace,
                 ClassName: existingScene.Name,
-                ModelSchema: modelSchema));
+                ModelSchema: modelSchema),
+            usesProvidedBuilder: usesProvidedBuilder);
 
         string? rewritten = RewriteDescribeMethodInSource(originalSource, existingScene.Name, describeBody);
         if (rewritten is null)
@@ -156,6 +158,31 @@ public static class ProjectWriter
             true,
             [existingScene.FilePath],
             $"Rewrote {existingScene.Name}.Describe(...) directly in {Path.GetFileName(existingScene.FilePath)}.");
+    }
+
+    private static bool ExistingDescribeTakesUiBuilder(string source, string targetClassName)
+    {
+        SyntaxNode root = CSharpSyntaxTree.ParseText(source).GetRoot();
+        foreach (TypeDeclarationSyntax typeDecl in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (!string.Equals(typeDecl.Identifier.Text, targetClassName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (MethodDeclarationSyntax method in typeDecl.Members.OfType<MethodDeclarationSyntax>())
+            {
+                if (!string.Equals(method.Identifier.Text, "Describe", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                return method.ParameterList.Parameters.Any(p =>
+                    p.Type is not null && p.Type.ToString().EndsWith("UiBuilder", StringComparison.Ordinal));
+            }
+        }
+
+        return false;
     }
 
     public static string? RewriteDescribeMethodInSource(
@@ -320,8 +347,8 @@ public static class ProjectWriter
                 {
                 }
 
-                protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout) =>
-                    scene.Describe(layout);
+                protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) =>
+                    scene.Describe(ui, layout);
 
                 protected override void OnActivate(ArrangedElement element) =>
                     scene.Activate(element.Options.Interaction?.Action);

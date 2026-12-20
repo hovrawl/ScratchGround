@@ -1,4 +1,4 @@
-﻿using ScratchGround;
+using ScratchGround;
 using ScratchGround.Visualiser.Analysis;
 using ScratchGround.Visualiser.Canvas;
 using ScratchGround.Visualiser.Flow;
@@ -55,6 +55,7 @@ internal sealed class VisualiserScene : IDisposable
     private float? overlayWidth;
     private ITextMeasurer? textMeasurer;
     private ClayLayoutAdapter? detailsLayout;
+    private readonly UiBuilder detailsBuilder = new();
     private ElementDescription? detailsDescription;
     private double overlayProgress;
     private double overlayStartProgress;
@@ -124,6 +125,13 @@ internal sealed class VisualiserScene : IDisposable
 
     internal IReadOnlyList<ElementDescription> Describe(bool maximized, ITextEditorLayout? editorLayout = null)
     {
+        var ui = new UiBuilder();
+        Describe(ui, maximized, editorLayout);
+        return ui.Complete();
+    }
+
+    internal void Describe(UiBuilder ui, bool maximized, ITextEditorLayout? editorLayout = null)
+    {
         ProcessAnalysisCompletions();
         ProcessRuntimeCompletions();
         if (editorLayout is not null)
@@ -132,7 +140,7 @@ internal sealed class VisualiserScene : IDisposable
             textMeasurer = editorLayout;
         }
 
-        var ui = new UiBuilder();
+        detailsDescription = null;
         using (ui.OpenElement("root", new()
                {
                    Layout = new(ElementDirection.Column, Padding: 14, Gap: 8)
@@ -310,15 +318,20 @@ internal sealed class VisualiserScene : IDisposable
                                Interaction = new("details-scroll")
                            }))
                     {
-                        using (ui.OpenElement("details-scroll-body", new()
-                               {
-                                   Layout = new(ElementDirection.Column, Gap: 8)
-                                   {
-                                       Width = ElementSize.Grow,
-                                       Height = ElementSize.Fixed(0)
-                                   }
-                               }))
+                        detailsBuilder.Reset();
+                        UiBuilder outerUi = ui;
+                        ui = detailsBuilder;
+                        try
                         {
+                            using (ui.OpenElement("details-scroll-body", new()
+                                   {
+                                       Layout = new(ElementDirection.Column, Gap: 8)
+                                       {
+                                           Width = ElementSize.Fixed(DetailsPanelWidth - DetailsPanelPadding * 2),
+                                           Height = ElementSize.Fit
+                                       }
+                                   }))
+                            {
                             AnalysisNode? selectedSourceNode = GetSelectedSourceNode();
                             runtimePanel.Render(ui, selectedSourceNode, codeIndex,
                                 CurrentRuntimeSourceIdentity(selectedSourceNode));
@@ -565,6 +578,12 @@ internal sealed class VisualiserScene : IDisposable
                                         DetailStyle, Muted, growWidth: true);
                                 }
                             }
+                            }
+                            detailsDescription = detailsBuilder.Complete()[0];
+                        }
+                        finally
+                        {
+                            ui = outerUi;
                         }
                     }
 
@@ -577,40 +596,6 @@ internal sealed class VisualiserScene : IDisposable
                 }
             }
         }
-
-        ElementDescription? detachedDetails = null;
-
-        ElementDescription DetachDetails(ElementDescription element)
-        {
-            var children = new List<ElementDescription>();
-            foreach (ElementDescription child in element.Children)
-            {
-                if (child.Id == "details-scroll-body")
-                {
-                    detachedDetails = child with
-                    {
-                        Options = child.Options with
-                        {
-                            Layout = child.Options.Layout with
-                            {
-                                Width = ElementSize.Fixed(DetailsPanelWidth - DetailsPanelPadding * 2),
-                                Height = ElementSize.Fit
-                            }
-                        }
-                    };
-                }
-                else
-                {
-                    children.Add(DetachDetails(child));
-                }
-            }
-
-            return element with { Children = children.AsReadOnly() };
-        }
-
-        ElementDescription[] roots = ui.Complete().Select(DetachDetails).ToArray();
-        detailsDescription = detachedDetails;
-        return roots;
     }
 
     internal ElementFrame PresentFrame(ElementFrame frame)

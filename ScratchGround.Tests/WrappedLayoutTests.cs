@@ -329,7 +329,7 @@ public class WrappedLayoutTests
         Assert.Equal(paragraph.Bounds.Bottom + tiles.Options.Layout.Gap, after.Bounds.Y);
         Assert.Equal(14f, after.Bounds.Height);
         Assert.False(Assert.Single(frame.Commands.OfType<TextBoxCommand>(),
-            command => command.Text == after.Options.Text!.Content).Wrap);
+            command => command.Text == after.Options.Text!.Value.Content).Wrap);
 
         ArrangedElement add = Assert.Single(frame.Elements, element => element.Id == "add");
         Assert.Equal("/n5:panel/n6:header/n3:add", add.Path);

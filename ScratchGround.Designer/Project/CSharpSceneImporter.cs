@@ -91,9 +91,18 @@ public static class CSharpSceneImporter
             return new SceneImportResult(false, null, model, false, notes, "No class with a Describe(...) method was found.");
         }
 
-        MethodDeclarationSyntax describeMethod = sceneType.Members
+        MethodDeclarationSyntax[] describeMethods = sceneType.Members
             .OfType<MethodDeclarationSyntax>()
-            .First(m => string.Equals(m.Identifier.Text, "Describe", StringComparison.Ordinal));
+            .Where(m => string.Equals(m.Identifier.Text, "Describe", StringComparison.Ordinal))
+            .ToArray();
+        MethodDeclarationSyntax describeMethod =
+            describeMethods.FirstOrDefault(m => m.ParameterList.Parameters.Any(p =>
+                p.Type is not null && p.Type.ToString().EndsWith("UiBuilder", StringComparison.Ordinal)))
+            ?? describeMethods.FirstOrDefault(m => m.DescendantNodes()
+                .OfType<InvocationExpressionSyntax>()
+                .Any(inv => inv.Expression is MemberAccessExpressionSyntax ma &&
+                            string.Equals(ma.Name.Identifier.Text, "OpenElement", StringComparison.Ordinal)))
+            ?? describeMethods[0];
 
         var constants = ExtractClassConstants(sceneType);
         var discoveredStates = new Dictionary<string, SceneStateVariable>(StringComparer.Ordinal);

@@ -1159,7 +1159,9 @@ public static class ProjectWorkspaceLoader
         typeDecl.Members
             .OfType<MethodDeclarationSyntax>()
             .Any(m => string.Equals(m.Identifier.Text, "Describe", StringComparison.Ordinal) &&
-                      m.ReturnType.ToString().Contains("ElementDescription", StringComparison.Ordinal));
+                      (m.ReturnType.ToString().Contains("ElementDescription", StringComparison.Ordinal) ||
+                       m.ParameterList.Parameters.Any(p =>
+                           p.Type is not null && p.Type.ToString().EndsWith("UiBuilder", StringComparison.Ordinal))));
 
     private static bool DerivesFrom(TypeDeclarationSyntax typeDecl, string baseName)
     {

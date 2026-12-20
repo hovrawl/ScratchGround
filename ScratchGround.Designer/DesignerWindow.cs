@@ -37,8 +37,8 @@ internal sealed class DesignerWindow : WindowsUiWindow
         scene = new DesignerScene(MoveWindowByPixels, clipboard: new WindowsTextClipboard(), startOnWelcomeScreen: true);
     }
 
-    protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout) =>
-        scene.Describe(windowState.IsMaximized, layout);
+    protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) =>
+        scene.Describe(ui, windowState.IsMaximized, layout);
 
     protected override void OnActivate(ArrangedElement element)
     {

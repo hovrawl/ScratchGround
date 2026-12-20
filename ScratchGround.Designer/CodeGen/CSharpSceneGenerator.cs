@@ -324,11 +324,10 @@ public static partial class CSharpSceneGenerator
 
         // Describe
         string describeSig = emitAsWindow
-            ? "    protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout)"
-            : "    public IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout)";
+            ? "    protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout)"
+            : "    public void Describe(UiBuilder ui, ITextLayoutMeasurer layout)";
         sb.AppendLine(describeSig);
         sb.AppendLine("    {");
-        sb.AppendLine("        var ui = new UiBuilder();");
         Dictionary<string, CustomShapeSpec> shapesById = document.Shapes
             .GroupBy(s => s.Id, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
@@ -337,7 +336,6 @@ public static partial class CSharpSceneGenerator
         {
             EmitNodeCode(sb, root, indent: 8, stateFieldNames, stateTypes, shapesById, modelCtx, actionsCtx: actionsCtx);
         }
-        sb.AppendLine("        return ui.Complete();");
         sb.AppendLine("    }");
 
         // Overlays
@@ -583,7 +581,10 @@ public static partial class CSharpSceneGenerator
             companionCode);
     }
 
-    public static string GenerateDescribeBody(SceneDocument document, CodeGenOptions? options = null)
+    public static string GenerateDescribeBody(
+        SceneDocument document,
+        CodeGenOptions? options = null,
+        bool usesProvidedBuilder = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         CodeGenOptions opt = options ?? new CodeGenOptions();
@@ -615,12 +616,18 @@ public static partial class CSharpSceneGenerator
         ActionsCodeGenContext actionsCtx = BuildActionsContext(document, $"{(string.IsNullOrWhiteSpace(actionsStem) ? baseClassName : actionsStem)}Actions");
 
         var sb = new StringBuilder();
-        sb.AppendLine("        var ui = new UiBuilder();");
+        if (!usesProvidedBuilder)
+        {
+            sb.AppendLine("        var ui = new UiBuilder();");
+        }
         foreach (SceneNode root in document.RootNodes)
         {
             EmitNodeCode(sb, root, indent: 8, stateFieldNames, stateTypes, shapesById, modelCtx, actionsCtx: actionsCtx);
         }
-        sb.AppendLine("        return ui.Complete();");
+        if (!usesProvidedBuilder)
+        {
+            sb.AppendLine("        return ui.Complete();");
+        }
         return sb.ToString();
     }
 
@@ -820,8 +827,8 @@ public static partial class CSharpSceneGenerator
         sb.AppendLine("    {");
         sb.AppendLine("    }");
         sb.AppendLine();
-        sb.AppendLine("    protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout) =>");
-        sb.AppendLine("        scene.Describe(layout);");
+        sb.AppendLine("    protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) =>");
+        sb.AppendLine("        scene.Describe(ui, layout);");
         sb.AppendLine();
         sb.AppendLine("    protected override void OnActivate(ArrangedElement element)");
         sb.AppendLine("    {");

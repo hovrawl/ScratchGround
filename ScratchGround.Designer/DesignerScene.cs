@@ -321,6 +321,14 @@ internal sealed class DesignerScene : IDisposable
 
     public IReadOnlyList<ElementDescription> Describe(bool isMaximized, ITextLayoutMeasurer measurer)
     {
+        var ui = new UiBuilder();
+        Describe(ui, isMaximized, measurer);
+        return ui.Complete();
+    }
+
+    public void Describe(UiBuilder ui, bool isMaximized, ITextLayoutMeasurer measurer)
+    {
+        ArgumentNullException.ThrowIfNull(ui);
         currentMeasurer = measurer ?? throw new ArgumentNullException(nameof(measurer));
         ProcessPendingWatchReload();
         if (measurer is ITextEditorLayout editorLayout)
@@ -330,7 +338,6 @@ internal sealed class DesignerScene : IDisposable
 
         SyncInspectorFields();
 
-        var ui = new UiBuilder();
         using (ui.OpenElement("designer-shell", new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Column, Padding: 8, Gap: 8)
@@ -352,8 +359,6 @@ internal sealed class DesignerScene : IDisposable
             }
             DescribeStatusBar(ui);
         }
-
-        return ui.Complete();
     }
 
     public ElementFrame PresentFrame(ElementFrame arrangedFrame)

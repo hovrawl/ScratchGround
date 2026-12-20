@@ -295,7 +295,7 @@ public class FitSizingEdgeTests
         {
             Assert.Equal(labels[i].Id, frame.Elements[i].Id);
             Assert.Equal(new DrawRect(0, i * 2.5f, 10.25f, 2.5f), frame.Elements[i].Bounds);
-            Assert.Equal(labels[i].Options.Text!.Content, Text(frame, i).Text);
+            Assert.Equal(labels[i].Options.Text!.Value.Content, Text(frame, i).Text);
             Assert.Equal(frame.Elements[i].Bounds, Text(frame, i).Bounds);
         }
     }

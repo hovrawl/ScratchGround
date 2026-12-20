@@ -69,7 +69,7 @@ script in its own file). Serve `.wasm` as `application/wasm`, and `.dat` and `.w
 
 | Hook | When it runs |
 | --- | --- |
-| `Describe(ITextLayoutMeasurer)` | The first frame and every redraw. The measurer also implements `ITextEditorLayout`. |
+| `Describe(UiBuilder, ITextLayoutMeasurer)` | The first frame and every redraw, writing into the host-owned `UiBuilder`. The measurer also implements `ITextEditorLayout`. |
 | `OnActivate(ArrangedElement)` | A primary press and release (click or tap) on the same interactive element. |
 | `OnInput(UiInputEvent)` | Every input event. Return true to redraw; for keys, text and wheel, true also stops the browser's own handling. |
 | `IsTextEditorFocused()` | Checked after input. While true and the canvas has focus, `CaretBlink` ticks arrive and text goes through the host's hidden text field. |
@@ -78,7 +78,7 @@ script in its own file). Serve `.wasm` as `application/wasm`, and `.dat` and `.w
 | `OnStarted()` | Once, after the first frame. |
 | `DisposeApplicationResources()` | Once, from `Dispose`, after the host has unmounted. |
 
-`Host` (a `BrowserUiHost`) gives `Invalidate()`, `Focus()`, `CapturePointer()` and `ReleasePointerCapture()`,
+`Host` (a `BrowserUiHost`) gives `Invalidate()`, `TrimCaches()`, `Focus()`, `CapturePointer()` and `ReleasePointerCapture()`,
 `SetCursorOverride`, `Width`, `Height` and `DevicePixelRatio`, `NowSeconds`, `TextLayout` and `Clipboard`.
 `Stopped` completes when the canvas unmounts, or faults with the exception that stopped it.
 

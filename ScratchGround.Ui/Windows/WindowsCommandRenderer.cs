@@ -44,6 +44,9 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
 
     public bool HasPendingAtlasWork => glyphAtlas.HasPendingWork;
 
+    public bool PrepareEncoded(ReadOnlySpan<RenderCommand> commands, uint dpi) =>
+        glyphAtlas.Prepare(commands, dpi);
+
     public bool PrepareFrame(IReadOnlyList<DrawCommand> commands, uint dpi)
     {
         commandBuffer.Encode(commands);
@@ -131,12 +134,10 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
                     case RenderCommandKind.TextBox:
                         if (!WindowsGlyphAtlas.ShouldCache(in command) || !glyphAtlas.TryDraw(context, in command, dpi))
                         {
-                            (string content, TextRuns? runs) = command.Payload is StyledTextPayload styled
-                                ? (styled.Text, styled.Runs)
-                                : ((string)command.Payload!, null);
-                            text.DrawInBox(context, devices.SolidBrush, content, command.TextStyle!.Value,
-                                command.Bounds.X, command.Bounds.Y, command.Bounds.Width, command.Bounds.Height,
-                                command.Wrap, command.PrimaryColor, runs, brushPool: devices);
+                            text.DrawInBox(context, devices.SolidBrush, (string)command.Payload!,
+                                command.TextStyle!.Value, command.Bounds.X, command.Bounds.Y,
+                                command.Bounds.Width, command.Bounds.Height, command.Wrap,
+                                command.PrimaryColor, command.TextRuns, brushPool: devices);
                         }
 
                         break;
@@ -365,6 +366,32 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
         }
 
         return bitmap;
+    }
+
+    public void TrimCaches()
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        foreach (CachedBitmapEntry entry in bitmapLru)
+        {
+            WindowsComOwner.Release(entry.Bitmap);
+        }
+
+        bitmapLru.Clear();
+        bitmapCache.Clear();
+
+        foreach (CachedSharedTextureEntry entry in sharedTextureLru)
+        {
+            WindowsComOwner.Release(entry.Bitmap);
+        }
+
+        sharedTextureLru.Clear();
+        sharedTextureCache.Clear();
+        commandBuffer.Clear();
+        glyphAtlas.Clear();
     }
 
     public void Dispose()

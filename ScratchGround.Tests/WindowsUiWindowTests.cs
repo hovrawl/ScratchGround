@@ -1,4 +1,4 @@
-﻿using ScratchGround;
+using ScratchGround;
 
 namespace ScratchGround.Tests;
 
@@ -89,7 +89,7 @@ public sealed class WindowsUiWindowTests
         internal int DisposeCount { get; private set; }
         internal WindowsUiHostCallbacks Callbacks => CreateCallbacks();
 
-        protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout) => [];
+        protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) { }
 
         protected override void DisposeApplicationResources() => DisposeCount++;
     }

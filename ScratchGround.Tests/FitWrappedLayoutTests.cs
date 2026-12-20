@@ -535,7 +535,7 @@ public class FitWrappedLayoutTests
         Assert.Equal(spacious ? 16 : 8, tiles.Options.Layout.Gap);
         Assert.Equal(paragraph.Bounds.Bottom + tiles.Options.Layout.Gap, after.Bounds.Y);
         Assert.Equal(14, after.Bounds.Height);
-        Assert.False(Assert.Single(frame.Commands.OfType<TextBoxCommand>(), command => command.Text == after.Options.Text!.Content).Wrap);
+        Assert.False(Assert.Single(frame.Commands.OfType<TextBoxCommand>(), command => command.Text == after.Options.Text!.Value.Content).Wrap);
         Assert.InRange(paragraph.Bounds.Right, tiles.Bounds.X, tiles.Bounds.Right);
         Assert.InRange(after.Bounds.Bottom, tiles.Bounds.Y, tiles.Bounds.Bottom);
 

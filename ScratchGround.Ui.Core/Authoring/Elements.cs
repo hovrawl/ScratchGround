@@ -68,7 +68,7 @@ public readonly record struct ElementSize(ElementSizeMode Mode, float Value = 0)
 /// <param name="Direction">The direction children are laid out in.</param>
 /// <param name="Padding">Space inside each of the four edges, in whole logical units (DIPs).</param>
 /// <param name="Gap">Space between neighbouring children, in whole logical units (DIPs).</param>
-public sealed record ElementLayout(
+public readonly record struct ElementLayout(
     ElementDirection Direction = ElementDirection.Column,
     float Padding = 0,
     float Gap = 0)
@@ -91,7 +91,7 @@ public sealed record ElementLayout(
 /// </remarks>
 /// <param name="Color">The fill colour.</param>
 /// <param name="Radius">The corner radius in logical units (DIPs).</param>
-public sealed record ElementBackground(DrawColor Color, float Radius = 0);
+public readonly record struct ElementBackground(DrawColor Color, float Radius = 0);
 
 /// <summary>
 /// A uniform border drawn inside the element's bounds, over its children. Paint-only: it does not reserve layout
@@ -106,7 +106,7 @@ public sealed record ElementBackground(DrawColor Color, float Radius = 0);
 /// <param name="Color">The border colour.</param>
 /// <param name="Width">The border thickness in logical units (DIPs).</param>
 /// <param name="Radius">The outer corner radius in logical units (DIPs).</param>
-public sealed record ElementBorder(DrawColor Color, float Width = 1, float Radius = 0);
+public readonly record struct ElementBorder(DrawColor Color, float Width = 1, float Radius = 0);
 
 /// <summary>
 /// Text drawn in the element's bounds. <paramref name="Runs"/> style ranges of it (colour, weight, italic,
@@ -131,7 +131,7 @@ public sealed record ElementBorder(DrawColor Color, float Width = 1, float Radiu
 /// Ignored when <paramref name="Runs"/> is set.
 /// </param>
 /// <param name="Runs">Optional styled ranges of <paramref name="Content"/>.</param>
-public sealed record ElementText(
+public readonly record struct ElementText(
     string Content,
     TextStyle Style,
     DrawColor Color,
@@ -142,12 +142,12 @@ public sealed record ElementText(
 /// <summary>Paint-only image stretched to the element bounds; does not supply an intrinsic layout size.</summary>
 /// <remarks>Give the element a Fixed or Grow size: the image has no size of its own, so Fit gives it only its padding.</remarks>
 /// <param name="Image">The image to draw.</param>
-public sealed record ElementImage(PixelImage Image);
+public readonly record struct ElementImage(PixelImage Image);
 
 /// <summary>Paint-only zero-copy GPU shared texture stretched to the element bounds; does not supply an intrinsic layout size.</summary>
 /// <remarks>When an element has both this and an <see cref="ElementImage"/>, only the shared texture is drawn.</remarks>
 /// <param name="Texture">The texture frame to draw.</param>
-public sealed record ElementSharedTexture(SharedTextureFrame Texture);
+public readonly record struct ElementSharedTexture(SharedTextureFrame Texture);
 
 /// <summary>Strongly-typed interaction command pairing an action name with an optional typed payload.</summary>
 /// <param name="Name">The action name the application matches on. Must not be empty or white space when used on an element.</param>
@@ -230,7 +230,13 @@ public enum FloatingAttach
 /// (see <see cref="ScrollArea"/> or <see cref="ScrollModel"/>).
 /// </param>
 /// <param name="OffsetY">How far the children are scrolled up; ignored unless <paramref name="Vertical"/> is clipped.</param>
-public sealed record ElementClip(bool Horizontal = true, bool Vertical = true, float OffsetX = 0, float OffsetY = 0);
+public readonly record struct ElementClip(bool Horizontal = true, bool Vertical = true, float OffsetX = 0, float OffsetY = 0)
+{
+    /// <summary>Clips both axes at zero scroll offset.</summary>
+    public ElementClip() : this(Horizontal: true, Vertical: true, OffsetX: 0, OffsetY: 0)
+    {
+    }
+}
 
 /// <summary>
 /// Lifts an element (and its subtree) out of its parent's flow: it takes no space there, is placed with its
@@ -251,14 +257,21 @@ public sealed record ElementClip(bool Horizontal = true, bool Vertical = true, f
 /// <param name="OffsetY">Added to the placed position, in logical units (DIPs); positive moves down.</param>
 /// <param name="ZIndex">Paint and hit-test order among floating elements; higher is on top. Ties keep description order.</param>
 /// <param name="CapturesPointer">Whether the element hides what lies beneath it from hit-testing and cursor resolution.</param>
-public sealed record ElementFloating(
+public readonly record struct ElementFloating(
     FloatingAttach AttachTo = FloatingAttach.Parent,
     ElementAnchor ElementPoint = ElementAnchor.LeftTop,
     ElementAnchor ParentPoint = ElementAnchor.LeftTop,
     float OffsetX = 0,
     float OffsetY = 0,
     short ZIndex = 0,
-    bool CapturesPointer = true);
+    bool CapturesPointer = true)
+{
+    /// <summary>Floats attached to the parent's top-left corner while capturing pointer input.</summary>
+    public ElementFloating()
+        : this(FloatingAttach.Parent, ElementAnchor.LeftTop, ElementAnchor.LeftTop, 0, 0, 0, CapturesPointer: true)
+    {
+    }
+}
 
 /// <summary>Opt in to pointer targeting; application code owns the action and its state.</summary>
 /// <remarks>
@@ -272,7 +285,7 @@ public sealed record ElementFloating(
 /// <param name="Action">The action name the application matches on when this element is hit.</param>
 /// <param name="Radius">Corner radius of the hit area in logical units (DIPs); usually the background's radius.</param>
 /// <param name="Payload">Optional data for the action, such as the item this element shows.</param>
-public sealed record ElementInteraction(string Action, float Radius = 0, object? Payload = null)
+public readonly record struct ElementInteraction(string Action, float Radius = 0, object? Payload = null)
 {
     /// <summary>Makes an interaction from a <see cref="UiAction"/>, taking its name and payload.</summary>
     /// <param name="action">The action; its name must not be empty or white space (rule SGUI003).</param>
@@ -356,10 +369,12 @@ public enum UiCursor
 /// </remarks>
 public sealed record ElementOptions
 {
+    internal static readonly ElementOptions Default = new();
+
     private IReadOnlyList<IElementPaintAspect> paintAspects = Array.Empty<IElementPaintAspect>();
 
     /// <summary>Direction, padding, gap and size requests. Defaults to a Fit-sized column with no padding or gap.</summary>
-    public ElementLayout Layout { get; init; } = new();
+    public ElementLayout Layout { get; init; }
 
     /// <summary>A fill behind the content. Paint-only.</summary>
     public ElementBackground? Background { get; init; }
@@ -406,10 +421,22 @@ public sealed record ElementOptions
         init
         {
             ArgumentNullException.ThrowIfNull(value);
-            IElementPaintAspect[] snapshot = value.ToArray();
-            if (snapshot.Any(aspect => aspect is null))
+            if (value.Count == 0)
             {
-                throw new ArgumentException("Paint aspects cannot contain null values.", nameof(value));
+                paintAspects = Array.Empty<IElementPaintAspect>();
+                return;
+            }
+
+            IElementPaintAspect[] snapshot = new IElementPaintAspect[value.Count];
+            for (int index = 0; index < snapshot.Length; index++)
+            {
+                IElementPaintAspect aspect = value[index];
+                if (aspect is null)
+                {
+                    throw new ArgumentException("Paint aspects cannot contain null values.", nameof(value));
+                }
+
+                snapshot[index] = aspect;
             }
 
             paintAspects = Array.AsReadOnly(snapshot);
@@ -432,6 +459,7 @@ public sealed record ElementDescription(
 /// <summary>
 /// One description pass on the owning UI thread. Named IDs are local to their parent;
 /// null IDs are anonymous layout nodes and must not be used for persistent state.
+/// Call <see cref="Reset"/> to reuse one builder instance across frames without reallocating internal storage.
 /// </summary>
 /// <remarks>
 /// Make a new builder for each pass, open elements with <see cref="OpenElement"/> inside <c>using</c> blocks so
@@ -475,9 +503,15 @@ public sealed record ElementDescription(
 /// </example>
 public sealed class UiBuilder
 {
-    private readonly List<Node> roots = [];
-    private readonly Stack<Node> parents = new();
+    private readonly List<NodeEntry> nodes = [];
+    private readonly Stack<int> parents = new();
+    private int firstRoot = -1;
+    private int lastRoot = -1;
+    private int rootCount;
+    private int passGeneration;
     private bool completed;
+    private bool hostLocked;
+    private bool inHostPass;
 
     /// <summary>
     /// Opens an element as a child of the innermost open element (or as a root), and returns the scope that closes it.
@@ -493,12 +527,13 @@ public sealed class UiBuilder
     /// </param>
     /// <param name="options">What the element shows and how it lays out; null for an empty Fit-sized column.</param>
     /// <returns>The scope to dispose when the element's children are done.</returns>
-    /// <exception cref="InvalidOperationException"><see cref="Complete"/> has already been called on this builder.</exception>
+    /// <exception cref="InvalidOperationException"><see cref="Complete"/> has already been called on this builder, or a host-owned builder was used outside <c>Describe</c>.</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="id"/> is empty or white space, or a sibling already has the same id (rule SGUI004).
     /// </exception>
-    public IDisposable OpenElement(string? id = null, ElementOptions? options = null)
+    public ElementScope OpenElement(string? id = null, ElementOptions? options = null)
     {
+        ThrowIfHostLocked();
         if (completed)
         {
             throw new InvalidOperationException("Start a new UiBuilder for each description pass.");
@@ -509,16 +544,61 @@ public sealed class UiBuilder
             throw new ArgumentException("Use a non-empty local ID, or null for an anonymous element.", nameof(id));
         }
 
-        List<Node> siblings = parents.TryPeek(out Node? parent) ? parent.Children : roots;
-        if (id is not null && siblings.Any(node => string.Equals(node.Id, id, StringComparison.Ordinal)))
+        int parentIndex = parents.TryPeek(out int currentParent) ? currentParent : -1;
+        if (id is not null)
         {
-            throw new ArgumentException($"Duplicate sibling element ID '{id}'.", nameof(id));
+            int siblingIndex = parentIndex >= 0 ? nodes[parentIndex].FirstChild : firstRoot;
+            while (siblingIndex >= 0)
+            {
+                NodeEntry sibling = nodes[siblingIndex];
+                if (string.Equals(sibling.Id, id, StringComparison.Ordinal))
+                {
+                    throw new ArgumentException($"Duplicate sibling element ID '{id}'.", nameof(id));
+                }
+
+                siblingIndex = sibling.NextSibling;
+            }
         }
 
-        Node node = new(id, options ?? new());
-        siblings.Add(node);
-        parents.Push(node);
-        return new ElementScope(this, node);
+        int nodeIndex = nodes.Count;
+        nodes.Add(new NodeEntry(id, options ?? ElementOptions.Default));
+        if (parentIndex >= 0)
+        {
+            NodeEntry parent = nodes[parentIndex];
+            if (parent.FirstChild < 0)
+            {
+                parent.FirstChild = nodeIndex;
+            }
+            else
+            {
+                NodeEntry previousLast = nodes[parent.LastChild];
+                previousLast.NextSibling = nodeIndex;
+                nodes[parent.LastChild] = previousLast;
+            }
+
+            parent.LastChild = nodeIndex;
+            parent.ChildCount++;
+            nodes[parentIndex] = parent;
+        }
+        else
+        {
+            if (firstRoot < 0)
+            {
+                firstRoot = nodeIndex;
+            }
+            else
+            {
+                NodeEntry previousLast = nodes[lastRoot];
+                previousLast.NextSibling = nodeIndex;
+                nodes[lastRoot] = previousLast;
+            }
+
+            lastRoot = nodeIndex;
+            rootCount++;
+        }
+
+        parents.Push(nodeIndex);
+        return new ElementScope(this, nodeIndex, passGeneration);
     }
 
     /// <summary>Finish after all scopes close. Returned children cannot be mutated through the builder.</summary>
@@ -527,6 +607,86 @@ public sealed class UiBuilder
     /// An element scope is still open (rule SGUI006), or this builder has already completed.
     /// </exception>
     public IReadOnlyList<ElementDescription> Complete()
+    {
+        ThrowIfHostLocked();
+        if (inHostPass)
+        {
+            throw new InvalidOperationException(
+                "Do not call Complete() on the host-owned UiBuilder inside Describe.");
+        }
+
+        ValidateReadyToComplete();
+        IReadOnlyList<ElementDescription> result = SnapshotRange(firstRoot, rootCount);
+        completed = true;
+        return result;
+    }
+
+    /// <summary>Clears authored nodes and starts a fresh description pass while reusing internal buffers.</summary>
+    public void Reset()
+    {
+        ThrowIfHostLocked();
+        if (inHostPass)
+        {
+            throw new InvalidOperationException(
+                "Do not call Reset() on the host-owned UiBuilder inside Describe.");
+        }
+
+        ResetInternal();
+    }
+
+    internal void BeginHostPass()
+    {
+        hostLocked = false;
+        inHostPass = true;
+        ResetInternal();
+    }
+
+    internal void EndHostPass()
+    {
+        inHostPass = false;
+        ResetInternal();
+        hostLocked = true;
+    }
+
+    internal void TrimExcess()
+    {
+        if (nodes.Count == 0 && nodes.Capacity > 64)
+        {
+            nodes.Capacity = 64;
+        }
+    }
+
+    private void ResetInternal()
+    {
+        nodes.Clear();
+        parents.Clear();
+        firstRoot = -1;
+        lastRoot = -1;
+        rootCount = 0;
+        completed = false;
+        unchecked { passGeneration++; }
+    }
+
+    private void ThrowIfHostLocked()
+    {
+        if (hostLocked)
+        {
+            throw new InvalidOperationException(
+                "Do not keep or mutate the host-owned UiBuilder outside Describe.");
+        }
+    }
+
+    internal ReadOnlySpan<NodeEntry> BeginDirectArrange(out int firstRootIndex, out int totalRoots)
+    {
+        ThrowIfHostLocked();
+        ValidateReadyToComplete();
+        completed = true;
+        firstRootIndex = firstRoot;
+        totalRoots = rootCount;
+        return System.Runtime.InteropServices.CollectionsMarshal.AsSpan(nodes);
+    }
+
+    private void ValidateReadyToComplete()
     {
         if (completed)
         {
@@ -537,47 +697,77 @@ public sealed class UiBuilder
         {
             throw new InvalidOperationException("Close all element scopes before completing the description.");
         }
-
-        IReadOnlyList<ElementDescription> result = Snapshot(roots);
-        completed = true;
-        return result;
     }
 
-    private void Close(Node node)
+    private void Close(int nodeIndex, int generation)
     {
-        if (!parents.TryPeek(out Node? current) || !ReferenceEquals(current, node))
+        if (generation != passGeneration || nodeIndex < 0 || nodeIndex >= nodes.Count || nodes[nodeIndex].Closed)
+        {
+            return;
+        }
+
+        if (!parents.TryPeek(out int current) || current != nodeIndex)
         {
             throw new InvalidOperationException("Element scopes must close in reverse opening order.");
         }
 
         parents.Pop();
+        NodeEntry entry = nodes[nodeIndex];
+        entry.Closed = true;
+        nodes[nodeIndex] = entry;
     }
 
-    private static IReadOnlyList<ElementDescription> Snapshot(List<Node> nodes) =>
-        Array.AsReadOnly(nodes.Select(node =>
-            new ElementDescription(node.Id, node.Options, Snapshot(node.Children))).ToArray());
-
-    private sealed class Node(string? id, ElementOptions options)
+    private IReadOnlyList<ElementDescription> SnapshotRange(int firstIndex, int count)
     {
-        public string? Id { get; } = id;
-        public ElementOptions Options { get; } = options;
-        public List<Node> Children { get; } = [];
-    }
-
-    // A reference type avoids the accidental double-pop possible with copied mutable struct scopes.
-    private sealed class ElementScope(UiBuilder builder, Node node) : IDisposable
-    {
-        private bool disposed;
-
-        public void Dispose()
+        if (count == 0)
         {
-            if (disposed)
-            {
-                return;
-            }
-
-            builder.Close(node);
-            disposed = true;
+            return Array.Empty<ElementDescription>();
         }
+
+        var descriptions = new ElementDescription[count];
+        int current = firstIndex;
+        for (int index = 0; index < count; index++)
+        {
+            NodeEntry entry = nodes[current];
+            IReadOnlyList<ElementDescription> children = entry.ChildCount == 0
+                ? Array.Empty<ElementDescription>()
+                : SnapshotRange(entry.FirstChild, entry.ChildCount);
+            descriptions[index] = new ElementDescription(entry.Id, entry.Options, children);
+            current = entry.NextSibling;
+        }
+
+        return Array.AsReadOnly(descriptions);
+    }
+
+    internal struct NodeEntry(string? id, ElementOptions options)
+    {
+        public readonly string? Id = id;
+        public readonly ElementOptions Options = options;
+        public int FirstChild = -1;
+        public int LastChild = -1;
+        public int NextSibling = -1;
+        public int ChildCount = 0;
+        public bool Closed = false;
+    }
+
+    /// <summary>
+    /// Zero-allocation scope returned by <see cref="OpenElement"/>. Double-dispose on a copied scope value is a safe
+    /// no-op because closed state and pass generation are tracked on the owning <see cref="UiBuilder"/>.
+    /// </summary>
+    public readonly struct ElementScope : IDisposable
+    {
+        private readonly UiBuilder? builder;
+        private readonly int nodeIndex;
+        private readonly int generation;
+
+        internal ElementScope(UiBuilder builder, int nodeIndex, int generation)
+        {
+            this.builder = builder;
+            this.nodeIndex = nodeIndex;
+            this.generation = generation;
+        }
+
+        /// <summary>Closes this element scope on the owning <see cref="UiBuilder"/>.</summary>
+        public void Dispose() => builder?.Close(nodeIndex, generation);
     }
 }

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Clay.Net;
 using ClayElementId = Clay.Net.ElementId;
 
@@ -47,16 +48,37 @@ public enum LayoutCapacity
 /// </remarks>
 public sealed class ClayLayoutAdapter : IDisposable
 {
+    private const int MaxCachedPaths = 4096;
+    private const int MaxCachedAnonPaths = 1024;
+    private const int MaxCachedSingleClips = 512;
+    private const string MeasureWidthSuffix = "/measure-width";
+
+    private static readonly PopClipCommand SharedPopClip = new();
+
     private readonly int owningThread = Environment.CurrentManagedThreadId;
     private readonly ITextMeasurer text;
     private readonly ElementAspectRenderer aspectRenderer;
+    private readonly bool isDefaultAspectRenderer;
     private readonly int maxAuthoredElements;
-    private readonly Dictionary<uint, string> identitiesScratch = [];
-    private readonly List<Prepared> preparedScratch = [];
-    private readonly PreparationBudget budgetScratch = new();
-    private readonly Dictionary<string, ArrangedElement> elementsByPathScratch = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, DrawRect> initialBoundsScratch = new(StringComparer.Ordinal);
+
+    // Reusable per-pass scratch storage (single-thread-affine; cleared after each pass).
+    private readonly HashSet<uint> usedIdsScratch = [];
+    private readonly List<PreparedNode> preparedNodesScratch = [];
+    private readonly List<int> rootIndicesScratch = [];
+    private readonly List<int> deferredWrappedScratch = [];
+    private readonly Stack<HashSet<string>> siblingSetPool = new();
     private readonly Dictionary<uint, float> wrappedHeightsScratch = [];
+    private readonly List<int> paintOrderNodesScratch = [];
+    private readonly List<PaintStep> paintStepsScratch = [];
+    private readonly List<int> pendingFloatingScratch = [];
+    private readonly List<int> roundFloatingScratch = [];
+    private readonly List<float> initialWidthsScratch = [];
+
+    // Bounded cross-frame caches for stable element paths and single-clip ancestor arrays.
+    private readonly Dictionary<(string Parent, string Id), string> namedPathCache = [];
+    private readonly Dictionary<(string Parent, int Index), string> anonPathCache = [];
+    private readonly Dictionary<string, IReadOnlyList<string>> singleClipCache = new(StringComparer.Ordinal);
+
     private readonly ClayContext context;
     private ErrorData? layoutError;
     private bool disposed;
@@ -92,6 +114,7 @@ public sealed class ClayLayoutAdapter : IDisposable
         ArgumentNullException.ThrowIfNull(text);
         this.text = text;
         this.aspectRenderer = aspectRenderer ?? new ElementAspectRenderer();
+        isDefaultAspectRenderer = this.aspectRenderer.GetType() == typeof(ElementAspectRenderer);
         Capacity = capacity;
         maxAuthoredElements = ResolveCapacity(capacity);
         // Record only the first error; it is thrown once the pass has finished.
@@ -204,75 +227,141 @@ public sealed class ClayLayoutAdapter : IDisposable
         Positive(height, nameof(height));
         NonNegative(deltaTime, nameof(deltaTime));
 
-        // Validate and run application measurement before the Clay pass.
-        identitiesScratch.Clear();
-        identitiesScratch[1] = "viewport";
-        preparedScratch.Clear();
-        budgetScratch.Reset();
+        ResetPassScratch();
         try
         {
-            Prepare(roots, "", preparedScratch, identitiesScratch, budgetScratch, depth: 0, columnWidthChain: true);
-            if (budgetScratch.DeferredWrapped.Count == 0)
-            {
-                ElementFrame single = ArrangePrepared(preparedScratch, width, height, wrappedHeights: null, deltaTime);
-                return ResolveAspects(preparedScratch, single);
-            }
-
-            // Pass 1 resolves wrapped widths without advancing transitions.
-            ElementFrame initial = ArrangePrepared(preparedScratch, width, height, wrappedHeights: null, deltaTime: 0f);
-
-            // No Clay pass is open while calling the application's measurer.
-            initialBoundsScratch.Clear();
-            for (int index = 0; index < initial.Elements.Count; index++)
-            {
-                ArrangedElement element = initial.Elements[index];
-                initialBoundsScratch.Add(element.Path, element.Bounds);
-            }
-
-            wrappedHeightsScratch.Clear();
-            for (int index = 0; index < budgetScratch.DeferredWrapped.Count; index++)
-            {
-                Prepared node = budgetScratch.DeferredWrapped[index];
-                ElementText label = node.Options.Text!;
-                float contentWidth = initialBoundsScratch[node.Path].Width - 2 * node.Options.Layout.Padding;
-                Positive(contentWidth, "wrapped content width");
-                TextSize measured =
-                    ((ITextLayoutMeasurer)text).Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth), label.Runs);
-                NonNegative(measured.Width, "measured width");
-                NonNegative(measured.Height, "measured height");
-                float outerHeight = measured.Height + 2 * node.Options.Layout.Padding;
-                NonNegative(outerHeight, "measured outer height");
-                wrappedHeightsScratch.Add(node.Id.Id, outerHeight);
-            }
-
-            ElementFrame final = ArrangePrepared(preparedScratch, width, height, wrappedHeightsScratch, deltaTime);
-            for (int index = 0; index < final.Elements.Count; index++)
-            {
-                ArrangedElement element = final.Elements[index];
-                if (element.Options.Text is { Wrap: true } &&
-                    (element.Options.Layout.Width.Mode is ElementSizeMode.Fit or ElementSizeMode.Grow) &&
-                    element.Bounds.Width != initialBoundsScratch[element.Path].Width)
-                {
-                    throw new InvalidOperationException(
-                        "Wrapped text changed width after height measurement; this layout requires unsupported width/height negotiation.");
-                }
-            }
-
-            return ResolveAspects(preparedScratch, final);
+            Prepare(roots, "", parentIndex: -1, depth: 0, columnWidthChain: true);
+            return FinishArrange(width, height, deltaTime);
         }
         finally
         {
-            identitiesScratch.Clear();
-            preparedScratch.Clear();
-            budgetScratch.Reset();
-            elementsByPathScratch.Clear();
-            initialBoundsScratch.Clear();
-            wrappedHeightsScratch.Clear();
+            ClearPassScratch();
         }
     }
 
-    private ElementFrame ArrangePrepared(List<Prepared> prepared, float width, float height,
-        Dictionary<uint, float>? wrappedHeights, float deltaTime)
+    /// <summary>
+    /// Completes <paramref name="builder"/> and lays it out directly from its internal flat node buffer without
+    /// allocating an intermediate <see cref="ElementDescription"/> snapshot tree.
+    /// </summary>
+    public ElementFrame Arrange(UiBuilder builder, float width, float height, float deltaTime = 0f)
+    {
+        CheckThread();
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(builder);
+        Positive(width, nameof(width));
+        Positive(height, nameof(height));
+        NonNegative(deltaTime, nameof(deltaTime));
+
+        ReadOnlySpan<UiBuilder.NodeEntry> builderNodes = builder.BeginDirectArrange(out int firstRoot, out int rootCount);
+        ResetPassScratch();
+        try
+        {
+            PrepareFromBuilder(builderNodes, firstRoot, rootCount, "", parentIndex: -1, depth: 0, columnWidthChain: true);
+            return FinishArrange(width, height, deltaTime);
+        }
+        finally
+        {
+            ClearPassScratch();
+        }
+    }
+
+    private void ResetPassScratch()
+    {
+        usedIdsScratch.Clear();
+        usedIdsScratch.Add(1);
+        preparedNodesScratch.Clear();
+        rootIndicesScratch.Clear();
+        deferredWrappedScratch.Clear();
+        paintOrderNodesScratch.Clear();
+        paintStepsScratch.Clear();
+    }
+
+    private void ClearPassScratch()
+    {
+        usedIdsScratch.Clear();
+        preparedNodesScratch.Clear();
+        rootIndicesScratch.Clear();
+        deferredWrappedScratch.Clear();
+        wrappedHeightsScratch.Clear();
+        paintOrderNodesScratch.Clear();
+        paintStepsScratch.Clear();
+        pendingFloatingScratch.Clear();
+        roundFloatingScratch.Clear();
+        initialWidthsScratch.Clear();
+    }
+
+    private ElementFrame FinishArrange(float width, float height, float deltaTime)
+    {
+        BuildPaintOrder();
+
+        if (deferredWrappedScratch.Count == 0)
+        {
+            RunClayPass(width, height, wrappedHeights: null, deltaTime);
+            List<ArrangedElement> elements = CollectGeometry();
+            return ResolveAspects(width, height, elements);
+        }
+
+        // Pass 1 resolves wrapped widths without advancing transitions.
+        RunClayPass(width, height, wrappedHeights: null, deltaTime: 0f);
+
+        // Capture Pass 1 widths by node index without allocating an intermediate ElementFrame.
+        initialWidthsScratch.Clear();
+        int nodeCount = preparedNodesScratch.Count;
+        if (initialWidthsScratch.Capacity < nodeCount)
+        {
+            initialWidthsScratch.Capacity = nodeCount;
+        }
+
+        Span<PreparedNode> nodes = CollectionsMarshal.AsSpan(preparedNodesScratch);
+        for (int i = 0; i < nodeCount; i++)
+        {
+            ElementData data = context.GetElementData(nodes[i].Id.Id);
+            if (!data.Found)
+            {
+                throw new InvalidOperationException($"Clay returned no geometry for element {nodes[i].Id.Id}.");
+            }
+
+            initialWidthsScratch.Add(data.BoundingBox.Width);
+        }
+
+        // No Clay pass is open while calling the application's measurer.
+        wrappedHeightsScratch.Clear();
+        for (int index = 0; index < deferredWrappedScratch.Count; index++)
+        {
+            int nodeIndex = deferredWrappedScratch[index];
+            ref readonly PreparedNode node = ref nodes[nodeIndex];
+            ElementText label = node.Options.Text!.Value;
+            float contentWidth = initialWidthsScratch[nodeIndex] - 2 * node.Options.Layout.Padding;
+            Positive(contentWidth, "wrapped content width");
+            TextSize measured =
+                ((ITextLayoutMeasurer)text).Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth), label.Runs);
+            NonNegative(measured.Width, "measured width");
+            NonNegative(measured.Height, "measured height");
+            float outerHeight = measured.Height + 2 * node.Options.Layout.Padding;
+            NonNegative(outerHeight, "measured outer height");
+            wrappedHeightsScratch.Add(node.Id.Id, outerHeight);
+        }
+
+        RunClayPass(width, height, wrappedHeightsScratch, deltaTime);
+        List<ArrangedElement> finalElements = CollectGeometry();
+
+        for (int index = 0; index < paintOrderNodesScratch.Count; index++)
+        {
+            int nodeIndex = paintOrderNodesScratch[index];
+            ArrangedElement element = finalElements[index];
+            if (element.Options.Text is { Wrap: true } &&
+                (element.Options.Layout.Width.Mode is ElementSizeMode.Fit or ElementSizeMode.Grow) &&
+                element.Bounds.Width != initialWidthsScratch[nodeIndex])
+            {
+                throw new InvalidOperationException(
+                    "Wrapped text changed width after height measurement; this layout requires unsupported width/height negotiation.");
+            }
+        }
+
+        return ResolveAspects(width, height, finalElements);
+    }
+
+    private void RunClayPass(float width, float height, Dictionary<uint, float>? wrappedHeights, float deltaTime)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         layoutError = null;
@@ -290,9 +379,9 @@ public sealed class ClayLayoutAdapter : IDisposable
                    }
                }))
         {
-            foreach (Prepared root in prepared)
+            for (int i = 0; i < rootIndicesScratch.Count; i++)
             {
-                Emit(context, root, wrappedHeights);
+                Emit(rootIndicesScratch[i], wrappedHeights);
             }
         }
 
@@ -300,10 +389,13 @@ public sealed class ClayLayoutAdapter : IDisposable
         context.EndLayout(deltaTime);
         ThrowLayoutError();
         HasActiveTransitions = context.HasActiveTransitions;
-        List<ArrangedElement> elements = [];
-        CollectGeometry(context, prepared, elements);
+    }
 
-        return new(new(0, 0, width, height), Array.Empty<DrawCommand>(), elements.AsReadOnly());
+    internal void TrimPathCaches()
+    {
+        namedPathCache.Clear();
+        anonPathCache.Clear();
+        singleClipCache.Clear();
     }
 
     /// <summary>Releases the adapter. Later calls to arrange throw <see cref="ObjectDisposedException"/>.</summary>
@@ -314,8 +406,8 @@ public sealed class ClayLayoutAdapter : IDisposable
         disposed = true;
     }
 
-    private void Prepare(IReadOnlyList<ElementDescription> nodes, string parentPath, List<Prepared> target,
-        Dictionary<uint, string> identities, PreparationBudget budget, int depth, bool columnWidthChain)
+    private void Prepare(IReadOnlyList<ElementDescription> nodes, string parentPath, int parentIndex,
+        int depth, bool columnWidthChain)
     {
         if (depth > 64)
         {
@@ -323,171 +415,321 @@ public sealed class ClayLayoutAdapter : IDisposable
                 "Layout supports at most 64 levels of nesting; flatten the description.");
         }
 
-        HashSet<string> siblings = new(StringComparer.Ordinal);
-        for (int index = 0; index < nodes.Count; index++)
+        int count = nodes.Count;
+        if (count == 0)
         {
-            ElementDescription node = nodes[index];
-            if (node.Id is { } name && (string.IsNullOrWhiteSpace(name) || !siblings.Add(name)))
-            {
-                throw new ArgumentException("Element IDs must be non-empty and unique among siblings.");
-            }
+            return;
+        }
 
-            string path = ElementPath.AppendElement(parentPath, node.Id, index);
-            ClayElementId clayId = ReserveId(path, identities);
-            if (++budget.AuthoredElements > maxAuthoredElements)
+        HashSet<string>? siblingSet = count > 16 ? RentSiblingSet() : null;
+        try
+        {
+            for (int index = 0; index < count; index++)
             {
-                throw new ArgumentException(
-                    $"This description has more than {maxAuthoredElements} authored elements, the most LayoutCapacity.{Capacity} allows. " +
-                    "Pass a larger LayoutCapacity, or LayoutCapacity.Unlimited (WindowsUiHostOptions.LayoutCapacity, or the " +
-                    "ClayLayoutAdapter constructor), or describe only the visible part of a long list.");
-            }
-
-            ElementOptions options = node.Options;
-            ElementLayout layout = options.Layout;
-            if (options.Border is { } border)
-            {
-                NonNegative(border.Width, "border width");
-                NonNegative(border.Radius, "border radius");
-            }
-
-            if (options.Interaction is { } interaction)
-            {
-                if (node.Id is null || string.IsNullOrWhiteSpace(interaction.Action))
+                ElementDescription node = nodes[index];
+                if (node.Id is { } name)
                 {
-                    throw new ArgumentException(
-                        "Interactive elements require a named local ID and a non-empty application action.");
-                }
-
-                NonNegative(interaction.Radius, "interaction radius");
-            }
-
-            ushort padding = IntegralSpacing(layout.Padding, "padding");
-            ushort gap = IntegralSpacing(layout.Gap, "gap");
-            if (!Enum.IsDefined(layout.Direction))
-            {
-                throw new ArgumentException("Unknown element layout direction.");
-            }
-
-            TextSize? measured = null;
-            if (options.Text is { } label)
-            {
-                if (node.Children.Count != 0)
-                {
-                    throw new NotSupportedException(
-                        "Text-bearing elements must be leaves; use a child label inside a container.");
-                }
-
-                if (label.Wrap)
-                {
-                    if (!Enum.IsDefined(layout.Width.Mode))
+                    if (string.IsNullOrWhiteSpace(name))
                     {
-                        throw new ArgumentException("Unknown element sizing mode.");
+                        throw new ArgumentException("Element IDs must be non-empty and unique among siblings.");
                     }
 
-                    if (layout.Width.Mode != ElementSizeMode.Fixed && !columnWidthChain)
+                    if (siblingSet is not null)
                     {
-                        throw new NotSupportedException(
-                            "Wrapped Fit/Grow text currently requires every ancestor to be a column with Fixed or Grow width.");
-                    }
-
-                    if (text is not ITextLayoutMeasurer shaped)
-                    {
-                        throw new NotSupportedException(
-                            "Wrapped text requires an ITextLayoutMeasurer using the drawing backend's wrapping rules.");
-                    }
-
-                    if (layout.Width.Mode == ElementSizeMode.Fixed)
-                    {
-                        float contentWidth = layout.Width.Value - 2 * padding;
-                        Positive(contentWidth, "wrapped content width");
-                        measured = shaped.Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth), label.Runs);
-                    }
-                    else if (layout.Width.Mode == ElementSizeMode.Fit)
-                    {
-                        // Preferred width comes from the whole unwrapped text, not Clay word fragments.
-                        measured = text.Measure(label.Content, label.Style, label.Runs);
+                        if (!siblingSet.Add(name))
+                        {
+                            throw new ArgumentException("Element IDs must be non-empty and unique among siblings.");
+                        }
                     }
                     else
                     {
-                        // Width comes from Clay first; the second pass supplies the measured height.
-                        measured = new(0, 0);
+                        for (int prior = 0; prior < index; prior++)
+                        {
+                            if (string.Equals(nodes[prior].Id, name, StringComparison.Ordinal))
+                            {
+                                throw new ArgumentException("Element IDs must be non-empty and unique among siblings.");
+                            }
+                        }
                     }
                 }
-                else if (layout.Width.Mode != ElementSizeMode.Fixed || layout.Height.Mode != ElementSizeMode.Fixed)
+
+                int nodeIndex = PrepareSingleNode(
+                    node.Id,
+                    node.Options,
+                    hasChildren: node.Children.Count != 0,
+                    parentPath,
+                    index,
+                    parentIndex,
+                    columnWidthChain,
+                    out string path,
+                    out bool childColumnWidthChain);
+
+                if (node.Children.Count > 0)
                 {
-                    measured = text.Measure(label.Content, label.Style, label.Runs);
-                }
-
-                if (measured is { } measuredSize)
-                {
-                    NonNegative(measuredSize.Width, "measured width");
-                    NonNegative(measuredSize.Height, "measured height");
-                }
-            }
-
-            Measurement? measurement = null;
-            if (measured is { } size && layout.Width.Mode == ElementSizeMode.Fit)
-            {
-                measurement = new(ReserveId(path + "/measure-width", identities), size.Width);
-            }
-
-            if (options.Clip is { } scroll)
-            {
-                Finite(scroll.OffsetX, "clip offset");
-                Finite(scroll.OffsetY, "clip offset");
-            }
-
-            if (options.Floating is { } floating)
-            {
-                Finite(floating.OffsetX, "floating offset");
-                Finite(floating.OffsetY, "floating offset");
-                if (!Enum.IsDefined(floating.AttachTo) || !Enum.IsDefined(floating.ElementPoint) || !Enum.IsDefined(floating.ParentPoint))
-                {
-                    throw new ArgumentException("Unknown floating attachment or anchor.");
+                    Prepare(node.Children, path, nodeIndex, depth + 1, childColumnWidthChain);
                 }
             }
-
-            ElementDeclaration declaration = new()
+        }
+        finally
+        {
+            if (siblingSet is not null)
             {
-                Floating = options.Floating is { } lifted ? Floating(lifted) : default,
-                Clip = new()
-                {
-                    Horizontal = options.Clip is { Horizontal: true },
-                    Vertical = options.Clip is { Vertical: true },
-                    // Clay adds ChildOffset to every child's position; a scroll offset moves the children the other way.
-                    // An offset on an axis that isn't clipped is ignored, so content can't be moved out of view unclipped.
-                    ChildOffset = new(
-                        options.Clip is { Horizontal: true, OffsetX: var offsetX } ? -offsetX : 0,
-                        options.Clip is { Vertical: true, OffsetY: var offsetY } ? -offsetY : 0)
-                },
-                Layout = new()
-                {
-                    // Fit text: the fixed measurement child gives the preferred width, and FitShrink lets the label
-                    // shrink below it (to 0) for ellipsis/wrapping. This replaced a horizontal clip per label.
-                    Sizing = new(measurement is not null ? SizingAxis.FitShrink() : Axis(layout.Width, null),
-                        Axis(layout.Height, measured?.Height + 2 * padding)),
-                    Padding = Padding.All(padding),
-                    ChildGap = gap,
-                    LayoutDirection = layout.Direction == ElementDirection.Row
-                        ? LayoutDirection.LeftToRight
-                        : LayoutDirection.TopToBottom
-                }
-            };
-            List<Prepared> children = [];
-            Prepare(node.Children, path, children, identities, budget, depth + 1,
-                columnWidthChain && layout.Direction == ElementDirection.Column &&
-                layout.Width.Mode is ElementSizeMode.Fixed or ElementSizeMode.Grow);
-            Prepared prepared = new(clayId, path, node.Id, options, declaration, measurement, children);
-            target.Add(prepared);
-            if (options.Text is { Wrap: true } && layout.Width.Mode != ElementSizeMode.Fixed)
-            {
-                budget.DeferredWrapped.Add(prepared);
+                ReturnSiblingSet(siblingSet);
             }
         }
     }
 
-    private static void Emit(ClayContext context, Prepared node, Dictionary<uint, float>? wrappedHeights)
+    private void PrepareFromBuilder(
+        ReadOnlySpan<UiBuilder.NodeEntry> builderNodes,
+        int firstIndex,
+        int count,
+        string parentPath,
+        int parentIndex,
+        int depth,
+        bool columnWidthChain)
     {
+        if (depth > 64)
+        {
+            throw new ArgumentException("The layout trial supports at most 64 levels of nesting.");
+        }
+
+        if (count == 0)
+        {
+            return;
+        }
+
+        int current = firstIndex;
+        for (int index = 0; index < count; index++)
+        {
+            ref readonly UiBuilder.NodeEntry entry = ref builderNodes[current];
+            int nodeIndex = PrepareSingleNode(
+                entry.Id,
+                entry.Options,
+                hasChildren: entry.ChildCount != 0,
+                parentPath,
+                index,
+                parentIndex,
+                columnWidthChain,
+                out string path,
+                out bool childColumnWidthChain);
+
+            if (entry.ChildCount > 0)
+            {
+                PrepareFromBuilder(builderNodes, entry.FirstChild, entry.ChildCount, path, nodeIndex, depth + 1,
+                    childColumnWidthChain);
+            }
+
+            current = entry.NextSibling;
+        }
+    }
+
+    private int PrepareSingleNode(
+        string? localId,
+        ElementOptions options,
+        bool hasChildren,
+        string parentPath,
+        int siblingIndex,
+        int parentIndex,
+        bool columnWidthChain,
+        out string path,
+        out bool childColumnWidthChain)
+    {
+        path = ResolvePath(parentPath, localId, siblingIndex);
+        ClayElementId clayId = ReserveId(path);
+        if (preparedNodesScratch.Count + 1 > maxAuthoredElements)
+        {
+            throw new ArgumentException(
+                $"This description has more than {maxAuthoredElements} authored elements, the most LayoutCapacity.{Capacity} allows. " +
+                "Pass a larger LayoutCapacity, or LayoutCapacity.Unlimited (WindowsUiHostOptions.LayoutCapacity, or the " +
+                "ClayLayoutAdapter constructor), or describe only the visible part of a long list.");
+        }
+
+        ElementLayout layout = options.Layout;
+        if (options.Border is { } border)
+        {
+            NonNegative(border.Width, "border width");
+            NonNegative(border.Radius, "border radius");
+        }
+
+        if (options.Interaction is { } interaction)
+        {
+            if (localId is null || string.IsNullOrWhiteSpace(interaction.Action))
+            {
+                throw new ArgumentException(
+                    "Interactive elements require a named local ID and a non-empty application action.");
+            }
+
+            NonNegative(interaction.Radius, "interaction radius");
+        }
+
+        ushort padding = IntegralSpacing(layout.Padding, "padding");
+        ushort gap = IntegralSpacing(layout.Gap, "gap");
+        if (!Enum.IsDefined(layout.Direction))
+        {
+            throw new ArgumentException("Unknown element layout direction.");
+        }
+
+        TextSize? measured = null;
+        if (options.Text is { } label)
+        {
+            if (hasChildren)
+            {
+                throw new NotSupportedException(
+                    "Text-bearing elements must be leaves; use a child label inside a container.");
+            }
+
+            if (label.Wrap)
+            {
+                if (!Enum.IsDefined(layout.Width.Mode))
+                {
+                    throw new ArgumentException("Unknown element sizing mode.");
+                }
+
+                if (layout.Width.Mode != ElementSizeMode.Fixed && !columnWidthChain)
+                {
+                    throw new NotSupportedException(
+                        "Wrapped Fit/Grow text currently requires every ancestor to be a column with Fixed or Grow width.");
+                }
+
+                if (text is not ITextLayoutMeasurer shaped)
+                {
+                    throw new NotSupportedException(
+                        "Wrapped text requires an ITextLayoutMeasurer using the drawing backend's wrapping rules.");
+                }
+
+                if (layout.Width.Mode == ElementSizeMode.Fixed)
+                {
+                    float contentWidth = layout.Width.Value - 2 * padding;
+                    Positive(contentWidth, "wrapped content width");
+                    measured = shaped.Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth), label.Runs);
+                }
+                else if (layout.Width.Mode == ElementSizeMode.Fit)
+                {
+                    // Preferred width comes from the whole unwrapped text, not Clay word fragments.
+                    measured = text.Measure(label.Content, label.Style, label.Runs);
+                }
+                else
+                {
+                    // Width comes from Clay first; the second pass supplies the measured height.
+                    measured = new(0, 0);
+                }
+            }
+            else if (layout.Width.Mode != ElementSizeMode.Fixed || layout.Height.Mode != ElementSizeMode.Fixed)
+            {
+                measured = text.Measure(label.Content, label.Style, label.Runs);
+            }
+
+            if (measured is { } measuredSize)
+            {
+                NonNegative(measuredSize.Width, "measured width");
+                NonNegative(measuredSize.Height, "measured height");
+            }
+        }
+
+        bool hasMeasurement = false;
+        ClayElementId measurementId = default;
+        float measurementWidth = 0f;
+        if (measured is { } size && layout.Width.Mode == ElementSizeMode.Fit)
+        {
+            hasMeasurement = true;
+            measurementId = ReserveSuffixedId(path, MeasureWidthSuffix);
+            measurementWidth = size.Width;
+        }
+
+        if (options.Clip is { } scroll)
+        {
+            Finite(scroll.OffsetX, "clip offset");
+            Finite(scroll.OffsetY, "clip offset");
+        }
+
+        if (options.Floating is { } floating)
+        {
+            Finite(floating.OffsetX, "floating offset");
+            Finite(floating.OffsetY, "floating offset");
+            if (!Enum.IsDefined(floating.AttachTo) || !Enum.IsDefined(floating.ElementPoint) || !Enum.IsDefined(floating.ParentPoint))
+            {
+                throw new ArgumentException("Unknown floating attachment or anchor.");
+            }
+        }
+
+        ElementDeclaration declaration = new()
+        {
+            Floating = options.Floating is { } lifted ? Floating(lifted) : default,
+            Clip = new()
+            {
+                Horizontal = options.Clip is { Horizontal: true },
+                Vertical = options.Clip is { Vertical: true },
+                // Clay adds ChildOffset to every child's position; a scroll offset moves the children the other way.
+                // An offset on an axis that isn't clipped is ignored, so content can't be moved out of view unclipped.
+                ChildOffset = new(
+                    options.Clip is { Horizontal: true, OffsetX: var offsetX } ? -offsetX : 0,
+                    options.Clip is { Vertical: true, OffsetY: var offsetY } ? -offsetY : 0)
+            },
+            Layout = new()
+            {
+                // Fit text: the fixed measurement child gives the preferred width, and FitShrink lets the label
+                // shrink below it (to 0) for ellipsis/wrapping. This replaced a horizontal clip per label.
+                Sizing = new(hasMeasurement ? SizingAxis.FitShrink() : Axis(layout.Width, null),
+                    Axis(layout.Height, measured?.Height + 2 * padding)),
+                Padding = Padding.All(padding),
+                ChildGap = gap,
+                LayoutDirection = layout.Direction == ElementDirection.Row
+                    ? LayoutDirection.LeftToRight
+                    : LayoutDirection.TopToBottom
+            }
+        };
+
+        int nodeIndex = preparedNodesScratch.Count;
+        preparedNodesScratch.Add(new PreparedNode
+        {
+            Id = clayId,
+            Path = path,
+            LocalId = localId,
+            Options = options,
+            Declaration = declaration,
+            MeasurementId = measurementId,
+            MeasurementWidth = measurementWidth,
+            HasMeasurement = hasMeasurement,
+            FirstChild = -1,
+            LastChild = -1,
+            NextSibling = -1,
+            ArrangedIndex = -1,
+            ClipAncestors = Array.Empty<string>()
+        });
+
+        if (parentIndex >= 0)
+        {
+            Span<PreparedNode> span = CollectionsMarshal.AsSpan(preparedNodesScratch);
+            ref PreparedNode parent = ref span[parentIndex];
+            if (parent.FirstChild < 0)
+            {
+                parent.FirstChild = nodeIndex;
+            }
+            else
+            {
+                span[parent.LastChild].NextSibling = nodeIndex;
+            }
+
+            parent.LastChild = nodeIndex;
+        }
+        else
+        {
+            rootIndicesScratch.Add(nodeIndex);
+        }
+
+        if (options.Text is { Wrap: true } && layout.Width.Mode != ElementSizeMode.Fixed)
+        {
+            deferredWrappedScratch.Add(nodeIndex);
+        }
+
+        childColumnWidthChain = columnWidthChain && layout.Direction == ElementDirection.Column &&
+                                layout.Width.Mode is ElementSizeMode.Fixed or ElementSizeMode.Grow;
+        return nodeIndex;
+    }
+
+    private void Emit(int nodeIndex, Dictionary<uint, float>? wrappedHeights)
+    {
+        PreparedNode node = preparedNodesScratch[nodeIndex];
         ElementDeclaration declaration = node.Declaration;
         if (node.Options.Layout.Height.Mode == ElementSizeMode.Fit &&
             wrappedHeights is not null && wrappedHeights.TryGetValue(node.Id.Id, out float height))
@@ -497,68 +739,172 @@ public sealed class ClayLayoutAdapter : IDisposable
 
         using (context.Element(node.Id, declaration))
         {
-            if (node.Measurement is { } measurement)
+            if (node.HasMeasurement)
             {
                 // Internal box only: no strings, text shaping, paint, or managed hit target.
-                using (context.Element(measurement.Id, new()
+                using (context.Element(node.MeasurementId, new()
                        {
                            Layout = new()
                            {
-                               Sizing = new(SizingAxis.Fixed(measurement.Width), SizingAxis.Fixed(0))
+                               Sizing = new(SizingAxis.Fixed(node.MeasurementWidth), SizingAxis.Fixed(0))
                            }
                        }))
                 {
                 }
             }
 
-            foreach (Prepared child in node.Children)
+            int childIndex = node.FirstChild;
+            while (childIndex >= 0)
             {
-                Emit(context, child, wrappedHeights);
+                int next = preparedNodesScratch[childIndex].NextSibling;
+                Emit(childIndex, wrappedHeights);
+                childIndex = next;
             }
         }
     }
 
-    private ElementFrame ResolveAspects(IReadOnlyList<Prepared> prepared, ElementFrame frame)
+    private List<ArrangedElement> CollectGeometry()
     {
-        elementsByPathScratch.Clear();
-        for (int index = 0; index < frame.Elements.Count; index++)
+        for (int i = 0; i < rootIndicesScratch.Count; i++)
         {
-            ArrangedElement element = frame.Elements[index];
-            elementsByPathScratch.Add(element.Path, element);
+            AssignClipAncestors(rootIndicesScratch[i], Array.Empty<string>());
         }
 
-        List<DrawCommand> commands = new(frame.Elements.Count * 2);
-        List<DrawCommandSource> commandSources = new(frame.Elements.Count * 2);
-        InPaintOrder(prepared,
-            node =>
-            {
-                ArrangedElement element = elementsByPathScratch[node.Path];
-                AppendCommands(aspectRenderer.CreateBackgroundCommands(element), node.Path, commands, commandSources);
-                AppendCommands(aspectRenderer.CreateUnderlayCommands(element), node.Path, commands, commandSources);
-                AppendCommands(aspectRenderer.CreateTextCommands(element), node.Path, commands, commandSources);
-                if (node.Options.Clip is not null)
-                {
-                    // Its children are drawn inside its bounds; its own border, drawn on exit, is not cut.
-                    commands.Add(new PushClipCommand(element.Bounds));
-                    commandSources.Add(new(node.Path));
-                }
-            },
-            node =>
-            {
-                ArrangedElement element = elementsByPathScratch[node.Path];
-                if (node.Options.Clip is not null)
-                {
-                    commands.Add(new PopClipCommand());
-                    commandSources.Add(new(node.Path));
-                }
-
-                AppendCommands(aspectRenderer.CreateBorderCommands(element), node.Path, commands, commandSources);
-                AppendCommands(aspectRenderer.CreateOverlayCommands(element), node.Path, commands, commandSources);
-            });
-
-        return frame with
+        int count = paintOrderNodesScratch.Count;
+        var elements = new List<ArrangedElement>(count);
+        Span<PreparedNode> nodes = CollectionsMarshal.AsSpan(preparedNodesScratch);
+        for (int i = 0; i < count; i++)
         {
-            Commands = commands.AsReadOnly(),
+            int nodeIndex = paintOrderNodesScratch[i];
+            ref PreparedNode node = ref nodes[nodeIndex];
+            ElementData data = context.GetElementData(node.Id.Id);
+            if (!data.Found)
+            {
+                throw new InvalidOperationException($"Clay returned no geometry for element {node.Id.Id}.");
+            }
+
+            BoundingBox box = data.BoundingBox;
+            node.ArrangedIndex = elements.Count;
+            elements.Add(new(node.Path, node.LocalId, new DrawRect(box.X, box.Y, box.Width, box.Height), node.Options)
+            {
+                ClipAncestors = node.ClipAncestors
+            });
+        }
+
+        return elements;
+    }
+
+    private ElementFrame ResolveAspects(float width, float height, List<ArrangedElement> elements)
+    {
+        var commands = new List<DrawCommand>(elements.Count * 2);
+        var commandSources = new List<DrawCommandSource>(elements.Count * 2);
+        Span<PreparedNode> nodes = CollectionsMarshal.AsSpan(preparedNodesScratch);
+        ReadOnlySpan<PaintStep> steps = CollectionsMarshal.AsSpan(paintStepsScratch);
+
+        if (isDefaultAspectRenderer)
+        {
+            for (int i = 0; i < steps.Length; i++)
+            {
+                PaintStep step = steps[i];
+                ref readonly PreparedNode node = ref nodes[step.NodeIndex];
+                ArrangedElement element = elements[node.ArrangedIndex];
+                ElementOptions options = node.Options;
+                string path = node.Path;
+
+                if (!step.IsExit)
+                {
+                    if (options.Background is { } background)
+                    {
+                        commands.Add(new RoundedRectangleCommand(element.Bounds, background.Radius, background.Color));
+                        commandSources.Add(new(path));
+                    }
+
+                    if (options.SharedTexture is { } sharedTexture)
+                    {
+                        commands.Add(new SharedTextureCommand(element.Bounds, sharedTexture.Texture));
+                        commandSources.Add(new(path));
+                    }
+                    else if (options.Image is { } image)
+                    {
+                        commands.Add(new ImageCommand(element.Bounds, image.Image));
+                        commandSources.Add(new(path));
+                    }
+
+                    if (options.EditableText is { } editor)
+                    {
+                        commands.Add(new TextEditorCommand(element.Bounds, editor));
+                        commandSources.Add(new(path));
+                    }
+                    else if (options.Text is { } textOption)
+                    {
+                        float padding = options.Layout.Padding;
+                        DrawRect bounds = element.Bounds;
+                        commands.Add(new TextBoxCommand(textOption.Content, textOption.Style,
+                            new(bounds.X + padding, bounds.Y + padding,
+                                Math.Max(0, bounds.Width - 2 * padding), Math.Max(0, bounds.Height - 2 * padding)),
+                            textOption.Wrap, textOption.Color, textOption.CacheBitmap && textOption.Runs is null, textOption.Runs));
+                        commandSources.Add(new(path));
+                    }
+
+                    if (options.Clip is not null)
+                    {
+                        // Its children are drawn inside its bounds; its own border, drawn on exit, is not cut.
+                        commands.Add(new PushClipCommand(element.Bounds));
+                        commandSources.Add(new(path));
+                    }
+                }
+                else
+                {
+                    if (options.Clip is not null)
+                    {
+                        commands.Add(SharedPopClip);
+                        commandSources.Add(new(path));
+                    }
+
+                    if (options.Border is { Width: > 0 } border)
+                    {
+                        commands.Add(new RoundedBorderCommand(element.Bounds, border.Radius, border.Width, border.Color));
+                        commandSources.Add(new(path));
+                    }
+                }
+            }
+        }
+        else
+        {
+            for (int i = 0; i < steps.Length; i++)
+            {
+                PaintStep step = steps[i];
+                ref readonly PreparedNode node = ref nodes[step.NodeIndex];
+                ArrangedElement element = elements[node.ArrangedIndex];
+                string path = node.Path;
+
+                if (!step.IsExit)
+                {
+                    AppendCommands(aspectRenderer.CreateBackgroundCommands(element), path, commands, commandSources);
+                    AppendCommands(aspectRenderer.CreateUnderlayCommands(element), path, commands, commandSources);
+                    AppendCommands(aspectRenderer.CreateTextCommands(element), path, commands, commandSources);
+                    if (node.Options.Clip is not null)
+                    {
+                        commands.Add(new PushClipCommand(element.Bounds));
+                        commandSources.Add(new(path));
+                    }
+                }
+                else
+                {
+                    if (node.Options.Clip is not null)
+                    {
+                        commands.Add(SharedPopClip);
+                        commandSources.Add(new(path));
+                    }
+
+                    AppendCommands(aspectRenderer.CreateBorderCommands(element), path, commands, commandSources);
+                    AppendCommands(aspectRenderer.CreateOverlayCommands(element), path, commands, commandSources);
+                }
+            }
+        }
+
+        return new ElementFrame(new(0, 0, width, height), commands.AsReadOnly(), elements.AsReadOnly())
+        {
             CommandSources = commandSources.AsReadOnly()
         };
     }
@@ -576,47 +922,20 @@ public sealed class ClayLayoutAdapter : IDisposable
         }
     }
 
-    private static void CollectGeometry(ClayContext context, IReadOnlyList<Prepared> roots, List<ArrangedElement> elements)
-    {
-        Dictionary<string, IReadOnlyList<string>>? clipAncestors = null;
-        foreach (Prepared root in roots)
-        {
-            AssignClipAncestors(root, Array.Empty<string>(), ref clipAncestors);
-        }
-
-        InPaintOrder(roots, node =>
-        {
-            ElementData data = context.GetElementData(node.Id.Id);
-            if (!data.Found)
-            {
-                throw new InvalidOperationException($"Clay returned no geometry for element {node.Id.Id}.");
-            }
-
-            BoundingBox box = data.BoundingBox;
-            elements.Add(new(node.Path, node.LocalId, new DrawRect(box.X, box.Y, box.Width, box.Height), node.Options)
-            {
-                ClipAncestors = clipAncestors is not null && clipAncestors.TryGetValue(node.Path, out IReadOnlyList<string>? clips)
-                    ? clips
-                    : Array.Empty<string>()
-            });
-        }, exit: null);
-    }
-
     /// <summary>
     /// Records, in tree order, the clipping ancestors each element is drawn inside. A floating element is painted
     /// after its ancestors' clips have closed, so it starts afresh. Siblings share one list; nothing is allocated
     /// for a tree without clips.
     /// </summary>
-    private static void AssignClipAncestors(Prepared node, IReadOnlyList<string> inherited,
-        ref Dictionary<string, IReadOnlyList<string>>? assigned)
+    private void AssignClipAncestors(int nodeIndex, IReadOnlyList<string> inherited)
     {
+        Span<PreparedNode> nodes = CollectionsMarshal.AsSpan(preparedNodesScratch);
+        ref PreparedNode node = ref nodes[nodeIndex];
         IReadOnlyList<string> own = node.Options.Floating is not null ? Array.Empty<string>() : inherited;
-        if (own.Count > 0)
-        {
-            (assigned ??= new(StringComparer.Ordinal))[node.Path] = own;
-        }
+        node.ClipAncestors = own;
 
-        if (node.Children.Count == 0)
+        int childIndex = node.FirstChild;
+        if (childIndex < 0)
         {
             return;
         }
@@ -624,70 +943,177 @@ public sealed class ClayLayoutAdapter : IDisposable
         IReadOnlyList<string> forChildren = own;
         if (node.Options.Clip is not null)
         {
-            string[] extended = new string[own.Count + 1];
-            for (int index = 0; index < own.Count; index++)
+            if (own.Count == 0)
             {
-                extended[index] = own[index];
+                forChildren = GetOrAddSingleClip(node.Path);
             }
+            else
+            {
+                string[] extended = new string[own.Count + 1];
+                for (int index = 0; index < own.Count; index++)
+                {
+                    extended[index] = own[index];
+                }
 
-            extended[^1] = node.Path;
-            forChildren = Array.AsReadOnly(extended);
+                extended[^1] = node.Path;
+                forChildren = Array.AsReadOnly(extended);
+            }
         }
 
-        foreach (Prepared child in node.Children)
+        while (childIndex >= 0)
         {
-            AssignClipAncestors(child, forChildren, ref assigned);
+            int next = preparedNodesScratch[childIndex].NextSibling;
+            AssignClipAncestors(childIndex, forChildren);
+            childIndex = next;
         }
     }
 
     /// <summary>
     /// Visits elements in paint order: tree order, except that a floating subtree is lifted out of it and visited after
     /// everything not floating, floating subtrees in ascending z-index (ties keep tree order); one floating inside
-    /// another is visited after that round. <paramref name="exit"/> runs once an element's in-flow children are visited.
+    /// another is visited after that round.
     /// </summary>
-    private static void InPaintOrder(IReadOnlyList<Prepared> roots, Action<Prepared> enter, Action<Prepared>? exit)
+    private void BuildPaintOrder()
     {
-        List<Prepared> pending = [];
-        foreach (Prepared root in roots)
+        pendingFloatingScratch.Clear();
+        roundFloatingScratch.Clear();
+
+        for (int i = 0; i < rootIndicesScratch.Count; i++)
         {
-            if (root.Options.Floating is not null)
+            int rootIndex = rootIndicesScratch[i];
+            if (preparedNodesScratch[rootIndex].Options.Floating is not null)
             {
-                pending.Add(root);
+                pendingFloatingScratch.Add(rootIndex);
             }
             else
             {
-                Walk(root, pending);
+                WalkPaintOrder(rootIndex, pendingFloatingScratch);
             }
         }
 
-        while (pending.Count > 0)
+        while (pendingFloatingScratch.Count > 0)
         {
-            // OrderBy is stable, so equal z-indexes keep their tree order.
-            List<Prepared> round = [.. pending.OrderBy(node => node.Options.Floating!.ZIndex)];
-            pending.Clear();
-            foreach (Prepared node in round)
+            roundFloatingScratch.Clear();
+            for (int i = 0; i < pendingFloatingScratch.Count; i++)
             {
-                Walk(node, pending);
+                roundFloatingScratch.Add(pendingFloatingScratch[i]);
+            }
+
+            pendingFloatingScratch.Clear();
+
+            // Stable insertion sort preserves tree order on equal z-indexes without LINQ allocations.
+            for (int i = 1; i < roundFloatingScratch.Count; i++)
+            {
+                int current = roundFloatingScratch[i];
+                short currentZ = preparedNodesScratch[current].Options.Floating!.Value.ZIndex;
+                int j = i - 1;
+                while (j >= 0 && preparedNodesScratch[roundFloatingScratch[j]].Options.Floating!.Value.ZIndex > currentZ)
+                {
+                    roundFloatingScratch[j + 1] = roundFloatingScratch[j];
+                    j--;
+                }
+
+                roundFloatingScratch[j + 1] = current;
+            }
+
+            for (int i = 0; i < roundFloatingScratch.Count; i++)
+            {
+                WalkPaintOrder(roundFloatingScratch[i], pendingFloatingScratch);
             }
         }
+    }
 
-        void Walk(Prepared node, List<Prepared> lifted)
+    private void WalkPaintOrder(int nodeIndex, List<int> lifted)
+    {
+        paintOrderNodesScratch.Add(nodeIndex);
+        paintStepsScratch.Add(new PaintStep(nodeIndex, IsExit: false));
+
+        int childIndex = preparedNodesScratch[nodeIndex].FirstChild;
+        while (childIndex >= 0)
         {
-            enter(node);
-            foreach (Prepared child in node.Children)
+            int next = preparedNodesScratch[childIndex].NextSibling;
+            if (preparedNodesScratch[childIndex].Options.Floating is not null)
             {
-                if (child.Options.Floating is not null)
-                {
-                    lifted.Add(child);
-                }
-                else
-                {
-                    Walk(child, lifted);
-                }
+                lifted.Add(childIndex);
+            }
+            else
+            {
+                WalkPaintOrder(childIndex, lifted);
             }
 
-            exit?.Invoke(node);
+            childIndex = next;
         }
+
+        paintStepsScratch.Add(new PaintStep(nodeIndex, IsExit: true));
+    }
+
+    private string ResolvePath(string parentPath, string? localId, int index)
+    {
+        if (localId is not null)
+        {
+            var key = (parentPath, localId);
+            if (namedPathCache.TryGetValue(key, out string? cached))
+            {
+                return cached;
+            }
+
+            if (namedPathCache.Count >= MaxCachedPaths)
+            {
+                namedPathCache.Clear();
+            }
+
+            string created = ElementPath.AppendNamed(parentPath, localId);
+            namedPathCache.Add(key, created);
+            return created;
+        }
+
+        var anonKey = (parentPath, index);
+        if (anonPathCache.TryGetValue(anonKey, out string? cachedAnon))
+        {
+            return cachedAnon;
+        }
+
+        if (anonPathCache.Count >= MaxCachedAnonPaths)
+        {
+            anonPathCache.Clear();
+        }
+
+        string createdAnon = ElementPath.AppendElement(parentPath, null, index);
+        anonPathCache.Add(anonKey, createdAnon);
+        return createdAnon;
+    }
+
+    private IReadOnlyList<string> GetOrAddSingleClip(string clipPath)
+    {
+        if (singleClipCache.TryGetValue(clipPath, out IReadOnlyList<string>? cached))
+        {
+            return cached;
+        }
+
+        if (singleClipCache.Count >= MaxCachedSingleClips)
+        {
+            singleClipCache.Clear();
+        }
+
+        IReadOnlyList<string> created = Array.AsReadOnly([clipPath]);
+        singleClipCache.Add(clipPath, created);
+        return created;
+    }
+
+    private HashSet<string> RentSiblingSet()
+    {
+        if (siblingSetPool.Count > 0)
+        {
+            return siblingSetPool.Pop();
+        }
+
+        return new HashSet<string>(StringComparer.Ordinal);
+    }
+
+    private void ReturnSiblingSet(HashSet<string> set)
+    {
+        set.Clear();
+        siblingSetPool.Push(set);
     }
 
     private static FloatingElementConfig Floating(ElementFloating floating) => new()
@@ -775,18 +1201,29 @@ public sealed class ClayLayoutAdapter : IDisposable
     private static uint Hash(string path)
     {
         uint result = 2166136261;
-        foreach (char ch in path)
+        for (int i = 0; i < path.Length; i++)
         {
-            result = unchecked((result ^ ch) * 16777619);
+            result = unchecked((result ^ path[i]) * 16777619);
         }
 
         return result;
     }
 
-    private static ClayElementId ReserveId(string path, Dictionary<uint, string> identities)
+    private static uint HashSuffixed(string path, string suffix)
+    {
+        uint result = Hash(path);
+        for (int i = 0; i < suffix.Length; i++)
+        {
+            result = unchecked((result ^ suffix[i]) * 16777619);
+        }
+
+        return result;
+    }
+
+    private ClayElementId ReserveId(string path)
     {
         uint id = Hash(path);
-        if (id == 0 || !identities.TryAdd(id, path))
+        if (id == 0 || !usedIdsScratch.Add(id))
         {
             throw new ArgumentException($"Clay ID collision for '{path}'. Choose a different element ID.");
         }
@@ -794,26 +1231,33 @@ public sealed class ClayLayoutAdapter : IDisposable
         return new(id, 0, id, null);
     }
 
-    private sealed class PreparationBudget
+    private ClayElementId ReserveSuffixedId(string path, string suffix)
     {
-        public int AuthoredElements;
-        public List<Prepared> DeferredWrapped { get; } = [];
-
-        public void Reset()
+        uint id = HashSuffixed(path, suffix);
+        if (id == 0 || !usedIdsScratch.Add(id))
         {
-            AuthoredElements = 0;
-            DeferredWrapped.Clear();
+            throw new ArgumentException($"Clay ID collision for '{path + suffix}'. Choose a different element ID.");
         }
+
+        return new(id, 0, id, null);
     }
 
-    private sealed record Measurement(ClayElementId Id, float Width);
+    private readonly record struct PaintStep(int NodeIndex, bool IsExit);
 
-    private sealed record Prepared(
-        ClayElementId Id,
-        string Path,
-        string? LocalId,
-        ElementOptions Options,
-        ElementDeclaration Declaration,
-        Measurement? Measurement,
-        List<Prepared> Children);
+    private struct PreparedNode
+    {
+        public ClayElementId Id;
+        public string Path;
+        public string? LocalId;
+        public ElementOptions Options;
+        public ElementDeclaration Declaration;
+        public ClayElementId MeasurementId;
+        public float MeasurementWidth;
+        public bool HasMeasurement;
+        public int FirstChild;
+        public int LastChild;
+        public int NextSibling;
+        public int ArrangedIndex;
+        public IReadOnlyList<string> ClipAncestors;
+    }
 }

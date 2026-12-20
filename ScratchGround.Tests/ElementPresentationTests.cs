@@ -1,4 +1,4 @@
-﻿using ScratchGround;
+using ScratchGround;
 
 namespace ScratchGround.Tests;
 
@@ -109,9 +109,9 @@ public class ElementPresentationTests
         ElementFrame presented = ElementPresentation.MapSubtreeToBounds(frame, root.Path, new(30, 40, 200, 25));
 
         Assert.Equal(new DrawRect(30, 40, 200, 25), presented.Elements[0].Bounds);
-        Assert.Equal(4, presented.Elements[0].Options.Interaction!.Radius);
+        Assert.Equal(4, presented.Elements[0].Options.Interaction!.Value.Radius);
         Assert.Equal(new DrawRect(50, 45, 60, 5), presented.Elements[1].Bounds);
-        Assert.Equal(2, presented.Elements[1].Options.Interaction!.Radius);
+        Assert.Equal(2, presented.Elements[1].Options.Interaction!.Value.Radius);
         Assert.Equal(new RoundedRectangleCommand(new(30, 40, 200, 25), 5, Ink), presented.Commands[0]);
         Assert.Equal(new RoundedBorderCommand(new(50, 45, 60, 5), 3, 1, Ink), presented.Commands[1]);
         Assert.Equal(new TextBoxCommand("label", style, new(54, 46, 56, 4), false, Ink),

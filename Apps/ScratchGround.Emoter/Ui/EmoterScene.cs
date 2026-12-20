@@ -357,6 +357,13 @@ internal sealed class EmoterScene
 
     public IReadOnlyList<ElementDescription> Describe(ITextEditorLayout? layout = null)
     {
+        UiBuilder ui = new();
+        Describe(ui, layout);
+        return ui.Complete();
+    }
+
+    public void Describe(UiBuilder ui, ITextEditorLayout? layout = null)
+    {
         if (layout is not null)
         {
             editorLayout = layout;
@@ -366,7 +373,6 @@ internal sealed class EmoterScene
         lastWindow = window;
         GridWindow settingsWindow = settingsViewport.ComputeWindow(SettingDescriptors.Length);
         lastSettingsWindow = settingsWindow;
-        UiBuilder ui = new();
 
         using (ui.OpenElement("emoter-root", new()
                {
@@ -404,8 +410,6 @@ internal sealed class EmoterScene
                 DescribeFooter(ui);
             }
         }
-
-        return ui.Complete();
     }
 
     public ElementFrame PresentFrame(ElementFrame arrangedFrame)

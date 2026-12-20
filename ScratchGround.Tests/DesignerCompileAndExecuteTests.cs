@@ -30,7 +30,7 @@ public sealed class DesignerCompileAndExecuteTests
 
         object scene = Activator.CreateInstance(sceneType)!;
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
-        var elements = (IReadOnlyList<ElementDescription>)sceneType.GetMethod("Describe")!.Invoke(scene, [measurer])!;
+        var elements = InvokeDescribe(sceneType, scene, measurer);
         Assert.NotEmpty(elements);
 
         using var clay = new ClayLayoutAdapter(measurer);
@@ -101,7 +101,7 @@ public sealed class DesignerCompileAndExecuteTests
         Assert.Equal("custom-ping", (string?)sceneType.GetProperty("LastAction")!.GetValue(scene));
 
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
-        var elements = (IReadOnlyList<ElementDescription>)sceneType.GetMethod("Describe")!.Invoke(scene, [measurer])!;
+        var elements = InvokeDescribe(sceneType, scene, measurer);
         using var clay = new ClayLayoutAdapter(measurer);
         ElementFrame frame = clay.Arrange(elements, 640, 420);
         Assert.NotEmpty(frame.Elements);
@@ -201,7 +201,7 @@ public sealed class DesignerCompileAndExecuteTests
         sceneType.GetProperty("Model")!.SetValue(scene, model);
 
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
-        var elements = (IReadOnlyList<ElementDescription>)sceneType.GetMethod("Describe")!.Invoke(scene, [measurer])!;
+        var elements = InvokeDescribe(sceneType, scene, measurer);
         using var clay = new ClayLayoutAdapter(measurer);
         ElementFrame frame = clay.Arrange(elements, 400, 300);
 
@@ -263,7 +263,7 @@ public sealed class DesignerCompileAndExecuteTests
         var aspectRenderer = (ElementAspectRenderer)Activator.CreateInstance(rendererType)!;
 
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
-        var elements = (IReadOnlyList<ElementDescription>)sceneType.GetMethod("Describe")!.Invoke(scene, [measurer])!;
+        var elements = InvokeDescribe(sceneType, scene, measurer);
         using var clay = new ClayLayoutAdapter(measurer, aspectRenderer);
         ElementFrame frame = clay.Arrange(elements, 300, 120);
 
@@ -336,7 +336,7 @@ public sealed class DesignerCompileAndExecuteTests
         Type sceneType = handle.GetRequiredType("WidgetDemo.Scenes.WidgetHostScene");
         object scene = Activator.CreateInstance(sceneType)!;
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
-        var elements = (IReadOnlyList<ElementDescription>)sceneType.GetMethod("Describe")!.Invoke(scene, [measurer])!;
+        var elements = InvokeDescribe(sceneType, scene, measurer);
 
         using var clay = new ClayLayoutAdapter(measurer);
         ElementFrame frame = clay.Arrange(elements, 320, 120);
@@ -450,7 +450,7 @@ public sealed class DesignerCompileAndExecuteTests
         Type sceneType = handle.GetRequiredType("MotionDemo.Scenes.MotionViewScene");
         object scene = Activator.CreateInstance(sceneType)!;
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
-        var elements = (IReadOnlyList<ElementDescription>)sceneType.GetMethod("Describe")!.Invoke(scene, [measurer])!;
+        var elements = InvokeDescribe(sceneType, scene, measurer);
         using var clay = new ClayLayoutAdapter(measurer);
         ElementFrame restFrame = clay.Arrange(elements, 320, 200);
         float restCardX = restFrame.Elements.First(e => e.Id == "card").Bounds.X;
@@ -562,7 +562,7 @@ public sealed class DesignerCompileAndExecuteTests
             Assert.Equal("preserved", (string?)sceneType.GetMethod("CustomHelper")!.Invoke(scene, null));
 
             var measurer = new RoslynCompileHarness.StubTextMeasurer();
-            var elements = (IReadOnlyList<ElementDescription>)sceneType.GetMethod("Describe")!.Invoke(scene, [measurer])!;
+            var elements = InvokeDescribe(sceneType, scene, measurer);
             using var clay = new ClayLayoutAdapter(measurer);
             ElementFrame frame = clay.Arrange(elements, 320, 160);
 
@@ -577,5 +577,22 @@ public sealed class DesignerCompileAndExecuteTests
                 Directory.Delete(tempDir, recursive: true);
             }
         }
+    }
+
+    private static IReadOnlyList<ElementDescription> InvokeDescribe(
+        Type sceneType,
+        object scene,
+        ITextLayoutMeasurer measurer)
+    {
+        if (sceneType.GetMethod("Describe", [typeof(UiBuilder), typeof(ITextLayoutMeasurer)]) is { } withBuilder)
+        {
+            var ui = new UiBuilder();
+            withBuilder.Invoke(scene, [ui, measurer]);
+            return ui.Complete();
+        }
+
+        return (IReadOnlyList<ElementDescription>)sceneType
+            .GetMethod("Describe", [typeof(ITextLayoutMeasurer)])!
+            .Invoke(scene, [measurer])!;
     }
 }

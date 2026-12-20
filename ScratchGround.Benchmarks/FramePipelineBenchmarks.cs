@@ -113,19 +113,29 @@ public class FramePipelineBenchmarks
         return (int)listDirty.Kind + next.Commands.Count;
     }
 
+    private readonly UiBuilder hostBuilder = new();
+
     /// <summary>
-    /// The same work as <see cref="FrameBuild"/>, through <c>FrameCore</c> as the Windows host now runs it: arrange
-    /// and present, then the dirty area against the frame rendered in setup (so each call compares the same two
-    /// frames as <see cref="FrameBuild"/>).
+    /// The same work as <see cref="FrameBuild"/>, through <c>FrameCore</c> and a host-reused <see cref="UiBuilder"/>
+    /// as the Windows and browser hosts now run it: describe into the reusable builder, arrange and present, then
+    /// compute the dirty area against the encoded command buffer from setup.
     /// </summary>
     [Benchmark]
     public int CoreFrameBuild()
     {
         FrameCore core = Scene == "Dock" ? dockCore : listCore;
         ClayLayoutAdapter layout = Scene == "Dock" ? dockLayout : listLayout;
-        IReadOnlyList<ElementDescription> descriptions =
-            Scene == "Dock" ? dock.Describe() : list.Describe(hoveredRow: 3);
-        ElementFrame frame = core.Arrange(layout, descriptions, PixelWidth, PixelHeight, Dpi, null);
+        hostBuilder.Reset();
+        if (Scene == "Dock")
+        {
+            dock.Describe(hostBuilder);
+        }
+        else
+        {
+            list.Describe(hostBuilder, hoveredRow: 3);
+        }
+
+        ElementFrame frame = core.Arrange(layout, hostBuilder, PixelWidth, PixelHeight, Dpi, null);
         DirtyRegionResult dirty = core.DirtyRegion(false, PixelWidth, PixelHeight, Dpi);
         return (int)dirty.Kind + frame.Commands.Count;
     }

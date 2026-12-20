@@ -178,7 +178,7 @@ public sealed class EmoterSceneAndViewportTests
         ArrangedElement card = Assert.Single(presented.Elements, e => e.Id == "emoter-card");
         Assert.NotNull(card.Options.Background);
         Assert.NotNull(card.Options.Border);
-        Assert.Equal(card.Options.Background!.Radius, card.Options.Border!.Radius);
+        Assert.Equal(card.Options.Background!.Value.Radius, card.Options.Border!.Value.Radius);
 
         Assert.True(presented.Commands.Count > arranged.Commands.Count);
         Assert.Equal(presented.Commands.Count, presented.CommandSources.Count);

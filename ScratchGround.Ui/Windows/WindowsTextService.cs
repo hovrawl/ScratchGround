@@ -149,10 +149,28 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         }
 
         CachedLayout cached = GetCached(text, style, shape.MaxWidth, Unconstrained, shape.Wrap, false);
-        for (uint capacity = 8; capacity <= 2048; capacity *= 4)
+        DWRITE_HIT_TEST_METRICS* stackMetrics = stackalloc DWRITE_HIT_TEST_METRICS[8];
+        uint actual;
+        try
+        {
+            cached.LayoutPtr->HitTestTextRange((uint)start, (uint)length, 0, 0, stackMetrics, 8, &actual);
+            var fastRects = new List<TextRect>((int)actual);
+            for (int i = 0; i < actual; i++)
+            {
+                DWRITE_HIT_TEST_METRICS box = stackMetrics[i];
+                (float lineTop, float lineHeight) = LineAt(cached, box.top + box.height / 2, box.top, box.height);
+                fastRects.Add(new TextRect(box.left, lineTop, box.width, lineHeight));
+            }
+
+            return fastRects;
+        }
+        catch (COMException exception) when (exception.HResult == unchecked((int)0x8007007A))
+        {
+        }
+
+        for (uint capacity = 32; capacity <= 2048; capacity *= 4)
         {
             var buffer = new DWRITE_HIT_TEST_METRICS[capacity];
-            uint actual;
             try
             {
                 fixed (DWRITE_HIT_TEST_METRICS* metrics = buffer)
@@ -305,10 +323,27 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
 
     private static List<TextRect> HitRects(CachedLayout cached, uint start, uint length)
     {
-        for (uint capacity = 8; capacity <= 2048; capacity *= 4)
+        DWRITE_HIT_TEST_METRICS* stackMetrics = stackalloc DWRITE_HIT_TEST_METRICS[8];
+        uint actual;
+        try
+        {
+            cached.LayoutPtr->HitTestTextRange(start, length, 0, 0, stackMetrics, 8, &actual);
+            var fastRects = new List<TextRect>((int)actual);
+            for (int i = 0; i < actual; i++)
+            {
+                DWRITE_HIT_TEST_METRICS box = stackMetrics[i];
+                fastRects.Add(new TextRect(box.left, box.top, box.width, box.height));
+            }
+
+            return fastRects;
+        }
+        catch (COMException exception) when (exception.HResult == unchecked((int)0x8007007A))
+        {
+        }
+
+        for (uint capacity = 32; capacity <= 2048; capacity *= 4)
         {
             var buffer = new DWRITE_HIT_TEST_METRICS[capacity];
-            uint actual;
             try
             {
                 fixed (DWRITE_HIT_TEST_METRICS* metrics = buffer)
@@ -400,6 +435,8 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         }
     }
 
+    public void TrimCache(int maxEntries) => layouts.Trim(maxEntries);
+
     public void Dispose()
     {
         layouts.Clear();
@@ -424,7 +461,15 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
     {
         // Colour-only runs are applied at draw time, so they share the plain layout.
         TextRuns? layoutRuns = runs is { AffectsLayout: true } ? runs : null;
-        return layouts.GetOrAdd(new TextLayoutKey(text, style, width, height, wrap, ellipsis, layoutRuns), Create);
+        var key = new TextLayoutKey(text, style, width, height, wrap, ellipsis, layoutRuns);
+        if (layouts.TryGetValue(key, out CachedLayout? cached))
+        {
+            return cached;
+        }
+
+        CachedLayout created = Create(key);
+        layouts.Add(key, created);
+        return created;
     }
 
     private CachedLayout Create(TextLayoutKey key)
@@ -695,6 +740,29 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             return (0, [], [], metrics);
         }
 
+        if (metrics.lineCount <= 16)
+        {
+            DWRITE_LINE_METRICS* stackLines = stackalloc DWRITE_LINE_METRICS[(int)metrics.lineCount];
+            uint count;
+            layout->GetLineMetrics(stackLines, metrics.lineCount, &count);
+            if (count == 0)
+            {
+                return (0, [], [], metrics);
+            }
+
+            var tops = new float[count];
+            var heights = new float[count];
+            float top = 0;
+            for (int i = 0; i < count; i++)
+            {
+                tops[i] = top;
+                heights[i] = stackLines[i].height;
+                top += stackLines[i].height;
+            }
+
+            return (stackLines[0].baseline, tops, heights, metrics);
+        }
+
         DWRITE_LINE_METRICS[] lines = new DWRITE_LINE_METRICS[(int)metrics.lineCount];
         fixed (DWRITE_LINE_METRICS* buffer = lines)
         {
@@ -771,6 +839,8 @@ internal sealed class WindowsTextLayoutCache<TKey, TValue>(int capacity, Action<
     private readonly Dictionary<TKey, LinkedListNode<(TKey Key, TValue Value)>> map = [];
     private readonly LinkedList<(TKey Key, TValue Value)> order = new();
 
+    public int Count => map.Count;
+
     public bool TryGetValue(TKey key, out TValue value)
     {
         if (map.TryGetValue(key, out LinkedListNode<(TKey Key, TValue Value)>? node))
@@ -794,13 +864,7 @@ internal sealed class WindowsTextLayoutCache<TKey, TValue>(int capacity, Action<
         }
 
         map[key] = order.AddFirst((key, value));
-        while (map.Count > capacity)
-        {
-            LinkedListNode<(TKey Key, TValue Value)> oldest = order.Last!;
-            order.RemoveLast();
-            map.Remove(oldest.Value.Key);
-            onEvict?.Invoke(oldest.Value.Value);
-        }
+        Trim(capacity);
     }
 
     public TValue GetOrAdd(TKey key, Func<TKey, TValue> create)
@@ -813,6 +877,18 @@ internal sealed class WindowsTextLayoutCache<TKey, TValue>(int capacity, Action<
         TValue value = create(key);
         Add(key, value);
         return value;
+    }
+
+    public void Trim(int maxEntries)
+    {
+        int target = Math.Max(0, maxEntries);
+        while (map.Count > target)
+        {
+            LinkedListNode<(TKey Key, TValue Value)> oldest = order.Last!;
+            order.RemoveLast();
+            map.Remove(oldest.Value.Key);
+            onEvict?.Invoke(oldest.Value.Value);
+        }
     }
 
     public void Clear()

@@ -1,4 +1,4 @@
-﻿using ScratchGround;
+using ScratchGround;
 
 namespace ScratchGround.Dock;
 
@@ -71,13 +71,19 @@ internal sealed class DockScene
 
     internal IReadOnlyList<ElementDescription> Describe(ITextEditorLayout? editorLayout = null)
     {
+        var ui = new UiBuilder();
+        Describe(ui, editorLayout);
+        return ui.Complete();
+    }
+
+    internal void Describe(UiBuilder ui, ITextEditorLayout? editorLayout = null)
+    {
         if (editorLayout is not null)
         {
             editing.SetLayout(editorLayout);
         }
 
         float gap = compactSpacing ? CompactGap : DefaultGap;
-        var ui = new UiBuilder();
         using (ui.OpenElement("panel", new()
                {
                    Layout = new(ElementDirection.Column, Padding: Padding, Gap: gap)
@@ -212,8 +218,6 @@ internal sealed class DockScene
             Label(ui, "layout-help", "L details · R wrap · G sizing · Esc leaves an editor first · Tab leaves editing",
                 DetailStyle, Muted, growWidth: true);
         }
-
-        return ui.Complete();
     }
 
     internal bool Activate(string? action, double nowSeconds = 0)

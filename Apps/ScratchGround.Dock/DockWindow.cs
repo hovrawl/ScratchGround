@@ -16,8 +16,8 @@ internal sealed class DockWindow : WindowsUiWindow
     protected override void OnStarted() =>
         Host.RegisterGlobalHotKey(new WindowsUiHotKey(WindowsUiKey.Space, control: true, alt: true));
 
-    protected override IReadOnlyList<ElementDescription> Describe(ITextLayoutMeasurer layout) =>
-        scene.Describe((ITextEditorLayout)layout);
+    protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) =>
+        scene.Describe(ui, (ITextEditorLayout)layout);
 
     protected override void OnActivate(ArrangedElement element)
     {

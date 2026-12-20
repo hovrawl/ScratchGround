@@ -342,7 +342,7 @@ The **Code** panel shows the first lines of the generated C#. `Copy C#` copies i
 | `WindowsUiWindow Wrapper` | For a scene class, also emits a window class that hosts it. |
 | `Partial Split (.Designer.cs)` | Splits the output into `<Class>.Designer.cs` (generated) and `<Class>.cs` (yours). |
 
-A generated scene class has state fields, a `Describe(ITextLayoutMeasurer layout)` method, overlay methods, an
+A generated scene class has state fields, a `Describe(UiBuilder ui, ITextLayoutMeasurer layout)` method, overlay methods, an
 `Activate(UiAction action, double nowSeconds = 0)` method (plus a `string` overload) that applies the rules, and
 animation fields with `HasActiveAnimations`. With the partial split, the generated file calls two partial methods you
 implement in your own file: `OnInitialize()` and `OnAfterActivate(...)`.
