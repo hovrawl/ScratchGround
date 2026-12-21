@@ -171,10 +171,31 @@ Clay has no flex-wrap, and adding it to the layout engine would mean a second me
 
 ### E. Find the overflow
 
-A pure function over an arranged frame that lists elements whose bounds pass their parent's content box on an axis
-the parent doesn't clip, and optionally outlines them in red in debug builds. It explains the cause in each app
-instead of guessing, and it can run in tests at phone and desktop sizes. This is the cheapest thing with the most
-immediate use.
+A pure function over an arranged frame that lists content that doesn't fit its parent, with optional red outlines in
+debug builds. It explains the cause in each app instead of guessing, and it can run in tests at phone and desktop
+sizes. This is the cheapest thing with the most immediate use.
+
+Each finding is per axis, and graded by what the parent does on that axis:
+
+| Parent on that axis | Content larger than its box | Grade |
+| --- | --- | --- |
+| Doesn't clip | Drawn past the edge, or cut off by some ancestor or the canvas edge | Overflow (the worst case) |
+| Clips, and doesn't scroll | Cut off at the parent's edge | Warning: an area that doesn't scroll is assumed not to be meant to overflow |
+| Clips and scrolls | Reachable by scrolling | Fine, not reported |
+
+A label that shrinks to an ellipsis is not reported: the label itself got smaller, nothing overflowed. A text
+editor's own scrolling is inside one element and not reported either.
+
+**What "scrolls" means needs one small addition.** Today an `ElementClip` from `ScrollArea.Clip()` is the same value
+as a plain clip: at the top of the list both have offset 0, so the finder can't tell them apart. Two ways:
+
+- **A flag on the clip** (recommended): `ElementClip` gains `ScrollsX` and `ScrollsY` (names to settle), and
+  `ScrollArea.Clip()` sets the vertical one. A clip without the flag on an axis is a plain clip there. It doesn't
+  change layout or drawing, and it also tells a host which areas a touch drag should scroll (option F).
+- **Infer it:** a non-zero offset means scrolling. Wrong at offset 0, which is the usual case, so not enough alone.
+
+`ScrollArea` today scrolls vertically only and its clip cuts both axes, so wide content in a scrolling list would be
+a horizontal warning, which matches the rule: it isn't meant to overflow sideways.
 
 ### F. Phone input
 
@@ -200,7 +221,7 @@ That makes one set of helpers, in `ScratchGround.Ui.Core`, useful twice:
 | Helper (names to settle) | What it does | In the Designer | In code |
 | --- | --- | --- | --- |
 | `LayoutViewport` presets | Named sizes: small phone 320 × 640, phone 390 × 844, phone on its side 844 × 390, tablet 820 × 1180, desktop 1280 × 800 | Artboard presets beside today's 640 × 420 and 800 × 600, and a portrait/landscape swap button | The sizes a test arranges at |
-| Overflow finder (option E) | From an arranged frame: each element that passes its parent's content box on an axis the parent doesn't clip, by how much, and the nearest ancestor that set the floor (Fixed sizes, padding and gaps in a row that doesn't clip) | Red outlines on the artboard and a list in a panel; a "Check sizes" action that arranges at every preset and lists the sizes that overflow | `Assert.Empty(...)` in an app's tests, or a debug overlay in a running app |
+| Overflow finder (option E) | From an arranged frame: each element that doesn't fit its parent, per axis, by how much, graded overflow (parent doesn't clip) or warning (parent clips but doesn't scroll), and the nearest ancestor that set the floor (Fixed sizes, padding and gaps in a row that doesn't clip) | Red outlines for overflow and amber for warnings on the artboard, and a list in a panel; a "Check sizes" action that arranges at every preset and lists the sizes that overflow | `Assert.Empty(...)` in an app's tests, or a debug overlay in a running app |
 | Viewport in the builder (option C) | `ui.Viewport` (width, height, scale, size class) | Set from the artboard, so a scene that branches on size class previews its portrait layout when the artboard is a phone | Set by each host from its own size; set by tests from the preset |
 | New size options (option B) | `Grow(min, max)`, `Fit(min, max)`, `Percent`, alignment | Inspector fields, saved in `.sgscene.json` (`SizeSpec` gains min and max), and written by the code generator | Used directly |
 
@@ -220,7 +241,7 @@ Text measured in tests uses whichever measurer the test passes, so widths can di
 Do A, E, B, C and F, in four rounds, each a draft PR you can run, with the Designer and code helpers built in the
 same round as the feature they show:
 
-1. **Find and explain the clipping.** The overflow finder (E) and the viewport presets in Core, with tests. In the
+1. **Find and explain the clipping.** The overflow finder (E) with its overflow and warning grades, the scroll flag on `ElementClip` that `ScrollArea` sets, and the viewport presets in Core, with tests. In the
    Designer: phone presets, a portrait/landscape swap, red outlines and a "Check sizes" list. The "Responsive layout"
    guide (A). The demo scene fixed at 320 × 640, 390 × 844 and 844 × 390 with today's rules (a scrolling root and
    clipped rows), checked by a test at those sizes and by headless browser screenshots in the PR. Optionally run the
