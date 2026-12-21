@@ -14,7 +14,7 @@ public class ItemReflowTests
     [Fact]
     public void ReflowMovesStableIDsAcrossRowsAndTranslatesTheirDrawingSubtrees()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame original = Arrange(adapter, reverseOrder: false, itemCount: 6);
         ElementFrame reversed = Arrange(adapter, reverseOrder: true, itemCount: 6);
         var reflow = new ItemReflow();
@@ -59,7 +59,7 @@ public class ItemReflowTests
     [Fact]
     public void RapidReversalStartsFromCurrentPresentedPosition()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame original = Arrange(adapter, reverseOrder: false, itemCount: 3);
         ElementFrame reversed = Arrange(adapter, reverseOrder: true, itemCount: 3);
         var reflow = new ItemReflow();
@@ -86,7 +86,7 @@ public class ItemReflowTests
     [Fact]
     public void RetargetingTheSameTargetDoesNotRestartTheActiveTransition()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame original = Arrange(adapter, reverseOrder: false, itemCount: 2);
         ElementFrame reversed = Arrange(adapter, reverseOrder: true, itemCount: 2);
         string[] ids = AllTileIds.Take(2).ToArray();
@@ -107,7 +107,7 @@ public class ItemReflowTests
     [Fact]
     public void SpacingChangeInterpolatesTileBoundsAndSettlesToExactLayout()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame spacious = Arrange(adapter, reverseOrder: false, itemCount: 6, spacious: true);
         ElementFrame compact = Arrange(adapter, reverseOrder: false, itemCount: 6, spacious: false);
         string[] ids = AllTileIds;
@@ -159,7 +159,7 @@ public class ItemReflowTests
     [Fact]
     public void PaddingAndOrderChangesCanRetargetAllBoundsWithoutJumps()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame spacious = Arrange(adapter, reverseOrder: false, itemCount: 6, spacious: true);
         ElementFrame compact = Arrange(adapter, reverseOrder: false, itemCount: 6, spacious: false);
         ElementFrame compactReversed = Arrange(adapter, reverseOrder: true, itemCount: 6, spacious: false);
@@ -197,7 +197,7 @@ public class ItemReflowTests
     [Fact]
     public void BuddingCanRunAtTheSameTimeAsReflowAndResetClearsBothStates()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame original = Arrange(adapter, reverseOrder: false, itemCount: 1);
         ElementFrame reversed = Arrange(adapter, reverseOrder: true, itemCount: 1);
         string[] ids = ["inbox"];
@@ -228,7 +228,7 @@ public class ItemReflowTests
     [Fact]
     public void AddAndRemoveCanChangeTheActiveSubsetDuringReflow()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame original = Arrange(adapter, reverseOrder: false, itemCount: 2);
         ElementFrame reversedTwo = Arrange(adapter, reverseOrder: true, itemCount: 2);
         var reflow = new ItemReflow();
@@ -259,7 +259,7 @@ public class ItemReflowTests
     [Fact]
     public void EmptyAndPartialSubsetsAreSupportedAndClearStopsMotion()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame original = Arrange(adapter, reverseOrder: false, itemCount: 0);
         ElementFrame reversed = Arrange(adapter, reverseOrder: true, itemCount: 0);
         var reflow = new ItemReflow();
@@ -278,7 +278,7 @@ public class ItemReflowTests
     [Fact]
     public void ReversedDescriptionKeepsTheCanonicalActiveSubset()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame reversed = Arrange(adapter, reverseOrder: true, itemCount: 2);
 
         foreach (string id in AllTileIds.Take(2))
@@ -295,7 +295,7 @@ public class ItemReflowTests
     [Fact]
     public void InvalidTimesAndUnknownOrDuplicateIDsAreRejected()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = Arrange(adapter, reverseOrder: false, itemCount: 1);
         var reflow = new ItemReflow();
 
@@ -306,7 +306,7 @@ public class ItemReflowTests
         Assert.Throws<ArgumentOutOfRangeException>(() => reflow.Advance(-1));
     }
 
-    private static ElementFrame Arrange(ClayLayoutAdapter adapter, bool reverseOrder, int itemCount,
+    private static ElementFrame Arrange(UiLayout adapter, bool reverseOrder, int itemCount,
         bool spacious = true) =>
         adapter.Arrange(LayoutExperiment.BuildDescription(showRemoveButton: true, reverseOrder: reverseOrder,
             itemCount: itemCount, spacious: spacious), 1000, 420);

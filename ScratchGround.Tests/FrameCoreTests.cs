@@ -7,11 +7,10 @@ public sealed class FrameCoreTests
     [Fact]
     public void ArrangeLaysOutInDipsAndKeepsThePresentedFrame()
     {
-        using var layout = new ClayLayoutAdapter(new Measuring());
-        var core = new FrameCore();
+        var core = new FrameCore(new Measuring());
         ElementFrame? arranged = null;
 
-        ElementFrame presented = core.Arrange(layout, Scene(Blue), 600, 300, 192, frame =>
+        ElementFrame presented = core.Arrange(Scene(Blue), 600, 300, 192, frame =>
         {
             arranged = frame;
             return frame with { };
@@ -27,18 +26,17 @@ public sealed class FrameCoreTests
     [Fact]
     public void DirtyRegionIsFullUntilAFrameIsRenderedThenFollowsChanges()
     {
-        using var layout = new ClayLayoutAdapter(new Measuring());
-        var core = new FrameCore();
+        var core = new FrameCore(new Measuring());
 
-        core.Arrange(layout, Scene(Blue), 400, 200, Dpi, null);
+        core.Arrange(Scene(Blue), 400, 200, Dpi, null);
         Assert.Equal(DirtyRegionKind.FullSurface, core.DirtyRegion(false, 400, 200, Dpi).Kind);
         core.MarkRendered();
 
-        core.Arrange(layout, Scene(Blue), 400, 200, Dpi, null);
+        core.Arrange(Scene(Blue), 400, 200, Dpi, null);
         Assert.Equal(DirtyRegionKind.Unchanged, core.DirtyRegion(false, 400, 200, Dpi).Kind);
         Assert.Equal(DirtyRegionKind.FullSurface, core.DirtyRegion(true, 400, 200, Dpi).Kind);
 
-        core.Arrange(layout, Scene(Red), 400, 200, Dpi, null);
+        core.Arrange(Scene(Red), 400, 200, Dpi, null);
         Assert.Equal(DirtyRegionKind.Partial, core.DirtyRegion(false, 400, 200, Dpi).Kind);
 
         core.ForgetRendered();
@@ -48,9 +46,8 @@ public sealed class FrameCoreTests
     [Fact]
     public void PressAndReleaseOnTheSameInteractiveElementActivatesIt()
     {
-        using var layout = new ClayLayoutAdapter(new Measuring());
-        var core = new FrameCore();
-        core.Arrange(layout, Scene(Blue), 400, 200, Dpi, null);
+        var core = new FrameCore(new Measuring());
+        core.Arrange(Scene(Blue), 400, 200, Dpi, null);
 
         ArrangedElement? pressed = core.Press(10, 10, Dpi);
         Assert.Equal("add", pressed?.Id);
@@ -65,9 +62,8 @@ public sealed class FrameCoreTests
     [Fact]
     public void ReleaseElsewhereOrAfterCancelActivatesNothing()
     {
-        using var layout = new ClayLayoutAdapter(new Measuring());
-        var core = new FrameCore();
-        core.Arrange(layout, Scene(Blue), 400, 200, Dpi, null);
+        var core = new FrameCore(new Measuring());
+        core.Arrange(Scene(Blue), 400, 200, Dpi, null);
 
         core.Press(10, 10, Dpi);
         PointerRelease outside = core.Release(390, 190, Dpi);
@@ -84,9 +80,8 @@ public sealed class FrameCoreTests
     [Fact]
     public void PressOnAPlainElementStartsNoPress()
     {
-        using var layout = new ClayLayoutAdapter(new Measuring());
-        var core = new FrameCore();
-        core.Arrange(layout, Scene(Blue), 400, 200, Dpi, null);
+        var core = new FrameCore(new Measuring());
+        core.Arrange(Scene(Blue), 400, 200, Dpi, null);
 
         ArrangedElement? target = core.Press(10, 150, Dpi);
 
@@ -102,8 +97,8 @@ public sealed class FrameCoreTests
         Assert.Null(core.HitTest(10, 10, Dpi));
         Assert.Equal(UiCursor.Default, core.ResolveCursor(true, 10, 10, Dpi));
 
-        using var layout = new ClayLayoutAdapter(new Measuring());
-        core.Arrange(layout, Scene(Blue), 400, 200, Dpi, null);
+        core.SetUpLayout(new Measuring());
+        core.Arrange(Scene(Blue), 400, 200, Dpi, null);
         Assert.Equal("add", core.HitTest(10, 10, Dpi)?.Id);
         Assert.Equal(UiCursor.Default, core.ResolveCursor(false, 10, 10, Dpi));
         Assert.Equal(core.Frame!.ResolveCursorPixels(10, 10, Dpi), core.ResolveCursor(true, 10, 10, Dpi));

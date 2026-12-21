@@ -277,10 +277,10 @@ public sealed class DesignerActionsAndWindowViewTests
     public void DesignerSceneActionsPanelSearchablePickerAndQuickCreateArrangeCleanly()
     {
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene();
 
-        // Open Actions panel, create an action, add a typed arg, and verify ClayLayoutAdapter arranges with no errors
+        // Open Actions panel, create an action, add a typed arg, and verify UiLayout arranges with no errors
         scene.Activate("actions-toggle");
         Assert.True(scene.ShowActionsPanel);
 

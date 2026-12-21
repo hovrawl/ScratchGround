@@ -61,7 +61,7 @@ public sealed class DesignerAnimationTests
     public void DeterministicScrubbingAppliesTranslateAndMapBoundsAndKeepsTimerIdle()
     {
         var measurer = new StubTextLayoutMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene();
 
         // Open overlay so both base Translate track and overlay MapBounds track are active

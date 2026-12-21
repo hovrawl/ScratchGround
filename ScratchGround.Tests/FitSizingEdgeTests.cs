@@ -12,7 +12,7 @@ public class FitSizingEdgeTests
     public void FitRowAddsBothTextWidthsLeafPaddingGapAndParentPadding()
     {
         var measuring = new Measuring((text, _) => new(text == "first" ? 30 : 50, 20));
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         var frame = adapter.Arrange([Box("row", new(ElementDirection.Row, Padding: 4, Gap: 7),
             Label("first", "first", padding: 2), Label("second", "second", padding: 3))], 300, 100);
 
@@ -27,7 +27,7 @@ public class FitSizingEdgeTests
     [Fact]
     public void NestedFitColumnsUseMaximumChildWidthRatherThanSum()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring((text, _) => new(text.Length * 10, 10)));
+        using var adapter = new UiLayout(new Measuring((text, _) => new(text.Length * 10, 10)));
         var frame = adapter.Arrange([Box("outer", new(Padding: 3, Gap: 4),
             Box("inner", new(Padding: 2, Gap: 5), Label("wide", "123456"), Label("short", "12")),
             Label("sibling", "1234"))], 300, 200);
@@ -45,7 +45,7 @@ public class FitSizingEdgeTests
     [InlineData(24)] // Still enough room for all padding and the gap.
     public void ConstrainedRowShrinksBothLabelsWithoutChangingMeasuredHeights(float width)
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring((text, _) => new(80, text == "a" ? 12.5f : 21.25f)));
+        using var adapter = new UiLayout(new Measuring((text, _) => new(80, text == "a" ? 12.5f : 21.25f)));
         var frame = adapter.Arrange([Box("row", new(ElementDirection.Row, Padding: 4, Gap: 6),
             Label("a", "a", padding: 2), Label("b", "b", padding: 2))], width, 100);
         var row = frame.Elements[0].Bounds;
@@ -72,7 +72,7 @@ public class FitSizingEdgeTests
     [Fact]
     public void FractionalMetricsSurviveNestedRowAndColumnWithoutRounding()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring((text, _) =>
+        using var adapter = new UiLayout(new Measuring((text, _) =>
             text == "a" ? new(10.25f, 7.5f) : new(20.5f, 11.25f)));
         var frame = adapter.Arrange([Box("outer", new(Padding: 3),
             Box("row", new(ElementDirection.Row, Padding: 2, Gap: 5),
@@ -93,7 +93,7 @@ public class FitSizingEdgeTests
     public void EmptyAndZeroWidthTextKeepMeasuredHeightAndPadding(string content, float height)
     {
         var measuring = new Measuring((_, _) => new(0, height));
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         var frame = adapter.Arrange([Box("parent", new(Padding: 3), Label("label", content, padding: 2))], 100, 100);
 
         Assert.Equal(new DrawRect(0, 0, 10, height + 10), frame.Elements[0].Bounds);
@@ -108,7 +108,7 @@ public class FitSizingEdgeTests
     {
         float scale = 1;
         var measuring = new Measuring((text, style) => new(text.Length * style.Size * scale, style.Size * scale));
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         var first = adapter.Arrange([Label("label", "ab")], 500, 200);
         var changedStyle = new TextStyle("Other font", 12.5f, 700);
         var second = adapter.Arrange([Label("label", "longer", style: changedStyle)], 500, 200);
@@ -128,9 +128,9 @@ public class FitSizingEdgeTests
     {
         ElementFrame firstFrame;
         ElementFrame secondFrame;
-        using (var first = new ClayLayoutAdapter(new Measuring((_, _) => new(40.25f, 10.5f))))
+        using (var first = new UiLayout(new Measuring((_, _) => new(40.25f, 10.5f))))
         {
-            using (var second = new ClayLayoutAdapter(new Measuring((_, _) => new(80.5f, 21.25f))))
+            using (var second = new UiLayout(new Measuring((_, _) => new(80.5f, 21.25f))))
             {
                 firstFrame = first.Arrange([Label("same", "first", interactive: true)], 200, 100);
                 secondFrame = second.Arrange([Label("same", "second", interactive: true)], 50, 100);
@@ -152,7 +152,7 @@ public class FitSizingEdgeTests
     public void TenDisjointHundredClipSetsWithEmptyAndReversedPassesDoNotAccumulateClipRecords()
     {
         var measuring = new Measuring((_, _) => new(10.25f, 2.5f));
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementFrame? snapshot = null;
         for (int pass = 0; pass < 10; pass++)
         {
@@ -180,7 +180,7 @@ public class FitSizingEdgeTests
         // Fit text no longer uses a clip per label (FitShrink in the managed port), so Clay's old
         // 100-entry clip table no longer limits how many Fit labels a pass may hold.
         var measuring = new Measuring((_, _) => new(10.25f, 2.5f));
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         var hundred = Enumerable.Range(0, 100).Select(i => Label($"label{i}", $"text{i}")).ToArray();
         AssertHundred(adapter.Arrange(hundred, 100, 400), hundred);
         var more = Enumerable.Range(0, 300).Select(i => Label($"label{i}", $"text{i}")).ToArray();
@@ -195,7 +195,7 @@ public class FitSizingEdgeTests
     public void MoreThanOneHundredMixedExplicitGrowAndFixedLabelsDoNotConsumeFitClipBudget()
     {
         var measuring = new Measuring((_, _) => new(10, 10));
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         var labels = Enumerable.Range(0, 100).Select(i => Label($"fit{i}", "fit", padding: 2))
             .Concat(Enumerable.Range(0, 120).Select(i => Label($"fixed{i}", "fixed", padding: 2, width: ElementSize.Fixed(33))))
             .Concat(Enumerable.Range(0, 120).Select(i => Label($"grow{i}", "grow", padding: 2, width: ElementSize.Grow)))
@@ -216,7 +216,7 @@ public class FitSizingEdgeTests
     [Fact]
     public void FiveHundredElevenAuthoredNodesAllowAdditionalMeasurementChildrenButFiveHundredTwelveRejects()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring((_, _) => new(10, 1)), capacity: LayoutCapacity.Standard);
+        using var adapter = new UiLayout(new Measuring((_, _) => new(10, 1)), capacity: LayoutCapacity.Standard);
         var nodes = Enumerable.Range(0, 100).Select(i => Label($"label{i}", "text"))
             .Concat(Enumerable.Range(0, 411).Select(i => Box($"box{i}", new()
             {
@@ -241,7 +241,7 @@ public class FitSizingEdgeTests
     {
         const string content = "日本語 e\u0301 👩🏽‍💻 العربية \0 end";
         var measuring = new Measuring((_, _) => new(80.25f, 17.5f));
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         var label = Label("measure-width/日本語", content, padding: 2, interactive: true);
         label = label with { Options = label.Options with { Background = new(Ink), Border = new(Ink, 1) } };
         var parent = Box("parent", new(Padding: 3), label);
@@ -272,7 +272,7 @@ public class FitSizingEdgeTests
     {
         var failure = new InvalidOperationException("measurement failed");
         var measuring = new Measuring((text, _) => text == "fail" ? throw failure : new(10.25f, 2.5f));
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         var allowed = Enumerable.Range(0, 100).Select(i => Label($"label{i}", $"text{i}")).ToArray();
         var before = adapter.Arrange(allowed, 100, 400);
         var failing = new[] { Label("ok", "ok"), Label("bad", "fail"), Label("unreached", "unreached") };

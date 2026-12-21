@@ -32,7 +32,7 @@ internal sealed class PreviewComposer : IDisposable
     private static readonly TextStyle ErrorStyle = new("Segoe UI", 12, 600);
     private static readonly TextStyle PlaceholderStyle = new("Segoe UI", 11, 600);
 
-    private ClayLayoutAdapter? layoutAdapter;
+    private UiLayout? layoutAdapter;
     private ITextLayoutMeasurer? layoutMeasurer;
     private Dictionary<string, string> clayPathToLogicalPath = new(StringComparer.Ordinal);
     private Dictionary<string, string> logicalPathToClayPath = new(StringComparer.Ordinal);
@@ -282,7 +282,7 @@ internal sealed class PreviewComposer : IDisposable
         {
             LastLiveWidgetCount = 0;
             LastLiveAspectCommandCount = 0;
-            ClayLayoutAdapter adapter = EnsureAdapter(measurer);
+            UiLayout adapter = EnsureAdapter(measurer);
             IReadOnlyList<ElementDescription> descriptions = BuildDescriptions(
                 document, out IReadOnlyList<string> logicalPaths, runtimeState, liveAssemblyHost, out HashSet<string> liveRenderedWidgetPaths, widgetResolver);
             LastLiveWidgetCount = liveRenderedWidgetPaths.Count;
@@ -591,7 +591,7 @@ internal sealed class PreviewComposer : IDisposable
             return presets.Select(preset => new SizeCheckResult(preset, 0, 0, ex.Message)).ToArray();
         }
 
-        ClayLayoutAdapter adapter = EnsureAdapter(measurer);
+        UiLayout adapter = EnsureAdapter(measurer);
         var results = new List<SizeCheckResult>(presets.Count);
         foreach (ArtboardPreset preset in presets)
         {
@@ -616,7 +616,7 @@ internal sealed class PreviewComposer : IDisposable
     internal static bool Contains(DrawRect rect, double x, double y) =>
         x >= rect.X && x <= rect.Right && y >= rect.Y && y <= rect.Bottom;
 
-    private ClayLayoutAdapter EnsureAdapter(ITextLayoutMeasurer measurer)
+    private UiLayout EnsureAdapter(ITextLayoutMeasurer measurer)
     {
         if (layoutAdapter is not null && ReferenceEquals(layoutMeasurer, measurer))
         {
@@ -624,7 +624,7 @@ internal sealed class PreviewComposer : IDisposable
         }
 
         layoutAdapter?.Dispose();
-        layoutAdapter = new ClayLayoutAdapter(measurer);
+        layoutAdapter = new UiLayout(measurer);
         layoutMeasurer = measurer;
         return layoutAdapter;
     }

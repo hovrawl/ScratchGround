@@ -28,7 +28,7 @@ off on the right.
 axis. A root element is checked against the viewport.
 
 ```csharp
-using var layout = new ClayLayoutAdapter(measurer);
+using var layout = new UiLayout(measurer);
 ElementFrame frame = layout.Arrange(roots, 390, 844);
 foreach (LayoutOverflow finding in frame.FindOverflow())
 {
@@ -80,7 +80,7 @@ public void LibraryFits(float width, float height)
 {
     UiBuilder ui = new();
     LibraryScene.Describe(ui, new LibraryState());
-    using var layout = new ClayLayoutAdapter(new ApproximateMeasurer());
+    using var layout = new UiLayout(new ApproximateMeasurer());
     Assert.Empty(layout.Arrange(ui.Complete(), width, height).FindOverflow());
 }
 ```

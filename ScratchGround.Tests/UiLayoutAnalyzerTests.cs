@@ -190,10 +190,10 @@ public sealed class UiLayoutAnalyzerTests
     }
 
     [Fact]
-    public void DesignerScene_AllPanelsAndModes_ArrangeCleanlyThroughClayLayoutAdapter()
+    public void DesignerScene_AllPanelsAndModes_ArrangeCleanlyThroughUiLayout()
     {
         var measurer = new StubShapedTextMeasurer();
-        using var adapter = new ClayLayoutAdapter(measurer);
+        using var adapter = new UiLayout(measurer);
         using var scene = new DesignerScene();
 
         // 1. Default Design mode (Inspector with selected node)
@@ -290,7 +290,7 @@ public sealed class UiLayoutAnalyzerTests
     public void VisualiserScene_With_RuntimePanel_Open_Arranges_Without_Layout_Exceptions()
     {
         var measurer = new StubShapedTextMeasurer();
-        using var adapter = new ClayLayoutAdapter(measurer);
+        using var adapter = new UiLayout(measurer);
         using var scene = new ScratchGround.Visualiser.VisualiserScene(textMeasurer: measurer);
 
         scene.Activate("toggle-real-panel");
@@ -299,7 +299,7 @@ public sealed class UiLayoutAnalyzerTests
         Assert.True(frame.Elements.Count > 0);
     }
 
-    private static void AssertArranges(ClayLayoutAdapter adapter, DesignerScene scene, ITextLayoutMeasurer measurer, string label)
+    private static void AssertArranges(UiLayout adapter, DesignerScene scene, ITextLayoutMeasurer measurer, string label)
     {
         IReadOnlyList<ElementDescription> roots = scene.Describe(isMaximized: false, measurer);
         ElementFrame frame = adapter.Arrange(roots, 1280f, 820f);

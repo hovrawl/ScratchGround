@@ -14,7 +14,7 @@ public class TileSelectionTests
     [Fact]
     public void PointerDownSqueezesAndHoldsUntilReleaseReboundsAndSettles()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame arranged = Arrange(adapter, itemCount: 1);
         var selection = new TileSelection();
         ElementFrame hittable = selection.Present(arranged, ["inbox"]);
@@ -72,7 +72,7 @@ public class TileSelectionTests
     [Fact]
     public void EarlyReleaseContinuesFromTheScaleReachedDuringPress()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame arranged = Arrange(adapter, itemCount: 1);
         var selection = new TileSelection();
         ArrangedElement tile = Tile(arranged, "inbox");
@@ -94,7 +94,7 @@ public class TileSelectionTests
     [Fact]
     public void MovingOffPressedTileStartsReleaseAndReturningDoesNotRearmPress()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame arranged = Arrange(adapter, itemCount: 1);
         var selection = new TileSelection();
         ArrangedElement tile = Tile(arranged, "inbox");
@@ -119,7 +119,7 @@ public class TileSelectionTests
     [Fact]
     public void KeyboardSelectionEndsHeldPointerFeedbackWithoutAJump()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame arranged = Arrange(adapter, itemCount: 1);
         var selection = new TileSelection();
         ArrangedElement tile = Tile(arranged, "inbox");
@@ -141,7 +141,7 @@ public class TileSelectionTests
     [Fact]
     public void SelectionOutlineHugsPresentedFillWithoutChangingLayoutOrHitGeometry()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame arranged = Arrange(adapter, itemCount: 1);
         DrawCommand[] sourceCommands = arranged.Commands.ToArray();
         ArrangedElement[] sourceElements = arranged.Elements.ToArray();
@@ -175,7 +175,7 @@ public class TileSelectionTests
     [Fact]
     public void SelectionOutlineUsesPresentedCornerRadiusForTinyTilesAndSkipsZeroTiles()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame arranged = Arrange(adapter, itemCount: 1);
         ArrangedElement tile = Tile(arranged, "inbox");
         DrawRect tinyBounds = new(tile.Bounds.X, tile.Bounds.Y, 0.5f, 0.75f);
@@ -204,7 +204,7 @@ public class TileSelectionTests
     [Fact]
     public void RepeatedClickRestartsFromCurrentScaleWithoutJumping()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame arranged = Arrange(adapter, itemCount: 1);
         var selection = new TileSelection();
         selection.Select("inbox", 0);
@@ -227,7 +227,7 @@ public class TileSelectionTests
     [Fact]
     public void PulsesOnDifferentItemsRunIndependently()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame arranged = Arrange(adapter, itemCount: 2);
         var selection = new TileSelection();
 
@@ -246,7 +246,7 @@ public class TileSelectionTests
     [Fact]
     public void PresentedHitRegionsFollowReflowAndKeepStableSelectionAcrossPathChanges()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame original = Arrange(adapter, itemCount: 2);
         ElementFrame reversed = Arrange(adapter, reverseOrder: true, itemCount: 2);
         ElementFrame compact = Arrange(adapter, reverseOrder: true, spacious: false, itemCount: 2);
@@ -281,7 +281,7 @@ public class TileSelectionTests
     [Fact]
     public void OnlyVisibleActiveRoundedTileRootsAreInteractiveAndTopmostWins()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame arranged = Arrange(adapter, itemCount: 2);
         ArrangedElement inbox = Tile(arranged, "inbox");
         ArrangedElement japanese = Tile(arranged, "japanese");
@@ -324,7 +324,7 @@ public class TileSelectionTests
     [Fact]
     public void BackgroundClearsSelectionButtonsPreserveItAndRemovalRetentionClearsIt()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame arranged = Arrange(adapter, itemCount: 2);
         var selection = new TileSelection();
         ElementFrame interactive = selection.Present(arranged, TwoTileIds);
@@ -355,7 +355,7 @@ public class TileSelectionTests
     [Fact]
     public void SettlingPulsesKeepsSelectionAndCompletionRequestsFinalFrame()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame arranged = Arrange(adapter, itemCount: 1);
         var selection = new TileSelection();
         selection.Select("inbox", 0);
@@ -378,7 +378,7 @@ public class TileSelectionTests
     [Fact]
     public void InvalidIDsTimesAndDuplicateActiveItemsAreRejected()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame arranged = Arrange(adapter, itemCount: 1);
         var selection = new TileSelection();
 
@@ -392,7 +392,7 @@ public class TileSelectionTests
         Assert.Throws<ArgumentException>(() => selection.Present(arranged, ["missing"]));
     }
 
-    private static ElementFrame Arrange(ClayLayoutAdapter adapter, bool reverseOrder = false,
+    private static ElementFrame Arrange(UiLayout adapter, bool reverseOrder = false,
         bool spacious = true, int itemCount = 6) =>
         adapter.Arrange(LayoutExperiment.BuildDescription(showRemoveButton: true, reverseOrder: reverseOrder,
             spacious: spacious, itemCount: itemCount), 1000, 420);

@@ -98,12 +98,12 @@ public class ElementAspectRendererTests
         IReadOnlyList<ElementDescription> description = DescriptionWithTextAndBorder();
         ElementFrame implicitDefaults;
         ElementFrame explicitDefaults;
-        using (var adapter = new ClayLayoutAdapter(new Measuring()))
+        using (var adapter = new UiLayout(new Measuring()))
         {
             implicitDefaults = adapter.Arrange(description, 200, 100);
         }
 
-        using (var adapter = new ClayLayoutAdapter(new Measuring(), new ElementAspectRenderer()))
+        using (var adapter = new UiLayout(new Measuring(), new ElementAspectRenderer()))
         {
             explicitDefaults = adapter.Arrange(description, 200, 100);
         }
@@ -119,7 +119,7 @@ public class ElementAspectRendererTests
     [InlineData(BorderBehavior.Suppress)]
     public void BorderOverrideCanReplaceDelegateOrSuppressWithoutChangingOtherAspects(BorderBehavior behavior)
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring(), new BorderOverride(behavior));
+        using var adapter = new UiLayout(new Measuring(), new BorderOverride(behavior));
 
         ElementFrame frame = adapter.Arrange(DescriptionWithTextAndBorder(), 200, 100);
 
@@ -146,7 +146,7 @@ public class ElementAspectRendererTests
     [Fact]
     public void ParentContentPrecedesChildrenAndParentBorderFollowsThem()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(ParentWithChild(), 200, 100);
 
         Assert.Collection(frame.Commands,
@@ -167,7 +167,7 @@ public class ElementAspectRendererTests
     [Fact]
     public void EveryCommandFromAnOverrideGetsItsElementProvenance()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring(), new MultiCommandBorderRenderer());
+        using var adapter = new UiLayout(new Measuring(), new MultiCommandBorderRenderer());
 
         ElementFrame frame = adapter.Arrange(DescriptionWithTextAndBorder(), 200, 100);
 
@@ -183,7 +183,7 @@ public class ElementAspectRendererTests
     {
         var measurer = new WrappedMeasuring();
         var renderer = new ObservingRenderer();
-        using var adapter = new ClayLayoutAdapter(measurer, renderer);
+        using var adapter = new UiLayout(measurer, renderer);
         UiBuilder ui = new();
         using (ui.OpenElement("wrapped", new()
                {
@@ -204,7 +204,7 @@ public class ElementAspectRendererTests
     [Fact]
     public void RendererFailureDoesNotLeaveAdapterInNativeLayoutScope()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring(), new ThrowOnceRenderer());
+        using var adapter = new UiLayout(new Measuring(), new ThrowOnceRenderer());
         IReadOnlyList<ElementDescription> description = DescriptionWithTextAndBorder();
 
         Assert.Throws<InvalidOperationException>(() => adapter.Arrange(description, 200, 100));
@@ -216,7 +216,7 @@ public class ElementAspectRendererTests
     [Fact]
     public void OverriddenBuiltInCommandKeepsPresentationAndHitTestingAligned()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring(), new MultiCommandBorderRenderer());
+        using var adapter = new UiLayout(new Measuring(), new MultiCommandBorderRenderer());
         UiBuilder ui = new();
         using (ui.OpenElement("target", new()
                {

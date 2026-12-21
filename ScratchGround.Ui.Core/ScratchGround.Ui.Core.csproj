@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The platform-neutral part of ScratchGround: describing, Clay layout, presentation, animation, hit testing, the
+  <!-- The platform-neutral part of ScratchGround: describing, layout, presentation, animation, hit testing, the
        draw command list, text editing and the frame core. Every platform host (ScratchGround.Ui for Windows,
        ScratchGround.Ui.Browser, and later Mac and iOS) builds on it. It has no platform calls. -->
   <PropertyGroup>
@@ -16,7 +16,7 @@
     <PackageId>ScratchGround.Ui.Core</PackageId>
     <Version>0.3.0</Version>
     <Authors>hovrawl</Authors>
-    <Description>The platform-neutral core of ScratchGround: element descriptions, Clay layout, presentation, animation, hit testing, draw commands and text editing. Reference a platform host package (ScratchGround.Ui for Windows) to show it.</Description>
+    <Description>The platform-neutral core of ScratchGround: element descriptions, layout, presentation, animation, hit testing, draw commands and text editing. Reference a platform host package (ScratchGround.Ui for Windows) to show it.</Description>
     <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -29,11 +29,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Hovrawl.Clay.Net" Version="0.6.0" />
-  </ItemGroup>
-
-  <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
+    <!-- The layout pass is adapted from Clay (zlib licence); its notice travels with the package. -->
+    <None Include="Layout\NOTICE.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <!-- Ship the SGUI layout and usage rules inside this package, so every app that describes UI with ScratchGround

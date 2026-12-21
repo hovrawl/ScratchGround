@@ -15,7 +15,9 @@ dotnet test ScratchGround.slnx
 | Designer code generation and compile-and-run checks | `DesignerCompileAndExecuteTests.cs`, `RoslynCompileHarness.cs` |
 | Example apps | `Emoter/`, Dock, Visualiser and Library tests |
 
-Layout tests run anywhere .NET 11 runs, since the managed Clay port has no native code. Tests that create a window or
+Layout tests run anywhere .NET 11 runs, since layout has no native code. `LayoutPassReferenceTests` checks the
+layout pass against the managed Clay port (`Reference/ClayReferenceLayout.cs`, the adapter the pass replaced) over
+thousands of generated descriptions. Tests that create a window or
 call WIC, DirectWrite or named Windows events only pass on Windows. Two tests are opt-in: set
 `SCRATCH_LIBRARY_SAMPLE` (an `.lcpl` file) or `SCRATCHGROUND_NETCOREDBG` (the `netcoredbg` path) to run them.
 

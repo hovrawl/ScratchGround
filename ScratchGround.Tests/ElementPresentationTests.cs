@@ -14,7 +14,7 @@ public class ElementPresentationTests
 
     private sealed class Fixture : IDisposable
     {
-        private readonly ClayLayoutAdapter adapter = new(new Measuring());
+        private readonly UiLayout adapter = new(new Measuring());
 
         public ElementFrame Arrange() => adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
 

@@ -4,7 +4,7 @@ ScratchGround Designer is a desktop tool for building ScratchGround screens visu
 this page when you want to lay out a scene with a live preview, wire it to your own models, widgets, shapes and
 animations, and write the result back into your app's project.
 
-The Designer is built on `ScratchGround.Ui` itself and uses the same Clay layout as your app, so what you see on its
+The Designer is built on `ScratchGround.Ui` itself and uses the same layout pass as your app, so what you see on its
 canvas is laid out by the same code that runs at runtime. It is a tool in the ScratchGround repository, not part of the
 `ScratchGround.Ui` NuGet package. Your app only needs the package; the attributes the Designer reads ship in the
 package and do nothing at runtime.
@@ -88,14 +88,14 @@ and optional background, border, text, editable text, image and click interactio
 4. `+Bool` adds a boolean state, and `+Pop` adds an overlay anchored to the selected element. Overlays are shown
    when their state condition holds.
 
-The Designer lays out the artboard with `ClayLayoutAdapter` on every change. When the scene breaks a layout rule, the
+The Designer lays out the artboard with `UiLayout` on every change. When the scene breaks a layout rule, the
 canvas shows a "Preview layout error" banner with the library's message instead of the scene, and the Designer keeps
 running. Fix the element and the preview returns.
 
 > **Warning:** The Designer does not stop you from building every layout that fails at runtime. The banner catches
 > them in the preview, and the build rules catch them in the generated C#. Watch for these in particular:
 >
-> - Padding and gap must be whole numbers. The inspector accepts `6.5`; Clay then throws (rule SGUI005).
+> - Padding and gap must be whole numbers. The inspector accepts `6.5`; layout then throws (rule SGUI005).
 > - An element with text must be a leaf. `+Ch` on a text element, or `Bind` on an element that has children, gives
 >   it both (rule SGUI002).
 > - A clickable element needs an ID. Clearing the ID of an element with `Click` on makes it anonymous (rule SGUI003).
@@ -387,7 +387,7 @@ The Proj panel can also create files: `+Scene` (a new partial scene in `Scenes/`
 hosts the open scene, in the project folder), `+Shape` and `+Anim` (see above). These overwrite a file with the same
 name.
 
-ScratchGround's own test suite compiles generated scenes with Roslyn, runs them, and lays them out with Clay
+ScratchGround's own test suite compiles generated scenes with Roslyn, runs them, and lays them out
 (`ScratchGround.Tests/DesignerCompileAndExecuteTests.cs`), so the code the Designer emits is checked against the
 real library on each test run.
 

@@ -19,7 +19,7 @@ public class LayoutInteractionTests
     [Fact]
     public void DemoArrangesOneRoundedInteractiveParentAtTheHeaderRight()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
         ArrangedElement target = Target(frame);
         ArrangedElement reset = ResetTarget(frame);
@@ -47,7 +47,7 @@ public class LayoutInteractionTests
     [Fact]
     public void ButtonAndLabelPathsStayStableAcrossReflowLabelsSpacingAndTileReordering()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame original = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
         string targetPath = Target(original).Path;
         string labelPath = AddLabel(original).Path;
@@ -80,7 +80,7 @@ public class LayoutInteractionTests
     [Fact]
     public void EarlierFrameKeepsItsCommandsElementsAndHitsAfterRebuildAndDisposal()
     {
-        var adapter = new ClayLayoutAdapter(new Measuring());
+        var adapter = new UiLayout(new Measuring());
         ElementFrame original;
         DrawCommand[] commands;
         ArrangedElement[] elements;
@@ -110,7 +110,7 @@ public class LayoutInteractionTests
     [Fact]
     public void HoverAndPressedChangeOnlyButtonPaintNotGeometryOrIdentity()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame normal = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
         RoundedRectangleCommand normalPaint = ButtonPaint(normal);
         List<DrawColor> colors = [normalPaint.Color];
@@ -142,7 +142,7 @@ public class LayoutInteractionTests
     [Fact]
     public void AddAndResetVisualsChangeIndependently()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame normal = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
         ElementFrame addPressed = adapter.Arrange(
             LayoutExperiment.BuildDescription(buttonVisual: ButtonVisual.Pressed), 1000, 420);
@@ -163,7 +163,7 @@ public class LayoutInteractionTests
     [Fact]
     public void ManagedInteractionDoesNotAddOrAlterDrawingCommands()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         IReadOnlyList<ElementDescription> roots = LayoutExperiment.BuildDescription();
         ElementFrame interactive = adapter.Arrange(roots, 1000, 420);
         ElementFrame paintOnly = adapter.Arrange(WithoutInteractions(roots), 1000, 420);
@@ -180,7 +180,7 @@ public class LayoutInteractionTests
     [Fact]
     public void SuccessfulDownUpPreservesItemCountAndTargetGeometry()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame before = adapter.Arrange(LayoutExperiment.BuildDescription(itemCount: 0), 1000, 420);
         var model = new ButtonModel();
         ButtonResult down = model.ButtonDown(Inside(before));
@@ -209,7 +209,7 @@ public class LayoutInteractionTests
     [Fact]
     public void DraggingOutAndReleasingCancelsActivation()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
         var model = new ButtonModel();
         Assert.True(model.ButtonDown(Inside(frame)).CaptureWanted);
@@ -225,7 +225,7 @@ public class LayoutInteractionTests
     [Fact]
     public void DraggingOutAndBackUnderTheLabelActivatesOnRelease()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
         var model = new ButtonModel();
         Assert.True(model.ButtonDown(Inside(frame)).CaptureWanted);
@@ -240,7 +240,7 @@ public class LayoutInteractionTests
     [Fact]
     public void CaptureLostCancelsEvenWhenReleaseIsOverTheButton()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
         var model = new ButtonModel();
         Assert.True(model.ButtonDown(Inside(frame)).CaptureWanted);
@@ -256,7 +256,7 @@ public class LayoutInteractionTests
     [Fact]
     public void ResetForReflowCancelsPressDespiteStableTargetIdentity()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame before = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
         var model = new ButtonModel();
         Assert.True(model.ButtonDown(Inside(before)).CaptureWanted);
@@ -277,7 +277,7 @@ public class LayoutInteractionTests
     [Fact]
     public void PixelHitTestingFindsTheArrangedParentAtCommonDpiScales()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
         DrawRect label = AddLabel(frame).Bounds;
         foreach (uint dpi in new uint[] { 96, 120, 144, 192 })
@@ -298,7 +298,7 @@ public class LayoutInteractionTests
     public void InvalidInteractionIsRejectedBeforeMeasurementAndAdapterRecovers(string? id, string action, float radius)
     {
         var measuring = new Measuring();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription invalid = new(id, new()
         {
             Interaction = new(action, radius),

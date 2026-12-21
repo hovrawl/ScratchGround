@@ -4,7 +4,7 @@ An example app for ScratchGround.Ui. It references the library as a project, so 
 the library in the same commit; your own app would use the `ScratchGround.Ui` package and the same code.
 
 A console program that uses the library without opening a window. It builds a small element tree, lays it out with
-`ClayLayoutAdapter` and a fixed-width text measurer, then checks custom paint aspects, element addresses, hit-testing,
+`UiLayout` and a fixed-width text measurer, then checks custom paint aspects, element addresses, hit-testing,
 subtree translation and bounds mapping, `BoundsTransition`, `ScalarKeyframeCurve`, `ScalarTransition` with a custom
 easing, and WIC image decoding. It prints `Library consumer checks passed.` or throws.
 

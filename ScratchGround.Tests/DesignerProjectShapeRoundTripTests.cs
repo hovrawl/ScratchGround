@@ -116,7 +116,7 @@ public sealed class DesignerProjectShapeRoundTripTests
 
         // 1. Live preview renders the compiled PathCommand from StarBadgeAspectRenderer.
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         ElementFrame shellFrame = BuildShellFrame(shellAdapter);
         using var composer = new PreviewComposer();
 
@@ -198,7 +198,7 @@ public sealed class DesignerProjectShapeRoundTripTests
         }
     }
 
-    private static ElementFrame BuildShellFrame(ClayLayoutAdapter adapter)
+    private static ElementFrame BuildShellFrame(UiLayout adapter)
     {
         var ui = new UiBuilder();
         using (ui.OpenElement(PreviewComposer.ViewportElementId, new ElementOptions

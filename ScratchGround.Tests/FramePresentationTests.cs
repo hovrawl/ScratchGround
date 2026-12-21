@@ -64,7 +64,7 @@ public sealed class FramePresentationTests
             }
         }
 
-        using var layout = new ClayLayoutAdapter(new FixedText());
+        using var layout = new UiLayout(new FixedText());
         ElementFrame frame = layout.Arrange(ui, 400, 300);
         card = frame.Elements.Single(e => e.Id == "card");
         badge = frame.Elements.Single(e => e.Id == "badge");
@@ -183,7 +183,7 @@ public sealed class FramePresentationTests
     public void UiBuilderHostPassPreventsCompleteAndResetAndReusesAcrossFrames()
     {
         var ui = new UiBuilder();
-        using var layout = new ClayLayoutAdapter(new FixedText());
+        using var layout = new UiLayout(new FixedText());
 
         ui.BeginHostPass();
         try
@@ -229,8 +229,7 @@ public sealed class FramePresentationTests
     public void FrameCoreDoubleBufferedDirtyRegionWorksWithAndWithoutPriorDirtyCall()
     {
         var ui = new UiBuilder();
-        using var layout = new ClayLayoutAdapter(new FixedText());
-        var core = new FrameCore();
+        var core = new FrameCore(new FixedText());
 
         void DescribePanel(UiBuilder b, DrawColor color)
         {
@@ -245,20 +244,20 @@ public sealed class FramePresentationTests
 
         ui.Reset();
         DescribePanel(ui, Accent);
-        core.Arrange(layout, ui, 400, 300, 96, null);
+        core.Arrange(ui, 400, 300, 96, null);
         // MarkRendered directly without calling DirtyRegion first must still encode previousCommandBuffer.
         core.MarkRendered();
         Assert.Equal(1, core.EncodedCommands.Length);
 
         ui.Reset();
         DescribePanel(ui, Accent);
-        core.Arrange(layout, ui, 400, 300, 96, null);
+        core.Arrange(ui, 400, 300, 96, null);
         DirtyRegionResult same = core.DirtyRegion(false, 400, 300, 96);
         Assert.Equal(DirtyRegionKind.Unchanged, same.Kind);
 
         ui.Reset();
         DescribePanel(ui, Ink);
-        core.Arrange(layout, ui, 400, 300, 96, null);
+        core.Arrange(ui, 400, 300, 96, null);
         DirtyRegionResult changed = core.DirtyRegion(false, 400, 300, 96);
         Assert.NotEqual(DirtyRegionKind.Unchanged, changed.Kind);
 

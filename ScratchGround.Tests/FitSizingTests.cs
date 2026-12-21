@@ -16,7 +16,7 @@ public class FitSizingTests
     [InlineData(40, 40, 32)]
     public void FitParentUsesTextPreferredWidthButCanShrink(float available, float parentWidth, float labelWidth)
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         UiBuilder ui = new();
         using (ui.OpenElement("parent", new() { Layout = new(Padding: 4) }))
         {
@@ -32,7 +32,7 @@ public class FitSizingTests
     [Fact]
     public void IntrinsicWidthPropagatesThroughNestedFitContainersAndPadding()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         UiBuilder ui = new();
         using (ui.OpenElement("outer", new() { Layout = new(Padding: 6) }))
         using (ui.OpenElement("inner", new() { Layout = new(Padding: 4) }))

@@ -30,7 +30,7 @@ public sealed class DesignerTemplatesAndPartialCodeGenTests
         Assert.True(second.Succeeded);
 
         var measurer = new StubMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene(initialDocument: second.Document);
         ElementFrame shellFrame = shellAdapter.Arrange(scene.Describe(false, measurer), 1280, 780);
         scene.PresentFrame(shellFrame);

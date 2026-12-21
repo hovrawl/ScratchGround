@@ -40,7 +40,7 @@ public sealed record ArrangedElement(string Path, string? Id, DrawRect Bounds, E
 /// tree; identity validation belongs to the adapter.
 /// </summary>
 /// <remarks>
-/// Frames are immutable. <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/>
+/// Frames are immutable. <see cref="UiLayout.Arrange(IReadOnlyList{ElementDescription}, float, float)"/>
 /// makes one; <see cref="ElementPresentation"/> makes moved copies for animation. All coordinates are logical units
 /// (DIPs); use the <c>Pixels</c> overloads to hit-test with client pixels.
 /// </remarks>

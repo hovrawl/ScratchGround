@@ -14,7 +14,7 @@ public class LibraryBoundaryTests
 
         Assert.Equal("ScratchGround.Ui.Core", core.GetName().Name);
         Assert.Equal("ScratchGround.Ui", windows.GetName().Name);
-        Assert.Same(core, typeof(ClayLayoutAdapter).Assembly);
+        Assert.Same(core, typeof(UiLayout).Assembly);
         Assert.Same(core, typeof(ElementPresentation).Assembly);
         Assert.Same(core, typeof(ScalarTransition).Assembly);
         Assert.Same(core, typeof(BoundsTransition).Assembly);

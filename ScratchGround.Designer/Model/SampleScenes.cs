@@ -148,7 +148,7 @@ public static class SampleScenes
                                             Height = SizeSpec.Fixed(54)
                                         },
                                         Text = new TextSpec(
-                                            "Select elements in the hierarchy or canvas to inspect and refine Clay layouts in real time.",
+                                            "Select elements in the hierarchy or canvas to inspect and refine layouts in real time.",
                                             "Segoe UI",
                                             13,
                                             400,

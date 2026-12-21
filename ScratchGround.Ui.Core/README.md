@@ -3,7 +3,7 @@
 The platform-neutral part of ScratchGround. It holds everything a ScratchGround app has in common across platforms:
 
 - describing UI from app state (`UiBuilder`, `ElementOptions` and the other element types);
-- layout with the managed Clay engine (`ClayLayoutAdapter`);
+- layout in ScratchGround's own layout pass, adapted from Clay (`UiLayout` outside a host);
 - the laid-out frame, presentation and hit testing (`ElementFrame`, `ElementPresentation`);
 - animation maths (`ScalarTransition`, `BoundsTransition`, `ScalarKeyframeCurve`, `Easing`);
 - the draw command list every renderer replays (`DrawCommand` and its records, `FrameDirtyRegion`);

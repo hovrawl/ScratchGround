@@ -77,7 +77,6 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private WindowsTextService? text;
     private WindowsCommandRenderer? renderer;
     private WindowsCompositorClock? compositorClock;
-    private ClayLayoutAdapter? layout;
     private readonly FrameCore frameCore = new();
     private readonly UiBuilder describeBuilder = new();
     private IdleCacheTrimPolicy idleCacheTrimPolicy = new();
@@ -355,7 +354,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             devices = new WindowsGraphicsDevice();
             text = new WindowsTextService();
             renderer = new WindowsCommandRenderer(devices, text);
-            layout = new ClayLayoutAdapter(text, capacity: options.LayoutCapacity);
+            frameCore.SetUpLayout(text, options.LayoutCapacity);
             BuildCompositionTree();
             BuildAndDraw(describe);
             callbacks?.Started?.Invoke();
@@ -592,7 +591,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         text?.TrimCache(retainTextLayouts);
         renderer?.TrimCaches();
         devices?.TrimCaches();
-        layout?.TrimPathCaches();
+        frameCore.TrimLayoutCaches();
         describeBuilder.TrimExcess();
     }
 
@@ -2425,7 +2424,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         int shadowMarginPx = geometry.ShadowMarginPixels;
         float width = FrameCore.ToDips(bounds.Width, dpi);
         float height = FrameCore.ToDips(bounds.Height, dpi);
-        ElementFrame frame = frameCore.Arrange(layout!, builder, bounds.Width, bounds.Height, dpi,
+        ElementFrame frame = frameCore.Arrange(builder, bounds.Width, bounds.Height, dpi,
             callbacks?.PresentFrame);
         frameStats?.MarkArranged();
         bool hadPendingAtlas = renderer?.HasPendingAtlasWork == true;
@@ -2765,8 +2764,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         Attempt(() => ReleaseSurfaceAnimations(surfaceAnimations));
         surfaceAnimations.Clear();
         activeSurfaceAnimation = null;
-        Attempt(() => layout?.Dispose());
-        layout = null;
+        Attempt(frameCore.ReleaseLayout);
         Attempt(() => renderer?.Dispose());
         renderer = null;
         Attempt(() => text?.Dispose());

@@ -55,7 +55,7 @@ public class FloatingLayoutTests
     [Fact]
     public void FloatingTakesNoFlowSpaceAndIsPlacedByItsAnchors()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(Scene(new(ElementPoint: ElementAnchor.RightBottom, ParentPoint: ElementAnchor.RightBottom, OffsetX: -10, OffsetY: -5)), 300, 100);
 
         ArrangedElement content = frame.Elements.Single(e => e.Id == "content");
@@ -67,7 +67,7 @@ public class FloatingLayoutTests
     [Fact]
     public void FloatingIsPaintedAndListedAfterEverythingInFlow()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(Scene(new()), 300, 100);
 
         Assert.Equal(["root", "content", "after", "overlay", "button"], frame.Elements.Select(e => e.Id));
@@ -78,7 +78,7 @@ public class FloatingLayoutTests
     [Fact]
     public void FloatingThatCapturesHidesWhatIsBeneath()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame captured = adapter.Arrange(Scene(new()), 300, 100);
         ElementFrame passed = adapter.Arrange(Scene(new(CapturesPointer: false)), 300, 100);
 

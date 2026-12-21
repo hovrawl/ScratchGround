@@ -15,7 +15,7 @@ public class LayoutKeyboardStateTests
 
     private sealed class Fixture : IDisposable
     {
-        private readonly ClayLayoutAdapter adapter = new(new Measuring());
+        private readonly UiLayout adapter = new(new Measuring());
 
         public ElementFrame Frame { get; } = null!;
         public ButtonModel AddButton { get; } = new();

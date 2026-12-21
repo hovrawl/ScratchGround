@@ -17,7 +17,7 @@ public sealed class DesignerRepeaterAndTemplateTests
         var doc = CreateSampleRepeaterDocument();
         var runtime = new PreviewRuntimeState(doc);
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         ElementFrame shellFrame = BuildShellFrame(shellAdapter);
         using var composer = new PreviewComposer();
 
@@ -124,7 +124,7 @@ public sealed class DesignerRepeaterAndTemplateTests
         describe.Invoke(scene, [ui, measurer]);
         IReadOnlyList<ElementDescription> roots = ui.Complete();
 
-        using var adapter = new ClayLayoutAdapter(measurer);
+        using var adapter = new UiLayout(measurer);
         ElementFrame frame = adapter.Arrange(roots, 480, 320);
 
         string[] renderedTexts = frame.Commands.OfType<TextBoxCommand>().Select(t => t.Text).ToArray();
@@ -223,7 +223,7 @@ public sealed class DesignerRepeaterAndTemplateTests
         ]
     };
 
-    private static ElementFrame BuildShellFrame(ClayLayoutAdapter adapter)
+    private static ElementFrame BuildShellFrame(UiLayout adapter)
     {
         var ui = new UiBuilder();
         using (ui.OpenElement(PreviewComposer.ViewportElementId, new ElementOptions

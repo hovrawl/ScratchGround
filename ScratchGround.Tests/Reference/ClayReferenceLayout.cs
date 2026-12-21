@@ -1,35 +1,10 @@
+// The layout adapter ScratchGround used before round 2 of the responsive layout work, kept unchanged apart from its
+// name as the reference the new layout pass is checked against: it runs the Clay.Net port for geometry.
 using System.Runtime.InteropServices;
 using Clay.Net;
 using ClayElementId = Clay.Net.ElementId;
 
-namespace ScratchGround;
-
-/// <summary>
-/// An optional limit on how many elements one description may hold. <see cref="Unlimited"/>, the default, sets none.
-/// </summary>
-/// <remarks>
-/// The managed Clay port grows as needed, so layout has no element limit of its own; the tiers are left from the
-/// native Clay binding, whose fixed memory arena they sized. Choose one only to catch a runaway description early:
-/// every element opened with <see cref="UiBuilder.OpenElement"/> counts, anonymous ones included, and a description
-/// with more elements than the tier allows makes
-/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throw
-/// <see cref="ArgumentException"/>. Set it for a host window with <c>WindowsUiHostOptions.LayoutCapacity</c>, or
-/// pass it to the <see cref="ClayLayoutAdapter"/> constructor. Long lists still cost time per element: describe only the
-/// visible rows.
-/// </remarks>
-public enum LayoutCapacity
-{
-    /// <summary>Up to 127 authored elements. Suitable for lightweight shells like a dock.</summary>
-    Compact,
-    /// <summary>Up to 511 authored elements (the default before 0.2.0).</summary>
-    Standard,
-    /// <summary>Up to 1023 authored elements. For dense documents or larger unvirtualized lists.</summary>
-    Large,
-    /// <summary>Up to 2047 authored elements.</summary>
-    ExtraLarge,
-    /// <summary>No limit. The default for <see cref="ClayLayoutAdapter"/> and <c>WindowsUiHostOptions</c>.</summary>
-    Unlimited
-}
+namespace ScratchGround.Tests;
 
 /// <summary>
 /// Lays out element descriptions into an <see cref="ElementFrame"/>: element bounds in logical units (DIPs) and the
@@ -46,7 +21,7 @@ public enum LayoutCapacity
 /// are reported at build time by the ScratchGround.Ui analyzer as rules SGUI001 to SGUI007; see
 /// <see cref="Arrange(IReadOnlyList{ElementDescription}, float, float, float)"/> for the full list.</para>
 /// </remarks>
-public sealed class ClayLayoutAdapter : IDisposable
+internal sealed class ClayReferenceLayout : IDisposable
 {
     private const int MaxCachedPaths = 4096;
     private const int MaxCachedAnonPaths = 1024;
@@ -108,7 +83,7 @@ public sealed class ClayLayoutAdapter : IDisposable
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="capacity"/> is not a defined tier.</exception>
-    public ClayLayoutAdapter(ITextMeasurer text, ElementAspectRenderer? aspectRenderer = null,
+    public ClayReferenceLayout(ITextMeasurer text, ElementAspectRenderer? aspectRenderer = null,
         LayoutCapacity capacity = LayoutCapacity.Unlimited)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -163,7 +138,7 @@ public sealed class ClayLayoutAdapter : IDisposable
     /// <returns>The arranged frame: viewport, elements in paint order and drawing commands.</returns>
     /// <example>
     /// <code>
-    /// using var layout = new ClayLayoutAdapter(measurer);
+    /// using var layout = new ClayReferenceLayout(measurer);
     /// ElementFrame frame = layout.Arrange(ui.Complete(), width: 800, height: 600);
     ///
     /// // Later, on a pointer press at (x, y) in logical units:
@@ -541,7 +516,7 @@ public sealed class ClayLayoutAdapter : IDisposable
             throw new ArgumentException(
                 $"This description has more than {maxAuthoredElements} authored elements, the most LayoutCapacity.{Capacity} allows. " +
                 "Pass a larger LayoutCapacity, or LayoutCapacity.Unlimited (WindowsUiHostOptions.LayoutCapacity, or the " +
-                "ClayLayoutAdapter constructor), or describe only the visible part of a long list.");
+                "ClayReferenceLayout constructor), or describe only the visible part of a long list.");
         }
 
         ElementLayout layout = options.Layout;

@@ -112,7 +112,7 @@ public class CustomElementAspectTests
     [Fact]
     public void UnhandledCustomAspectsAreNoOpsForDefaultRendererAndLayout()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame ordinary = adapter.Arrange(DescriptionWithPaintAspect(false), 200, 100);
         ElementFrame withCustomAspect = adapter.Arrange(DescriptionWithPaintAspect(true), 200, 100);
 
@@ -129,7 +129,7 @@ public class CustomElementAspectTests
     [Fact]
     public void CustomPaintHooksFollowLayerOrderAndAttachElementProvenance()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring(), new PaintRenderer());
+        using var adapter = new UiLayout(new Measuring(), new PaintRenderer());
         ElementFrame frame = adapter.Arrange(ParentWithCustomPaint(), 200, 100);
 
         Assert.Collection(frame.Commands,
@@ -150,7 +150,7 @@ public class CustomElementAspectTests
     [Fact]
     public void CustomCommandsTransformWithElementAndPresentedHitTesting()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring(), new PaintRenderer());
+        using var adapter = new UiLayout(new Measuring(), new PaintRenderer());
         ElementFrame resting = adapter.Arrange(ParentWithCustomPaint(interactive: true), 200, 100);
         ArrangedElement target = Assert.Single(resting.Elements, element => element.Id == "parent");
         ElementFrame presented = ElementPresentation.TranslateSubtree(resting, target.Path, 30, 10);
@@ -179,7 +179,7 @@ public class CustomElementAspectTests
     {
         var measurer = new WrappedMeasuring();
         var renderer = new PaintObserver();
-        using var adapter = new ClayLayoutAdapter(measurer, renderer);
+        using var adapter = new UiLayout(measurer, renderer);
         UiBuilder builder = new();
         using (builder.OpenElement("wrapped", new()
                {
@@ -201,7 +201,7 @@ public class CustomElementAspectTests
     [Fact]
     public void CustomAspectFailureLeavesAdapterReadyForNextArrange()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring(), new ThrowOnceRenderer());
+        using var adapter = new UiLayout(new Measuring(), new ThrowOnceRenderer());
 
         Assert.Throws<InvalidOperationException>(() =>
             adapter.Arrange(ParentWithCustomPaint(), 200, 100));

@@ -107,7 +107,7 @@ public sealed class VectorDrawingAndPresentationTests
     }
 
     [Fact]
-    public void CustomPaintAspectCanEmitVectorCommandsThroughClayLayoutAdapter()
+    public void CustomPaintAspectCanEmitVectorCommandsThroughUiLayout()
     {
         var builder = new UiBuilder();
         using (builder.OpenElement("icon", new ElementOptions
@@ -118,7 +118,7 @@ public sealed class VectorDrawingAndPresentationTests
         {
         }
 
-        using var adapter = new ClayLayoutAdapter(new StubMeasurer(), new BadgeAspectRenderer());
+        using var adapter = new UiLayout(new StubMeasurer(), new BadgeAspectRenderer());
         ElementFrame frame = adapter.Arrange(builder.Complete(), 200, 200);
 
         Assert.Contains(frame.Commands, c => c is EllipseCommand);

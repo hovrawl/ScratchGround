@@ -15,7 +15,7 @@ public class FitWrappedLayoutTests
     public void FitUsesNaturalWidthPlusPaddingCappedByAvailableWidth(float available, float expectedWidth)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         ElementFrame frame = adapter.Arrange([Paragraph()], available, 200);
 
@@ -34,7 +34,7 @@ public class FitWrappedLayoutTests
     public void BothMeasurementsReceiveOriginalWholeStringAndPaintPreservesAspects(string content)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription paragraph = Paragraph(content: content);
         paragraph = paragraph with
         {
@@ -73,7 +73,7 @@ public class FitWrappedLayoutTests
             3, 5, Paragraph(), Box("after", 12, 7));
         ElementFrame wide;
         ElementFrame narrow;
-        using (var adapter = new ClayLayoutAdapter(measuring))
+        using (var adapter = new UiLayout(measuring))
         {
             wide = adapter.Arrange([Tree(90)], fixedParent ? 300 : 90, 300);
             narrow = adapter.Arrange([Tree(50)], fixedParent ? 300 : 50, 300);
@@ -105,7 +105,7 @@ public class FitWrappedLayoutTests
             NaturalMetrics = (content, _) => new(content == "first" ? 160 : 30.25f, 9),
             ShapedMetrics = (content, _, shape) => new(shape.MaxWidth, content == "first" ? 20 : 30)
         };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription tree = Column("outer", ElementSize.Fixed(100.5f), 3, 7,
             Column("inner", ElementSize.Grow, 4, 5,
                 Paragraph("first", "first"), Paragraph("second", "second", padding: 3), Box("inner-after", 9, 6)),
@@ -135,7 +135,7 @@ public class FitWrappedLayoutTests
     public void OnlyFitHeightUsesShapedHeightRatherThanNaturalMeasurementHeight(ElementSizeMode mode, float expectedHeight)
     {
         Measuring measuring = new() { NaturalMetrics = (_, _) => new(80.5f, 73) };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription parent = Column("parent", ElementSize.Fixed(200), 5, 5,
             Paragraph(height: new(mode, 30)), Box("after", 12, 7));
         parent = parent with { Options = parent.Options with { Layout = parent.Options.Layout with { Height = ElementSize.Fixed(120) } } };
@@ -156,7 +156,7 @@ public class FitWrappedLayoutTests
     public void ShapedMetricsDoNotReplaceResolvedFitWidth(float width, float height)
     {
         Measuring measuring = new() { ShapedMetrics = (_, _, _) => new(width, height) };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         ElementFrame frame = adapter.Arrange([Paragraph()], 44.25f, 300);
 
@@ -169,7 +169,7 @@ public class FitWrappedLayoutTests
     public void SameIdentityRemeasuresChangedContentStyleAndNaturalMetrics()
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription original = Paragraph();
         ElementFrame first = adapter.Arrange([original], 200, 300);
         TextStyle changedStyle = new("Other font", 18, 400);
@@ -200,7 +200,7 @@ public class FitWrappedLayoutTests
         ElementDirection direction, ElementSizeMode widthMode, bool nested)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription child = nested ? Column("intervening", ElementSize.Fixed(80), 0, 0, Paragraph()) : Paragraph();
         ElementDescription invalid = new("invalid", new() { Layout = new(direction) { Width = new(widthMode, 100) } }, [child]);
 
@@ -213,7 +213,7 @@ public class FitWrappedLayoutTests
     public void LeafAndUnrelatedSiblingMayBeRowsWithFitWidth()
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription leaf = Paragraph();
         leaf = leaf with { Options = leaf.Options with { Layout = leaf.Options.Layout with { Direction = ElementDirection.Row } } };
         ElementDescription row = new("row", new() { Layout = new(ElementDirection.Row, Gap: 3) },
@@ -231,7 +231,7 @@ public class FitWrappedLayoutTests
     public void PlainMeasurerRejectsWrappedFitBeforeMeasurementButStillSupportsSingleLineFit()
     {
         PlainMeasuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         Assert.Throws<NotSupportedException>(() => adapter.Arrange([Paragraph()], 200, 200));
         Assert.Equal(0, measuring.Calls);
@@ -246,7 +246,7 @@ public class FitWrappedLayoutTests
     public void ResolvedWidthMustLeavePositiveContentWidthBeforeShaping(float available)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Arrange([Paragraph()], available, 200));
         Assert.Single(measuring.NaturalCalls);
@@ -266,7 +266,7 @@ public class FitWrappedLayoutTests
     public void InvalidNaturalWidthOrHeightRejectsBeforeShapingAndAllowsRecovery(float width, float height)
     {
         Measuring measuring = new() { NaturalMetrics = (_, _) => new(width, height) };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Arrange([Paragraph()], 200, 200));
         Assert.Single(measuring.NaturalCalls);
@@ -280,7 +280,7 @@ public class FitWrappedLayoutTests
     public void ZeroNaturalWidthRejectsWithoutShapingAndAllowsRecovery(string content)
     {
         Measuring measuring = new() { NaturalMetrics = (_, _) => new(0, 9) };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Arrange([Paragraph(content: content)], 200, 200));
         Assert.Equal((content, Style), Assert.Single(measuring.NaturalCalls));
@@ -293,7 +293,7 @@ public class FitWrappedLayoutTests
     public void InvalidShapedWidthOrHeightRejectsAndAllowsRecovery(float width, float height)
     {
         Measuring measuring = new() { ShapedMetrics = (_, _, _) => new(width, height) };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Arrange([Paragraph()], 44.25f, 200));
         Assert.Single(measuring.NaturalCalls);
@@ -312,7 +312,7 @@ public class FitWrappedLayoutTests
             NaturalMetrics = (content, _) => !shapedFailure && content == "bad" ? throw failure : new(80.5f, 9),
             ShapedMetrics = (content, _, _) => shapedFailure && content == "bad" ? throw failure : new(13.5f, 22.25f)
         };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => adapter.Arrange(
             [Column("parent", ElementSize.Grow, 3, 5, Paragraph("good", "good"), Paragraph("bad", "bad"))], 90, 300)));
@@ -329,7 +329,7 @@ public class FitWrappedLayoutTests
     public void MixedSingleLineFitAndFixedGrowFitWrappedKeepTheirMeasurementPathsAndFlow()
     {
         Measuring measuring = new() { NaturalMetrics = (content, _) => new(content == "plain" ? 13 : 80.5f, 9) };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription tree = Column("parent", ElementSize.Fixed(100), 3, 5,
             SingleLine("single", "plain"), Paragraph("fit", "fit"),
             Paragraph("grow", "grow", width: ElementSize.Grow), Paragraph("fixed", "fixed", width: ElementSize.Fixed(44)));
@@ -357,7 +357,7 @@ public class FitWrappedLayoutTests
     public void WrappedFitSingleLineGrowAndFixedLabelsNeedNoClipBudget(int wrappedCount)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         foreach (var pass in new[] { (Prefix: "wide", Width: 200f), (Prefix: "narrow", Width: 44.25f), (Prefix: "again", Width: 200f) })
         {
             ElementDescription[] roots = Enumerable.Range(0, wrappedCount)
@@ -415,7 +415,7 @@ public class FitWrappedLayoutTests
         int width, int height, bool spacious, bool longLabels)
     {
         DemoMeasuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         var roots = LayoutExperiment.BuildDescription(longLabels: longLabels, spacious: spacious, fitWrapped: true);
 
         ElementFrame frame = adapter.Arrange(roots, width, height);
@@ -432,10 +432,10 @@ public class FitWrappedLayoutTests
     {
         DemoMeasuring measuring = new();
         List<(ElementFrame Frame, DrawCommand[] Commands, ArrangedElement[] Elements)> snapshots = [];
-        using (var adapter = new ClayLayoutAdapter(measuring))
+        using (var adapter = new UiLayout(measuring))
         {
             DemoMeasuring otherMeasuring = new();
-            using (var other = new ClayLayoutAdapter(otherMeasuring))
+            using (var other = new UiLayout(otherMeasuring))
             {
                 foreach (var pass in new[]
                 {
@@ -594,7 +594,7 @@ public class FitWrappedLayoutTests
     private static DrawRect Bounds(ElementFrame frame, string id) => Assert.Single(frame.Elements, element => element.Id == id).Bounds;
     private static TextBoxCommand Text(ElementFrame frame) => Assert.IsType<TextBoxCommand>(Assert.Single(frame.Commands));
 
-    private static void AssertRecovered(ClayLayoutAdapter adapter, Measuring measuring)
+    private static void AssertRecovered(UiLayout adapter, Measuring measuring)
     {
         measuring.NaturalMetrics = (_, _) => new(80.5f, 9);
         measuring.ShapedMetrics = (_, _, _) => new(13.5f, 22.25f);

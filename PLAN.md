@@ -1611,3 +1611,42 @@ Awaiting the user on Windows: the Designer's Sizes panel (presets, Turn, outline
 and the demo in a real browser at a narrow width. Not run: the finder over Passenger Scratch and HomeSpace.
 
 Next: round 2, ScratchGround's own layout pass with today's behaviour, replacing `ClayLayoutAdapter` with `UiLayout`.
+
+## Responsive layout, round 2: ScratchGround's own layout pass (2026-12-22, branch layout/round2-own-pass)
+
+The second of six rounds in [docs/research/responsive-layout.md](docs/research/responsive-layout.md). Layout results
+don't change; the layout engine is now part of the library and of the frame.
+
+- **Layout tree** (`ScratchGround.Ui.Core/Layout/LayoutTree.cs`, `LayoutNode.cs`): the description checks from the old
+  adapter, building one node per element straight from `UiBuilder` (or from `ElementDescription`s). Index 0 is the
+  viewport; descendants always have larger indices, so the pass walks the tree with plain loops. Fit text keeps its
+  measured width as node content instead of a hidden measurement child. Path hashing is gone with Clay's ids, and with
+  it the "two paths hash to the same id" exception.
+- **Layout pass** (`Layout/LayoutPass.cs`): Clay's sizing and positioning, ported from Clay.Net for the parts
+  ScratchGround uses: content sizes from the leaves up, widths root by root, heights back up, heights down, positions.
+  Same minimum rules, clip rules, shrink and grow loops, floating attach points and the stalled-step guard (D5).
+  Floating nodes are placed in tree order rather than z order, so a floating child with a lower z-index than its
+  floating parent is now placed on its parent (Clay used the parent's box from an earlier pass).
+- **Frame painter** (`Rendering/FramePainter.cs`): paint order, clip ancestors and drawing commands through
+  `ElementAspectRenderer`, unchanged.
+- **`UiLayout`** (public) replaces `ClayLayoutAdapter`, which is removed with no forwarder. Same constructor and
+  `Arrange`/`Layout` overloads; `HasActiveTransitions` and the frame-time overloads are gone. `LayoutCapacity` stays.
+- **`FrameCore`** owns the layout (`SetUpLayout`, `TrimLayoutCaches`, `ReleaseLayout`); both hosts stopped creating
+  an adapter.
+- **Packages**: `ScratchGround.Ui.Core` no longer depends on `Hovrawl.Clay.Net`, so apps don't need it from the
+  GitHub feed. Only `ScratchGround.Tests` references it, for `Reference/ClayReferenceLayout.cs` (the old adapter).
+  `Layout/NOTICE.md` carries Clay's zlib notice and ships in the package.
+- **Renames**: the Designer, Visualiser, Consumer check, benchmarks, tests, analyzer descriptions (SGUI010 now names
+  `UiLayout`) and docs.
+
+Checks (Linux, .NET 11.0.101): solution builds with 0 errors and 0 warnings. Tests 1557 pass, 26 fail (the known
+Win32-only ones), 3 skipped. New `LayoutPassReferenceTests`: 4,000 generated descriptions, 100 through the builder and
+the web demo at four sizes match the reference within 0.001 DIP, with the same paint order, clip ancestors, commands
+and exceptions (a 0.01 DIP shift in the pass makes them fail). Benchmarks (in-process, Linux, idle machine): Dock
+describe and arrange 30.6 to 16.6 µs, 400-row list 1.45 to 0.71 ms, allocations unchanged. The web demo renders as
+before at 390x844 and 1280x800.
+
+Awaiting the user on Windows: the Dock, Designer and Visualiser running as before. Apps in other repositories that
+create `ClayLayoutAdapter` themselves need it renamed to `UiLayout`.
+
+Next: round 3, new layout features in the pass.

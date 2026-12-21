@@ -23,7 +23,7 @@ public class BorderAspectTests
     [Fact]
     public void BorderOnlyAnonymousElementNeedsNeitherBackgroundNorInteraction()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementDescription root = new(null, new()
         {
             Layout = new() { Width = ElementSize.Fixed(80), Height = ElementSize.Fixed(40) },
@@ -44,7 +44,7 @@ public class BorderAspectTests
     [Fact]
     public void TextLeafPaintsBackgroundThenTextThenBorder()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(Single(new()
         {
             Layout = new(Padding: 4),
@@ -62,7 +62,7 @@ public class BorderAspectTests
     [Fact]
     public void NestedBordersOverlayTheirOwnContentWithChildBorderBeforeParentBorder()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementDescription child = new("child", new()
         {
             Background = new(Ink),
@@ -94,7 +94,7 @@ public class BorderAspectTests
     [Fact]
     public void FractionalDipWidthRadiusAndStraightAlphaArePreserved()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         DrawColor color = new(.125f, .375f, .625f, .25f);
         ElementFrame frame = adapter.Arrange(Single(new()
         {
@@ -114,7 +114,7 @@ public class BorderAspectTests
     [InlineData(true)]
     public void ZeroWidthProducesNoCommandAndLeavesOtherAspectsUnchanged(bool withContent)
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementOptions options = new()
         {
             Layout = new() { Width = ElementSize.Fixed(80), Height = ElementSize.Fixed(40) },
@@ -137,7 +137,7 @@ public class BorderAspectTests
     [InlineData(100f, 100f)]
     public void BorderDoesNotReserveSpaceOrChangeIdentityOtherPaintOrHits(float width, float radius)
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame plain = adapter.Arrange(Tree(null), 200, 100);
         ElementFrame bordered = adapter.Arrange(Tree(new(Ink, width, radius)), 200, 100);
 
@@ -154,7 +154,7 @@ public class BorderAspectTests
     [InlineData(15f, 12f, 0f, true)]
     public void BackgroundBorderAndHitRadiiAreIndependent(float fillRadius, float borderRadius, float hitRadius, bool cornerHits)
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(Single(new()
         {
             Layout = new() { Width = ElementSize.Fixed(40), Height = ElementSize.Fixed(40) },
@@ -173,7 +173,7 @@ public class BorderAspectTests
     [Fact]
     public void ParentBorderPaintedLastDoesNotStealInteractiveChildHit()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(Tree(new(Ink, 20, 10)), 200, 100);
         ArrangedElement parent = frame.Elements[0];
         ArrangedElement child = Assert.Single(frame.Elements, element => element.Id == "child");
@@ -214,7 +214,7 @@ public class BorderAspectTests
     [InlineData(ButtonVisual.Pressed, 1000, false)]
     public void DemoOutlineRemovesOnlyButtonFillAndKeepsLabelBorderLayoutAndHits(ButtonVisual visual, int width, bool spacious)
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame filled = adapter.Arrange(
             LayoutExperiment.BuildDescription(spacious: spacious, buttonVisual: visual), width, 420);
         ElementFrame outline = adapter.Arrange(
@@ -241,7 +241,7 @@ public class BorderAspectTests
     [InlineData(true)]
     public void DemoStatesChangeBorderWidthWithoutChangingGeometryIdentityOrHitRegion(bool outline)
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame normal = adapter.Arrange(LayoutExperiment.BuildDescription(outlineButton: outline), 1000, 420);
 
         foreach ((ButtonVisual visual, float width) in new[]
@@ -269,7 +269,7 @@ public class BorderAspectTests
     [Fact]
     public void LayoutConvenienceReturnsTheSameBorderCommandsAsArrange()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         IReadOnlyList<ElementDescription> roots = Tree(new(Ink, 1.25f, 6.5f));
         ElementFrame frame = adapter.Arrange(roots, 200, 100);
         IReadOnlyList<DrawCommand> commands = adapter.Layout(roots, 200, 100);
@@ -283,7 +283,7 @@ public class BorderAspectTests
     {
         ElementFrame original;
         DrawCommand[] commands;
-        using (var adapter = new ClayLayoutAdapter(new Measuring()))
+        using (var adapter = new UiLayout(new Measuring()))
         {
             original = adapter.Arrange(Tree(new(Ink, .75f, 8)), 200, 100);
             commands = original.Commands.ToArray();
@@ -299,7 +299,7 @@ public class BorderAspectTests
     private static void AssertRejectedBeforeMeasurementAndRecovers(ElementBorder border, string parameter)
     {
         var measuring = new Measuring();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementOptions options = new() { Border = border, Text = new("Label", Style, Ink) };
 
         ArgumentOutOfRangeException error = Assert.Throws<ArgumentOutOfRangeException>(() =>

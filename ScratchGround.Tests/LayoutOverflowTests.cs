@@ -16,7 +16,7 @@ public class LayoutOverflowTests
 
     private static ElementFrame Arrange(IReadOnlyList<ElementDescription> roots, float width, float height)
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         return adapter.Arrange(roots, width, height);
     }
 

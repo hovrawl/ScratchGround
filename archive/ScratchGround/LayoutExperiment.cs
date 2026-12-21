@@ -38,7 +38,7 @@ public static class LayoutExperiment
     {
         using var devices = new GraphicsDevices();
         using var text = new TextService(devices);
-        using var adapter = new ClayLayoutAdapter(text, new LayoutExperimentAspectRenderer());
+        using var adapter = new UiLayout(text, new LayoutExperimentAspectRenderer());
         var renderer = new D2DDrawingRenderer(devices, text);
 
         FloatingPanel? panel = null;

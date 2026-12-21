@@ -93,7 +93,7 @@ just before the viewport's border.
 
 ## ElementAspectRenderer and paint aspects
 
-When you run layout yourself with a `ClayLayoutAdapter` (offscreen drawing, tests, tools), you can change how
+When you run layout yourself with a `UiLayout` (offscreen drawing, tests, tools), you can change how
 elements turn into commands. Subclass `ElementAspectRenderer`, override any of `CreateBackgroundCommands`,
 `CreateUnderlayCommands`, `CreateTextCommands`, `CreateBorderCommands` and `CreateOverlayCommands`, and call `base`
 to keep the built-in drawing. Carry your own data on elements with `ElementOptions.PaintAspects`, as immutable
@@ -119,7 +119,7 @@ internal sealed class ProgressRenderer : ElementAspectRenderer
 }
 
 // Describe with: PaintAspects = [new ProgressAspect(0.4f, Accent)]
-using var layout = new ClayLayoutAdapter(measurer, new ProgressRenderer());
+using var layout = new UiLayout(measurer, new ProgressRenderer());
 ElementFrame frame = layout.Arrange(ui.Complete(), width: 400, height: 300);
 ```
 

@@ -11,7 +11,7 @@ public sealed class DockLayoutTests
     {
         var scene = new DockScene();
         var text = new Measuring();
-        using var adapter = new ClayLayoutAdapter(text);
+        using var adapter = new UiLayout(text);
         Dictionary<string, DrawRect>? initialBounds = null;
 
         foreach (int count in new[] { 0, 1, 3, 6 })
@@ -70,7 +70,7 @@ public sealed class DockLayoutTests
     public void DockOffersSingleLineAndVisibleMultilineEditors()
     {
         var scene = new DockScene();
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
 
         ElementFrame empty = adapter.Arrange(scene.Describe(), 1120, 720);
         Assert.Collection(empty.Elements.Where(element => element.Options.EditableText is not null),
@@ -91,7 +91,7 @@ public sealed class DockLayoutTests
     {
         var scene = new DockScene();
         Assert.True(scene.Activate("add"));
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(scene.Describe(), 1120, 720);
         ArrangedElement inbox = frame.Elements.Single(element => element.Id == "inbox");
         ArrangedElement japanese = frame.Elements.Single(element => element.Id == "japanese");

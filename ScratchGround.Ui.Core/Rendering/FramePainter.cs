@@ -1,0 +1,321 @@
+namespace ScratchGround;
+
+/// <summary>
+/// Turns a laid-out <see cref="LayoutTree"/> into an <see cref="ElementFrame"/>: works out paint order, records which
+/// clipping ancestors each element is drawn inside, and emits each element's drawing commands through an
+/// <see cref="ElementAspectRenderer"/>.
+/// </summary>
+/// <remarks>
+/// Paint order is tree order, except that a floating subtree is lifted out of it and painted after everything not
+/// floating, floating subtrees in ascending z-index (ties keep tree order); one floating inside another is painted
+/// after that round.
+/// </remarks>
+internal sealed class FramePainter
+{
+    private const int MaxCachedSingleClips = 512;
+    private static readonly PopClipCommand SharedPopClip = new();
+
+    private readonly ElementAspectRenderer aspectRenderer;
+    private readonly bool isDefaultAspectRenderer;
+    private readonly List<int> paintOrder = [];
+    private readonly List<PaintStep> steps = [];
+    private readonly List<int> pendingFloating = [];
+    private readonly List<int> roundFloating = [];
+    private readonly Dictionary<string, IReadOnlyList<string>> singleClipCache = new(StringComparer.Ordinal);
+
+    public FramePainter(ElementAspectRenderer? aspectRenderer)
+    {
+        this.aspectRenderer = aspectRenderer ?? new ElementAspectRenderer();
+        isDefaultAspectRenderer = this.aspectRenderer.GetType() == typeof(ElementAspectRenderer);
+    }
+
+    /// <summary>The paint order worked out by the last <see cref="BuildPaintOrder"/>, as node indices.</summary>
+    public IReadOnlyList<int> PaintOrder => paintOrder;
+
+    /// <summary>Works out paint order. It depends only on the tree's shape, so it can run before the layout pass.</summary>
+    public void BuildPaintOrder(LayoutTree tree)
+    {
+        paintOrder.Clear();
+        steps.Clear();
+        pendingFloating.Clear();
+        roundFloating.Clear();
+        Span<LayoutNode> nodes = tree.NodeSpan;
+
+        for (int child = nodes[0].FirstAnyChild; child >= 0; child = nodes[child].NextAnySibling)
+        {
+            if (nodes[child].IsFloating)
+            {
+                pendingFloating.Add(child);
+            }
+            else
+            {
+                Walk(nodes, child);
+            }
+        }
+
+        while (pendingFloating.Count > 0)
+        {
+            roundFloating.Clear();
+            roundFloating.AddRange(pendingFloating);
+            pendingFloating.Clear();
+
+            // A stable insertion sort keeps tree order on equal z-indexes.
+            for (int i = 1; i < roundFloating.Count; i++)
+            {
+                int current = roundFloating[i];
+                short currentZ = nodes[current].ZIndex;
+                int j = i - 1;
+                while (j >= 0 && nodes[roundFloating[j]].ZIndex > currentZ)
+                {
+                    roundFloating[j + 1] = roundFloating[j];
+                    j--;
+                }
+
+                roundFloating[j + 1] = current;
+            }
+
+            for (int i = 0; i < roundFloating.Count; i++)
+            {
+                Walk(nodes, roundFloating[i]);
+            }
+        }
+    }
+
+    /// <summary>Builds the frame from the laid-out tree, in the paint order from <see cref="BuildPaintOrder"/>.</summary>
+    public ElementFrame Paint(LayoutTree tree, float width, float height)
+    {
+        Span<LayoutNode> nodes = tree.NodeSpan;
+        for (int child = nodes[0].FirstAnyChild; child >= 0; child = nodes[child].NextAnySibling)
+        {
+            AssignClipAncestors(nodes, child, Array.Empty<string>());
+        }
+
+        int count = paintOrder.Count;
+        var elements = new List<ArrangedElement>(count);
+        for (int i = 0; i < count; i++)
+        {
+            ref LayoutNode node = ref nodes[paintOrder[i]];
+            node.ArrangedIndex = elements.Count;
+            elements.Add(new(node.Path, node.LocalId, new DrawRect(node.X, node.Y, node.Width, node.Height), node.Options)
+            {
+                ClipAncestors = node.ClipAncestors
+            });
+        }
+
+        return Commands(nodes, width, height, elements);
+    }
+
+    /// <summary>Drops the cached single-clip ancestor lists.</summary>
+    public void TrimCaches() => singleClipCache.Clear();
+
+    private ElementFrame Commands(Span<LayoutNode> nodes, float width, float height, List<ArrangedElement> elements)
+    {
+        var commands = new List<DrawCommand>(elements.Count * 2);
+        var commandSources = new List<DrawCommandSource>(elements.Count * 2);
+
+        if (isDefaultAspectRenderer)
+        {
+            for (int i = 0; i < steps.Count; i++)
+            {
+                PaintStep step = steps[i];
+                ref readonly LayoutNode node = ref nodes[step.NodeIndex];
+                ArrangedElement element = elements[node.ArrangedIndex];
+                ElementOptions options = node.Options;
+                string path = node.Path;
+
+                if (!step.IsExit)
+                {
+                    if (options.Background is { } background)
+                    {
+                        commands.Add(new RoundedRectangleCommand(element.Bounds, background.Radius, background.Color));
+                        commandSources.Add(new(path));
+                    }
+
+                    if (options.SharedTexture is { } sharedTexture)
+                    {
+                        commands.Add(new SharedTextureCommand(element.Bounds, sharedTexture.Texture));
+                        commandSources.Add(new(path));
+                    }
+                    else if (options.Image is { } image)
+                    {
+                        commands.Add(new ImageCommand(element.Bounds, image.Image));
+                        commandSources.Add(new(path));
+                    }
+
+                    if (options.EditableText is { } editor)
+                    {
+                        commands.Add(new TextEditorCommand(element.Bounds, editor));
+                        commandSources.Add(new(path));
+                    }
+                    else if (options.Text is { } textOption)
+                    {
+                        float padding = options.Layout.Padding;
+                        DrawRect bounds = element.Bounds;
+                        commands.Add(new TextBoxCommand(textOption.Content, textOption.Style,
+                            new(bounds.X + padding, bounds.Y + padding,
+                                Math.Max(0, bounds.Width - 2 * padding), Math.Max(0, bounds.Height - 2 * padding)),
+                            textOption.Wrap, textOption.Color, textOption.CacheBitmap && textOption.Runs is null,
+                            textOption.Runs));
+                        commandSources.Add(new(path));
+                    }
+
+                    if (options.Clip is not null)
+                    {
+                        // Its children are drawn inside its bounds; its own border, drawn on exit, is not cut.
+                        commands.Add(new PushClipCommand(element.Bounds));
+                        commandSources.Add(new(path));
+                    }
+                }
+                else
+                {
+                    if (options.Clip is not null)
+                    {
+                        commands.Add(SharedPopClip);
+                        commandSources.Add(new(path));
+                    }
+
+                    if (options.Border is { Width: > 0 } border)
+                    {
+                        commands.Add(new RoundedBorderCommand(element.Bounds, border.Radius, border.Width, border.Color));
+                        commandSources.Add(new(path));
+                    }
+                }
+            }
+        }
+        else
+        {
+            for (int i = 0; i < steps.Count; i++)
+            {
+                PaintStep step = steps[i];
+                ref readonly LayoutNode node = ref nodes[step.NodeIndex];
+                ArrangedElement element = elements[node.ArrangedIndex];
+                string path = node.Path;
+
+                if (!step.IsExit)
+                {
+                    AppendCommands(aspectRenderer.CreateBackgroundCommands(element), path, commands, commandSources);
+                    AppendCommands(aspectRenderer.CreateUnderlayCommands(element), path, commands, commandSources);
+                    AppendCommands(aspectRenderer.CreateTextCommands(element), path, commands, commandSources);
+                    if (node.Options.Clip is not null)
+                    {
+                        commands.Add(new PushClipCommand(element.Bounds));
+                        commandSources.Add(new(path));
+                    }
+                }
+                else
+                {
+                    if (node.Options.Clip is not null)
+                    {
+                        commands.Add(SharedPopClip);
+                        commandSources.Add(new(path));
+                    }
+
+                    AppendCommands(aspectRenderer.CreateBorderCommands(element), path, commands, commandSources);
+                    AppendCommands(aspectRenderer.CreateOverlayCommands(element), path, commands, commandSources);
+                }
+            }
+        }
+
+        return new ElementFrame(new(0, 0, width, height), commands.AsReadOnly(), elements.AsReadOnly())
+        {
+            CommandSources = commandSources.AsReadOnly()
+        };
+    }
+
+    private static void AppendCommands(IReadOnlyList<DrawCommand> aspectCommands, string elementPath,
+        List<DrawCommand> commands, List<DrawCommandSource> commandSources)
+    {
+        ArgumentNullException.ThrowIfNull(aspectCommands);
+        for (int index = 0; index < aspectCommands.Count; index++)
+        {
+            DrawCommand command = aspectCommands[index];
+            ArgumentNullException.ThrowIfNull(command);
+            commands.Add(command);
+            commandSources.Add(new(elementPath));
+        }
+    }
+
+    /// <summary>
+    /// Records, in tree order, the clipping ancestors each element is drawn inside. A floating element is painted
+    /// after its ancestors' clips have closed, so it starts afresh. Siblings share one list; nothing is allocated
+    /// for a tree without clips.
+    /// </summary>
+    private void AssignClipAncestors(Span<LayoutNode> nodes, int nodeIndex, IReadOnlyList<string> inherited)
+    {
+        ref LayoutNode node = ref nodes[nodeIndex];
+        IReadOnlyList<string> own = node.IsFloating ? Array.Empty<string>() : inherited;
+        node.ClipAncestors = own;
+
+        int childIndex = node.FirstAnyChild;
+        if (childIndex < 0)
+        {
+            return;
+        }
+
+        IReadOnlyList<string> forChildren = own;
+        if (node.Options.Clip is not null)
+        {
+            if (own.Count == 0)
+            {
+                forChildren = GetOrAddSingleClip(node.Path);
+            }
+            else
+            {
+                string[] extended = new string[own.Count + 1];
+                for (int index = 0; index < own.Count; index++)
+                {
+                    extended[index] = own[index];
+                }
+
+                extended[^1] = node.Path;
+                forChildren = Array.AsReadOnly(extended);
+            }
+        }
+
+        while (childIndex >= 0)
+        {
+            int next = nodes[childIndex].NextAnySibling;
+            AssignClipAncestors(nodes, childIndex, forChildren);
+            childIndex = next;
+        }
+    }
+
+    private void Walk(Span<LayoutNode> nodes, int nodeIndex)
+    {
+        paintOrder.Add(nodeIndex);
+        steps.Add(new PaintStep(nodeIndex, IsExit: false));
+
+        for (int child = nodes[nodeIndex].FirstAnyChild; child >= 0; child = nodes[child].NextAnySibling)
+        {
+            if (nodes[child].IsFloating)
+            {
+                pendingFloating.Add(child);
+            }
+            else
+            {
+                Walk(nodes, child);
+            }
+        }
+
+        steps.Add(new PaintStep(nodeIndex, IsExit: true));
+    }
+
+    private IReadOnlyList<string> GetOrAddSingleClip(string clipPath)
+    {
+        if (singleClipCache.TryGetValue(clipPath, out IReadOnlyList<string>? cached))
+        {
+            return cached;
+        }
+
+        if (singleClipCache.Count >= MaxCachedSingleClips)
+        {
+            singleClipCache.Clear();
+        }
+
+        IReadOnlyList<string> created = Array.AsReadOnly([clipPath]);
+        singleClipCache.Add(clipPath, created);
+        return created;
+    }
+
+    private readonly record struct PaintStep(int NodeIndex, bool IsExit);
+}

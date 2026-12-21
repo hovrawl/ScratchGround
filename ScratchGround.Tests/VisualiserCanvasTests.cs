@@ -13,7 +13,7 @@ public sealed class VisualiserCanvasTests
     public void SceneArrangesViewportAndAddsClearlyLabeledFixtureDrawing()
     {
         using var scene = new VisualiserScene(textMeasurer: new Measuring());
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
 
         ElementFrame arranged = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
         ElementFrame presented = scene.PresentFrame(arranged);
@@ -316,7 +316,7 @@ public sealed class VisualiserCanvasTests
 
     private static ElementFrame ArrangeScene(VisualiserScene scene)
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         return adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
     }
 

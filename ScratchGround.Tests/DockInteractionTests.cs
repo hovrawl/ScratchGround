@@ -11,7 +11,7 @@ public sealed class DockInteractionTests
     public void AddBudsIntoPlaceAndReturnsToAnIdleFrame()
     {
         var scene = new DockScene();
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
 
         Assert.True(scene.Activate("add", 0));
         Assert.True(scene.HasActiveAnimations);
@@ -32,7 +32,7 @@ public sealed class DockInteractionTests
     public void SpacingReflowUsesPresentedBoundsForHitTestingAndStopsAtTarget()
     {
         var scene = new DockScene();
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         for (int count = 0; count < 3; count++)
         {
             Assert.True(scene.Activate("add", 0));
@@ -68,7 +68,7 @@ public sealed class DockInteractionTests
     public void LayoutCommandFrameStartsReflowAndAnimationCanContinue(WindowsUiKey key)
     {
         var scene = new DockScene();
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         for (int count = 0; count < 3; count++)
         {
             Assert.True(scene.Activate("add", 0));
@@ -143,7 +143,7 @@ public sealed class DockInteractionTests
     public void RapidRemoveAddAndResetKeepLogicalItemsMatchedToTheirVisuals()
     {
         var scene = new DockScene();
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         double now = 0;
 
         for (int count = 0; count < TileIds.Length; count++)
@@ -190,7 +190,7 @@ public sealed class DockInteractionTests
     public void ReversingOrderMidReflowRetargetsFromTheCurrentlyPresentedBounds()
     {
         var scene = new DockScene();
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         for (int count = 0; count < 3; count++)
         {
             Assert.True(scene.Activate("add", 0));
@@ -223,7 +223,7 @@ public sealed class DockInteractionTests
     public void ButtonHighlightClearsWhenPointerLeaves()
     {
         var scene = new DockScene();
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame resting = Present(scene, adapter);
         ArrangedElement add = resting.Elements.Single(element => element.Id == "add");
         DrawColor restingBorder = add.Options.Border!.Value.Color;
@@ -241,7 +241,7 @@ public sealed class DockInteractionTests
     public void TileGroupIsOneTabStopAndArrowNavigationSelectsItsFocusedTile()
     {
         var scene = new DockScene();
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         for (int count = 0; count < 3; count++)
         {
             Assert.True(scene.Activate("add", 0));
@@ -277,7 +277,7 @@ public sealed class DockInteractionTests
     public void PressHoldsThenReleaseAndMoveOffCompletesWithoutRearming()
     {
         var scene = new DockScene();
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         Assert.True(scene.Activate("add", 0));
         scene.AdvanceAnimations(0.3);
         ElementFrame resting = Present(scene, adapter);
@@ -303,7 +303,7 @@ public sealed class DockInteractionTests
     public void RapidRemovalsFinishIndependentlyAndTheNextAddCanRecover()
     {
         var scene = new DockScene();
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         for (int count = 0; count < 6; count++)
         {
             Assert.True(scene.Activate("add", 0));
@@ -332,7 +332,7 @@ public sealed class DockInteractionTests
     public void PartialOrderReversalKeepsTheSameLogicalItemsAndMovesTheirPositions()
     {
         var scene = new DockScene();
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         Assert.True(scene.Activate("add", 0));
         Assert.True(scene.Activate("add", 0));
         scene.AdvanceAnimations(0.3);
@@ -356,7 +356,7 @@ public sealed class DockInteractionTests
     public void ReflowDoesNotCompoundAnActivePressScale()
     {
         var scene = new DockScene();
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         Assert.True(scene.Activate("add", 0));
         Assert.True(scene.Activate("add", 0));
         scene.AdvanceAnimations(0.3);
@@ -377,7 +377,7 @@ public sealed class DockInteractionTests
     public void EscapeRequestsDismissalAndFocusLossReleasesHeldTilePress()
     {
         var scene = new DockScene();
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         Assert.True(scene.Activate("add", 0));
         scene.AdvanceAnimations(0.3);
         ElementFrame resting = Present(scene, adapter);
@@ -400,10 +400,10 @@ public sealed class DockInteractionTests
         Assert.False(scene.HasActiveAnimations);
     }
 
-    private static ElementFrame Present(DockScene scene, ClayLayoutAdapter adapter) =>
+    private static ElementFrame Present(DockScene scene, UiLayout adapter) =>
         scene.PresentFrame(adapter.Arrange(scene.Describe(), 1120, 720));
 
-    private static int InteractiveCount(DockScene scene, ClayLayoutAdapter adapter) =>
+    private static int InteractiveCount(DockScene scene, UiLayout adapter) =>
         adapter.Arrange(scene.Describe(), 1120, 720)
             .Elements.Count(element => element.Options.Interaction is not null);
 

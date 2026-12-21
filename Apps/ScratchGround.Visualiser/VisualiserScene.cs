@@ -54,7 +54,7 @@ internal sealed class VisualiserScene : IDisposable
     private DrawRect? overlayAnchorBounds;
     private float? overlayWidth;
     private ITextMeasurer? textMeasurer;
-    private ClayLayoutAdapter? detailsLayout;
+    private UiLayout? detailsLayout;
     private readonly UiBuilder detailsBuilder = new();
     private ElementDescription? detailsDescription;
     private double overlayProgress;
@@ -614,7 +614,7 @@ internal sealed class VisualiserScene : IDisposable
             frame.Elements.SingleOrDefault(element => element.Id == "details-scroll-content");
         if (detailsScroll is not null && detailsDescription is not null)
         {
-            detailsLayout ??= new ClayLayoutAdapter(textMeasurer ??
+            detailsLayout ??= new UiLayout(textMeasurer ??
                                                     throw new InvalidOperationException(
                                                         "Supply text measurement before presenting selection details."));
             ElementFrame detailsFrame = detailsLayout.Arrange([detailsDescription],

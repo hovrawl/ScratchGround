@@ -29,7 +29,7 @@ public sealed class LibraryWindowLayoutTests
         }
 
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         ElementFrame frame = adapter.Arrange(window.Descriptions(measuring), 1120, 720);
 
@@ -61,7 +61,7 @@ public sealed class LibraryWindowLayoutTests
         Set(window, "downloading", true);
         Set(window, "displayedProgress", new DownloadProgress(512, knownTotal ? 1024 : null));
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         ElementFrame frame = adapter.Arrange(window.Descriptions(measuring), 1120, 720);
         ArrangedElement cancel = Assert.Single(frame.Elements, element => element.Id == "cancel-operation");
@@ -85,7 +85,7 @@ public sealed class LibraryWindowLayoutTests
         Set(window, "selectedKey", first.Key);
         Set(window, "catalogLoaded", true);
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         ElementFrame frame = adapter.Arrange(window.Descriptions(measuring), 1120, 720);
 
@@ -122,7 +122,7 @@ public sealed class LibraryWindowLayoutTests
         Set(window, "books", new[] { book });
         Set(window, "selectedKey", book.Key);
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         ElementFrame frame = adapter.Arrange(window.Descriptions(measuring), 1120, 720);
 
@@ -164,7 +164,7 @@ public sealed class LibraryWindowLayoutTests
             DrainPending(window);
 
             Measuring measuring = new();
-            using var adapter = new ClayLayoutAdapter(measuring);
+            using var adapter = new UiLayout(measuring);
 
             ElementFrame initial = adapter.Arrange(window.Descriptions(measuring), 1120, 720);
             Assert.Contains(initial.Elements, element => element.Id == "cover-image-" + first.Key);

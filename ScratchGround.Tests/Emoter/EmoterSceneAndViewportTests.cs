@@ -44,7 +44,7 @@ public sealed class EmoterSceneAndViewportTests
         scene.ResetForSummon();
 
         IReadOnlyList<ElementDescription> description = scene.Describe(layout);
-        using ClayLayoutAdapter adapter = new(layout);
+        using UiLayout adapter = new(layout);
         ElementFrame frame = adapter.Arrange(description, EmoterScene.WindowWidth, EmoterScene.WindowHeight);
 
         int emojiCellCount = frame.Elements.Count(e => e.Options.Interaction?.Action?.StartsWith("emoji:", StringComparison.Ordinal) == true);
@@ -130,7 +130,7 @@ public sealed class EmoterSceneAndViewportTests
         Assert.Equal(EmoterCommandKind.None, scene.TakePendingCommand().Kind);
 
         IReadOnlyList<ElementDescription> description = scene.Describe(layout);
-        using ClayLayoutAdapter adapter = new(layout);
+        using UiLayout adapter = new(layout);
         ElementFrame frame = adapter.Arrange(description, EmoterScene.WindowWidth, EmoterScene.WindowHeight);
         Assert.Contains(frame.Elements, e => e.Id == "empty-state");
     }
@@ -149,7 +149,7 @@ public sealed class EmoterSceneAndViewportTests
         }
 
         IReadOnlyList<ElementDescription> description = scene.Describe(layout);
-        using ClayLayoutAdapter adapter = new(layout);
+        using UiLayout adapter = new(layout);
         ElementFrame arranged = adapter.Arrange(description, EmoterScene.WindowWidth, EmoterScene.WindowHeight);
         ElementFrame presented = scene.PresentFrame(arranged);
 
@@ -167,7 +167,7 @@ public sealed class EmoterSceneAndViewportTests
         scene.ResetForSummon();
 
         IReadOnlyList<ElementDescription> description = scene.Describe(layout);
-        using ClayLayoutAdapter adapter = new(layout);
+        using UiLayout adapter = new(layout);
         ElementFrame arranged = adapter.Arrange(description, EmoterScene.WindowWidth, EmoterScene.WindowHeight);
         ElementFrame presented = scene.PresentFrame(arranged);
 
@@ -223,7 +223,7 @@ public sealed class EmoterSceneAndViewportTests
         Assert.Equal(EmoterScene.VisibleGridRows + 1, midWindow.RenderRows);
 
         IReadOnlyList<ElementDescription> midDesc = scene.Describe(layout);
-        using ClayLayoutAdapter adapter = new(layout);
+        using UiLayout adapter = new(layout);
         ElementFrame arranged = adapter.Arrange(midDesc, EmoterScene.WindowWidth, EmoterScene.WindowHeight);
         ElementFrame presented = scene.PresentFrame(arranged);
 
@@ -374,7 +374,7 @@ public sealed class EmoterSceneAndViewportTests
         scene.SetEditorLayout(layout);
         scene.ResetForSummon();
 
-        using ClayLayoutAdapter adapter = new(layout);
+        using UiLayout adapter = new(layout);
         ElementFrame frame = scene.PresentFrame(adapter.Arrange(scene.Describe(layout), EmoterScene.WindowWidth, EmoterScene.WindowHeight));
         ArrangedElement track = Assert.Single(frame.Elements, e => e.Id == "scrollbar-track");
 
@@ -421,7 +421,7 @@ public sealed class EmoterSceneAndViewportTests
         scene.SetEditorLayout(layout);
         scene.ResetForSummon();
 
-        using ClayLayoutAdapter adapter = new(layout);
+        using UiLayout adapter = new(layout);
         ElementFrame frame = scene.PresentFrame(adapter.Arrange(scene.Describe(layout), EmoterScene.WindowWidth, EmoterScene.WindowHeight));
         ArrangedElement thumb = Assert.Single(frame.Elements, e => e.Id == "scrollbar-thumb");
         ArrangedElement track = Assert.Single(frame.Elements, e => e.Id == "scrollbar-track");
@@ -451,7 +451,7 @@ public sealed class EmoterSceneAndViewportTests
         scene.SetEditorLayout(layout);
         scene.ResetForSummon();
 
-        using ClayLayoutAdapter adapter = new(layout);
+        using UiLayout adapter = new(layout);
         ElementFrame frame = scene.PresentFrame(adapter.Arrange(scene.Describe(layout), EmoterScene.WindowWidth, EmoterScene.WindowHeight));
         ArrangedElement cell = Assert.Single(frame.Elements, e => e.Id == "cell-3");
         int cellX = (int)MathF.Round(cell.Bounds.X + cell.Bounds.Width * 0.5f);
@@ -579,7 +579,7 @@ public sealed class EmoterSceneAndViewportTests
                 settings,
                 isSystemLightTheme: () => systemLight);
             TestTextLayout layout = new();
-            using ClayLayoutAdapter adapter = new(layout);
+            using UiLayout adapter = new(layout);
             scene.SetEditorLayout(layout);
 
             // System theme resolves to Light when OS reports light mode.
@@ -658,7 +658,7 @@ public sealed class EmoterSceneAndViewportTests
         scene.SetEditorLayout(layout);
         scene.ResetForSummon();
 
-        using ClayLayoutAdapter adapter = new(layout);
+        using UiLayout adapter = new(layout);
         ElementFrame frame = scene.PresentFrame(
             adapter.Arrange(scene.Describe(layout), EmoterScene.WindowWidth, EmoterScene.WindowHeight));
 
@@ -741,7 +741,7 @@ public sealed class EmoterSceneAndViewportTests
         scene.SetEditorLayout(layout);
         scene.ResetForSummon();
 
-        using ClayLayoutAdapter adapter = new(layout);
+        using UiLayout adapter = new(layout);
         ElementFrame frame = scene.PresentFrame(
             adapter.Arrange(scene.Describe(layout), EmoterScene.WindowWidth, EmoterScene.WindowHeight));
 

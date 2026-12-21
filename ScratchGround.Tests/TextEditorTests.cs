@@ -100,7 +100,7 @@ public sealed class TextEditorTests
     {
         var scene = new DockScene();
         var layout = new TestTextLayout();
-        using var adapter = new ClayLayoutAdapter(layout);
+        using var adapter = new UiLayout(layout);
         Assert.True(scene.HandleInput(Key(WindowsUiKey.A, 0)));
         Assert.True(scene.Activate("add", 0));
         Assert.True(scene.Activate("add", 0));
@@ -142,7 +142,7 @@ public sealed class TextEditorTests
     {
         var scene = new DockScene();
         var layout = new TestTextLayout();
-        using var adapter = new ClayLayoutAdapter(layout);
+        using var adapter = new UiLayout(layout);
         ElementFrame frame = Present(scene, adapter, layout);
         ArrangedElement field = frame.Elements.Single(element =>
             element.Options.Interaction?.Action == "edit:single-line");
@@ -163,7 +163,7 @@ public sealed class TextEditorTests
     {
         var scene = new DockScene();
         var layout = new TestTextLayout();
-        using var adapter = new ClayLayoutAdapter(layout);
+        using var adapter = new UiLayout(layout);
         Assert.True(scene.Activate("add", 0));
         ElementFrame initial = Present(scene, adapter, layout);
         ArrangedElement editor = initial.Elements.Single(element =>
@@ -190,7 +190,7 @@ public sealed class TextEditorTests
     {
         var scene = new DockScene();
         var layout = new TestTextLayout();
-        using var adapter = new ClayLayoutAdapter(layout);
+        using var adapter = new UiLayout(layout);
         ElementFrame arranged = Present(scene, adapter, layout);
         ArrangedElement field = arranged.Elements.Single(element =>
             element.Options.Interaction?.Action == "edit:single-line");
@@ -209,7 +209,7 @@ public sealed class TextEditorTests
         Assert.Equal(field.Path, presented.HitTest(target.X + target.Width / 2, target.Y + target.Height / 2)?.Path);
     }
 
-    private static ElementFrame Present(DockScene scene, ClayLayoutAdapter adapter, ITextEditorLayout layout) =>
+    private static ElementFrame Present(DockScene scene, UiLayout adapter, ITextEditorLayout layout) =>
         scene.PresentFrame(adapter.Arrange(scene.Describe(layout), 1120, 720));
 
     private static DrawRect[] TileBounds(ElementFrame frame) =>

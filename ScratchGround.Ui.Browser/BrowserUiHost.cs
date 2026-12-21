@@ -4,7 +4,7 @@ namespace ScratchGround;
 
 /// <summary>
 /// The browser host: the plumbing between a <c>&lt;canvas&gt;</c> on the app's page and the shared ScratchGround
-/// pipeline (describe, Clay layout, presentation, hit testing, draw commands).
+/// pipeline (describe, layout, presentation, hit testing, draw commands).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -30,7 +30,6 @@ public sealed class BrowserUiHost : IDisposable
 
     private readonly FrameCore core = new();
     private readonly UiBuilder describeBuilder = new();
-    private readonly ClayLayoutAdapter layout;
     private readonly BrowserTextService text;
     private readonly BrowserImageCache images;
     private readonly BrowserCommandEncoder encoder;
@@ -75,7 +74,7 @@ public sealed class BrowserUiHost : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(options.CanvasId);
         Options = options;
         text = new BrowserTextService(new CanvasFontMeasure());
-        layout = new ClayLayoutAdapter(text, capacity: options.LayoutCapacity);
+        core.SetUpLayout(text, options.LayoutCapacity);
         images = new BrowserImageCache(this);
         encoder = new BrowserCommandEncoder(text, images);
         Clipboard = new BrowserTextClipboard();
@@ -512,7 +511,7 @@ public sealed class BrowserUiHost : IDisposable
     public void TrimCaches()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        layout.TrimPathCaches();
+        core.TrimLayoutCaches();
         describeBuilder.TrimExcess();
     }
 
@@ -528,7 +527,7 @@ public sealed class BrowserUiHost : IDisposable
         try
         {
             scene!.InvokeDescribe(describeBuilder, text);
-            frame = core.Arrange(layout, describeBuilder, cssWidth, cssHeight, 96, present);
+            frame = core.Arrange(describeBuilder, cssWidth, cssHeight, 96, present);
         }
         finally
         {

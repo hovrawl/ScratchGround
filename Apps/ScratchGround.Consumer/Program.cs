@@ -1,13 +1,13 @@
 using ScratchGround;
 
-if (typeof(ClayLayoutAdapter).Assembly.GetName().Name != "ScratchGround.Ui.Core" ||
+if (typeof(UiLayout).Assembly.GetName().Name != "ScratchGround.Ui.Core" ||
     typeof(WindowsUiHost).Assembly.GetName().Name != "ScratchGround.Ui")
 {
     throw new InvalidOperationException("The layout or host API did not come from the expected library assemblies.");
 }
 
 var renderer = new AccentBorderRenderer();
-using var layout = new ClayLayoutAdapter(new FixedTextMeasurer(), renderer);
+using var layout = new UiLayout(new FixedTextMeasurer(), renderer);
 UiBuilder builder = new();
 using (builder.OpenElement("root", new()
        {
