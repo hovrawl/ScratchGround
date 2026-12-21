@@ -129,7 +129,7 @@ public sealed class UiPerformanceAnalyzerTests
                 private readonly TextStyle style = new("Segoe UI", 14);
                 private readonly StubText measurer = new();
                 private readonly TextEditor retainedEditor = new("ok", new TextStyle("Segoe UI", 14));
-                private ClayLayoutAdapter? lazyAdapter;
+                private UiLayout? lazyAdapter;
                 private readonly Dictionary<string, ScalarTransition> cached = new();
 
                 public BadWin() : base(new WindowsUiHostOptions("Bad", new ScreenPixelRect(0, 0, 100, 100))) { }
@@ -148,13 +148,13 @@ public sealed class UiPerformanceAnalyzerTests
 
                 protected override ElementFrame PresentFrame(ElementFrame arrangedFrame)
                 {
-                    lazyAdapter ??= new ClayLayoutAdapter(measurer);
+                    lazyAdapter ??= new UiLayout(measurer);
                     if (!cached.ContainsKey("k"))
                     {
                         cached.Add("k", new ScalarTransition(0, 0.2, Easing.OutCubic));
                     }
 
-                    using var tempAdapter = new ClayLayoutAdapter(measurer);
+                    using var tempAdapter = new UiLayout(measurer);
                     var tempTransition = new BoundsTransition(new DrawRect(0, 0, 10, 10), 0.2, Easing.OutCubic);
                     _ = tempAdapter;
                     _ = tempTransition;
@@ -170,7 +170,7 @@ public sealed class UiPerformanceAnalyzerTests
         Assert.Contains(rules, d => d.GetMessage().Contains("TextEditor", StringComparison.Ordinal));
         Assert.Contains(rules, d => d.GetMessage().Contains("ScrollModel", StringComparison.Ordinal));
         Assert.Contains(rules, d => d.GetMessage().Contains("CaretBlinkModel", StringComparison.Ordinal));
-        Assert.Contains(rules, d => d.GetMessage().Contains("ClayLayoutAdapter", StringComparison.Ordinal));
+        Assert.Contains(rules, d => d.GetMessage().Contains("UiLayout", StringComparison.Ordinal));
         Assert.Contains(rules, d => d.GetMessage().Contains("BoundsTransition", StringComparison.Ordinal));
     }
 

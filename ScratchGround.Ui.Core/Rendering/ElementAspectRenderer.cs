@@ -4,7 +4,7 @@ namespace ScratchGround;
 /// <remarks>
 /// <para>
 /// Subclass it to draw your own <see cref="IElementPaintAspect"/> data or to change how built-in aspects look, and
-/// pass it to the <see cref="ClayLayoutAdapter"/> constructor. Each method is called once per element on every
+/// pass it to the <see cref="UiLayout"/> constructor. Each method is called once per element on every
 /// layout pass, in paint order: background, underlay, text, then (after the element's children) border and overlay.
 /// Call the base method to keep the built-in drawing.
 /// </para>

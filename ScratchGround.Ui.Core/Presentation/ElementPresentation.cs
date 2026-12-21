@@ -41,7 +41,7 @@ public readonly record struct SubtreeTransform
 /// Use these to animate: arrange the resting frame, then present a moved copy driven by a
 /// <see cref="ScalarTransition"/> or <see cref="BoundsTransition"/>. The copy moves both the elements and their
 /// drawing commands, so hit-testing follows what is drawn. They need a frame from
-/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> (or one with
+/// <see cref="UiLayout.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> (or one with
 /// <see cref="ElementFrame.CommandSources"/> filled in). Paths come from <see cref="ArrangedElement.Path"/>, for
 /// example <c>frame.FindElement(address)!.Path</c>.
 /// </remarks>

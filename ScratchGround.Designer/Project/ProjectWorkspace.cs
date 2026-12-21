@@ -184,7 +184,7 @@ public static class ProjectWorkspaceLoader
         "TextEditor", "ITextMeasurer", "ITextLayoutMeasurer", "ITextEditorLayout", "ITextClipboard",
         "WindowsTextClipboard", "WindowsUiWindow", "WindowsUiHost", "WindowsUiHostOptions",
         "WindowsUiInputEvent", "WindowsUiSurfaceAnimation", "WindowsUiSurfacePresentation",
-        "ClayLayoutAdapter", "ElementAspectRenderer", "IElementPaintAspect",
+        "UiLayout", "ElementAspectRenderer", "IElementPaintAspect",
         "ScalarTransition", "BoundsTransition", "ScalarKeyframeCurve", "ScalarKeyframe",
         "PixelImage", "PixelSize", "ScreenPixelRect"
     };

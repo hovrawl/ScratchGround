@@ -241,6 +241,7 @@ Each round is a draft PR you can run, with its Designer part in the same round.
 2. **Our own layout pass, same behaviour.** The layout tree and pass in `Layout/`, the frame painter in `Rendering/`,
    `FrameCore` owning them, the public layout type replacing `ClayLayoutAdapter`, the Clay.Net package reference moved
    to the test project, differential tests, benchmarks before and after, the zlib notice. Layout results don't change.
+   *Done in PR 24: layout runs about twice as fast and matches Clay.Net on thousands of generated layouts.*
 3. **New layout features.** Wrapped text inside the pass (still measured by the host; the second pass goes and SGUI001
    likely goes), percent, min, max and shrink, child alignment, padding per side, aspect ratio, and culling on the
    presented frame. New SGUI rules for bad values. In the Designer: inspector fields, the scene file, the code

@@ -1,7 +1,7 @@
 # ScratchGround
 
 ScratchGround is a Windows UI library for .NET. You describe your interface from your app's state each frame;
-`ScratchGround.Ui` lays it out with the managed Clay engine, draws it with Direct2D, DirectWrite and DirectComposition,
+`ScratchGround.Ui` lays it out in its own layout pass (adapted from Clay), draws it with Direct2D, DirectWrite and DirectComposition,
 and hands input back to you. It takes care of the Win32 and rendering boilerplate and leaves state, focus, input
 meaning, widgets and window placement to your app.
 
@@ -59,7 +59,7 @@ Every project folder has its own README.md.
   `Host.PostInvalidate()`.
 - **A crash closes the window.** An exception in `Describe` or any hook ends `Run`. The SGUI rules stop most layout
   mistakes at build time; [What can go wrong](docs/ui/pitfalls.md) covers the rest, including the crashes the old
-  native Clay binding caused (fixed by the managed port, `Hovrawl.Clay.Net` 0.6.0).
+  native Clay binding caused (fixed by the managed port, and since 0.3.0 layout is ScratchGround's own pass).
 - **Borderless, app-placed windows.** No title bar, move, resize or snap unless the app builds them.
 - **Not implemented:** IME composition, UI Automation (accessibility), following DPI changes automatically, hosting
   inside another app's window.
@@ -79,8 +79,9 @@ dotnet run --project ScratchGround.Designer
 dotnet run --project Apps/ScratchGround.Web.AppHost
 ```
 
-Restoring needs access to the `github-hovrawl` package feed for `Hovrawl.Clay.Net` (see
-[Getting started](docs/getting-started.md#2-add-the-package-feed)). The interactive apps open windows, so run them from a
+Restoring the test project needs access to the `github-hovrawl` package feed for `Hovrawl.Clay.Net`, which the tests
+use as the reference the layout pass is checked against (see [Getting started](docs/getting-started.md#2-add-the-package-feed)).
+The library itself no longer depends on it. The interactive apps open windows, so run them from a
 desktop session.
 
 ## Publishing the package

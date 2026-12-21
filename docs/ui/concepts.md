@@ -11,7 +11,7 @@ plugs in at the steps marked "app".
 | Step | Who | What happens | Types |
 | --- | --- | --- | --- |
 | 1. Describe | app | You build the whole UI from your state with a new `UiBuilder` and return `ui.Complete()`. | `UiBuilder`, `ElementOptions`, `ElementDescription` |
-| 2. Layout | library | `ClayLayoutAdapter.Arrange` measures text, sizes and places every element, and turns each element's options into drawing commands. | `ElementFrame`, `ArrangedElement`, `DrawCommand` |
+| 2. Layout | library | The frame's layout stage (`UiLayout.Arrange` outside a host) builds the layout tree, measures text, sizes and places every element in the layout pass, and paints each element's options into drawing commands. | `ElementFrame`, `ArrangedElement`, `DrawCommand` |
 | 3. Present | app (optional) | `PresentFrame` gets the arranged frame and returns the frame to show: unchanged, moved for animation, or with extra commands. | `ElementPresentation`, `ElementFrame` |
 | 4. Draw | library | The host draws the presented frame's commands with Direct2D and DirectWrite onto a DirectComposition surface, redrawing only the area that changed. | `WindowsUiHost` |
 | 5. Input | library, then app | Input is hit-tested against the presented frame and delivered to `OnInput`; a click on an interactive element also calls `OnActivate`. | `WindowsUiInputEvent`, `ElementFrame.HitTest` |
@@ -162,7 +162,7 @@ pixels directly. Always use the DPI that came with the event (`WindowsUiInputEve
 Everything happens on the thread that constructed the window: construction, `Run`, every hook, and `Dispose`.
 Mark `Main` with `[STAThread]` and run the window there. Most host members throw `InvalidOperationException` on any
 other thread. From a background thread you may only call `Host.PostInvalidate()` and `Host.PostClose()` (and read
-`Host.Bounds`, `Host.Dpi` and the static monitor queries). A `ClayLayoutAdapter` you create yourself is tied to its
+`Host.Bounds`, `Host.Dpi` and the static monitor queries). A `UiLayout` you create yourself is tied to its
 creating thread in the same way.
 
 ## When something is wrong

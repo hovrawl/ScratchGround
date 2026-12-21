@@ -13,7 +13,7 @@ public class ElementTranslationTests
 
     private sealed class Fixture : IDisposable
     {
-        private readonly ClayLayoutAdapter adapter = new(new Measuring());
+        private readonly UiLayout adapter = new(new Measuring());
 
         public ElementFrame Resting { get; }
         public string AddPath { get; }

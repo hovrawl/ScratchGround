@@ -15,7 +15,7 @@ public class WrappedLayoutTests
     public void MeasuresWholeStringOnceAtFractionalContentWidthAndPreservesPaint(string content)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription label = Wrapped(84.5f, content: content);
         label = label with
         {
@@ -53,7 +53,7 @@ public class WrappedLayoutTests
         };
         ElementFrame wide;
         ElementFrame narrow;
-        using (var adapter = new ClayLayoutAdapter(measuring))
+        using (var adapter = new UiLayout(measuring))
         {
             wide = adapter.Arrange(Column(84), 300, 300);
             narrow = adapter.Arrange(Column(44), 300, 300);
@@ -86,7 +86,7 @@ public class WrappedLayoutTests
     public void ExplicitFixedAndGrowHeightsDoNotBecomeMeasuredFitHeight(bool grow, float boxHeight, float textHeight)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription parent = new("parent", new()
         {
             Layout = new(Padding: 5)
@@ -110,7 +110,7 @@ public class WrappedLayoutTests
     public void FiniteNonnegativeMetricsAreAcceptedWithoutReplacingFixedWidth(float measuredWidth, float measuredHeight)
     {
         Measuring measuring = new() { Metrics = (_, _, _) => new(measuredWidth, measuredHeight) };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         ElementFrame frame = adapter.Arrange([Wrapped(44)], 300, 300);
 
@@ -123,7 +123,7 @@ public class WrappedLayoutTests
     public void WrappedFitUnderFitWidthParentStillRejectsAndAllowsRecovery(ElementSizeMode mode)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription label = Wrapped();
         label = label with
         {
@@ -147,7 +147,7 @@ public class WrappedLayoutTests
     public void FixedWidthMustLeaveFinitePositiveContentWidth(float width)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Arrange([Wrapped(width)], 300, 300));
         Assert.Empty(measuring.ShapedCalls);
@@ -158,7 +158,7 @@ public class WrappedLayoutTests
     public void PlainMeasurerRejectsFixedWrappedTextButStillSupportsSingleLine()
     {
         PlainMeasuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         Assert.Throws<NotSupportedException>(() => adapter.Arrange([Wrapped()], 300, 300));
         Assert.Equal(0, measuring.Calls);
 
@@ -173,7 +173,7 @@ public class WrappedLayoutTests
     public void SingleLineWithShapedMeasurerStillUsesOriginalMeasurementOverloadAndFitSizing()
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription label = new("plain", new()
         {
             Layout = new(Padding: 2), Text = new("unwrapped", Style, Ink)
@@ -193,7 +193,7 @@ public class WrappedLayoutTests
     public void TextWithChildrenRemainsUnsupported(bool wrap)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription label = Wrapped();
         label = label with
         {
@@ -219,7 +219,7 @@ public class WrappedLayoutTests
     public void InvalidShapedMetricsRejectBeforeNativeLayoutAndAllowRecovery(float width, float height)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         AssertRecovered(adapter);
         measuring.Metrics = (_, _, _) => new(width, height);
 
@@ -233,7 +233,7 @@ public class WrappedLayoutTests
     public void MeasurementExceptionPropagatesUnchangedAndAdapterCanBeReused()
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         AssertRecovered(adapter);
         var failure = new InvalidOperationException("fake shaping failed");
         measuring.Metrics = (_, _, _) => throw failure;
@@ -248,7 +248,7 @@ public class WrappedLayoutTests
     public void WrappedFixedLeavesDoNotConsumeHundredFitOnlyMeasurementClipBudget()
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription[] roots = Enumerable.Range(0, 100).Select(index =>
             new ElementDescription($"plain{index}", new() { Text = new("x", Style, Ink) }, []))
             .Concat(Enumerable.Range(0, 101).Select(index => Wrapped(44) with { Id = $"wrapped{index}" }))
@@ -286,7 +286,7 @@ public class WrappedLayoutTests
         int width, int height, bool spacious, bool longLabels, int requestedWidth)
     {
         DemoMeasuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         // Match Run's viewport clamp rather than asking a fixed paragraph to shrink itself.
         float wrappedWidth = Math.Min(requestedWidth, width - 2 * (spacious ? 24 : 12));
         var roots = LayoutExperiment.BuildDescription(longLabels: longLabels, spacious: spacious,
@@ -371,7 +371,7 @@ public class WrappedLayoutTests
 
     private static TextBoxCommand Text(ElementFrame frame) => Assert.IsType<TextBoxCommand>(Assert.Single(frame.Commands));
 
-    private static void AssertRecovered(ClayLayoutAdapter adapter)
+    private static void AssertRecovered(UiLayout adapter)
     {
         ElementFrame frame = adapter.Arrange([Wrapped()], 300, 300);
         Assert.Equal(new DrawRect(0, 0, 84, 26.25f), Assert.Single(frame.Elements).Bounds);

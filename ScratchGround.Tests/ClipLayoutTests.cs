@@ -38,7 +38,7 @@ public class ClipLayoutTests
     [Fact]
     public void AClippedElementShrinksBelowItsContentAndClipsItsChildren()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(Scene(new ElementClip()), 300, 200);
 
         ArrangedElement middle = frame.Elements.Single(e => e.Id == "middle");
@@ -53,7 +53,7 @@ public class ClipLayoutTests
     [Fact]
     public void WithoutAClipTheContentPushesTheBarOut()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(Scene(null), 300, 200);
 
         Assert.True(frame.Elements.Single(e => e.Id == "bar").Bounds.Y >= 500);

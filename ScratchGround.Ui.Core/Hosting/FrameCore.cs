@@ -3,8 +3,8 @@ using System.Runtime.CompilerServices;
 namespace ScratchGround;
 
 /// <summary>
-/// The platform-neutral frame logic a host runs around its own window, input and drawing: lay out and present the
-/// app's description, work out what changed since the last drawn frame, hit test pointer input against the presented
+/// The platform-neutral frame logic a host runs around its own window, input and drawing: lay out (build the layout
+/// tree, run the layout pass, paint the frame's commands) and present the app's description, work out what changed since the last drawn frame, hit test pointer input against the presented
 /// frame, track the pressed element so a press and release on the same interactive element activate it, and resolve
 /// the cursor.
 /// </summary>
@@ -22,7 +22,19 @@ internal sealed class FrameCore
     private string? pressedPath;
     private ElementFrame? frame;
 
-    /// <summary>The presented frame from the last <see cref="Arrange(ClayLayoutAdapter, IReadOnlyList{ElementDescription}, int, int, uint, Func{ElementFrame, ElementFrame}?)"/>, or null before the first one.</summary>
+    private UiLayout? layout;
+
+    /// <summary>Creates a frame core with no layout yet; the host sets one up with <see cref="SetUpLayout"/> once it has
+    /// its text service.</summary>
+    internal FrameCore()
+    {
+    }
+
+    /// <summary>Creates a frame core that lays out with <paramref name="text"/>.</summary>
+    internal FrameCore(ITextMeasurer text, LayoutCapacity capacity = LayoutCapacity.Unlimited) =>
+        SetUpLayout(text, capacity);
+
+    /// <summary>The presented frame from the last <c>Arrange</c>, or null before the first one.</summary>
     internal ElementFrame? Frame => frame;
 
     /// <summary>True while a primary press on an interactive element is waiting for its release.</summary>
@@ -42,17 +54,37 @@ internal sealed class FrameCore
     internal static float ToDips(int pixels, uint dpi) => pixels * 96f / dpi;
 
     /// <summary>
+    /// Sets up the frame's layout stages: the layout tree, the layout pass and the frame painter, measuring text with
+    /// <paramref name="text"/>. Call it once, on the UI thread, before the first <c>Arrange</c>.
+    /// </summary>
+    internal void SetUpLayout(ITextMeasurer text, LayoutCapacity capacity = LayoutCapacity.Unlimited)
+    {
+        if (layout is not null)
+        {
+            throw new InvalidOperationException("The frame's layout is already set up.");
+        }
+
+        layout = new UiLayout(text, capacity: capacity);
+    }
+
+    /// <summary>Drops the layout's cached element paths and clip lists.</summary>
+    internal void TrimLayoutCaches() => layout?.TrimCaches();
+
+    /// <summary>Releases the layout; a later <c>Arrange</c> throws.</summary>
+    internal void ReleaseLayout()
+    {
+        layout?.Dispose();
+    }
+
+    /// <summary>
     /// Lays out the description at the surface's size, lets the app present it, and keeps the presented frame for
     /// drawing and hit testing.
     /// </summary>
-    internal ElementFrame Arrange(ClayLayoutAdapter layout, IReadOnlyList<ElementDescription> descriptions,
+    internal ElementFrame Arrange(IReadOnlyList<ElementDescription> descriptions,
         int pixelWidth, int pixelHeight, uint dpi, Func<ElementFrame, ElementFrame>? present)
     {
-        ElementFrame arranged = layout.Arrange(descriptions, ToDips(pixelWidth, dpi), ToDips(pixelHeight, dpi));
-        ElementFrame presented = present?.Invoke(arranged) ?? arranged;
-        frame = presented;
-        currentEncoded = false;
-        return presented;
+        ElementFrame arranged = Layout.Arrange(descriptions, ToDips(pixelWidth, dpi), ToDips(pixelHeight, dpi));
+        return Present(arranged, present);
     }
 
     /// <summary>
@@ -60,10 +92,18 @@ internal sealed class FrameCore
     /// <see cref="ElementDescription"/> snapshot, lets the app present it, and keeps the presented frame for drawing
     /// and hit testing.
     /// </summary>
-    internal ElementFrame Arrange(ClayLayoutAdapter layout, UiBuilder builder,
-        int pixelWidth, int pixelHeight, uint dpi, Func<ElementFrame, ElementFrame>? present)
+    internal ElementFrame Arrange(UiBuilder builder, int pixelWidth, int pixelHeight, uint dpi,
+        Func<ElementFrame, ElementFrame>? present)
     {
-        ElementFrame arranged = layout.Arrange(builder, ToDips(pixelWidth, dpi), ToDips(pixelHeight, dpi));
+        ElementFrame arranged = Layout.Arrange(builder, ToDips(pixelWidth, dpi), ToDips(pixelHeight, dpi));
+        return Present(arranged, present);
+    }
+
+    private UiLayout Layout =>
+        layout ?? throw new InvalidOperationException("The frame's layout has not been set up.");
+
+    private ElementFrame Present(ElementFrame arranged, Func<ElementFrame, ElementFrame>? present)
+    {
         ElementFrame presented = present?.Invoke(arranged) ?? arranged;
         frame = presented;
         currentEncoded = false;

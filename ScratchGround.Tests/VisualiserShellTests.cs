@@ -9,7 +9,7 @@ public sealed class VisualiserShellTests
     public void SourceLoaderDoesNotReplaceFixturesBeforeExplicitLoad()
     {
         using var scene = new VisualiserScene(textMeasurer: new Measuring());
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
 
         ElementFrame frame = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
 
@@ -26,7 +26,7 @@ public sealed class VisualiserShellTests
     public void RootWindowUsesMatchingRoundedFillAndBorder()
     {
         using var scene = new VisualiserScene(textMeasurer: new Measuring());
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
 
         ElementFrame frame = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
         DrawRect rootBounds = frame.Elements.Single(element => element.Id == "root").Bounds;
@@ -44,7 +44,7 @@ public sealed class VisualiserShellTests
     public void HeaderIsCompactAndFitResetLiveInsideTheGraphViewport()
     {
         using var scene = new VisualiserScene(textMeasurer: new Measuring());
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
 
         ElementFrame frame = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
         ArrangedElement toolbar = Assert.Single(frame.Elements, element => element.Id == "toolbar");
@@ -92,7 +92,7 @@ public sealed class VisualiserShellTests
     public void WorkspacePickerIsAnAnchoredOverlayAndDoesNotReflowTheGraph()
     {
         using var scene = new VisualiserScene(textMeasurer: new Measuring());
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame baseline = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
         DrawRect viewportBounds = Assert.Single(baseline.Elements, element => element.Id == "graph-viewport").Bounds;
 
@@ -126,7 +126,7 @@ public sealed class VisualiserShellTests
     public void WorkspaceMenuRevealsFromItsAnchorBeforeBecomingInteractive()
     {
         using var scene = new VisualiserScene(textMeasurer: new Measuring());
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame baseline = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
         ArrangedElement anchor = Assert.Single(baseline.Elements, element => element.Id == "workspace-button");
         Assert.True(scene.Activate("load-source"));
@@ -154,7 +154,7 @@ public sealed class VisualiserShellTests
             moves.Add((x, y));
             return true;
         }, textMeasurer: new Measuring());
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
         ArrangedElement dragRegion = Assert.Single(frame.Elements, element => element.Id == "header-drag-region");
         ArrangedElement workspaceButton = Assert.Single(frame.Elements, element => element.Id == "workspace-button");
@@ -227,7 +227,7 @@ public sealed class VisualiserShellTests
             moves.Add((x, y));
             return true;
         }, textMeasurer: new Measuring());
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
         string path = Assert.Single(frame.Elements, element => element.Id == "header-drag-region").Path;
         scene.HandleInput(new(WindowsUiInputKind.PointerDown, frame, path, null, 100, 20, 96, 0));
@@ -244,7 +244,7 @@ public sealed class VisualiserShellTests
     public void DropdownRetractsOnOutsideClickAndReopensWithAnimationAfterCaptureLoss()
     {
         using var scene = new VisualiserScene(textMeasurer: new Measuring());
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame Frame() => scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
 
         DrawRect Popup(ElementFrame frame) => frame.Commands.Select((command, index) =>
@@ -283,7 +283,7 @@ public sealed class VisualiserShellTests
     public void DropdownCapturesButtonWidthPerOpeningAndRetainsItUntilClosed()
     {
         using var scene = new VisualiserScene(textMeasurer: new Measuring());
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
 
         ElementFrame Frame(float width)
         {

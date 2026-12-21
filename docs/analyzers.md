@@ -95,7 +95,7 @@ buffers are reused across frames. Allocating `new UiBuilder()` inside `Describe`
 
 ### SGUI010: retain stateful UI objects across frames
 
-Instantiating `ClayLayoutAdapter`, `TextEditor`, `ScrollModel`, `ScrollArea`, `BoundsTransition`, `ScalarTransition`,
+Instantiating `UiLayout`, `TextEditor`, `ScrollModel`, `ScrollArea`, `BoundsTransition`, `ScalarTransition`,
 or `CaretBlinkModel` unconditionally inside `Describe` or `PresentFrame` resets its state and allocates every frame.
 Store it in a field on the window or scene and reuse it across frames (lazy `??=` or guarded cache initialisation into a
 field is allowed).

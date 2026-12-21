@@ -246,7 +246,7 @@ for example as a floating child of the viewport or as a command added in `Presen
 ## Paint aspects
 
 `PaintAspects` carries your own immutable paint data, for example a progress ring's value. The default renderer
-ignores it; a subclass of `ElementAspectRenderer` passed to a `ClayLayoutAdapter` you create draws it. The host
+ignores it; a subclass of `ElementAspectRenderer` passed to a `UiLayout` you create draws it. The host
 window lays out with the default renderer, so in a `WindowsUiWindow` add custom drawing in `PresentFrame` instead.
 See [drawing and custom aspects](drawing-and-custom-aspects.md).
 
@@ -284,7 +284,7 @@ There is no limit on elements per description: the layout engine grows as needed
 time on each redraw, so for long lists describe only the rows that are visible.
 
 If you want a runaway description caught early, set a limit with `WindowsUiHostOptions.LayoutCapacity` (or the
-`ClayLayoutAdapter` constructor): `Compact` (127), `Standard` (511), `Large` (1023) or `ExtraLarge` (2047). Every
+`UiLayout` constructor): `Compact` (127), `Standard` (511), `Large` (1023) or `ExtraLarge` (2047). Every
 element counts, anonymous ones included. The default is `Unlimited`.
 
 ```csharp

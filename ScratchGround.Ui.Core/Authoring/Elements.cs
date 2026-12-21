@@ -36,7 +36,7 @@ public enum ElementSizeMode
 /// </summary>
 /// <remarks>
 /// A Fixed size must be a finite number of 0 or more (rule SGUI007); otherwise
-/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throws
+/// <see cref="UiLayout.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throws
 /// <see cref="ArgumentOutOfRangeException"/>.
 /// </remarks>
 /// <param name="Mode">How the size is decided.</param>
@@ -62,7 +62,7 @@ public readonly record struct ElementSize(ElementSizeMode Mode, float Value = 0)
 /// <remarks>
 /// <paramref name="Padding"/> and <paramref name="Gap"/> must be whole numbers from 0 to 65535 (rule SGUI005).
 /// Layout does not round them: a fraction or a negative value makes
-/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throw
+/// <see cref="UiLayout.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throw
 /// <see cref="ArgumentOutOfRangeException"/>, so compute them with whole numbers or round them yourself.
 /// </remarks>
 /// <param name="Direction">The direction children are laid out in.</param>
@@ -99,7 +99,7 @@ public readonly record struct ElementBackground(DrawColor Color, float Radius = 
 /// </summary>
 /// <remarks>
 /// <paramref name="Width"/> and <paramref name="Radius"/> must be finite and 0 or more (rule SGUI007); otherwise
-/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throws
+/// <see cref="UiLayout.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throws
 /// <see cref="ArgumentOutOfRangeException"/>. A width of 0 draws nothing. The border is not cut by the element's
 /// own <see cref="ElementOptions.Clip"/>.
 /// </remarks>
@@ -219,7 +219,7 @@ public enum FloatingAttach
 /// </summary>
 /// <remarks>
 /// The offsets must be finite (rule SGUI007); otherwise
-/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throws
+/// <see cref="UiLayout.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throws
 /// <see cref="ArgumentOutOfRangeException"/>. Floating descendants are not cut by this clip.
 /// </remarks>
 /// <param name="Horizontal">Whether content is cut at the left and right edges.</param>
@@ -259,7 +259,7 @@ public readonly record struct ElementClip(bool Horizontal = true, bool Vertical 
 /// </summary>
 /// <remarks>
 /// The offsets must be finite (rule SGUI007); otherwise
-/// <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throws
+/// <see cref="UiLayout.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throws
 /// <see cref="ArgumentOutOfRangeException"/>. Enum values outside their defined members make it throw
 /// <see cref="ArgumentException"/>. A floating element is not cut by its ancestors' clips.
 /// </remarks>
@@ -289,7 +289,7 @@ public readonly record struct ElementFloating(
 /// <summary>Opt in to pointer targeting; application code owns the action and its state.</summary>
 /// <remarks>
 /// <para>The element must have a named id and <paramref name="Action"/> must not be empty or white space
-/// (rule SGUI003); otherwise <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/>
+/// (rule SGUI003); otherwise <see cref="UiLayout.Arrange(IReadOnlyList{ElementDescription}, float, float)"/>
 /// throws <see cref="ArgumentException"/>. <paramref name="Radius"/> must be finite and 0 or more (rule SGUI007), or it
 /// throws <see cref="ArgumentOutOfRangeException"/>.</para>
 /// <para>This only makes the element a target for <see cref="ElementFrame.HitTest"/>; what a press, hover or

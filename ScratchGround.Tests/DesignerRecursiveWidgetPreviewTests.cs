@@ -240,7 +240,7 @@ public sealed class DesignerRecursiveWidgetPreviewTests
         };
 
         var measurer = new StubMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var composer = new PreviewComposer();
         var shellBuilder = new UiBuilder();
         using (shellBuilder.OpenElement(PreviewComposer.ViewportElementId, new ElementOptions
@@ -261,7 +261,7 @@ public sealed class DesignerRecursiveWidgetPreviewTests
     {
         string libraryCsproj = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Apps", "Scratch.Library", "Scratch.Library.csproj"));
         var measurer = new StubMeasurer();
-        using var adapter = new ClayLayoutAdapter(measurer);
+        using var adapter = new UiLayout(measurer);
         using var scene = new DesignerScene();
 
         Assert.True(scene.OpenProject(libraryCsproj));
@@ -287,7 +287,7 @@ public sealed class DesignerRecursiveWidgetPreviewTests
             File.WriteAllText(csPath, NestedWidgetsSource);
 
             var measurer = new StubMeasurer();
-            using var adapter = new ClayLayoutAdapter(measurer);
+            using var adapter = new UiLayout(measurer);
             using var scene = new DesignerScene();
 
             Assert.Equal(3, scene.ScanWidgetsFromPath(csPath));
@@ -324,7 +324,7 @@ public sealed class DesignerRecursiveWidgetPreviewTests
         }
     }
 
-    private static ElementFrame ArrangeAndPresent(DesignerScene scene, ClayLayoutAdapter adapter, StubMeasurer measurer)
+    private static ElementFrame ArrangeAndPresent(DesignerScene scene, UiLayout adapter, StubMeasurer measurer)
     {
         ElementFrame shell = adapter.Arrange(scene.Describe(false, measurer), 1280, 780);
         return scene.PresentFrame(shell);

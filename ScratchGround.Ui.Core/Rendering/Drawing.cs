@@ -109,7 +109,7 @@ public sealed record PathFigure(DrawPoint Start, IReadOnlyList<PathSegment> Segm
 /// <remarks>
 /// <para>
 /// Commands are drawn in list order, later ones on top, in the frame's logical units (DIPs). Apps normally get
-/// commands from layout: <see cref="ClayLayoutAdapter.Arrange(IReadOnlyList{ElementDescription}, float, float)"/>
+/// commands from layout: <see cref="UiLayout.Arrange(IReadOnlyList{ElementDescription}, float, float)"/>
 /// builds them from each element's <see cref="ElementOptions"/>. To draw something layout does not, override an
 /// <see cref="ElementAspectRenderer"/> method, or add commands to the frame in
 /// <c>WindowsUiWindow.PresentFrame</c>.

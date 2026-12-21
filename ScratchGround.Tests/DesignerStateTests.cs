@@ -82,7 +82,7 @@ public sealed class DesignerStateTests
     public void AnchoredOverlayPositionsBelowAnchorAndCapturesHitTestsFirst()
     {
         var measurer = new StubTextLayoutMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene();
 
         // Switch to Preview mode and open the menu via rule
@@ -120,7 +120,7 @@ public sealed class DesignerStateTests
     public void MissingOverlayAnchorTargetDegradesGracefullyWithoutThrowing()
     {
         var measurer = new StubTextLayoutMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         SceneDocument doc = SampleScenes.CreateStarterScene();
         doc = doc with
         {

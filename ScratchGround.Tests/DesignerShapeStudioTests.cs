@@ -70,7 +70,7 @@ public sealed class DesignerShapeStudioTests
 
         // PreviewComposer emits live EllipseCommand and PathCommand for the attached shape
         var measurer = new StubMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene(initialDocument: loaded.Document);
         ElementFrame shellFrame = shellAdapter.Arrange(scene.Describe(false, measurer), 1280, 780);
         ElementFrame presented = scene.PresentFrame(shellFrame);
@@ -83,7 +83,7 @@ public sealed class DesignerShapeStudioTests
     public void ShapeStudioCanvasComposesIntoDesignerViewport()
     {
         var measurer = new StubMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene();
         scene.Activate("shape-toggle");
         Assert.True(scene.ShowShapeStudio);

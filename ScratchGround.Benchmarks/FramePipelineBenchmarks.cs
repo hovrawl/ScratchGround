@@ -22,8 +22,8 @@ public class FramePipelineBenchmarks
     private const int PixelHeight = (int)(Height * Dpi / 96);
 
     private readonly FixedWidthText text = new();
-    private ClayLayoutAdapter dockLayout = null!;
-    private ClayLayoutAdapter listLayout = null!;
+    private UiLayout dockLayout = null!;
+    private UiLayout listLayout = null!;
     private DockScene dock = null!;
     private ListScene list = null!;
     private ElementFrame dockFrame = null!;
@@ -44,8 +44,8 @@ public class FramePipelineBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        dockLayout = new ClayLayoutAdapter(text);
-        listLayout = new ClayLayoutAdapter(text);
+        dockLayout = new UiLayout(text);
+        listLayout = new UiLayout(text);
         dock = new DockScene();
         while (dock.ItemCount < 6)
         {
@@ -57,16 +57,16 @@ public class FramePipelineBenchmarks
         listFrame = listLayout.Arrange(list.Describe(hoveredRow: -1), Width, Height);
         listHoveredFrame = listLayout.Arrange(list.Describe(hoveredRow: 3), Width, Height);
 
-        dockCore = new FrameCore();
-        dockCore.Arrange(dockLayout, dock.Describe(), PixelWidth, PixelHeight, Dpi, null);
+        dockCore = new FrameCore(text);
+        dockCore.Arrange(dock.Describe(), PixelWidth, PixelHeight, Dpi, null);
         dockCore.MarkRendered();
-        listCore = new FrameCore();
-        listCore.Arrange(listLayout, list.Describe(hoveredRow: -1), PixelWidth, PixelHeight, Dpi, null);
+        listCore = new FrameCore(text);
+        listCore.Arrange(list.Describe(hoveredRow: -1), PixelWidth, PixelHeight, Dpi, null);
         listCore.MarkRendered();
-        dockClickCore = new FrameCore();
-        dockClickCore.Arrange(dockLayout, dock.Describe(), PixelWidth, PixelHeight, Dpi, null);
-        listClickCore = new FrameCore();
-        listClickCore.Arrange(listLayout, list.Describe(hoveredRow: -1), PixelWidth, PixelHeight, Dpi, null);
+        dockClickCore = new FrameCore(text);
+        dockClickCore.Arrange(dock.Describe(), PixelWidth, PixelHeight, Dpi, null);
+        listClickCore = new FrameCore(text);
+        listClickCore.Arrange(list.Describe(hoveredRow: -1), PixelWidth, PixelHeight, Dpi, null);
 
         // A pointer sweeping diagonally across the window, in physical pixels, as WM_MOUSEMOVE delivers it.
         pointerPath = Enumerable.Range(0, 64)
@@ -124,7 +124,6 @@ public class FramePipelineBenchmarks
     public int CoreFrameBuild()
     {
         FrameCore core = Scene == "Dock" ? dockCore : listCore;
-        ClayLayoutAdapter layout = Scene == "Dock" ? dockLayout : listLayout;
         hostBuilder.Reset();
         if (Scene == "Dock")
         {
@@ -135,7 +134,7 @@ public class FramePipelineBenchmarks
             list.Describe(hostBuilder, hoveredRow: 3);
         }
 
-        ElementFrame frame = core.Arrange(layout, hostBuilder, PixelWidth, PixelHeight, Dpi, null);
+        ElementFrame frame = core.Arrange(hostBuilder, PixelWidth, PixelHeight, Dpi, null);
         DirtyRegionResult dirty = core.DirtyRegion(false, PixelWidth, PixelHeight, Dpi);
         return (int)dirty.Kind + frame.Commands.Count;
     }

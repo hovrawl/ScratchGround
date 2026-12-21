@@ -15,7 +15,7 @@ public class ClayLayoutTests
     [Fact]
     public void NestedRowUsesPaddingGapsAndRemainingWidth()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         var commands = adapter.Layout(Row(), 300, 100);
         Assert.Equal(new DrawRect(0, 0, 300, 100), Rect(commands[0]));
         Assert.Equal(new DrawRect(10, 10, 50, 20), Rect(commands[1]));
@@ -25,7 +25,7 @@ public class ClayLayoutTests
     [Fact]
     public void WidthRebuildChangesGrowGeometryWithoutMutatingEarlierCommands()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         var roots = Row();
         var narrow = adapter.Layout(roots, 300, 100);
         var wide = adapter.Layout(roots, 500, 100);
@@ -37,7 +37,7 @@ public class ClayLayoutTests
     [Fact]
     public void MeasuredLabelSizesItsPaddedFitContainerAndKeepsManagedPaint()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         UiBuilder ui = new();
         using (ui.OpenElement("label", new()
         {
@@ -60,7 +60,7 @@ public class ClayLayoutTests
     [Fact]
     public void GrowTextUsesAvailableWidthRatherThanLongLabelWidth()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         UiBuilder ui = new();
         using (ui.OpenElement("label", new()
         {
@@ -75,7 +75,7 @@ public class ClayLayoutTests
     [Fact]
     public void DefaultFitTextShrinksToAvailableWidthForEllipsis()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         UiBuilder ui = new();
         using (ui.OpenElement("label", new()
         {
@@ -89,7 +89,7 @@ public class ClayLayoutTests
     [Fact]
     public void CompactDemoFitsTheMinimumSupportedWorkArea()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         var commands = adapter.Layout(LayoutExperiment.BuildDescription(true, true, false), 240, 300);
         foreach (var command in commands)
         {
@@ -107,8 +107,8 @@ public class ClayLayoutTests
     [Fact]
     public void MultipleContextsCanBeInterleavedAndDisposedIndependently()
     {
-        using var first = new ClayLayoutAdapter(new Measuring());
-        var second = new ClayLayoutAdapter(new Measuring());
+        using var first = new UiLayout(new Measuring());
+        var second = new UiLayout(new Measuring());
         Assert.Equal(225, Rect(first.Layout(Row(), 300, 100)[2]).Width);
         Assert.Equal(425, Rect(second.Layout(Row(), 500, 100)[2]).Width);
         second.Dispose();
@@ -120,7 +120,7 @@ public class ClayLayoutTests
     [Fact]
     public void AnonymousAndSeparatorContainingIdsDoNotAlias()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         UiBuilder ui = new();
         using (ui.OpenElement("a/b", new() { Background = new(Blue) })) { }
         using (ui.OpenElement("a"))
@@ -135,7 +135,7 @@ public class ClayLayoutTests
     [Fact]
     public void EmptyPassAndRepeatedChangingLabelsWork()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         Assert.Empty(adapter.Layout([], 100, 100));
         for (int i = 1; i < 20; i++)
         {
@@ -153,7 +153,7 @@ public class ClayLayoutTests
     [InlineData(float.PositiveInfinity)]
     public void InvalidViewportIsRejected(float size)
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Layout([], size, 100));
         Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Layout([], 100, size));
     }
@@ -165,7 +165,7 @@ public class ClayLayoutTests
     [InlineData(float.NaN)]
     public void UnsupportedSpacingIsNotSilentlyRounded(float spacing)
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         UiBuilder ui = new();
         using (ui.OpenElement("panel", new() { Layout = new(Padding: spacing) })) { }
         Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Layout(ui.Complete(), 100, 100));
@@ -175,7 +175,7 @@ public class ClayLayoutTests
     [Fact]
     public void UnsupportedWrapFailsBeforeNativePassAndAdapterRemainsUsable()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         UiBuilder ui = new();
         using (ui.OpenElement("text", new() { Text = new("wrapped", Style, Blue, Wrap: true) })) { }
         Assert.Throws<NotSupportedException>(() => adapter.Layout(ui.Complete(), 100, 100));
@@ -185,7 +185,7 @@ public class ClayLayoutTests
     [Fact]
     public void DemoVariantsKeepCommandCountsAndLayoutWithinPanelAtNormalSizes()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         foreach (bool longer in new[] { false, true })
         foreach (bool reverse in new[] { false, true })
         foreach (bool spacious in new[] { false, true })
@@ -213,7 +213,7 @@ public class ClayLayoutTests
     [Fact]
     public void PersistentContextPrunesFitTextMeasurementClipsAcrossFrames()
     {
-        using ClayLayoutAdapter layout = new(new Measuring());
+        using UiLayout layout = new(new Measuring());
         for (int frame = 0; frame < 4; frame++)
         {
             UiBuilder ui = new();
@@ -233,16 +233,15 @@ public class ClayLayoutTests
                 }
             }
 
-            ElementFrame arranged = layout.Arrange(ui.Complete(), 400, 1200, 1f / 60f);
+            ElementFrame arranged = layout.Arrange(ui.Complete(), 400, 1200);
             Assert.Equal(41, arranged.Elements.Count);
-            Assert.False(layout.HasActiveTransitions);
         }
     }
 
     [Fact]
     public void PersistentContextHandlesFullMaxElementSwapAcrossFrames()
     {
-        using ClayLayoutAdapter layout = new(new Measuring());
+        using UiLayout layout = new(new Measuring());
         for (int frame = 0; frame < 2; frame++)
         {
             UiBuilder ui = new();
@@ -269,7 +268,7 @@ public class ClayLayoutTests
     [Fact]
     public void CompactCapacityEnforcesItsAuthoredElementCeiling()
     {
-        using ClayLayoutAdapter compact = new(new Measuring(), capacity: LayoutCapacity.Compact);
+        using UiLayout compact = new(new Measuring(), capacity: LayoutCapacity.Compact);
 
         // Compact enforces its 127 authored-element ceiling.
         UiBuilder ui = new();
@@ -288,7 +287,7 @@ public class ClayLayoutTests
     [Fact]
     public void DefaultCapacityHasNoElementLimit()
     {
-        using ClayLayoutAdapter layout = new(new Measuring());
+        using UiLayout layout = new(new Measuring());
         Assert.Equal(LayoutCapacity.Unlimited, layout.Capacity);
 
         UiBuilder ui = new();

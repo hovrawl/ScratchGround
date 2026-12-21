@@ -16,7 +16,7 @@ public class GrowWrappedLayoutTests
     public void TopLevelGrowMeasuresOriginalStringOnceAtFractionalResolvedWidth(string content)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription paragraph = Paragraph(content: content) with
         {
             Options = Paragraph(content: content).Options with
@@ -48,7 +48,7 @@ public class GrowWrappedLayoutTests
     public void ViewportOrFixedParentWidthRemeasuresHeightAndMovesFollowingSiblings(bool fixedParent)
     {
         Measuring measuring = new() { Metrics = (_, _, shape) => Reflow(shape, 160) };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription Tree(float width) => Column("parent",
             fixedParent ? ElementSize.Fixed(width) : ElementSize.Grow, 3, 5,
             Paragraph(), Box("after", 12, 7));
@@ -81,7 +81,7 @@ public class GrowWrappedLayoutTests
         {
             Metrics = (content, _, shape) => Reflow(shape, content == "first" ? 160 : 240)
         };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription tree = Column("outer", ElementSize.Fixed(100.5f), 3, 7,
             Column("inner", ElementSize.Grow, 4, 5,
                 Paragraph("first", "first", padding: 2),
@@ -114,7 +114,7 @@ public class GrowWrappedLayoutTests
     public void OnlyFitHeightIsReplacedByMeasuredNaturalHeight(ElementSizeMode mode, float expectedHeight)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription parent = Column("parent", ElementSize.Fixed(200), 5, 5,
             Paragraph(height: new ElementSize(mode, 30)), Box("after", 12, 7));
         parent = parent with { Options = parent.Options with { Layout = parent.Options.Layout with { Height = ElementSize.Fixed(120) } } };
@@ -135,7 +135,7 @@ public class GrowWrappedLayoutTests
     public void FiniteNonnegativeMetricsDoNotReplaceResolvedGrowWidth(float measuredWidth, float measuredHeight)
     {
         Measuring measuring = new() { Metrics = (_, _, _) => new(measuredWidth, measuredHeight) };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         ElementFrame frame = adapter.Arrange([Paragraph()], 44.5f, 300);
 
@@ -157,7 +157,7 @@ public class GrowWrappedLayoutTests
         ElementDirection direction, ElementSizeMode widthMode, bool nested)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription child = nested
             ? Column("intervening", ElementSize.Fixed(80), 0, 0, Paragraph())
             : Paragraph();
@@ -177,7 +177,7 @@ public class GrowWrappedLayoutTests
     public void LeafDirectionIsNotAnAncestorRestrictionForGrowOrFitWrapping()
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription rowLeaf = Paragraph();
         rowLeaf = rowLeaf with { Options = rowLeaf.Options with { Layout = rowLeaf.Options.Layout with { Direction = ElementDirection.Row } } };
         Assert.Equal(80, Text(adapter.Arrange([rowLeaf], 84, 200)).Bounds.Width);
@@ -196,7 +196,7 @@ public class GrowWrappedLayoutTests
     public void PlainMeasurerIsRejectedBeforeWidthResolutionAndStillSupportsSingleLineGrow()
     {
         PlainMeasuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         // Width resolution would leave no content width; lack of shaped measurement must win first.
         Assert.Throws<NotSupportedException>(() => adapter.Arrange([Paragraph(padding: 10)], 10, 200));
@@ -214,7 +214,7 @@ public class GrowWrappedLayoutTests
     public void ResolvedWidthMustLeavePositiveContentWidthBeforeShaping(float viewportWidth)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Arrange([Paragraph()], viewportWidth, 300));
         Assert.Empty(measuring.ShapedCalls);
@@ -231,7 +231,7 @@ public class GrowWrappedLayoutTests
     public void InvalidViewportWidthRejectsWithoutMeasurementAndAllowsRecovery(float width)
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Arrange([Paragraph()], width, 300));
         Assert.Empty(measuring.ShapedCalls);
@@ -251,7 +251,7 @@ public class GrowWrappedLayoutTests
     public void InvalidDeferredMetricsRejectAndAllowRecovery(float width, float height)
     {
         Measuring measuring = new() { Metrics = (_, _, _) => new(width, height) };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Arrange([Paragraph()], 84, 200));
         Assert.Equal(TextShape.WrappedTo(80), Assert.Single(measuring.ShapedCalls).Shape);
@@ -268,7 +268,7 @@ public class GrowWrappedLayoutTests
         {
             Metrics = (content, _, _) => content == "bad" ? throw failure : new(13.5f, 22.25f)
         };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => adapter.Arrange(
             [Column("parent", ElementSize.Grow, 3, 5, Paragraph("good", "good"), Paragraph("bad", "bad"))], 90, 300)));
@@ -282,7 +282,7 @@ public class GrowWrappedLayoutTests
     public void MixedSingleLineFixedWrappedAndGrowWrappedKeepTheirOwnMeasurementPaths()
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription single = Paragraph("single", "unwrapped", width: ElementSize.Fit);
         single = single with { Options = single.Options with { Text = new("unwrapped", Style, Ink) } };
 
@@ -306,7 +306,7 @@ public class GrowWrappedLayoutTests
     public void FixedWrappedTextStillSupportsRowAndFitWidthAncestors()
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription row = new("row", new()
         {
             Layout = new(ElementDirection.Row, Padding: 3, Gap: 5)
@@ -331,8 +331,8 @@ public class GrowWrappedLayoutTests
         ElementFrame second;
         DrawCommand[] savedCommands;
         ArrangedElement[] savedElements;
-        using (var firstAdapter = new ClayLayoutAdapter(firstMetrics))
-        using (var secondAdapter = new ClayLayoutAdapter(secondMetrics))
+        using (var firstAdapter = new UiLayout(firstMetrics))
+        using (var secondAdapter = new UiLayout(secondMetrics))
         {
             first = firstAdapter.Arrange([Paragraph(), Box("after", 12, 7)], 84, 300);
             savedCommands = first.Commands.ToArray();
@@ -359,7 +359,7 @@ public class GrowWrappedLayoutTests
     public void DeferredMeasurementCanArrangeAnotherAdapterWithoutCorruptingEitherContext()
     {
         Measuring innerMetrics = new() { Metrics = (_, _, _) => new(1, 17) };
-        using var inner = new ClayLayoutAdapter(innerMetrics);
+        using var inner = new UiLayout(innerMetrics);
         List<ElementFrame> nestedFrames = [];
         Measuring outerMetrics = new()
         {
@@ -369,7 +369,7 @@ public class GrowWrappedLayoutTests
                 return Reflow(shape, 160);
             }
         };
-        using var outer = new ClayLayoutAdapter(outerMetrics);
+        using var outer = new UiLayout(outerMetrics);
 
         ElementFrame frame = outer.Arrange([
             Column("parent", ElementSize.Grow, 3, 5, Paragraph(), Box("after", 12, 7))
@@ -394,7 +394,7 @@ public class GrowWrappedLayoutTests
                 // A same-thread callback alone would not detect holding a reentrant Monitor lock.
                 Task<ElementFrame> nested = Task.Run(() =>
                 {
-                    using var other = new ClayLayoutAdapter(new PlainMeasuring());
+                    using var other = new UiLayout(new PlainMeasuring());
                     return other.Arrange([Box("other", 12, 7)], 50, 100);
                 });
                 Assert.True(nested.Wait(TimeSpan.FromSeconds(10)), "Deferred measurement retained the process-global native gate.");
@@ -402,7 +402,7 @@ public class GrowWrappedLayoutTests
                 return new(13.5f, 22.25f);
             }
         };
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
 
         ElementFrame frame = adapter.Arrange([Paragraph()], 84, 200);
 
@@ -414,7 +414,7 @@ public class GrowWrappedLayoutTests
     public void GrowParagraphsDoNotConsumeFitTextMeasurementClipBudget()
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription[] roots = Enumerable.Range(0, 100).Select(index =>
             new ElementDescription($"plain{index}", new() { Text = new("x", Style, Ink) }, []))
             .Concat(Enumerable.Range(0, 101).Select(index => Paragraph($"grow{index}")))
@@ -451,7 +451,7 @@ public class GrowWrappedLayoutTests
         int width, int height, bool spacious, bool longLabels, bool growWrapped)
     {
         DemoMeasuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         float fixedWidth = Math.Min(320, width - 2 * (spacious ? 24 : 12));
         var roots = LayoutExperiment.BuildDescription(longLabels: longLabels, spacious: spacious,
             wrappedWidth: growWrapped ? null : fixedWidth, growWrapped: growWrapped);
@@ -492,7 +492,7 @@ public class GrowWrappedLayoutTests
     public void DemoWidthAndSizingTogglesRemeasureMoveFollowingLabelAndPreserveAddAction(bool spacious)
     {
         DemoMeasuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         var growRoots = LayoutExperiment.BuildDescription(longLabels: true, spacious: spacious, growWrapped: true);
         ElementFrame narrow = adapter.Arrange(growRoots, 680, 420);
         DrawCommand[] savedCommands = narrow.Commands.ToArray();
@@ -530,7 +530,7 @@ public class GrowWrappedLayoutTests
     public void MixedFitSingleLineFixedWrappedAndGrowWrappedReuseFullClipBudgetAcrossWidthChanges()
     {
         Measuring measuring = new();
-        using var adapter = new ClayLayoutAdapter(measuring);
+        using var adapter = new UiLayout(measuring);
         ElementDescription[] roots = Enumerable.Range(0, 100).Select(index =>
             new ElementDescription($"plain{index}", new() { Text = new("plain", Style, Ink) }, []))
             .Concat(Enumerable.Range(0, 101).Select(index => Paragraph($"fixed{index}", "fixed", width: ElementSize.Fixed(44))))
@@ -618,7 +618,7 @@ public class GrowWrappedLayoutTests
     private static DrawRect Bounds(ElementFrame frame, string id) => Assert.Single(frame.Elements, element => element.Id == id).Bounds;
     private static TextBoxCommand Text(ElementFrame frame) => Assert.IsType<TextBoxCommand>(Assert.Single(frame.Commands));
 
-    private static void AssertRecovered(ClayLayoutAdapter adapter, Measuring measuring)
+    private static void AssertRecovered(UiLayout adapter, Measuring measuring)
     {
         measuring.ShapedCalls.Clear();
         ElementFrame recovered = adapter.Arrange([Paragraph()], 84, 200);

@@ -7,9 +7,8 @@ ten minutes. Read [How ScratchGround.Ui works](ui/concepts.md) next.
 
 - Windows 10 or 11, x64. The library draws with Direct2D, DirectWrite and DirectComposition and only runs on Windows.
 - The .NET 11 SDK.
-- A GitHub personal access token with the `read:packages` scope. The package and its layout dependency
-  (`Hovrawl.Clay.Net`) are published to the hovrawl GitHub Packages feed, and GitHub Packages asks for a token even
-  to read.
+- A GitHub personal access token with the `read:packages` scope. The packages are published to the hovrawl GitHub
+  Packages feed, and GitHub Packages asks for a token even to read.
 
 ## 1. Create the project
 
@@ -222,7 +221,7 @@ exception the first time the window draws. [Build rules](analyzers.md) lists the
 | `lib/net11.0-windows/ScratchGround.Ui.dll` | The library. |
 | `ScratchGround.Ui.xml` | The API docs IntelliSense shows as you type. |
 | `analyzers/dotnet/cs/ScratchGround.Ui.Analyzers.dll` | Build rules SGUI001–SGUI007, which turn layouts that would throw at runtime into build errors. |
-| Dependency `Hovrawl.Clay.Net` | The managed C# port of the Clay layout engine. Nothing native to ship. |
+| Dependency `ScratchGround.Ui.Core` | The platform-neutral core, including the layout pass (adapted from Clay, with no other layout package). Nothing native to ship. |
 
 ## Things to know before you go further
 

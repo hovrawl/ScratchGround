@@ -158,7 +158,7 @@ subset of license profiles, not all of them.
 ## ScratchGround.Consumer
 
 A console program that uses the library without opening a window. It builds a small element tree, lays it out with
-`ClayLayoutAdapter` and a fixed-width text measurer, then checks custom paint aspects, element addresses, hit-testing,
+`UiLayout` and a fixed-width text measurer, then checks custom paint aspects, element addresses, hit-testing,
 subtree translation and bounds mapping, `BoundsTransition`, `ScalarKeyframeCurve`, `ScalarTransition` with a custom
 easing, and WIC image decoding. It prints `Library consumer checks passed.` or throws.
 
@@ -201,7 +201,7 @@ native Ladybird bridge moved to the separate ScratchGround.Browser repository in
 `ScratchGround.Tests` is the xUnit test project for the library, the build rules, the Designer and the example apps.
 It covers:
 
-- Layout through Clay: Fit, Grow and Fixed sizing, wrapped text, floating elements, clipping and scrolling, layout
+- Layout: Fit, Grow and Fixed sizing, wrapped text, floating elements, clipping and scrolling, layout
   capacity.
 - Text: measurement contracts, styled runs, and the `TextEditor` (buffer, navigation, word selection and deletion,
   UTF-16 input, undo and redo).

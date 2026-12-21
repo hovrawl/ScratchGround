@@ -58,7 +58,7 @@ public readonly record struct TextRect(float Left, float Top, float Width, float
 /// the measurement will not fit what is drawn. Measurement is of a single unwrapped line.
 /// </summary>
 /// <remarks>
-/// The Windows host supplies one; <see cref="ClayLayoutAdapter"/> uses it to size text elements. The Windows
+/// The Windows host supplies one; <see cref="UiLayout"/> uses it to size text elements. The Windows
 /// implementation throws <see cref="ArgumentOutOfRangeException"/> for an invalid <see cref="TextStyle"/>.
 /// </remarks>
 public interface ITextMeasurer

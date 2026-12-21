@@ -82,7 +82,7 @@ public sealed class DesignerEditingTests
     public void DesignModeHitTestSelectsDeepestElementInsideArtboardAndDrawsGuides()
     {
         var measurer = new StubTextLayoutMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene();
 
         ElementFrame shellFrame = shellAdapter.Arrange(scene.Describe(false, measurer), 1280, 780);

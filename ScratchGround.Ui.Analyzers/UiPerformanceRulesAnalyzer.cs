@@ -98,7 +98,7 @@ public sealed class UiPerformanceRulesAnalyzer : DiagnosticAnalyzer
     {
         string[] names =
         [
-            "ScratchGround.ClayLayoutAdapter",
+            "ScratchGround.UiLayout",
             "ScratchGround.TextEditor",
             "ScratchGround.ScrollModel",
             "ScratchGround.ScrollArea",

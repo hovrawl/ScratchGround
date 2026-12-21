@@ -60,7 +60,7 @@ public class DesignerSizesPanelTests
     public void PreviewReportsAndOutlinesOverflowAtANarrowArtboard()
     {
         var measurer = new StubMeasurer();
-        using var adapter = new ClayLayoutAdapter(measurer);
+        using var adapter = new UiLayout(measurer);
         using var scene = new DesignerScene(initialDocument: FixedRowDocument());
 
         scene.Activate("preset:640x420");
@@ -85,7 +85,7 @@ public class DesignerSizesPanelTests
     public void CheckSizesListsEveryPresetAndWhichOnesOverflow()
     {
         var measurer = new StubMeasurer();
-        using var adapter = new ClayLayoutAdapter(measurer);
+        using var adapter = new UiLayout(measurer);
         using var scene = new DesignerScene(initialDocument: FixedRowDocument());
         ArrangeAndPresent(scene, adapter, measurer);
 
@@ -102,7 +102,7 @@ public class DesignerSizesPanelTests
         });
     }
 
-    private static ElementFrame ArrangeAndPresent(DesignerScene scene, ClayLayoutAdapter adapter, StubMeasurer measurer)
+    private static ElementFrame ArrangeAndPresent(DesignerScene scene, UiLayout adapter, StubMeasurer measurer)
     {
         ElementFrame arranged = adapter.Arrange(scene.Describe(false, measurer), 1280, 780);
         return scene.PresentFrame(arranged);

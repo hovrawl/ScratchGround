@@ -29,7 +29,7 @@ public sealed class VisualiserRuntimePanelTests
         scene.LoadSource(new(files.WorkspacePath));
         await WaitUntilAsync(() => analysis.HasPendingCompletion);
         using (scene)
-        using (var adapter = new ClayLayoutAdapter(new Measuring()))
+        using (var adapter = new UiLayout(new Measuring()))
         {
             WaitUntilBlocking(() => analysis.HasPendingCompletion);
             ElementFrame loaded = Frame(scene, adapter);
@@ -80,7 +80,7 @@ public sealed class VisualiserRuntimePanelTests
         await runtime.StopAsync();
     }
 
-    private static ElementFrame Frame(VisualiserScene scene, ClayLayoutAdapter adapter) =>
+    private static ElementFrame Frame(VisualiserScene scene, UiLayout adapter) =>
         scene.PresentFrame(adapter.Arrange(scene.Describe(maximized: false), 1120, 720));
 
     private static async Task WaitUntilAsync(Func<bool> condition)

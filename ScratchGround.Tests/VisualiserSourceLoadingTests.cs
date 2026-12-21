@@ -15,7 +15,7 @@ public sealed class VisualiserSourceLoadingTests
 
         scene.LoadSource(new("fixture.csproj"));
         IProgress<AnalysisProgress> progress = await backend.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         progress.Report(new("Resolving call sites", "Fixture", 1, 2));
         ElementFrame first = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 720));
         ArrangedElement firstMarker = Assert.Single(first.Elements, element => element.Id == "loading-marker");
@@ -59,7 +59,7 @@ public sealed class VisualiserSourceLoadingTests
         backend.Result.SetResult(new("fixture.csproj", [], [], [], []));
         await WaitUntilAsync(() => session.HasPendingCompletion);
 
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
 
         Assert.True(scene.Activate("cancel-load"));
         ElementFrame canceled = adapter.Arrange(scene.Describe(false), 1120, 720);
@@ -79,7 +79,7 @@ public sealed class VisualiserSourceLoadingTests
         backend.Result.SetException(new InvalidOperationException("fixture failure"));
         await WaitUntilAsync(() => session.HasPendingCompletion);
 
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
 
         ElementFrame failed = adapter.Arrange(scene.Describe(false), 1120, 720);
         Assert.DoesNotContain(failed.Elements, element => element.Id == "loading-marker");
@@ -91,7 +91,7 @@ public sealed class VisualiserSourceLoadingTests
     public void TrustedLoaderShowsFileAndFolderSelectionBeforeLoading()
     {
         using var scene = new VisualiserScene(textMeasurer: new Measuring());
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
 
         ElementFrame frame = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
 
@@ -163,7 +163,7 @@ public sealed class VisualiserSourceLoadingTests
         Assert.True(scene.LoadSource(new("fixture.csproj")));
         await WaitUntilAsync(() => session.HasPendingCompletion);
 
-        using (var adapter = new ClayLayoutAdapter(new Measuring()))
+        using (var adapter = new UiLayout(new Measuring()))
         {
             ElementFrame arranged = adapter.Arrange(scene.Describe(maximized: false), 1120, 720);
             ElementFrame presented = scene.PresentFrame(arranged);
@@ -371,7 +371,7 @@ public sealed class VisualiserSourceLoadingTests
     public void DetailsViewportUsesRemainingPanelHeightAtCompactWindowSizes()
     {
         using var scene = new VisualiserScene(textMeasurer: new Measuring());
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
 
         ElementFrame frame = scene.PresentFrame(adapter.Arrange(scene.Describe(false), 1120, 480));
         ArrangedElement panel = Assert.Single(frame.Elements, element => element.Id == "details-panel");
@@ -401,7 +401,7 @@ public sealed class VisualiserSourceLoadingTests
     public void FolderWithMultipleSolutionsRequiresAnExplicitWorkspaceChoice()
     {
         using var scene = new VisualiserScene(textMeasurer: new Measuring());
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
 
         Assert.True(scene.AcceptPickerSelection(FixtureFolder("WorkspaceSpike"), isFolder: true));
         scene.AdvanceAnimations(.18);

@@ -14,7 +14,7 @@ default; performance rules (SGUI008, SGUI011) are warnings by default.
 | SGUI007 | Error | Constant sizes, radii, offsets, text styles and text runs are in range |
 | SGUI008 | Warning | Subtree transforms (`TranslateSubtree`/`MapSubtreeToBounds`) are not called inside loops |
 | SGUI009 | Error | Host `Describe` overrides write into the supplied `UiBuilder` instead of allocating or completing one |
-| SGUI010 | Error | Stateful UI models (`ClayLayoutAdapter`, `TextEditor`, `ScrollModel`, transitions, etc.) are retained in fields |
+| SGUI010 | Error | Stateful UI models (`UiLayout`, `TextEditor`, `ScrollModel`, transitions, etc.) are retained in fields |
 | SGUI011 | Warning | `UiBuilder.ElementScope` is not boxed to `IDisposable` or `object` |
 
 Lower or raise any rule in `.editorconfig` with `dotnet_diagnostic.SGUI001.severity = warning`.

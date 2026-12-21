@@ -30,7 +30,7 @@ public class ElementAddressTests
     [Fact]
     public void RepeatedLocalIdsResolveByParentAndRemainStableWhenSiblingsReorder()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementAddress leftAddress = ElementAddress.Root("root").Child("left").Child("item");
         ElementAddress rightAddress = ElementAddress.Root("root").Child("right").Child("item");
         ElementFrame first = adapter.Arrange(GroupedTargets(), 100, 50);
@@ -51,7 +51,7 @@ public class ElementAddressTests
     [Fact]
     public void SpecialCharactersAndUnicodeRemainUnambiguousInNamedAddresses()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         UiBuilder builder = new();
         using (builder.OpenElement("a/b:🙂", FixedInteractive()))
         {
@@ -76,7 +76,7 @@ public class ElementAddressTests
     [Fact]
     public void AddressFindsPresentedElementAndHitTestingUsesItsMovedBounds()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementAddress address = ElementAddress.Root("root").Child("left").Child("item");
         ElementFrame resting = adapter.Arrange(GroupedTargets(), 160, 50);
         ArrangedElement restingTarget = Assert.IsType<ArrangedElement>(resting.FindElement(address));
@@ -93,7 +93,7 @@ public class ElementAddressTests
     [Fact]
     public void AnonymousAncestorCannotBeAddressedButNamedChildPathRemainsAvailable()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         UiBuilder builder = new();
         using (builder.OpenElement(null))
         {
@@ -111,7 +111,7 @@ public class ElementAddressTests
     [Fact]
     public void ReparentingChangesAddressAndMissingTargetsReturnNull()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementAddress oldAddress = ElementAddress.Root("root").Child("left").Child("item");
         ElementAddress newAddress = ElementAddress.Root("root").Child("right").Child("item");
         ElementFrame before = adapter.Arrange(OneGroup("left"), 80, 40);
@@ -127,7 +127,7 @@ public class ElementAddressTests
     [Fact]
     public void AmbiguousManualFrameFailsInsteadOfChoosingAnElement()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementAddress address = ElementAddress.Root("root").Child("left").Child("item");
         ElementFrame arranged = adapter.Arrange(GroupedTargets(), 100, 50);
         ArrangedElement item = Assert.IsType<ArrangedElement>(arranged.FindElement(address));

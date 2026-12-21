@@ -52,7 +52,7 @@ public sealed class DesignerToolsetCoverageTests
         Assert.Equal("assets/banner.png", loaded.Document.RootNodes[0].Children[1].Image?.SourcePath);
 
         var measurer = new StubMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene(initialDocument: loaded.Document);
         ElementFrame shellFrame = shellAdapter.Arrange(scene.Describe(false, measurer), 1280, 780);
         ElementFrame presented = scene.PresentFrame(shellFrame);
@@ -144,7 +144,7 @@ public sealed class DesignerToolsetCoverageTests
         Assert.Equal(1.0f, builtSurface.Evaluate(0.4).ScaleX, precision: 3);
 
         var measurer = new StubMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene(initialDocument: doc);
         scene.Activate("studio-toggle");
         scene.AnimationEngine.SetScrubTime(0.0, doc);

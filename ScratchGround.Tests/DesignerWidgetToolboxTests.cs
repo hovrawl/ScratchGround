@@ -89,7 +89,7 @@ public sealed class DesignerWidgetToolboxTests
 
             // Live preview expands the discovered widget AST without error (no [Widget] placeholder fallback)
             var measurer = new StubMeasurer();
-            using var shellAdapter = new ClayLayoutAdapter(measurer);
+            using var shellAdapter = new UiLayout(measurer);
             ElementFrame shellFrame = shellAdapter.Arrange(scene.Describe(false, measurer), 1280, 780);
             ElementFrame presented = scene.PresentFrame(shellFrame);
             Assert.Null(scene.PreviewComposer.LastError);
@@ -151,7 +151,7 @@ public sealed class DesignerWidgetToolboxTests
         scene.SetModelSampleValue("ManualGroup", "Sci-Fi");
 
         var measurer = new StubMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         ElementFrame shellFrame = shellAdapter.Arrange(scene.Describe(false, measurer), 1280, 780);
         ElementFrame presented = scene.PresentFrame(shellFrame);
         Assert.Null(scene.PreviewComposer.LastError);
@@ -325,9 +325,9 @@ public sealed class DesignerWidgetToolboxTests
             Assert.True(crumbs[3].IsCurrent);
             Assert.All(crumbs, c => Assert.False(c.IsDirty));
 
-            // Breadcrumb bar arranges cleanly through ClayLayoutAdapter
+            // Breadcrumb bar arranges cleanly through UiLayout
             var measurer = new StubMeasurer();
-            using var layout = new ClayLayoutAdapter(measurer);
+            using var layout = new UiLayout(measurer);
             ElementFrame frame = layout.Arrange(scene.Describe(isMaximized: false, measurer), 1280f, 800f);
             Assert.Contains(frame.Elements, e => e.Id == "widget-breadcrumbs");
             Assert.Contains(frame.Elements, e => e.Options.Interaction?.Action == "widget-crumb:0");

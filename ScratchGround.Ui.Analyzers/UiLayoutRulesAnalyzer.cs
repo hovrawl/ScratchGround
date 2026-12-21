@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Operations;
 namespace ScratchGround.Ui.Analyzers;
 
 /// <summary>
-/// Compile-time Roslyn analyzer enforcing <c>ScratchGround.ClayLayoutAdapter</c> layout rules
+/// Compile-time Roslyn analyzer enforcing <c>ScratchGround.UiLayout</c> layout rules
 /// on <c>UiBuilder.OpenElement</c> calls so invalid UI trees are flagged during build / in the IDE
 /// instead of throwing at runtime.
 /// </summary>
@@ -30,7 +30,7 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "ClayLayoutAdapter throws NotSupportedException when wrapped text with Fit or Grow width has any Row or Fit-width ancestor.",
+        description: "UiLayout throws NotSupportedException when wrapped text with Fit or Grow width has any Row or Fit-width ancestor.",
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
     public static readonly DiagnosticDescriptor TextElementHasChildrenRule = new(
@@ -40,7 +40,7 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "ClayLayoutAdapter throws NotSupportedException when an element with ElementOptions.Text contains child elements.");
+        description: "UiLayout throws NotSupportedException when an element with ElementOptions.Text contains child elements.");
 
     public static readonly DiagnosticDescriptor InteractiveElementIdentityRule = new(
         id: InteractiveElementIdentityId,
@@ -49,7 +49,7 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "ClayLayoutAdapter throws ArgumentException when an element with ElementInteraction has a null/empty ID or empty action.");
+        description: "UiLayout throws ArgumentException when an element with ElementInteraction has a null/empty ID or empty action.");
 
     public static readonly DiagnosticDescriptor DuplicateSiblingIdRule = new(
         id: DuplicateSiblingId,
@@ -58,7 +58,7 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "UiBuilder and ClayLayoutAdapter throw ArgumentException when two sibling elements share the same local ID.");
+        description: "UiBuilder and UiLayout throw ArgumentException when two sibling elements share the same local ID.");
 
     public static readonly DiagnosticDescriptor InvalidLayoutGeometryRule = new(
         id: InvalidLayoutGeometryId,
@@ -67,7 +67,7 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "ClayLayoutAdapter requires non-negative integral Padding/Gap and positive wrapped Fixed content width (Width - 2 * Padding > 0).");
+        description: "UiLayout requires non-negative integral Padding/Gap and positive wrapped Fixed content width (Width - 2 * Padding > 0).");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
         ImmutableArray.Create(

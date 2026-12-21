@@ -18,7 +18,7 @@ public class DemoSceneResponsiveTests
         UiBuilder ui = new();
         DemoScene.Describe(ui, state);
 
-        using var layout = new ClayLayoutAdapter(new ApproximateTextMeasurer());
+        using var layout = new UiLayout(new ApproximateTextMeasurer());
         ElementFrame frame = layout.Arrange(ui.Complete(), width, height);
 
         Assert.Empty(frame.FindOverflow());
@@ -32,7 +32,7 @@ public class DemoSceneResponsiveTests
         UiBuilder ui = new();
         DemoScene.Describe(ui, state);
 
-        using var layout = new ClayLayoutAdapter(new ApproximateTextMeasurer());
+        using var layout = new UiLayout(new ApproximateTextMeasurer());
         LayoutOverflow finding = Assert.Single(layout.Arrange(ui.Complete(), 320, 640).FindOverflow());
 
         Assert.Null(finding.Container);
@@ -54,7 +54,7 @@ public class DemoSceneResponsiveTests
         UiBuilder ui = new();
         DemoScene.Describe(ui, state);
 
-        using var layout = new ClayLayoutAdapter(new ApproximateTextMeasurer());
+        using var layout = new UiLayout(new ApproximateTextMeasurer());
         ElementFrame frame = layout.Arrange(ui.Complete(), 844, 390);
 
         Assert.True(state.Page.Measure(frame) || state.Page.CanScroll);

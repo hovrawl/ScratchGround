@@ -79,7 +79,7 @@ public class ClipScrollTests
     [Fact]
     public void AnimatingTheClippingAncestorMovesItsClip()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame resting = adapter.Arrange(Scrolling(offsetY: 0), 300, 200);
         string pane = resting.Elements.Single(e => e.Id == "pane").Path;
 
@@ -139,7 +139,7 @@ public class ClipScrollTests
     [Fact]
     public void TheOffsetScrollsTheChildrenAndNotTheClip()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(Scrolling(offsetY: 100), 300, 200);
 
         ArrangedElement pane = frame.Elements.Single(e => e.Id == "pane");
@@ -153,7 +153,7 @@ public class ClipScrollTests
     [Fact]
     public void ArrangedChildrenRecordTheirClippingAncestor()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(Scrolling(offsetY: 0, floatingBadge: true), 300, 200);
         string pane = frame.Elements.Single(e => e.Id == "pane").Path;
 
@@ -166,7 +166,7 @@ public class ClipScrollTests
     [Fact]
     public void ScrolledAwayRowsAreNotHitButTheFooterIs()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(Scrolling(offsetY: 100), 300, 200);
 
         Assert.Equal("row3", frame.HitTest(10, 25)?.Id); // row3 now spans 20..60
@@ -176,7 +176,7 @@ public class ClipScrollTests
     [Fact]
     public void AnOffsetOnAnUnclippedAxisIsIgnored()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(Scrolling(offsetY: 0, offsetX: 50, horizontal: false), 300, 200);
 
         Assert.Equal(0, frame.Elements.Single(e => e.Id == "row0").Bounds.X, 0.5f);
@@ -185,7 +185,7 @@ public class ClipScrollTests
     [Fact]
     public void NonFiniteOffsetsAreRejected()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
 
         Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Arrange(Scrolling(offsetY: float.NaN), 300, 200));
     }
@@ -193,7 +193,7 @@ public class ClipScrollTests
     [Fact]
     public void ScrollAreaMeasuresTheContentAndKeepsTheOffsetInRange()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ScrollArea scroll = new(ElementAddress.Root("root").Child("pane"));
 
         Assert.False(scroll.Measure(adapter.Arrange(Scrolling(scroll.Offset), 300, 200)));
@@ -212,7 +212,7 @@ public class ClipScrollTests
     [Fact]
     public void ScrollAreaBringsAnElementIntoView()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ScrollArea scroll = new(ElementAddress.Root("root").Child("pane"));
         ElementFrame frame = adapter.Arrange(Scrolling(scroll.Offset), 300, 200);
         scroll.Measure(frame);
@@ -227,7 +227,7 @@ public class ClipScrollTests
     [Fact]
     public void ScrollAreaThumbFollowsTheOffsetAndDrags()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ScrollArea scroll = new(ElementAddress.Root("root").Child("pane"));
         ElementFrame frame = adapter.Arrange(Scrolling(0), 300, 200);
         scroll.Measure(frame);

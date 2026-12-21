@@ -46,7 +46,7 @@ public sealed class DesignerUxTests
     public void PreviewComposerZoomAndPanPreserveInverseHitTestAccuracy()
     {
         var measurer = new StubMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene();
 
         scene.PreviewComposer.SetZoom(1.5f);
@@ -131,7 +131,7 @@ public sealed class DesignerUxTests
         };
 
         var measurer = new StubMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene(initialDocument: largeDoc);
 
         ElementFrame shellFrame = shellAdapter.Arrange(scene.Describe(false, measurer), 1280, 780);
@@ -235,7 +235,7 @@ public sealed class DesignerUxTests
     {
         SceneDocument doc = CreateDragTestDocument();
         var measurer = new StubMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene(initialDocument: doc);
 
         ElementFrame frame = ArrangeAndPresent(scene, shellAdapter, measurer);
@@ -282,7 +282,7 @@ public sealed class DesignerUxTests
     {
         SceneDocument doc = CreateDragTestDocument();
         var measurer = new StubMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene(initialDocument: doc);
 
         ElementFrame frame = ArrangeAndPresent(scene, shellAdapter, measurer);
@@ -312,7 +312,7 @@ public sealed class DesignerUxTests
     {
         SceneDocument doc = CreateDragTestDocument();
         var measurer = new StubMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene(initialDocument: doc);
 
         ElementFrame frame = ArrangeAndPresent(scene, shellAdapter, measurer);
@@ -374,7 +374,7 @@ public sealed class DesignerUxTests
         };
 
         var measurer = new StubMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene(initialDocument: doc);
 
         ElementFrame frame = ArrangeAndPresent(scene, shellAdapter, measurer);
@@ -425,7 +425,7 @@ public sealed class DesignerUxTests
         try
         {
             var measurer = new StubMeasurer();
-            using var adapter = new ClayLayoutAdapter(measurer);
+            using var adapter = new UiLayout(measurer);
 
             using (var scene = new DesignerScene(startOnWelcomeScreen: true, recentProjectsFilePath: recentFile))
             {
@@ -491,7 +491,7 @@ public sealed class DesignerUxTests
     public void DockableLeftRightPanelsSwitchTabsAndMoveViaRightClickContextMenu()
     {
         var measurer = new StubMeasurer();
-        using var adapter = new ClayLayoutAdapter(measurer);
+        using var adapter = new UiLayout(measurer);
         using var scene = new DesignerScene();
 
         Assert.Equal(DockSide.Left, scene.GetDockSide(DockPanelId.Hierarchy));
@@ -559,7 +559,7 @@ public sealed class DesignerUxTests
     {
         string libraryCsproj = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Apps", "Scratch.Library", "Scratch.Library.csproj"));
         var measurer = new StubMeasurer();
-        using var adapter = new ClayLayoutAdapter(measurer);
+        using var adapter = new UiLayout(measurer);
         using var scene = new DesignerScene();
 
         Assert.True(scene.OpenProject(libraryCsproj));
@@ -640,7 +640,7 @@ public sealed class DesignerUxTests
             ]
         };
 
-    private static ElementFrame ArrangeAndPresent(DesignerScene scene, ClayLayoutAdapter adapter, StubMeasurer measurer)
+    private static ElementFrame ArrangeAndPresent(DesignerScene scene, UiLayout adapter, StubMeasurer measurer)
     {
         ElementFrame arranged = adapter.Arrange(scene.Describe(false, measurer), 1280, 780);
         return scene.PresentFrame(arranged);

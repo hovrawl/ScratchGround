@@ -26,7 +26,7 @@ public sealed class DesignerDocumentTests
     public void PreviewComposerArrangesAndSplicesClippedCommandsIntoShellViewport()
     {
         var measurer = new StubTextLayoutMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         using var scene = new DesignerScene();
 
         IReadOnlyList<ElementDescription> shellDescriptions = scene.Describe(isMaximized: false, measurer);
@@ -55,7 +55,7 @@ public sealed class DesignerDocumentTests
     public void PreviewComposerCapturesLayoutErrorsWithoutCrashing()
     {
         var measurer = new StubTextLayoutMeasurer();
-        using var shellAdapter = new ClayLayoutAdapter(measurer);
+        using var shellAdapter = new UiLayout(measurer);
         SceneDocument broken = new()
         {
             Name = "BrokenDuplicateIds",

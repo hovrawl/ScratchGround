@@ -1,7 +1,7 @@
 # ScratchGround.Ui
 
 A Windows UI library for .NET: you describe your interface from your app's state each frame, and the library lays it
-out (with the managed Clay engine), draws it with Direct2D, DirectWrite and DirectComposition, and hands input back to
+out (in its own layout pass, adapted from Clay), draws it with Direct2D, DirectWrite and DirectComposition, and hands input back to
 you. It removes the Win32 and rendering boilerplate and leaves state, focus, input meaning and widgets to your app.
 
 - Target: `net11.0-windows` (Windows 10/11, x64). Native AOT and trimming safe.
@@ -90,7 +90,7 @@ internal sealed class HelloWindow : WindowsUiWindow
 
 | The library | Your app |
 | --- | --- |
-| Describing elements (`UiBuilder`, `ElementOptions`) and laying them out (`ClayLayoutAdapter`) | Domain state, and which elements to describe from it |
+| Describing elements (`UiBuilder`, `ElementOptions`) and laying them out (`UiLayout`) | Domain state, and which elements to describe from it |
 | Text measuring, shaping, wrapping and drawing; a reusable `TextEditor` | Focus, tab order and what each key or click means |
 | Drawing commands, hit-testing, cursors, clipping and scrolling arithmetic | Widgets: a button or list is a plain method that describes elements |
 | Animation maths (`ScalarTransition`, `BoundsTransition`, `ScalarKeyframeCurve`) and DirectComposition surface animation | When things animate and how |
@@ -118,7 +118,7 @@ internal sealed class HelloWindow : WindowsUiWindow
 | Folder | What it holds |
 | --- | --- |
 | `Authoring/` | `UiBuilder`, `ElementOptions` and the element records, `ElementAddress`, `ScrollArea`, Designer attributes |
-| `Layout/` | `ClayLayoutAdapter` and `LayoutCapacity` |
+| `Layout/` | The layout tree and layout pass, `UiLayout` and `LayoutCapacity` |
 | `Presentation/` | `ElementFrame`, `ArrangedElement`, `ElementPresentation` |
 | `Rendering/` | Drawing commands, `ElementAspectRenderer`, `PixelImage`, shared textures |
 | `Text/` | `TextStyle`, `TextRuns`, `TextEditor` and its models |

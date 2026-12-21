@@ -33,7 +33,7 @@ public sealed class DesignerCompileAndExecuteTests
         var elements = InvokeDescribe(sceneType, scene, measurer);
         Assert.NotEmpty(elements);
 
-        using var clay = new ClayLayoutAdapter(measurer);
+        using var clay = new UiLayout(measurer);
         ElementFrame frame = clay.Arrange(elements, doc.Artboard.Width, doc.Artboard.Height);
         Assert.NotEmpty(frame.Elements);
         Assert.NotEmpty(frame.Commands);
@@ -102,7 +102,7 @@ public sealed class DesignerCompileAndExecuteTests
 
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
         var elements = InvokeDescribe(sceneType, scene, measurer);
-        using var clay = new ClayLayoutAdapter(measurer);
+        using var clay = new UiLayout(measurer);
         ElementFrame frame = clay.Arrange(elements, 640, 420);
         Assert.NotEmpty(frame.Elements);
     }
@@ -202,7 +202,7 @@ public sealed class DesignerCompileAndExecuteTests
 
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
         var elements = InvokeDescribe(sceneType, scene, measurer);
-        using var clay = new ClayLayoutAdapter(measurer);
+        using var clay = new UiLayout(measurer);
         ElementFrame frame = clay.Arrange(elements, 400, 300);
 
         ArrangedElement? titleEl = frame.Elements.FirstOrDefault(e => e.Id == "title");
@@ -264,7 +264,7 @@ public sealed class DesignerCompileAndExecuteTests
 
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
         var elements = InvokeDescribe(sceneType, scene, measurer);
-        using var clay = new ClayLayoutAdapter(measurer, aspectRenderer);
+        using var clay = new UiLayout(measurer, aspectRenderer);
         ElementFrame frame = clay.Arrange(elements, 300, 120);
 
         Assert.Contains(frame.Commands, c => c is PathCommand);
@@ -338,7 +338,7 @@ public sealed class DesignerCompileAndExecuteTests
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
         var elements = InvokeDescribe(sceneType, scene, measurer);
 
-        using var clay = new ClayLayoutAdapter(measurer);
+        using var clay = new UiLayout(measurer);
         ElementFrame frame = clay.Arrange(elements, 320, 120);
         ArrangedElement? pill = frame.Elements.FirstOrDefault(e => e.Id == "pill-1");
         Assert.NotNull(pill);
@@ -451,7 +451,7 @@ public sealed class DesignerCompileAndExecuteTests
         object scene = Activator.CreateInstance(sceneType)!;
         var measurer = new RoslynCompileHarness.StubTextMeasurer();
         var elements = InvokeDescribe(sceneType, scene, measurer);
-        using var clay = new ClayLayoutAdapter(measurer);
+        using var clay = new UiLayout(measurer);
         ElementFrame restFrame = clay.Arrange(elements, 320, 200);
         float restCardX = restFrame.Elements.First(e => e.Id == "card").Bounds.X;
         float restBadgeY = restFrame.Elements.First(e => e.Id == "badge").Bounds.Y;
@@ -563,7 +563,7 @@ public sealed class DesignerCompileAndExecuteTests
 
             var measurer = new RoslynCompileHarness.StubTextMeasurer();
             var elements = InvokeDescribe(sceneType, scene, measurer);
-            using var clay = new ClayLayoutAdapter(measurer);
+            using var clay = new UiLayout(measurer);
             ElementFrame frame = clay.Arrange(elements, 320, 160);
 
             ArrangedElement? label = frame.Elements.FirstOrDefault(e => e.Id == "rewritten-label");

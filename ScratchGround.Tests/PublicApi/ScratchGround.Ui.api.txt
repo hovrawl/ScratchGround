@@ -92,16 +92,6 @@
   ScratchGround.CaretPosition :: Property Single Height
   ScratchGround.CaretPosition :: Property Single X
   ScratchGround.CaretPosition :: Property Single Y
-  ScratchGround.ClayLayoutAdapter :: Constructor Void .ctor(ScratchGround.ITextMeasurer, ScratchGround.ElementAspectRenderer, ScratchGround.LayoutCapacity)
-  ScratchGround.ClayLayoutAdapter :: Method Boolean get_HasActiveTransitions()
-  ScratchGround.ClayLayoutAdapter :: Method ScratchGround.ElementFrame Arrange(ScratchGround.UiBuilder, Single, Single, Single)
-  ScratchGround.ClayLayoutAdapter :: Method ScratchGround.ElementFrame Arrange(System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription], Single, Single)
-  ScratchGround.ClayLayoutAdapter :: Method ScratchGround.ElementFrame Arrange(System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription], Single, Single, Single)
-  ScratchGround.ClayLayoutAdapter :: Method ScratchGround.LayoutCapacity get_Capacity()
-  ScratchGround.ClayLayoutAdapter :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.DrawCommand] Layout(System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription], Single, Single)
-  ScratchGround.ClayLayoutAdapter :: Method Void Dispose()
-  ScratchGround.ClayLayoutAdapter :: Property Boolean HasActiveTransitions
-  ScratchGround.ClayLayoutAdapter :: Property ScratchGround.LayoutCapacity Capacity
   ScratchGround.ClickCounter :: Constructor Void .ctor(Double, Int32, Int32)
   ScratchGround.ClickCounter :: Method Int32 Register(Double, Int32, Int32)
   ScratchGround.ClickCounter :: Method Void Reset()
@@ -1675,6 +1665,13 @@
   ScratchGround.UiKey :: Field ScratchGround.UiKey X
   ScratchGround.UiKey :: Field ScratchGround.UiKey Y
   ScratchGround.UiKey :: Field ScratchGround.UiKey Z
+  ScratchGround.UiLayout :: Constructor Void .ctor(ScratchGround.ITextMeasurer, ScratchGround.ElementAspectRenderer, ScratchGround.LayoutCapacity)
+  ScratchGround.UiLayout :: Method ScratchGround.ElementFrame Arrange(ScratchGround.UiBuilder, Single, Single)
+  ScratchGround.UiLayout :: Method ScratchGround.ElementFrame Arrange(System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription], Single, Single)
+  ScratchGround.UiLayout :: Method ScratchGround.LayoutCapacity get_Capacity()
+  ScratchGround.UiLayout :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.DrawCommand] Layout(System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription], Single, Single)
+  ScratchGround.UiLayout :: Method Void Dispose()
+  ScratchGround.UiLayout :: Property ScratchGround.LayoutCapacity Capacity
   ScratchGround.UiModelAttribute :: Constructor Void .ctor(System.String)
   ScratchGround.UiModelAttribute :: Method System.String get_Description()
   ScratchGround.UiModelAttribute :: Method System.String get_Name()
@@ -2297,7 +2294,6 @@ type sealed class ScratchGround.ArcToSegment : ScratchGround.PathSegment
 type sealed class ScratchGround.ArrangedElement
 type sealed class ScratchGround.BoundsTransition
 type sealed class ScratchGround.CaretBlinkModel
-type sealed class ScratchGround.ClayLayoutAdapter
 type sealed class ScratchGround.ClickCounter
 type sealed class ScratchGround.CubicBezierToSegment : ScratchGround.PathSegment
 type sealed class ScratchGround.ElementAddress
@@ -2337,6 +2333,7 @@ type sealed class ScratchGround.TextSelectionModel
 type sealed class ScratchGround.UiActionAttribute : System.Attribute
 type sealed class ScratchGround.UiAnimationAttribute : System.Attribute
 type sealed class ScratchGround.UiBuilder
+type sealed class ScratchGround.UiLayout
 type sealed class ScratchGround.UiModelAttribute : System.Attribute
 type sealed class ScratchGround.UiSceneAttribute : System.Attribute
 type sealed class ScratchGround.UiShapeAttribute : System.Attribute

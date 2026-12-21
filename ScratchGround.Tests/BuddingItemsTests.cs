@@ -124,7 +124,7 @@ public class BuddingItemsTests
     [Fact]
     public void EmptyDescriptionKeepsSixSlotsWithoutTileDrawing()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(LayoutExperiment.BuildDescription(itemCount: 0), 1000, 420);
         string[] tilePaths = TilePaths(frame);
 
@@ -137,7 +137,7 @@ public class BuddingItemsTests
     [Fact]
     public void FirstAddAndRemovalPresentIntermediateAndFinalFramesBeforeReturningToIdle()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame empty = adapter.Arrange(
             LayoutExperiment.BuildDescription(showRemoveButton: true, itemCount: 0), 1000, 420);
         ElementFrame oneItem = adapter.Arrange(
@@ -186,7 +186,7 @@ public class BuddingItemsTests
     [Fact]
     public void PresentationStartsNewTileAtPreviousShapeAndSettlesIntoItsSlot()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(LayoutExperiment.BuildDescription(itemCount: 2), 1000, 420);
         string[] paths = TilePaths(frame);
         var items = new BuddingItems();
@@ -208,7 +208,7 @@ public class BuddingItemsTests
     [Fact]
     public void PopInOvershootsAndRowWrapBudRemainsPositiveAndReachesItsSlot()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame frame = adapter.Arrange(LayoutExperiment.BuildDescription(itemCount: 4), 1000, 420);
         DrawRect first = Tile(frame, "inbox").Bounds;
         DrawRect nextRow = Tile(frame, "greek").Bounds;
@@ -235,7 +235,7 @@ public class BuddingItemsTests
     [Fact]
     public void RuntimeDescriptionAddsRemoveBetweenAddAndResetWhileDefaultsStayCompatible()
     {
-        using var adapter = new ClayLayoutAdapter(new Measuring());
+        using var adapter = new UiLayout(new Measuring());
         ElementFrame original = adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
         ElementFrame controls = adapter.Arrange(
             LayoutExperiment.BuildDescription(showRemoveButton: true, itemCount: 0), 1000, 420);
