@@ -7,14 +7,16 @@ namespace ScratchGround.Ui.Analyzers;
 
 /// <summary>
 /// Flags ScratchGround.Ui calls that always fail at runtime and can be seen from the source alone: an element scope
-/// that is opened but never closed, and constant sizes, offsets, radii, text styles or run weights that the layout
-/// adapter, the text service or <c>TextRuns.Create</c> reject.
+/// that is opened but never closed, constant sizes, offsets, radii, text styles or run weights that layout, the text
+/// service or <c>TextRuns.Create</c> reject, and layout options (size limits, percent, aspect ratio, padding sides)
+/// out of range.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
 {
     public const string ElementScopeNotClosedId = "SGUI006";
     public const string InvalidConstantValueId = "SGUI007";
+    public const string InvalidLayoutOptionId = "SGUI012";
 
     private const string Category = "ScratchGround.Ui.Usage";
 
@@ -36,8 +38,17 @@ public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true,
         description: "Fixed sizes, border widths and radii, interaction radii must be finite and 0 or more; clip and floating offsets must be finite; text styles need a family, a positive size and a weight from 1 through 999; text runs need a start of 0 or more, a length above 0 and a weight from 1 through 999. Otherwise layout, drawing or TextRuns.Create throws.");
 
+    public static readonly DiagnosticDescriptor InvalidLayoutOptionRule = new(
+        id: InvalidLayoutOptionId,
+        title: "Layout option is out of range",
+        messageFormat: "{0}",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "ElementSize Min and Max must be finite and 0 or more, with a Max other than 0 not below Min; a Percent size must be from 0 to 1; ElementLayout.AspectRatio must be finite and 0 or more; ElementPadding sides must be whole numbers from 0 to 65535. Otherwise layout throws ArgumentOutOfRangeException.");
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        ImmutableArray.Create(ElementScopeNotClosedRule, InvalidConstantValueRule);
+        ImmutableArray.Create(ElementScopeNotClosedRule, InvalidConstantValueRule, InvalidLayoutOptionRule);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -61,7 +72,9 @@ public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
                 compilation.GetTypeByMetadataName("ScratchGround.ElementClip"),
                 compilation.GetTypeByMetadataName("ScratchGround.ElementFloating"),
                 compilation.GetTypeByMetadataName("ScratchGround.TextStyle"),
-                compilation.GetTypeByMetadataName("ScratchGround.TextRun"));
+                compilation.GetTypeByMetadataName("ScratchGround.TextRun"),
+                compilation.GetTypeByMetadataName("ScratchGround.ElementLayout"),
+                compilation.GetTypeByMetadataName("ScratchGround.ElementPadding"));
 
             start.RegisterOperationAction(c => AnalyzeInvocation(c, types), OperationKind.Invocation);
             start.RegisterOperationAction(c => AnalyzeCreation(c, types), OperationKind.ObjectCreation);
@@ -101,6 +114,19 @@ public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
             invocation.Arguments.Length == 1)
         {
             CheckNonNegative(context, invocation.Arguments[0].Value, "ElementSize.Fixed");
+        }
+        else if (method.Name == "Percent" && method.IsStatic && Is(method.ContainingType, types.ElementSize) &&
+                 invocation.Arguments.Length == 1)
+        {
+            CheckFraction(context, invocation.Arguments[0].Value, "ElementSize.Percent");
+        }
+        else if ((method.Name == "All" || method.Name == "Symmetric") && method.IsStatic &&
+                 Is(method.ContainingType, types.ElementPadding))
+        {
+            foreach (IArgumentOperation argument in invocation.Arguments)
+            {
+                CheckSpacing(context, argument.Value, $"ElementPadding.{method.Name}");
+            }
         }
     }
 
@@ -191,14 +217,47 @@ public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
         }
         else if (Is(type, types.ElementSize))
         {
-            // new ElementSize(ElementSizeMode.Fixed, value)
+            // new ElementSize(ElementSizeMode.Fixed, value) or new ElementSize(ElementSizeMode.Percent, fraction)
             IOperation? mode = values.FirstOrDefault(v => Same(v.Name, "Mode")).Value;
             IOperation? amount = values.FirstOrDefault(v => Same(v.Name, "Value")).Value;
-            if (amount is not null && mode is { ConstantValue: { HasValue: true, Value: int modeValue } } &&
-                types.ElementSizeMode?.GetMembers("Fixed").OfType<IFieldSymbol>().FirstOrDefault() is { HasConstantValue: true } fixedField &&
-                Equals(fixedField.ConstantValue, modeValue))
+            if (amount is not null && mode is { ConstantValue: { HasValue: true, Value: int modeValue } })
             {
-                CheckNonNegative(context, amount, "ElementSize Fixed value");
+                if (IsMode(types, "Fixed", modeValue))
+                {
+                    CheckNonNegative(context, amount, "ElementSize Fixed value");
+                }
+                else if (IsMode(types, "Percent", modeValue))
+                {
+                    CheckFraction(context, amount, "ElementSize Percent value");
+                }
+            }
+
+            // ElementSize.Grow with { Min = 100, Max = 50 }
+            IOperation? min = values.FirstOrDefault(v => Same(v.Name, "Min")).Value;
+            IOperation? max = values.FirstOrDefault(v => Same(v.Name, "Max")).Value;
+            bool minValid = min is null || CheckLimit(context, min, "ElementSize Min");
+            bool maxValid = max is null || CheckLimit(context, max, "ElementSize Max");
+            if (min is not null && max is not null && minValid && maxValid &&
+                TryNumber(min, out double low) && TryNumber(max, out double high) && high > 0 && high < low)
+            {
+                ReportOption(context, max, $"ElementSize Max ({Format(high)}) must be 0 (no limit) or not below Min ({Format(low)})");
+            }
+        }
+        else if (Is(type, types.ElementLayout))
+        {
+            foreach ((string name, IOperation value) in values)
+            {
+                if (Same(name, "AspectRatio") && TryNumber(value, out double ratio) && (!IsFinite(ratio) || ratio < 0))
+                {
+                    ReportOption(context, value, $"ElementLayout AspectRatio ({Format(ratio)}) must be a finite number of 0 or more");
+                }
+            }
+        }
+        else if (Is(type, types.ElementPadding))
+        {
+            foreach ((string name, IOperation value) in values)
+            {
+                CheckSpacing(context, value, $"ElementPadding {Pascal(name)}");
             }
         }
         else if (Is(type, types.TextStyle))
@@ -239,6 +298,41 @@ public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
             }
         }
     }
+
+    private static bool IsMode(Types types, string name, int value) =>
+        types.ElementSizeMode?.GetMembers(name).OfType<IFieldSymbol>().FirstOrDefault() is { HasConstantValue: true } field &&
+        Equals(field.ConstantValue, value);
+
+    private static void CheckFraction(OperationAnalysisContext context, IOperation value, string what)
+    {
+        if (TryNumber(value, out double fraction) && (!IsFinite(fraction) || fraction < 0 || fraction > 1))
+        {
+            ReportOption(context, value, $"{what} ({Format(fraction)}) must be from 0 to 1, so 0.5 is half");
+        }
+    }
+
+    private static bool CheckLimit(OperationAnalysisContext context, IOperation value, string what)
+    {
+        if (TryNumber(value, out double limit) && (!IsFinite(limit) || limit < 0))
+        {
+            ReportOption(context, value, $"{what} ({Format(limit)}) must be a finite number of 0 or more");
+            return false;
+        }
+
+        return true;
+    }
+
+    private static void CheckSpacing(OperationAnalysisContext context, IOperation value, string what)
+    {
+        if (TryNumber(value, out double spacing) &&
+            (!IsFinite(spacing) || spacing < 0 || spacing > 65535 || spacing != Math.Truncate(spacing)))
+        {
+            ReportOption(context, value, $"{what} ({Format(spacing)}) must be a whole number from 0 to 65535");
+        }
+    }
+
+    private static void ReportOption(OperationAnalysisContext context, IOperation value, string message) =>
+        context.ReportDiagnostic(Diagnostic.Create(InvalidLayoutOptionRule, value.Syntax.GetLocation(), message));
 
     private static void CheckWeight(OperationAnalysisContext context, IOperation value, string what)
     {
@@ -320,7 +414,9 @@ public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? elementClip,
         INamedTypeSymbol? elementFloating,
         INamedTypeSymbol? textStyle,
-        INamedTypeSymbol? textRun)
+        INamedTypeSymbol? textRun,
+        INamedTypeSymbol? elementLayout,
+        INamedTypeSymbol? elementPadding)
     {
         public INamedTypeSymbol UiBuilder { get; } = uiBuilder;
         public INamedTypeSymbol? ElementSize { get; } = elementSize;
@@ -331,5 +427,7 @@ public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
         public INamedTypeSymbol? ElementFloating { get; } = elementFloating;
         public INamedTypeSymbol? TextStyle { get; } = textStyle;
         public INamedTypeSymbol? TextRun { get; } = textRun;
+        public INamedTypeSymbol? ElementLayout { get; } = elementLayout;
+        public INamedTypeSymbol? ElementPadding { get; } = elementPadding;
     }
 }

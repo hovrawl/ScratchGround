@@ -75,15 +75,21 @@ field, so Delete and Space edit text instead of acting on the scene.
 
 ## Edit a scene
 
-A scene is a tree of elements, each with a layout (direction, width and height as Fit, Grow or Fixed, padding, gap),
+A scene is a tree of elements, each with a layout (direction, width and height as Fit, Grow, Fixed or Percent with
+optional min and max, alignment, padding or padding per side, gap, aspect ratio),
 and optional background, border, text, editable text, image and click interaction. These map one to one onto
 `ElementOptions` in `ScratchGround.Ui`; see [Describing UI](ui/describing-ui.md).
 
 1. In the **Tree** panel, select an element and use `+Ch` (add child), `+Sb` (add sibling), `Dup`, `Up`, `Dn` and
    `Del`. The template buttons add ready-made parts: `+Bar` (toolbar), `+Btn`, `+Card`, `+Drop` (dropdown overlay),
    `+Mod` (modal overlay). The **Widgets** panel adds `+Input` too.
-2. In the **Inspect** panel, set the ID, sizes, padding, gap, colours (hex), radii and text. Toggle `BG`, `Border`,
-   `Text`, `Input`, `Image` and `Click` to add or remove those parts. `Wrap: ON/OFF` turns text wrapping on.
+2. In the **Inspect** panel, set the ID, sizes, padding, gap, colours (hex), radii and text. `W:` and `H:` cycle a
+   size through Fit, Grow, Fixed and Percent (typed as 0 to 100); Fit, Grow and Percent sizes show `min` and `max`
+   fields (0 is none). `X:` and `Y:` cycle the children's alignment through Start, Center and End, `Shrink W` lets the
+   width go below its content, `Aspect` keeps a width-to-height ratio, and `Each side` turns on padding per side.
+   Toggle `BG`, `Border`, `Text`, `Input`, `Image` and `Click` to add or remove those parts. `Wrap: ON/OFF` turns text
+   wrapping on. The scene file, the generated C# and the C# importer all carry these options; a value out of range
+   (a max below the min, say) is kept in range in the preview.
 3. `+Hover` and `+Press` add background overrides that show while the pointer is over or pressing the element.
 4. `+Bool` adds a boolean state, and `+Pop` adds an overlay anchored to the selected element. Overlays are shown
    when their state condition holds.
@@ -99,7 +105,6 @@ running. Fix the element and the preview returns.
 > - An element with text must be a leaf. `+Ch` on a text element, or `Bind` on an element that has children, gives
 >   it both (rule SGUI002).
 > - A clickable element needs an ID. Clearing the ID of an element with `Click` on makes it anonymous (rule SGUI003).
-> - Wrapped text with Fit or Grow width needs every ancestor to be a column with Fixed or Grow width (rule SGUI001).
 >
 > See [Pitfalls](ui/pitfalls.md) for the full list and [Build rules](analyzers.md) for what each rule checks.
 

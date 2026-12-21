@@ -27,20 +27,35 @@ public enum ElementSizeMode
     Grow,
 
     /// <summary>The size is exactly <see cref="ElementSize.Value"/> logical units (DIPs).</summary>
-    Fixed
+    Fixed,
+
+    /// <summary>
+    /// The size is a fraction (<see cref="ElementSize.Value"/>, 0 to 1) of the parent's content area: the parent's
+    /// size less its padding and, along the parent's direction, the gaps between its children.
+    /// </summary>
+    Percent
 }
 
 /// <summary>
 /// The width or height an element asks for: <see cref="Fit"/> to its content, <see cref="Grow"/> into the space
-/// its parent has left, or <see cref="Fixed(float)"/> to an exact size in logical units (DIPs).
+/// its parent has left, <see cref="Fixed(float)"/> to an exact size in logical units (DIPs), or
+/// <see cref="Percent(float)"/> of the parent's content area.
 /// </summary>
 /// <remarks>
-/// A Fixed size must be a finite number of 0 or more (rule SGUI007); otherwise
-/// <see cref="UiLayout.Arrange(IReadOnlyList{ElementDescription}, float, float)"/> throws
-/// <see cref="ArgumentOutOfRangeException"/>.
+/// <para>Fit, Grow and Percent sizes take limits with <c>with</c>:
+/// <c>ElementSize.Grow with { Min = 120, Max = 480 }</c> grows to fill the room but never below 120 or above 480.
+/// <see cref="Shrink"/> lets the element go below its content, down to <see cref="Min"/>, when the parent is short
+/// of room; the content keeps its size and overflows, so clip or ellipsize it.</para>
+/// <para>A Fixed size, <see cref="Min"/> and <see cref="Max"/> must be finite numbers of 0 or more, a
+/// <see cref="Max"/> other than 0 must not be below <see cref="Min"/>, and a Percent must be from 0 to 1 (rules
+/// SGUI007 and SGUI012); otherwise <see cref="UiLayout.Arrange(IReadOnlyList{ElementDescription}, float, float)"/>
+/// throws <see cref="ArgumentOutOfRangeException"/>.</para>
 /// </remarks>
 /// <param name="Mode">How the size is decided.</param>
-/// <param name="Value">The size in logical units (DIPs) when <paramref name="Mode"/> is <see cref="ElementSizeMode.Fixed"/>; ignored otherwise.</param>
+/// <param name="Value">
+/// The size in logical units (DIPs) when <paramref name="Mode"/> is <see cref="ElementSizeMode.Fixed"/>, or the
+/// fraction of the parent's content area (0 to 1) when it is <see cref="ElementSizeMode.Percent"/>; ignored otherwise.
+/// </param>
 public readonly record struct ElementSize(ElementSizeMode Mode, float Value = 0)
 {
     /// <summary>Wraps the content: children plus gaps and padding, or the measured text. This is the default.</summary>
@@ -53,6 +68,65 @@ public readonly record struct ElementSize(ElementSizeMode Mode, float Value = 0)
     /// <param name="value">The size; must be finite and 0 or more (rule SGUI007), or layout throws.</param>
     /// <returns>A Fixed size of <paramref name="value"/>.</returns>
     public static ElementSize Fixed(float value) => new(ElementSizeMode.Fixed, value);
+
+    /// <summary>A fraction of the parent's content area on this axis.</summary>
+    /// <param name="fraction">From 0 to 1, so 0.5 is half (rule SGUI012), or layout throws.</param>
+    /// <returns>A Percent size of <paramref name="fraction"/>.</returns>
+    public static ElementSize Percent(float fraction) => new(ElementSizeMode.Percent, fraction);
+
+    /// <summary>
+    /// The smallest size in logical units (DIPs) for a Fit, Grow or Percent size; 0, the default, sets none. Ignored
+    /// for a Fixed size.
+    /// </summary>
+    public float Min { get; init; }
+
+    /// <summary>
+    /// The largest size in logical units (DIPs) for a Fit, Grow or Percent size; 0, the default, sets none. Ignored
+    /// for a Fixed size.
+    /// </summary>
+    public float Max { get; init; }
+
+    /// <summary>
+    /// Lets a Fit or Grow size go below its content, down to <see cref="Min"/>, when the parent is short of room. The
+    /// content keeps its size and overflows. Fit text already does this; ignored for Fixed and Percent sizes.
+    /// </summary>
+    public bool Shrink { get; init; }
+}
+
+/// <summary>Where children sit on an axis when they don't fill it. See <see cref="ElementLayout.AlignX"/>.</summary>
+public enum ElementAlign : byte
+{
+    /// <summary>At the left or top. This is the default.</summary>
+    Start,
+
+    /// <summary>In the middle.</summary>
+    Center,
+
+    /// <summary>At the right or bottom.</summary>
+    End
+}
+
+/// <summary>
+/// Padding with its own value for each side, in whole logical units (DIPs). Set it as <see cref="ElementLayout.Sides"/>.
+/// </summary>
+/// <remarks>Each side must be a whole number from 0 to 65535 (rule SGUI005), like <see cref="ElementLayout.Padding"/>.</remarks>
+/// <param name="Left">Space inside the left edge.</param>
+/// <param name="Top">Space inside the top edge.</param>
+/// <param name="Right">Space inside the right edge.</param>
+/// <param name="Bottom">Space inside the bottom edge.</param>
+public readonly record struct ElementPadding(float Left = 0, float Top = 0, float Right = 0, float Bottom = 0)
+{
+    /// <summary>The same padding on all four sides.</summary>
+    /// <param name="value">The padding.</param>
+    /// <returns>Padding of <paramref name="value"/> on every side.</returns>
+    public static ElementPadding All(float value) => new(value, value, value, value);
+
+    /// <summary>One padding for the left and right, another for the top and bottom.</summary>
+    /// <param name="horizontal">The left and right padding.</param>
+    /// <param name="vertical">The top and bottom padding.</param>
+    /// <returns>The padding.</returns>
+    public static ElementPadding Symmetric(float horizontal, float vertical) =>
+        new(horizontal, vertical, horizontal, vertical);
 }
 
 /// <summary>
@@ -78,6 +152,35 @@ public readonly record struct ElementLayout(
 
     /// <summary>The requested height. Defaults to <see cref="ElementSize.Fit"/>.</summary>
     public ElementSize Height { get; init; } = ElementSize.Fit;
+
+    /// <summary>
+    /// Where the children sit across the element when they don't fill its width: in a row, the whole run of
+    /// children moves; in a column, each child is placed on its own. <see cref="ElementAlign.Start"/> by default.
+    /// </summary>
+    /// <remarks>This places children, not the text of a label; a floating child is placed by its own anchors.</remarks>
+    public ElementAlign AlignX { get; init; }
+
+    /// <summary>
+    /// Where the children sit down the element when they don't fill its height: in a column, the whole run of
+    /// children moves; in a row, each child is placed on its own. <see cref="ElementAlign.Start"/> by default.
+    /// </summary>
+    public ElementAlign AlignY { get; init; }
+
+    /// <summary>
+    /// Padding with its own value for each side. When set, it replaces <see cref="Padding"/> on every side; null, the
+    /// default, uses <see cref="Padding"/> all round.
+    /// </summary>
+    public ElementPadding? Sides { get; init; }
+
+    /// <summary>
+    /// Keeps the element's width divided by its height at this ratio, so 2 is twice as wide as it is tall: the width
+    /// is settled first and the height follows it. 0, the default, keeps no ratio. Must be finite and 0 or more
+    /// (rule SGUI012).
+    /// </summary>
+    public float AspectRatio { get; init; }
+
+    /// <summary>The padding on each side as layout uses it: <see cref="Sides"/> when set, otherwise <see cref="Padding"/> all round.</summary>
+    public ElementPadding EffectivePadding => Sides ?? ElementPadding.All(Padding);
 }
 
 /// <summary>

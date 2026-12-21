@@ -11,12 +11,13 @@ SGUI008 | ScratchGround.Ui.Performance | Warning | SubtreeTransformInLoopRule
 SGUI009 | ScratchGround.Ui.Usage | Error | HostDescribeBuilderUsageRule
 SGUI010 | ScratchGround.Ui.Usage | Error | StatefulObjectInFrameMethodRule
 SGUI011 | ScratchGround.Ui.Performance | Warning | BoxedElementScopeRule
+SGUI012 | ScratchGround.Ui.Usage | Error | InvalidLayoutOptionRule
 
 ### Changed Rules
 
 Rule ID | New Category | New Severity | Old Category | Old Severity | Notes
 --------|--------------|--------------|--------------|--------------|-------
-SGUI001 | ScratchGround.Ui.Layout | Error | ScratchGround.Ui.Layout | Warning | WrappedTextAncestorRule
+SGUI001 | ScratchGround.Ui.Layout | Disabled | ScratchGround.Ui.Layout | Warning | WrappedTextAncestorRule, retired in 0.3.0
 SGUI002 | ScratchGround.Ui.Layout | Error | ScratchGround.Ui.Layout | Warning | TextElementHasChildrenRule
 SGUI003 | ScratchGround.Ui.Layout | Error | ScratchGround.Ui.Layout | Warning | InteractiveElementIdentityRule
 SGUI004 | ScratchGround.Ui.Layout | Error | ScratchGround.Ui.Layout | Warning | DuplicateSiblingIdRule

@@ -155,10 +155,11 @@ internal static class LayoutOverflowFinder
 
     private static DrawRect ContentBox(ArrangedElement container)
     {
-        float padding = container.Options.Layout.Padding;
+        ElementPadding padding = container.Options.Layout.EffectivePadding;
         DrawRect bounds = container.Bounds;
-        return new DrawRect(bounds.X + padding, bounds.Y + padding,
-            Math.Max(0, bounds.Width - 2 * padding), Math.Max(0, bounds.Height - 2 * padding));
+        return new DrawRect(bounds.X + padding.Left, bounds.Y + padding.Top,
+            Math.Max(0, bounds.Width - (padding.Left + padding.Right)),
+            Math.Max(0, bounds.Height - (padding.Top + padding.Bottom)));
     }
 
     private sealed class Group(ArrangedElement? container, LayoutAxis axis, LayoutOverflowGrade grade)

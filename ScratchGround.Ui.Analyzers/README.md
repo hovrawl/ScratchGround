@@ -1,11 +1,11 @@
 # ScratchGround.Ui.Analyzers
 
-Build rules for apps that use `ScratchGround.Ui`. Correctness rules (SGUI001–SGUI007, SGUI009–SGUI010) are errors by
-default; performance rules (SGUI008, SGUI011) are warnings by default.
+Build rules for apps that use `ScratchGround.Ui`. Correctness rules (SGUI002–SGUI007, SGUI009–SGUI010, SGUI012) are
+errors by default; performance rules (SGUI008, SGUI011) are warnings by default. SGUI001 is retired and off.
 
 | Rule | Severity | Checks |
 | --- | --- | --- |
-| SGUI001 | Error | Wrapped Fit/Grow text sits in a column chain with Fixed or Grow width |
+| SGUI001 | Off | Retired in 0.3.0: wrapped text now lays out under any ancestor |
 | SGUI002 | Error | Elements with text have no children |
 | SGUI003 | Error | Interactive elements have a named id and an action |
 | SGUI004 | Error | Sibling ids are unique |
@@ -16,8 +16,9 @@ default; performance rules (SGUI008, SGUI011) are warnings by default.
 | SGUI009 | Error | Host `Describe` overrides write into the supplied `UiBuilder` instead of allocating or completing one |
 | SGUI010 | Error | Stateful UI models (`UiLayout`, `TextEditor`, `ScrollModel`, transitions, etc.) are retained in fields |
 | SGUI011 | Warning | `UiBuilder.ElementScope` is not boxed to `IDisposable` or `object` |
+| SGUI012 | Error | Size limits, Percent sizes, aspect ratios and padding sides are in range |
 
-Lower or raise any rule in `.editorconfig` with `dotnet_diagnostic.SGUI001.severity = warning`.
+Lower or raise any rule in `.editorconfig` with `dotnet_diagnostic.SGUI005.severity = warning`.
 
 ## How apps get it
 

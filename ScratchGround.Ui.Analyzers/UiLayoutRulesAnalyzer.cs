@@ -25,12 +25,12 @@ public sealed class UiLayoutRulesAnalyzer : DiagnosticAnalyzer
 
     public static readonly DiagnosticDescriptor WrappedTextAncestorRule = new(
         id: WrappedTextAncestorId,
-        title: "Wrapped Fit/Grow text requires a Column ancestor chain with Fixed or Grow width",
-        messageFormat: "Wrapped Fit/Grow text requires every ancestor to be a Column with Fixed or Grow width (broken by {0}); use ElementSize.Fixed(...) on this text element or keep all ancestors as Fixed/Grow Columns",
+        title: "Retired: wrapped text no longer needs a Column ancestor chain",
+        messageFormat: "Wrapped Fit/Grow text has a Row or Fit-width ancestor ({0}); since 0.3.0 this lays out, so the rule is off by default",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
-        isEnabledByDefault: true,
-        description: "UiLayout throws NotSupportedException when wrapped text with Fit or Grow width has any Row or Fit-width ancestor.",
+        isEnabledByDefault: false,
+        description: "Retired in 0.3.0. Layout measures wrapped text once its width is settled, so wrapped text with a Fit or Grow width lays out under any ancestor. The rule is kept, off by default, so its id isn't reused.",
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
     public static readonly DiagnosticDescriptor TextElementHasChildrenRule = new(

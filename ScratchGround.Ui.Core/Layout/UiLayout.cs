@@ -46,11 +46,9 @@ public enum LayoutCapacity
 public sealed class UiLayout : IDisposable
 {
     private readonly int owningThread = Environment.CurrentManagedThreadId;
-    private readonly ITextMeasurer text;
     private readonly LayoutTree tree;
     private readonly LayoutPass pass = new();
     private readonly FramePainter painter;
-    private readonly List<float> firstWidths = [];
     private bool disposed;
 
     /// <summary>Creates a layout tied to the calling thread.</summary>
@@ -72,7 +70,6 @@ public sealed class UiLayout : IDisposable
         LayoutCapacity capacity = LayoutCapacity.Unlimited)
     {
         ArgumentNullException.ThrowIfNull(text);
-        this.text = text;
         Capacity = capacity;
         tree = new LayoutTree(text, capacity, ResolveCapacity(capacity));
         painter = new FramePainter(aspectRenderer);
@@ -104,8 +101,8 @@ public sealed class UiLayout : IDisposable
     /// hit-testing.
     /// </summary>
     /// <remarks>
-    /// Text-bearing elements are leaves measured whole, drawn on one line with an end ellipsis or wrapped at a
-    /// Fixed width or inside a chain of Fixed or Grow columns. This throws in the same cases as
+    /// Text-bearing elements are leaves measured whole and drawn on one line with an end ellipsis, or wrapped at the
+    /// width layout gives them. This throws in the same cases as
     /// <see cref="Arrange(IReadOnlyList{ElementDescription}, float, float)"/>.
     /// </remarks>
     /// <param name="roots">The root elements, usually from <see cref="UiBuilder.Complete"/>.</param>
@@ -140,10 +137,7 @@ public sealed class UiLayout : IDisposable
     /// }
     /// </code>
     /// </example>
-    /// <exception cref="InvalidOperationException">
-    /// Called on a thread other than the one that created the layout; or wrapped Fit/Grow text came out a different
-    /// width once its height was measured (keep wrapped text out of layouts whose widths depend on its height).
-    /// </exception>
+    /// <exception cref="InvalidOperationException">Called on a thread other than the one that created the layout.</exception>
     /// <exception cref="ObjectDisposedException">The layout has been disposed.</exception>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="roots"/> is null, or the aspect renderer returned a null list or command.
@@ -152,8 +146,9 @@ public sealed class UiLayout : IDisposable
     /// <paramref name="width"/> or <paramref name="height"/> is not finite or not above 0; or an element has padding
     /// or gap that is negative, fractional or over 65535 (rule SGUI005); a Fixed size, border width or radius, or
     /// interaction radius that is negative or not finite (rule SGUI007); a clip or floating offset that is not finite
-    /// (rule SGUI007); wrapped text whose width is not larger than twice its padding (rule SGUI005 for Fixed widths);
-    /// or the text measurer returned a negative or non-finite size.
+    /// (rule SGUI007); wrapped text whose Fixed width is not larger than its left and right padding (rule SGUI005); a
+    /// Min, Max, Percent or aspect ratio out of range (rule SGUI012); or the text measurer returned a negative or
+    /// non-finite size.
     /// </exception>
     /// <exception cref="ArgumentException">
     /// The description holds more elements than <see cref="Capacity"/> allows; nests more than 64 levels deep; has an
@@ -161,8 +156,7 @@ public sealed class UiLayout : IDisposable
     /// action (rule SGUI003); or uses an undefined direction, size mode, anchor or attachment value.
     /// </exception>
     /// <exception cref="NotSupportedException">
-    /// An element with text has children (rule SGUI002); wrapped Fit or Grow text has an ancestor that is not a
-    /// Column with a Fixed or Grow width (rule SGUI001); or the description has wrapped text and the measurer is not
+    /// An element with text has children (rule SGUI002), or the description has wrapped text and the measurer is not
     /// an <see cref="ITextLayoutMeasurer"/>.
     /// </exception>
     public ElementFrame Arrange(IReadOnlyList<ElementDescription> roots, float width, float height)
@@ -232,53 +226,6 @@ public sealed class UiLayout : IDisposable
     {
         painter.BuildPaintOrder(tree);
         pass.Run(tree);
-
-        IReadOnlyList<int> deferred = tree.DeferredWrapped;
-        if (deferred.Count == 0)
-        {
-            return painter.Paint(tree, width, height);
-        }
-
-        // Wrapped text whose width the pass decided: measure its height at that width, then lay out again with it.
-        // No pass is running while the application's measurer is called.
-        Span<LayoutNode> nodes = tree.NodeSpan;
-        firstWidths.Clear();
-        for (int index = 0; index < deferred.Count; index++)
-        {
-            firstWidths.Add(nodes[deferred[index]].Width);
-        }
-
-        for (int index = 0; index < deferred.Count; index++)
-        {
-            ref LayoutNode node = ref nodes[deferred[index]];
-            ElementText label = node.Options.Text!.Value;
-            float padding = node.Options.Layout.Padding;
-            float contentWidth = node.Width - 2 * padding;
-            LayoutTree.Positive(contentWidth, "wrapped content width");
-            TextSize measured =
-                ((ITextLayoutMeasurer)text).Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth), label.Runs);
-            LayoutTree.NonNegative(measured.Width, "measured width");
-            LayoutTree.NonNegative(measured.Height, "measured height");
-            float outerHeight = measured.Height + 2 * padding;
-            LayoutTree.NonNegative(outerHeight, "measured outer height");
-            if (node.Options.Layout.Height.Mode == ElementSizeMode.Fit)
-            {
-                node.HeightRule = LayoutAxisRule.Fixed(outerHeight);
-            }
-        }
-
-        pass.Run(tree);
-
-        for (int index = 0; index < deferred.Count; index++)
-        {
-            ref LayoutNode node = ref nodes[deferred[index]];
-            if (node.Width != firstWidths[index])
-            {
-                throw new InvalidOperationException(
-                    "Wrapped text changed width after height measurement; this layout requires unsupported width/height negotiation.");
-            }
-        }
-
         return painter.Paint(tree, width, height);
     }
 

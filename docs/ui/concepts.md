@@ -169,7 +169,7 @@ creating thread in the same way.
 
 Layout checks every description and throws instead of drawing something wrong. An exception in `Describe` or any
 hook closes the window and is rethrown from `Run`. Most of these mistakes are caught earlier by the build rules
-SGUI001 to SGUI007 that ship in the package (see [analyzers](../analyzers.md)), and
+SGUI002 to SGUI012 that ship in the package (see [analyzers](../analyzers.md)), and
 [pitfalls](pitfalls.md) lists the rest.
 
 ## Next

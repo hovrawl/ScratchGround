@@ -11,7 +11,7 @@ dotnet test ScratchGround.slnx
 | Layout (sizing, wrapping, floating, clipping, scrolling, capacity) | `ClayLayoutTests.cs`, `FitSizingEdgeTests.cs`, `FitWrappedLayoutTests.cs`, `ClipScrollTests.cs` |
 | Overflow finding and responsive layout | `LayoutOverflowTests.cs`, `DemoSceneResponsiveTests.cs` (with `ApproximateTextMeasurer.cs`), `DesignerSizesPanelTests.cs` |
 | Text and editing | `TextRunsTests.cs`, `TextEditorTests.cs`, `TextBufferTests.cs`, `WordSelectionTests.cs`, `WordDeletionTests.cs` |
-| Build rules SGUI001–SGUI007 | `UiLayoutAnalyzerTests.cs`, `UiValueAnalyzerTests.cs` |
+| Build rules SGUI002–SGUI012 | `UiLayoutAnalyzerTests.cs`, `UiValueAnalyzerTests.cs` |
 | Designer code generation and compile-and-run checks | `DesignerCompileAndExecuteTests.cs`, `RoslynCompileHarness.cs` |
 | Example apps | `Emoter/`, Dock, Visualiser and Library tests |
 

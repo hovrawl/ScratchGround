@@ -13,7 +13,9 @@ internal enum LayoutSizeKind : byte
     /// <summary>Sized to the content, never past the parent.</summary>
     Fit,
     /// <summary>Fills the space the parent has left.</summary>
-    Grow
+    Grow,
+    /// <summary>A fraction of the parent's content area.</summary>
+    Percent
 }
 
 /// <summary>One axis of a node's sizing rule, with its limits already resolved.</summary>
@@ -25,12 +27,26 @@ internal struct LayoutAxisRule
     public float Max;
     /// <summary>The node may shrink below its content, down to <see cref="Min"/>; used for Fit text.</summary>
     public bool ShrinkPastContent;
+    /// <summary>For <see cref="LayoutSizeKind.Percent"/>, the fraction of the parent's content area.</summary>
+    public float Fraction;
 
     public static LayoutAxisRule Fixed(float size) => Limits(LayoutSizeKind.Fixed, size, size, false);
 
-    public static LayoutAxisRule Fit(bool shrinkPastContent = false) => Limits(LayoutSizeKind.Fit, 0, 0, shrinkPastContent);
+    public static LayoutAxisRule Fit(float min = 0, float max = 0, bool shrinkPastContent = false) =>
+        Limits(LayoutSizeKind.Fit, min, max, shrinkPastContent);
 
-    public static LayoutAxisRule Grow() => Limits(LayoutSizeKind.Grow, 0, 0, false);
+    public static LayoutAxisRule Grow(float min = 0, float max = 0, bool shrinkPastContent = false) =>
+        Limits(LayoutSizeKind.Grow, min, max, shrinkPastContent);
+
+    public static LayoutAxisRule Percent(float fraction, float min = 0, float max = 0)
+    {
+        LayoutAxisRule rule = Limits(LayoutSizeKind.Percent, min, max, false);
+        rule.Fraction = fraction;
+        return rule;
+    }
+
+    /// <summary>Keeps a size within <see cref="Min"/> and <see cref="Max"/>.</summary>
+    public readonly float Clamp(float size) => size < Min ? Min : size > Max ? Max : size;
 
     private static LayoutAxisRule Limits(LayoutSizeKind kind, float min, float max, bool shrink) => new()
     {
@@ -62,6 +78,12 @@ internal struct LayoutNode
     public float PaddingBottom;
     public float Gap;
     public bool Row;
+    public ElementAlign AlignX;
+    public ElementAlign AlignY;
+    /// <summary>Width divided by height to keep; 0 keeps none.</summary>
+    public float AspectRatio;
+    /// <summary>Wrapped text whose height is measured once the pass has settled its width.</summary>
+    public bool WrapsText;
     public bool ClipX;
     public bool ClipY;
     /// <summary>Added to every child's position: the negated scroll offset on each clipped axis.</summary>

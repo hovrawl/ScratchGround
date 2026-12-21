@@ -24,7 +24,7 @@ SGUI build rules) and the API docs for IntelliSense. [Getting started](docs/gett
 | [ScratchGround.Ui.Core](ScratchGround.Ui.Core/) | The platform-neutral core every host builds on: describing, layout, presentation, draw commands, text editing. `net11.0`, published as `ScratchGround.Ui.Core` and brought in by each host package. |
 | [ScratchGround.Ui.Browser](ScratchGround.Ui.Browser/) | The browser host: draws scenes on a canvas in the app's own web page, on .NET's WebAssembly runtime. `net11.0`, published as `ScratchGround.Ui.Browser`. |
 | [ScratchGround.Ui.Mac](ScratchGround.Ui.Mac/), [ScratchGround.Ui.Ios](ScratchGround.Ui.Ios/) | Stubs marking the planned macOS and iPadOS/iOS hosts. Not built yet and not in the solution. |
-| [ScratchGround.Ui.Analyzers](ScratchGround.Ui.Analyzers/) | Build rules SGUI001–SGUI007: layouts that would throw at runtime become build errors. Shipped inside `ScratchGround.Ui.Core`, so every host package brings them. |
+| [ScratchGround.Ui.Analyzers](ScratchGround.Ui.Analyzers/) | Build rules SGUI002–SGUI012: layouts that would throw at runtime become build errors. Shipped inside `ScratchGround.Ui.Core`, so every host package brings them. |
 | [ScratchGround.Designer](ScratchGround.Designer/) | A tool for making ScratchGround apps: visual scene editing with live preview, model binding, shapes, animations and C# code generation. |
 | [ScratchGround.Tests](ScratchGround.Tests/) | Tests for the library, the rules, the Designer and the apps. |
 | [Apps/ScratchGround.Dock](Apps/ScratchGround.Dock/) | Example: a hotkey-summoned panel showing layout, text editing and animation. Start here. |

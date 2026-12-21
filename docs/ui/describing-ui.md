@@ -63,32 +63,53 @@ Layout = new ElementLayout(ElementDirection.Row, Padding: 8, Gap: 4)
 ```
 
 - **Direction**: `Column` (the default) stacks children top to bottom; `Row` places them left to right.
-- **Padding**: space inside all four edges. There is one value for all sides.
+- **Padding**: space inside all four edges. `Sides = new ElementPadding(Left, Top, Right, Bottom)` sets each side on
+  its own and replaces `Padding` (`ElementPadding.All` and `ElementPadding.Symmetric` are shortcuts).
 - **Gap**: space between neighbouring children.
 - **Width / Height**: an `ElementSize`:
   - `ElementSize.Fit` (the default) wraps the content: children plus gaps and padding, or the measured text.
   - `ElementSize.Grow` takes the room the parent has left. Along the parent's direction, Grow siblings share the
     space the other children don't use; across it, the element fills the parent's content area.
   - `ElementSize.Fixed(value)` is exactly that many logical units.
+  - `ElementSize.Percent(fraction)` is a share (0 to 1) of the parent's content area: the parent less its padding
+    and, along its direction, the gaps between its children.
+- **Limits**: Fit, Grow and Percent take `Min` and `Max` with `with`, 0 meaning none:
+  `ElementSize.Grow with { Min = 120, Max = 480 }`. `Shrink = true` lets a Fit or Grow element go below its content,
+  down to `Min`, when the parent is short of room (the content keeps its size, so clip or ellipsize it).
+- **AlignX / AlignY**: where children sit when they don't fill the element: `ElementAlign.Start` (the default),
+  `Center` or `End`. Along the direction the whole run of children moves; across it each child is placed on its own.
+- **AspectRatio**: width divided by height to keep, so `2` is twice as wide as tall. The width is settled first and
+  the height follows it. 0, the default, keeps none.
 
-> **Warning:** Padding and gap must be whole numbers from 0 to 65535 (rule SGUI005). Layout does not round them:
-> `Padding: 7.5f` or a computed value like `scale * 6` throws `ArgumentOutOfRangeException`. Round computed values
-> yourself. Fixed sizes must be finite and 0 or more (rule SGUI007).
+> **Warning:** Padding, gap and each of `Sides` must be whole numbers from 0 to 65535 (rules SGUI005 and SGUI012).
+> Layout does not round them: `Padding: 7.5f` or a computed value like `scale * 6` throws
+> `ArgumentOutOfRangeException`. Round computed values yourself. Fixed sizes, `Min` and `Max` must be finite and 0 or
+> more, a `Max` other than 0 not below `Min`, a Percent from 0 to 1 and an aspect ratio finite and 0 or more (rules
+> SGUI007 and SGUI012).
 
-There are no alignment, minimum or maximum size settings. To centre something or push it to the end of a row, put
-anonymous Grow spacers beside it:
+To centre something or push it to the end, align the children:
 
 ```csharp
 using (ui.OpenElement("toolbar", new ElementOptions
        {
-           Layout = new ElementLayout(ElementDirection.Row, Padding: 8, Gap: 8) { Width = ElementSize.Grow }
+           Layout = new ElementLayout(ElementDirection.Row, Padding: 8, Gap: 8)
+           {
+               Width = ElementSize.Grow,
+               AlignY = ElementAlign.Center
+           }
        }))
 {
-    using (ui.OpenElement("title", new ElementOptions { Text = new ElementText("Library", body, ink) })) { }
-    using (ui.OpenElement(null, new ElementOptions { Layout = new() { Width = ElementSize.Grow } })) { } // spacer
+    using (ui.OpenElement("title", new ElementOptions
+           {
+               Layout = new() { Width = ElementSize.Grow },
+               Text = new ElementText("Library", body, ink)
+           })) { }
     using (ui.OpenElement("close", CloseButtonOptions())) { }
 }
 ```
+
+A Grow child takes the free space, so a title that grows pushes the button to the end; `AlignX = ElementAlign.End`
+does the same for a row of Fit children. Alignment places children, not the text inside a label.
 
 ## Background and border
 

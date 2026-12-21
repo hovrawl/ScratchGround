@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ScratchGround;
 
 namespace ScratchGround.Designer.Model;
@@ -18,13 +19,49 @@ public readonly record struct SizeSpec(ElementSizeMode Mode, float Value = 0f)
     public static SizeSpec Fit => new(ElementSizeMode.Fit);
     public static SizeSpec Grow => new(ElementSizeMode.Grow);
     public static SizeSpec Fixed(float value) => new(ElementSizeMode.Fixed, Math.Max(0f, value));
+    public static SizeSpec Percent(float fraction) => new(ElementSizeMode.Percent, Fraction(fraction));
 
-    public ElementSize ToElementSize() => Mode switch
+    /// <summary>The smallest size for Fit, Grow and Percent; 0 sets none. Left out of the scene file when 0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float Min { get; init; }
+
+    /// <summary>The largest size for Fit, Grow and Percent; 0 sets none. Left out of the scene file when 0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float Max { get; init; }
+
+    /// <summary>Lets a Fit or Grow size go below its content. Left out of the scene file when off.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Shrink { get; init; }
+
+    public bool HasLimits => Min > 0 || Max > 0 || Shrink;
+
+    // The preview never throws on a value typed in the inspector: limits are kept in range here.
+    public ElementSize ToElementSize()
     {
-        ElementSizeMode.Fixed => ElementSize.Fixed(Math.Max(0f, Value)),
-        ElementSizeMode.Grow => ElementSize.Grow,
-        _ => ElementSize.Fit
-    };
+        float min = float.IsFinite(Min) ? Math.Max(0f, Min) : 0f;
+        float max = float.IsFinite(Max) ? Math.Max(0f, Max) : 0f;
+        if (max > 0 && max < min)
+        {
+            max = min;
+        }
+
+        return Mode switch
+        {
+            ElementSizeMode.Fixed => ElementSize.Fixed(float.IsFinite(Value) ? Math.Max(0f, Value) : 0f),
+            ElementSizeMode.Grow => ElementSize.Grow with { Min = min, Max = max, Shrink = Shrink },
+            ElementSizeMode.Percent => ElementSize.Percent(Fraction(Value)) with { Min = min, Max = max },
+            _ => ElementSize.Fit with { Min = min, Max = max, Shrink = Shrink }
+        };
+    }
+
+    private static float Fraction(float value) => float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 0f;
+}
+
+/// <summary>Padding with its own value for each side.</summary>
+public readonly record struct PaddingSpec(float Left = 0f, float Top = 0f, float Right = 0f, float Bottom = 0f)
+{
+    public ElementPadding ToElementPadding() =>
+        new(Math.Max(0f, Left), Math.Max(0f, Top), Math.Max(0f, Right), Math.Max(0f, Bottom));
 }
 
 public sealed record LayoutSpec
@@ -35,13 +72,30 @@ public sealed record LayoutSpec
     public float Padding { get; init; }
     public float Gap { get; init; }
 
+    /// <summary>Padding per side; null uses <see cref="Padding"/> all round.</summary>
+    public PaddingSpec? Sides { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ElementAlign AlignX { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ElementAlign AlignY { get; init; }
+
+    /// <summary>Width divided by height to keep; 0 keeps none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float AspectRatio { get; init; }
+
     public ElementLayout ToElementLayout() => new(
         Direction,
         Math.Max(0f, Padding),
         Math.Max(0f, Gap))
     {
         Width = Width.ToElementSize(),
-        Height = Height.ToElementSize()
+        Height = Height.ToElementSize(),
+        Sides = Sides?.ToElementPadding(),
+        AlignX = Enum.IsDefined(AlignX) ? AlignX : ElementAlign.Start,
+        AlignY = Enum.IsDefined(AlignY) ? AlignY : ElementAlign.Start,
+        AspectRatio = float.IsFinite(AspectRatio) ? Math.Max(0f, AspectRatio) : 0f
     };
 }
 

@@ -62,6 +62,42 @@ public sealed class UiValueAnalyzerTests
     }
 
     [Fact]
+    public async Task Analyzer_FlagsLayoutOptionsOutOfRange()
+    {
+        const string source = """
+            using ScratchGround;
+
+            public sealed class Scene
+            {
+                public void Describe(UiBuilder ui)
+                {
+                    var half = ElementSize.Percent(1.5f);
+                    var mode = new ElementSize(ElementSizeMode.Percent, -0.25f);
+                    var limits = ElementSize.Grow with { Min = 100, Max = 50 };
+                    var negative = ElementSize.Fit with { Min = -1 };
+                    var layout = new ElementLayout { AspectRatio = -2 };
+                    var sides = new ElementPadding(1.5f, 0, 0, 0);
+                    var all = ElementPadding.All(-3);
+
+                    var fine = ElementSize.Grow with { Min = 50, Max = 0 };
+                    var ok = ElementSize.Percent(0.5f);
+                    var square = new ElementLayout { AspectRatio = 1, Sides = ElementPadding.Symmetric(8, 4) };
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> diagnostics = await RunAnalyzerAsync(source);
+
+        Diagnostic[] options = diagnostics.Where(d => d.Id == UiValueRulesAnalyzer.InvalidLayoutOptionId).ToArray();
+        Assert.Equal(7, options.Length);
+        Assert.All(options, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
+        Assert.Contains(options, d => d.GetMessage().Contains("ElementSize.Percent (1.5)", StringComparison.Ordinal));
+        Assert.Contains(options, d => d.GetMessage().Contains("not below Min (100)", StringComparison.Ordinal));
+        Assert.Contains(options, d => d.GetMessage().Contains("AspectRatio (-2)", StringComparison.Ordinal));
+        Assert.Contains(options, d => d.GetMessage().Contains("ElementPadding Left (1.5)", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Analyzer_FlagsConstantValuesThatThrowAtRuntime()
     {
         const string source = """

@@ -207,7 +207,7 @@ It covers:
   UTF-16 input, undo and redo).
 - Drawing, borders, shadows, custom aspects, hit-testing, element addresses and presentation.
 - Animation maths: `ScalarTransition`, `BoundsTransition`, `ScalarKeyframeCurve`, surface animations and timing.
-- The build rules SGUI001 to SGUI007 (`UiLayoutAnalyzerTests.cs`, `UiValueAnalyzerTests.cs`).
+- The build rules SGUI002 to SGUI012 (`UiLayoutAnalyzerTests.cs`, `UiValueAnalyzerTests.cs`).
 - The Designer: documents, code generation, project scanning and write-back, and compiling generated scenes with
   Roslyn and running them (`RoslynCompileHarness.cs`, `DesignerCompileAndExecuteTests.cs`).
 - Each example app's scene and model logic: Dock, Emoter (`Emoter/`), Visualiser and Library.

@@ -33,13 +33,14 @@ bounds, inset by its padding. A Fit size follows the measured text.
 
 ### Wrapped text
 
-`Wrap: true` wraps the text over lines at the element's width. Wrapped text has extra rules, because its height
-depends on its width:
+`Wrap: true` wraps the text over lines at the element's width. Layout settles every width first, then measures each
+wrapped text at its width for its height, so wrapped text works under any ancestor, rows included (since 0.3.0; rule
+SGUI001 is retired). Two things to know:
 
-- With a **Fixed** width, the width must be larger than twice the padding (rule SGUI005).
-- With a **Fit** or **Grow** width, every ancestor must be a `Column` with a Fixed or Grow width (rule SGUI001).
-  Layout measures the width first and the height second, so a Row ancestor, or a Fit-width ancestor, would let the
-  height change the width.
+- With a **Fixed** width, the width must be larger than the left and right padding (rule SGUI005).
+- With a **Fit** height the text is as tall as its lines. A Fixed or Grow height is kept as it is, and the text is
+  not measured. When layout leaves no room inside the padding (a very narrow window), the text gets no lines rather
+  than throwing.
 
 ```csharp
 // Works: the root column is Grow-wide, the card column is Grow-wide, the text wraps to the card's width.
@@ -60,9 +61,8 @@ using (ui.OpenElement("body", new ElementOptions
 }
 ```
 
-> **Warning:** Breaking either rule throws when the frame is laid out (`NotSupportedException` for SGUI001,
-> `ArgumentOutOfRangeException` for SGUI005). This is the most common crash for wrapped text: a wrapped label
-> inside a Row. Wrap the label in a Fixed-width column, or give it a Fixed width.
+A wrapped label in a row takes the width the row leaves it: give it `Width = ElementSize.Grow` beside its siblings, and
+the row is as tall as the wrapped text.
 
 ### Styled runs
 

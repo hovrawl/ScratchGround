@@ -1512,6 +1512,29 @@ internal sealed class DesignerScene : IDisposable
                     Layout = n.Layout with { Height = CycleSizeMode(n.Layout.Height, 40f) }
                 });
                 break;
+            case "prop-cycle-alignx":
+                MutateSelected(n => n with { Layout = n.Layout with { AlignX = CycleAlign(n.Layout.AlignX) } });
+                break;
+            case "prop-cycle-aligny":
+                MutateSelected(n => n with { Layout = n.Layout with { AlignY = CycleAlign(n.Layout.AlignY) } });
+                break;
+            case "prop-toggle-wshrink":
+                MutateSelected(n => n with
+                {
+                    Layout = n.Layout with { Width = n.Layout.Width with { Shrink = !n.Layout.Width.Shrink } }
+                });
+                break;
+            case "prop-toggle-sides":
+                MutateSelected(n => n with
+                {
+                    Layout = n.Layout with
+                    {
+                        Sides = n.Layout.Sides is null
+                            ? new PaddingSpec(n.Layout.Padding, n.Layout.Padding, n.Layout.Padding, n.Layout.Padding)
+                            : null
+                    }
+                });
+                break;
             case "prop-toggle-bg":
                 MutateSelected(n => n with
                 {
@@ -1848,8 +1871,20 @@ internal sealed class DesignerScene : IDisposable
         }
 
         editing.SyncValue("node-id", selected.Id ?? string.Empty);
-        editing.SyncValue("width-val", selected.Layout.Width.Value.ToString("0.##", CultureInfo.InvariantCulture));
-        editing.SyncValue("height-val", selected.Layout.Height.Value.ToString("0.##", CultureInfo.InvariantCulture));
+        editing.SyncValue("width-val", ShownSizeValue(selected.Layout.Width));
+        editing.SyncValue("height-val", ShownSizeValue(selected.Layout.Height));
+        editing.SyncValue("width-min", selected.Layout.Width.Min.ToString("0.##", CultureInfo.InvariantCulture));
+        editing.SyncValue("width-max", selected.Layout.Width.Max.ToString("0.##", CultureInfo.InvariantCulture));
+        editing.SyncValue("height-min", selected.Layout.Height.Min.ToString("0.##", CultureInfo.InvariantCulture));
+        editing.SyncValue("height-max", selected.Layout.Height.Max.ToString("0.##", CultureInfo.InvariantCulture));
+        editing.SyncValue("aspect-ratio", selected.Layout.AspectRatio.ToString("0.###", CultureInfo.InvariantCulture));
+        if (selected.Layout.Sides is { } sides)
+        {
+            editing.SyncValue("pad-left", sides.Left.ToString("0.##", CultureInfo.InvariantCulture));
+            editing.SyncValue("pad-top", sides.Top.ToString("0.##", CultureInfo.InvariantCulture));
+            editing.SyncValue("pad-right", sides.Right.ToString("0.##", CultureInfo.InvariantCulture));
+            editing.SyncValue("pad-bottom", sides.Bottom.ToString("0.##", CultureInfo.InvariantCulture));
+        }
         editing.SyncValue("padding", selected.Layout.Padding.ToString("0.##", CultureInfo.InvariantCulture));
         editing.SyncValue("gap", selected.Layout.Gap.ToString("0.##", CultureInfo.InvariantCulture));
 
@@ -1955,13 +1990,49 @@ internal sealed class DesignerScene : IDisposable
             case "width-val":
                 if (InspectorValueParser.TryParseFloat(rawValue, 0f, 4096f, out float wv))
                 {
-                    MutateSelected(n => n with { Layout = n.Layout with { Width = SizeSpec.Fixed(wv) } });
+                    MutateSelected(n => n with { Layout = n.Layout with { Width = SizeValue(n.Layout.Width, wv) } });
                 }
                 return;
             case "height-val":
                 if (InspectorValueParser.TryParseFloat(rawValue, 0f, 4096f, out float hv))
                 {
-                    MutateSelected(n => n with { Layout = n.Layout with { Height = SizeSpec.Fixed(hv) } });
+                    MutateSelected(n => n with { Layout = n.Layout with { Height = SizeValue(n.Layout.Height, hv) } });
+                }
+                return;
+            case "width-min" or "width-max" or "height-min" or "height-max":
+                if (InspectorValueParser.TryParseFloat(rawValue, 0f, 4096f, out float limit))
+                {
+                    bool isWidth = fieldId.StartsWith("width", StringComparison.Ordinal);
+                    bool isMin = fieldId.EndsWith("min", StringComparison.Ordinal);
+                    MutateSelected(n =>
+                    {
+                        SizeSpec size = isWidth ? n.Layout.Width : n.Layout.Height;
+                        size = isMin ? size with { Min = limit } : size with { Max = limit };
+                        return n with { Layout = isWidth ? n.Layout with { Width = size } : n.Layout with { Height = size } };
+                    });
+                }
+                return;
+            case "aspect-ratio":
+                if (InspectorValueParser.TryParseFloat(rawValue, 0f, 100f, out float ratio))
+                {
+                    MutateSelected(n => n with { Layout = n.Layout with { AspectRatio = ratio } });
+                }
+                return;
+            case "pad-left" or "pad-top" or "pad-right" or "pad-bottom":
+                if (InspectorValueParser.TryParseFloat(rawValue, 0f, 512f, out float side))
+                {
+                    MutateSelected(n =>
+                    {
+                        PaddingSpec sides = n.Layout.Sides ?? new PaddingSpec(n.Layout.Padding, n.Layout.Padding, n.Layout.Padding, n.Layout.Padding);
+                        sides = fieldId switch
+                        {
+                            "pad-left" => sides with { Left = side },
+                            "pad-top" => sides with { Top = side },
+                            "pad-right" => sides with { Right = side },
+                            _ => sides with { Bottom = side }
+                        };
+                        return n with { Layout = n.Layout with { Sides = sides } };
+                    });
                 }
                 return;
             case "padding":
@@ -3085,17 +3156,66 @@ internal sealed class DesignerScene : IDisposable
                 DescribeSmallButton(ui, "btn-h", $"H: {selected.Layout.Height.Mode}", "prop-cycle-h", 90);
             }
 
-            if (selected.Layout.Width.Mode == ElementSizeMode.Fixed)
+            if (selected.Layout.Width.Mode is ElementSizeMode.Fixed or ElementSizeMode.Percent)
             {
-                DescribeEditorRow(ui, "row-wval", "Width px", "width-val");
+                DescribeEditorRow(ui, "row-wval",
+                    selected.Layout.Width.Mode == ElementSizeMode.Fixed ? "Width px" : "Width %", "width-val");
             }
 
-            if (selected.Layout.Height.Mode == ElementSizeMode.Fixed)
+            if (selected.Layout.Width.Mode != ElementSizeMode.Fixed)
             {
-                DescribeEditorRow(ui, "row-hval", "Height px", "height-val");
+                DescribeEditorRow(ui, "row-wmin", "Width min", "width-min");
+                DescribeEditorRow(ui, "row-wmax", "Width max", "width-max");
             }
 
+            if (selected.Layout.Height.Mode is ElementSizeMode.Fixed or ElementSizeMode.Percent)
+            {
+                DescribeEditorRow(ui, "row-hval",
+                    selected.Layout.Height.Mode == ElementSizeMode.Fixed ? "Height px" : "Height %", "height-val");
+            }
+
+            if (selected.Layout.Height.Mode != ElementSizeMode.Fixed)
+            {
+                DescribeEditorRow(ui, "row-hmin", "Height min", "height-min");
+                DescribeEditorRow(ui, "row-hmax", "Height max", "height-max");
+            }
+
+            using (ui.OpenElement("row-align-toggles", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(26)
+                }
+            }))
+            {
+                DescribeSmallButton(ui, "btn-ax", $"X: {selected.Layout.AlignX}", "prop-cycle-alignx", 90);
+                DescribeSmallButton(ui, "btn-ay", $"Y: {selected.Layout.AlignY}", "prop-cycle-aligny", 90);
+                DescribeToggleButton(ui, "tog-shrink", "Shrink W", "prop-toggle-wshrink", selected.Layout.Width.Shrink, 90);
+            }
+
+            DescribeEditorRow(ui, "row-aspect", "Aspect", "aspect-ratio");
             DescribeEditorRow(ui, "row-pad", "Padding", "padding");
+            using (ui.OpenElement("row-sides-toggle", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                {
+                    Width = ElementSize.Grow,
+                    Height = ElementSize.Fixed(26)
+                }
+            }))
+            {
+                DescribeToggleButton(ui, "tog-sides", "Each side", "prop-toggle-sides", selected.Layout.Sides is not null, 90);
+            }
+
+            if (selected.Layout.Sides is not null)
+            {
+                DescribeEditorRow(ui, "row-padl", "Pad left", "pad-left");
+                DescribeEditorRow(ui, "row-padt", "Pad top", "pad-top");
+                DescribeEditorRow(ui, "row-padr", "Pad right", "pad-right");
+                DescribeEditorRow(ui, "row-padb", "Pad bottom", "pad-bottom");
+            }
+
             DescribeEditorRow(ui, "row-gap", "Gap", "gap");
 
             using (ui.OpenElement("row-aspect-toggles", new ElementOptions
@@ -4213,12 +4333,29 @@ internal sealed class DesignerScene : IDisposable
         })) { }
     }
 
+    // Fit, Grow, Fixed, Percent, then Fit again; limits carry across.
     private static SizeSpec CycleSizeMode(SizeSpec current, float defaultFixed) => current.Mode switch
     {
-        ElementSizeMode.Fit => SizeSpec.Grow,
-        ElementSizeMode.Grow => SizeSpec.Fixed(current.Value > 0 ? current.Value : defaultFixed),
-        _ => SizeSpec.Fit
+        ElementSizeMode.Fit => current with { Mode = ElementSizeMode.Grow, Value = 0 },
+        ElementSizeMode.Grow => current with { Mode = ElementSizeMode.Fixed, Value = current.Value > 0 ? current.Value : defaultFixed },
+        ElementSizeMode.Fixed => current with { Mode = ElementSizeMode.Percent, Value = 0.5f },
+        _ => current with { Mode = ElementSizeMode.Fit, Value = 0 }
     };
+
+    private static ElementAlign CycleAlign(ElementAlign current) => current switch
+    {
+        ElementAlign.Start => ElementAlign.Center,
+        ElementAlign.Center => ElementAlign.End,
+        _ => ElementAlign.Start
+    };
+
+    // A Percent value is typed as 0 to 100 and kept as a fraction; anything else is a size in DIPs.
+    private static SizeSpec SizeValue(SizeSpec current, float typed) => current.Mode == ElementSizeMode.Percent
+        ? current with { Value = Math.Clamp(typed / 100f, 0f, 1f) }
+        : SizeSpec.Fixed(typed);
+
+    private static string ShownSizeValue(SizeSpec size) =>
+        (size.Mode == ElementSizeMode.Percent ? size.Value * 100f : size.Value).ToString("0.##", CultureInfo.InvariantCulture);
 
     private static float ToDips(int pixels, uint dpi) => dpi == 0 ? pixels : pixels * 96f / dpi;
 
