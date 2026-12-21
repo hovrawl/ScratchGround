@@ -146,7 +146,15 @@ public class FitWrappedLayoutTests
         Assert.Equal(new DrawRect(7, 7, 80.5f, expectedHeight - 4), Text(frame).Bounds);
         Assert.Equal(new DrawRect(5, 10 + expectedHeight, 12, 7), Bounds(frame, "after"));
         Assert.Single(measuring.NaturalCalls);
-        Assert.Equal(TextShape.WrappedTo(Text(frame).Bounds.Width), Assert.Single(measuring.ShapedCalls).Shape);
+        // Only a Fit height needs the wrapped text measured.
+        if (mode == ElementSizeMode.Fit)
+        {
+            Assert.Equal(TextShape.WrappedTo(Text(frame).Bounds.Width), Assert.Single(measuring.ShapedCalls).Shape);
+        }
+        else
+        {
+            Assert.Empty(measuring.ShapedCalls);
+        }
     }
 
     [Theory]
@@ -196,16 +204,19 @@ public class FitWrappedLayoutTests
     [InlineData(ElementDirection.Row, ElementSizeMode.Grow, true)]
     [InlineData(ElementDirection.Row, ElementSizeMode.Fit, true)]
     [InlineData(ElementDirection.Column, ElementSizeMode.Fit, true)]
-    public void EveryAncestorMustBeColumnWithFixedOrGrowWidthAndFailureAllowsRecovery(
+    public void WrappedTextLaysOutUnderRowsAndFitWidthAncestors(
         ElementDirection direction, ElementSizeMode widthMode, bool nested)
     {
+        // Since 0.3.0 the pass measures wrapped text once its width is settled, so any ancestor works (SGUI001 retired).
         Measuring measuring = new();
         using var adapter = new UiLayout(measuring);
         ElementDescription child = nested ? Column("intervening", ElementSize.Fixed(80), 0, 0, Paragraph()) : Paragraph();
-        ElementDescription invalid = new("invalid", new() { Layout = new(direction) { Width = new(widthMode, 100) } }, [child]);
+        ElementDescription parent = new("parent", new() { Layout = new(direction) { Width = new(widthMode, 100) } }, [child]);
 
-        Assert.Throws<NotSupportedException>(() => adapter.Arrange([Paragraph("earlier"), invalid], 300, 300));
-        Assert.Empty(measuring.ShapedCalls);
+        ElementFrame frame = adapter.Arrange([Paragraph("earlier"), parent], 300, 300);
+
+        Assert.Equal(2, measuring.ShapedCalls.Count);
+        Assert.All(frame.Commands.OfType<TextBoxCommand>(), text => Assert.True(text.Wrap && text.Bounds.Height > 0));
         AssertRecovered(adapter, measuring);
     }
 
@@ -243,14 +254,17 @@ public class FitWrappedLayoutTests
     [Theory]
     [InlineData(3.5f)]
     [InlineData(4)]
-    public void ResolvedWidthMustLeavePositiveContentWidthBeforeShaping(float available)
+    public void NoContentWidthLeftGivesTheTextNoLinesWithoutShaping(float available)
     {
+        // A narrow window is not a mistake in the description, so it lays out instead of throwing.
         Measuring measuring = new();
         using var adapter = new UiLayout(measuring);
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Arrange([Paragraph()], available, 200));
+        ElementFrame frame = adapter.Arrange([Paragraph()], available, 200);
+
         Assert.Single(measuring.NaturalCalls);
         Assert.Empty(measuring.ShapedCalls);
+        Assert.Equal(0, Text(frame).Bounds.Height);
         AssertRecovered(adapter, measuring);
     }
 
@@ -277,12 +291,12 @@ public class FitWrappedLayoutTests
     [Theory]
     [InlineData("whole paragraph")]
     [InlineData("")]
-    public void ZeroNaturalWidthRejectsWithoutShapingAndAllowsRecovery(string content)
+    public void ZeroNaturalWidthLaysOutWithoutShaping(string content)
     {
         Measuring measuring = new() { NaturalMetrics = (_, _) => new(0, 9) };
         using var adapter = new UiLayout(measuring);
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => adapter.Arrange([Paragraph(content: content)], 200, 200));
+        adapter.Arrange([Paragraph(content: content)], 200, 200);
         Assert.Equal((content, Style), Assert.Single(measuring.NaturalCalls));
         Assert.Empty(measuring.ShapedCalls);
         AssertRecovered(adapter, measuring);

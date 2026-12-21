@@ -18,7 +18,7 @@ internal sealed class LayoutTree
     private readonly int maxAuthoredElements;
     private readonly List<LayoutNode> nodes = [];
     private readonly List<int> roots = [];
-    private readonly List<int> deferredWrapped = [];
+    private readonly List<int> wrapped = [];
     private readonly Stack<HashSet<string>> siblingSetPool = new();
     private readonly Dictionary<(string Parent, string Id), string> namedPathCache = [];
     private readonly Dictionary<(string Parent, int Index), string> anonPathCache = [];
@@ -36,8 +36,14 @@ internal sealed class LayoutTree
     /// <summary>The layout roots: the viewport, then each floating node in tree order.</summary>
     public ReadOnlySpan<int> RootSpan => CollectionsMarshal.AsSpan(roots);
 
-    /// <summary>Wrapped text whose width the pass decides, so its height is measured once that width is known.</summary>
-    public IReadOnlyList<int> DeferredWrapped => deferredWrapped;
+    /// <summary>Wrapped text with a Fit height, measured by the pass once it has settled the width.</summary>
+    public ReadOnlySpan<int> WrappedSpan => CollectionsMarshal.AsSpan(wrapped);
+
+    /// <summary>Whether any element keeps an aspect ratio, so the pass can skip that step.</summary>
+    public bool HasAspectRatio { get; private set; }
+
+    /// <summary>Measures text the way the renderer draws it.</summary>
+    public ITextMeasurer Text => text;
 
     /// <summary>Whether the tree has no elements.</summary>
     public int Count => nodes.Count;
@@ -46,7 +52,7 @@ internal sealed class LayoutTree
     public void Build(IReadOnlyList<ElementDescription> descriptions, float width, float height)
     {
         Begin(width, height);
-        Prepare(descriptions, "", parentIndex: 0, depth: 0, columnWidthChain: true);
+        Prepare(descriptions, "", parentIndex: 0, depth: 0);
     }
 
     /// <summary>Builds the tree straight from a builder's flat node buffer.</summary>
@@ -54,7 +60,7 @@ internal sealed class LayoutTree
         float height)
     {
         Begin(width, height);
-        PrepareFromBuilder(builderNodes, firstRoot, rootCount, "", parentIndex: 0, depth: 0, columnWidthChain: true);
+        PrepareFromBuilder(builderNodes, firstRoot, rootCount, "", parentIndex: 0, depth: 0);
     }
 
     /// <summary>Drops the description's strings and options once the frame is built.</summary>
@@ -62,7 +68,7 @@ internal sealed class LayoutTree
     {
         nodes.Clear();
         roots.Clear();
-        deferredWrapped.Clear();
+        wrapped.Clear();
     }
 
     /// <summary>Drops the cached element paths.</summary>
@@ -75,6 +81,7 @@ internal sealed class LayoutTree
     private void Begin(float width, float height)
     {
         Clear();
+        HasAspectRatio = false;
         nodes.Add(new LayoutNode
         {
             Path = "",
@@ -93,8 +100,7 @@ internal sealed class LayoutTree
         roots.Add(0);
     }
 
-    private void Prepare(IReadOnlyList<ElementDescription> descriptions, string parentPath, int parentIndex, int depth,
-        bool columnWidthChain)
+    private void Prepare(IReadOnlyList<ElementDescription> descriptions, string parentPath, int parentIndex, int depth)
     {
         if (depth > MaxDepth)
         {
@@ -141,12 +147,11 @@ internal sealed class LayoutTree
                 }
 
                 int nodeIndex = PrepareSingleNode(description.Id, description.Options,
-                    hasChildren: description.Children.Count != 0, parentPath, index, parentIndex, columnWidthChain,
-                    out string path, out bool childColumnWidthChain);
+                    hasChildren: description.Children.Count != 0, parentPath, index, parentIndex, out string path);
 
                 if (description.Children.Count > 0)
                 {
-                    Prepare(description.Children, path, nodeIndex, depth + 1, childColumnWidthChain);
+                    Prepare(description.Children, path, nodeIndex, depth + 1);
                 }
             }
         }
@@ -160,7 +165,7 @@ internal sealed class LayoutTree
     }
 
     private void PrepareFromBuilder(ReadOnlySpan<UiBuilder.NodeEntry> builderNodes, int firstIndex, int count,
-        string parentPath, int parentIndex, int depth, bool columnWidthChain)
+        string parentPath, int parentIndex, int depth)
     {
         if (depth > MaxDepth)
         {
@@ -172,12 +177,11 @@ internal sealed class LayoutTree
         {
             ref readonly UiBuilder.NodeEntry entry = ref builderNodes[current];
             int nodeIndex = PrepareSingleNode(entry.Id, entry.Options, hasChildren: entry.ChildCount != 0, parentPath,
-                index, parentIndex, columnWidthChain, out string path, out bool childColumnWidthChain);
+                index, parentIndex, out string path);
 
             if (entry.ChildCount > 0)
             {
-                PrepareFromBuilder(builderNodes, entry.FirstChild, entry.ChildCount, path, nodeIndex, depth + 1,
-                    childColumnWidthChain);
+                PrepareFromBuilder(builderNodes, entry.FirstChild, entry.ChildCount, path, nodeIndex, depth + 1);
             }
 
             current = entry.NextSibling;
@@ -185,7 +189,7 @@ internal sealed class LayoutTree
     }
 
     private int PrepareSingleNode(string? localId, ElementOptions options, bool hasChildren, string parentPath,
-        int siblingIndex, int parentIndex, bool columnWidthChain, out string path, out bool childColumnWidthChain)
+        int siblingIndex, int parentIndex, out string path)
     {
         path = ResolvePath(parentPath, localId, siblingIndex);
         if (nodes.Count > maxAuthoredElements)
@@ -216,12 +220,27 @@ internal sealed class LayoutTree
 
         float padding = IntegralSpacing(layout.Padding, "padding");
         float gap = IntegralSpacing(layout.Gap, "gap");
+        ElementPadding sides = layout.Sides is { } given
+            ? new ElementPadding(IntegralSpacing(given.Left, "padding"), IntegralSpacing(given.Top, "padding"),
+                IntegralSpacing(given.Right, "padding"), IntegralSpacing(given.Bottom, "padding"))
+            : ElementPadding.All(padding);
         if (!Enum.IsDefined(layout.Direction))
         {
             throw new ArgumentException("Unknown element layout direction.");
         }
 
+        if (!Enum.IsDefined(layout.AlignX) || !Enum.IsDefined(layout.AlignY))
+        {
+            throw new ArgumentException("Unknown element alignment.");
+        }
+
+        if (!float.IsFinite(layout.AspectRatio) || layout.AspectRatio < 0)
+        {
+            throw new ArgumentOutOfRangeException("aspect ratio", "Expected a finite aspect ratio of 0 or more.");
+        }
+
         TextSize? measured = null;
+        bool wrapsText = false;
         if (options.Text is { } label)
         {
             if (hasChildren)
@@ -237,13 +256,7 @@ internal sealed class LayoutTree
                     throw new ArgumentException("Unknown element sizing mode.");
                 }
 
-                if (layout.Width.Mode != ElementSizeMode.Fixed && !columnWidthChain)
-                {
-                    throw new NotSupportedException(
-                        "Wrapped Fit/Grow text currently requires every ancestor to be a column with Fixed or Grow width.");
-                }
-
-                if (text is not ITextLayoutMeasurer shaped)
+                if (text is not ITextLayoutMeasurer)
                 {
                     throw new NotSupportedException(
                         "Wrapped text requires an ITextLayoutMeasurer using the drawing backend's wrapping rules.");
@@ -251,20 +264,15 @@ internal sealed class LayoutTree
 
                 if (layout.Width.Mode == ElementSizeMode.Fixed)
                 {
-                    float contentWidth = layout.Width.Value - 2 * padding;
-                    Positive(contentWidth, "wrapped content width");
-                    measured = shaped.Measure(label.Content, label.Style, TextShape.WrappedTo(contentWidth), label.Runs);
+                    Positive(layout.Width.Value - sides.Left - sides.Right, "wrapped content width");
                 }
-                else if (layout.Width.Mode == ElementSizeMode.Fit)
-                {
-                    // The preferred width is the whole text on one line.
-                    measured = text.Measure(label.Content, label.Style, label.Runs);
-                }
-                else
-                {
-                    // The pass decides the width first; the height is measured once it is known.
-                    measured = new(0, 0);
-                }
+
+                // The width is the whole text on one line when it is Fit; the pass measures the wrapped height once
+                // it has settled the width.
+                measured = layout.Width.Mode == ElementSizeMode.Fit
+                    ? text.Measure(label.Content, label.Style, label.Runs)
+                    : new TextSize(0, 0);
+                wrapsText = layout.Height.Mode == ElementSizeMode.Fit;
             }
             else if (layout.Width.Mode != ElementSizeMode.Fixed || layout.Height.Mode != ElementSizeMode.Fixed)
             {
@@ -299,8 +307,10 @@ internal sealed class LayoutTree
             }
         }
 
-        LayoutAxisRule widthRule = hasContent ? LayoutAxisRule.Fit(shrinkPastContent: true) : Axis(layout.Width, null);
-        LayoutAxisRule heightRule = Axis(layout.Height, measured?.Height + 2 * padding);
+        LayoutAxisRule widthRule = hasContent
+            ? Axis(layout.Width, null, shrink: true)
+            : Axis(layout.Width, null);
+        LayoutAxisRule heightRule = Axis(layout.Height, measured?.Height + sides.Top + sides.Bottom);
 
         int nodeIndex = nodes.Count;
         ElementFloating? lifted = options.Floating;
@@ -311,12 +321,16 @@ internal sealed class LayoutTree
             Options = options,
             WidthRule = widthRule,
             HeightRule = heightRule,
-            PaddingLeft = padding,
-            PaddingRight = padding,
-            PaddingTop = padding,
-            PaddingBottom = padding,
+            PaddingLeft = sides.Left,
+            PaddingRight = sides.Right,
+            PaddingTop = sides.Top,
+            PaddingBottom = sides.Bottom,
             Gap = gap,
             Row = layout.Direction == ElementDirection.Row,
+            AlignX = layout.AlignX,
+            AlignY = layout.AlignY,
+            AspectRatio = layout.AspectRatio,
+            WrapsText = wrapsText,
             ClipX = options.Clip is { Horizontal: true },
             ClipY = options.Clip is { Vertical: true },
             // A scroll offset moves the children the other way. An offset on an axis that isn't clipped is ignored,
@@ -375,13 +389,13 @@ internal sealed class LayoutTree
             parent.ChildCount++;
         }
 
-        if (options.Text is { Wrap: true } && layout.Width.Mode != ElementSizeMode.Fixed)
+        if (wrapsText)
         {
-            deferredWrapped.Add(nodeIndex);
+            wrapped.Add(nodeIndex);
         }
 
-        childColumnWidthChain = columnWidthChain && layout.Direction == ElementDirection.Column &&
-                                layout.Width.Mode is ElementSizeMode.Fixed or ElementSizeMode.Grow;
+        HasAspectRatio |= layout.AspectRatio != 0;
+
         return nodeIndex;
     }
 
@@ -430,7 +444,7 @@ internal sealed class LayoutTree
         siblingSetPool.Push(set);
     }
 
-    private static LayoutAxisRule Axis(ElementSize size, float? intrinsic)
+    private static LayoutAxisRule Axis(in ElementSize size, float? intrinsic, bool shrink = false)
     {
         if (size.Mode == ElementSizeMode.Fixed)
         {
@@ -438,13 +452,34 @@ internal sealed class LayoutTree
             return LayoutAxisRule.Fixed(size.Value);
         }
 
+        if (!float.IsFinite(size.Min) || size.Min < 0 || !float.IsFinite(size.Max) || size.Max < 0)
+        {
+            throw new ArgumentOutOfRangeException("size limit", "Expected Min and Max to be finite and 0 or more.");
+        }
+
+        if (size.Max > 0 && size.Max < size.Min)
+        {
+            throw new ArgumentOutOfRangeException("size limit", "Expected Max to be 0 (no limit) or not below Min.");
+        }
+
         return size.Mode switch
         {
-            ElementSizeMode.Grow => LayoutAxisRule.Grow(),
+            ElementSizeMode.Grow => LayoutAxisRule.Grow(size.Min, size.Max, shrink || size.Shrink),
             // Text height is measured; text width comes from its content instead.
-            ElementSizeMode.Fit => intrinsic is { } value ? LayoutAxisRule.Fixed(value) : LayoutAxisRule.Fit(),
+            ElementSizeMode.Fit => intrinsic is { } value
+                ? LayoutAxisRule.Fixed(Limit(value, size))
+                : LayoutAxisRule.Fit(size.Min, size.Max, shrink || size.Shrink),
+            ElementSizeMode.Percent => float.IsFinite(size.Value) && size.Value is >= 0 and <= 1
+                ? LayoutAxisRule.Percent(size.Value, size.Min, size.Max)
+                : throw new ArgumentOutOfRangeException("percent", "Expected a Percent size from 0 to 1."),
             _ => throw new ArgumentException("Unknown element sizing mode.")
         };
+    }
+
+    private static float Limit(float value, in ElementSize size)
+    {
+        float limited = Math.Max(value, size.Min);
+        return size.Max > 0 ? Math.Min(limited, size.Max) : limited;
     }
 
     private static float IntegralSpacing(float value, string name)

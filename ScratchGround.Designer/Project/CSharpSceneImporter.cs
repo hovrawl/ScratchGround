@@ -962,6 +962,10 @@ public static class CSharpSceneImporter
         float gap = 0;
         SizeSpec width = SizeSpec.Fit;
         SizeSpec height = SizeSpec.Fit;
+        ElementAlign alignX = ElementAlign.Start;
+        ElementAlign alignY = ElementAlign.Start;
+        PaddingSpec? sides = null;
+        float aspectRatio = 0;
 
         if (expr is BaseObjectCreationExpressionSyntax create)
         {
@@ -1013,6 +1017,18 @@ public static class CSharpSceneImporter
                             case "Height":
                                 height = ParseSize(assign.Right, constants);
                                 break;
+                            case "AlignX":
+                                alignX = ParseAlign(assign.Right);
+                                break;
+                            case "AlignY":
+                                alignY = ParseAlign(assign.Right);
+                                break;
+                            case "Sides":
+                                sides = ParseSides(assign.Right, constants);
+                                break;
+                            case "AspectRatio":
+                                if (TryEvalFloat(assign.Right, constants, out float ratio)) aspectRatio = ratio;
+                                break;
                         }
                     }
                 }
@@ -1025,12 +1041,42 @@ public static class CSharpSceneImporter
             Width = width,
             Height = height,
             Padding = padding,
-            Gap = gap
+            Gap = gap,
+            AlignX = alignX,
+            AlignY = alignY,
+            Sides = sides,
+            AspectRatio = aspectRatio
         };
     }
 
     private static SizeSpec ParseSize(ExpressionSyntax expr, ClassConstants constants)
     {
+        // ElementSize.Grow with { Min = 120, Max = 480, Shrink = true }
+        if (expr is WithExpressionSyntax with)
+        {
+            SizeSpec size = ParseSize(with.Expression, constants);
+            foreach (ExpressionSyntax init in with.Initializer.Expressions)
+            {
+                if (init is AssignmentExpressionSyntax { Left: IdentifierNameSyntax name } assign)
+                {
+                    switch (name.Identifier.Text)
+                    {
+                        case "Min" when TryEvalFloat(assign.Right, constants, out float min):
+                            size = size with { Min = min };
+                            break;
+                        case "Max" when TryEvalFloat(assign.Right, constants, out float max):
+                            size = size with { Max = max };
+                            break;
+                        case "Shrink":
+                            size = size with { Shrink = assign.Right.ToString() == "true" };
+                            break;
+                    }
+                }
+            }
+
+            return size;
+        }
+
         string text = expr.ToString();
         if (text.Contains("Grow", StringComparison.Ordinal))
         {
@@ -1038,14 +1084,62 @@ public static class CSharpSceneImporter
         }
 
         if (expr is InvocationExpressionSyntax inv &&
-            inv.Expression.ToString().Contains("Fixed", StringComparison.Ordinal) &&
             inv.ArgumentList.Arguments.Count > 0 &&
             TryEvalFloat(inv.ArgumentList.Arguments[0].Expression, constants, out float v))
         {
-            return SizeSpec.Fixed(v);
+            string called = inv.Expression.ToString();
+            if (called.Contains("Fixed", StringComparison.Ordinal))
+            {
+                return SizeSpec.Fixed(v);
+            }
+
+            if (called.Contains("Percent", StringComparison.Ordinal))
+            {
+                return SizeSpec.Percent(v);
+            }
         }
 
         return SizeSpec.Fit;
+    }
+
+    private static ElementAlign ParseAlign(ExpressionSyntax expr)
+    {
+        string text = expr.ToString();
+        return text.EndsWith("Center", StringComparison.Ordinal) ? ElementAlign.Center
+            : text.EndsWith("End", StringComparison.Ordinal) ? ElementAlign.End
+            : ElementAlign.Start;
+    }
+
+    private static PaddingSpec? ParseSides(ExpressionSyntax expr, ClassConstants constants)
+    {
+        if (expr is BaseObjectCreationExpressionSyntax { ArgumentList: { } list } && list.Arguments.Count > 0)
+        {
+            float[] values = new float[4];
+            for (int index = 0; index < Math.Min(4, list.Arguments.Count); index++)
+            {
+                TryEvalFloat(list.Arguments[index].Expression, constants, out values[index]);
+            }
+
+            return new PaddingSpec(values[0], values[1], values[2], values[3]);
+        }
+
+        if (expr is InvocationExpressionSyntax inv && inv.ArgumentList.Arguments.Count > 0)
+        {
+            string called = inv.Expression.ToString();
+            TryEvalFloat(inv.ArgumentList.Arguments[0].Expression, constants, out float first);
+            if (called.EndsWith("All", StringComparison.Ordinal))
+            {
+                return new PaddingSpec(first, first, first, first);
+            }
+
+            if (called.EndsWith("Symmetric", StringComparison.Ordinal) && inv.ArgumentList.Arguments.Count > 1)
+            {
+                TryEvalFloat(inv.ArgumentList.Arguments[1].Expression, constants, out float second);
+                return new PaddingSpec(first, second, first, second);
+            }
+        }
+
+        return null;
     }
 
     private static BackgroundSpec? ParseBackground(ExpressionSyntax expr, ClassConstants constants)

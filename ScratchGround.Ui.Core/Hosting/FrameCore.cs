@@ -4,7 +4,8 @@ namespace ScratchGround;
 
 /// <summary>
 /// The platform-neutral frame logic a host runs around its own window, input and drawing: lay out (build the layout
-/// tree, run the layout pass, paint the frame's commands) and present the app's description, work out what changed since the last drawn frame, hit test pointer input against the presented
+/// tree, run the layout pass, paint the frame's commands), present the app's description and drop the commands that
+/// can't show, work out what changed since the last drawn frame, hit test pointer input against the presented
 /// frame, track the pressed element so a press and release on the same interactive element activate it, and resolve
 /// the cursor.
 /// </summary>
@@ -23,6 +24,7 @@ internal sealed class FrameCore
     private ElementFrame? frame;
 
     private UiLayout? layout;
+    private readonly FrameCuller culler = new();
 
     /// <summary>Creates a frame core with no layout yet; the host sets one up with <see cref="SetUpLayout"/> once it has
     /// its text service.</summary>
@@ -104,7 +106,8 @@ internal sealed class FrameCore
 
     private ElementFrame Present(ElementFrame arranged, Func<ElementFrame, ElementFrame>? present)
     {
-        ElementFrame presented = present?.Invoke(arranged) ?? arranged;
+        // Commands that can't show are dropped from the presented frame, so an element moving into view is drawn.
+        ElementFrame presented = culler.Cull(present?.Invoke(arranged) ?? arranged);
         frame = presented;
         currentEncoded = false;
         return presented;

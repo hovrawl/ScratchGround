@@ -1650,3 +1650,35 @@ Awaiting the user on Windows: the Dock, Designer and Visualiser running as befor
 create `ClayLayoutAdapter` themselves need it renamed to `UiLayout`.
 
 Next: round 3, new layout features in the pass.
+
+## Responsive layout, round 3: new layout options (2026-12-22, branch layout/round3-options)
+
+Names agreed with the user before building.
+
+- **Sizes**: `ElementSize` takes `Min`, `Max` (0 = none) and `Shrink` with `with`; `ElementSizeMode.Percent` (added at
+  the end of the enum) and `ElementSize.Percent(fraction)`: a share of the parent's content area less padding and
+  gaps, clamped by Min/Max. Fit text keeps shrinking to its Min (0 by default).
+- **Alignment**: `ElementAlign { Start, Center, End }` (a byte enum) and `ElementLayout.AlignX`/`AlignY`, as Clay
+  places them: along the direction the run moves (never before the start), across it each child.
+- **Padding per side**: `ElementPadding(Left, Top, Right, Bottom)` with `All`/`Symmetric`, `ElementLayout.Sides`
+  replacing `Padding` when set, and `EffectivePadding`. Text boxes, the overflow finder and `ScrollArea` use it.
+- **Aspect ratio**: `ElementLayout.AspectRatio` (width / height), Clay's order: height from width after widths, width
+  from height after heights.
+- **Wrapped text in the pass**: measured once widths are settled, then heights recomputed up the tree; no second pass.
+  Works under rows and Fit-width ancestors (SGUI001 retired: off by default, id kept). Only a Fit height is measured.
+  A computed width with no room inside the padding gives no lines instead of throwing.
+- **Culling** (`Rendering/FrameCuller.cs`, owned by `FrameCore`): after the app presents a frame, drawing commands
+  wholly outside the viewport or their clip are dropped (clip commands kept, command sources kept aligned, nothing
+  copied when nothing is dropped). `UiLayout` on its own doesn't cull.
+- **Rule SGUI012**: Min/Max, Percent, AspectRatio and `ElementPadding` sides out of range.
+- **Designer**: `SizeSpec` Min/Max/Shrink/Percent, `LayoutSpec` Sides/AlignX/AlignY/AspectRatio (left out of scene
+  files when unset), inspector fields (`W:`/`H:` cycle through Percent, min/max rows, `X:`/`Y:`, `Shrink W`,
+  `Aspect`, `Each side`), the code generator and the importer.
+
+Checks (Linux): solution builds with 0 errors. Tests 1588 pass, 26 fail (the known Win32-only ones), 3 skipped. New:
+`LayoutOptionsTests` (26), `DesignerLayoutOptionsTests` (4), an SGUI012 analyzer test; wrapped-text tests that expected
+the old rejections now expect layout. `LayoutPassReferenceTests` still match Clay.Net, apart from the cases the
+reference rejected. Benchmarks (in-process): Dock frame 16.8 to 18.6 µs, about 1 µs of it describing (each element's
+layout record is larger); the 400-row list frame 0.85 to 0.76 ms (culling). The web demo renders as before.
+
+Next: round 4, line breaking in Core.

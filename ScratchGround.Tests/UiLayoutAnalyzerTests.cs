@@ -66,8 +66,8 @@ public sealed class UiLayoutAnalyzerTests
 
         ImmutableArray<Diagnostic> diagnostics = await RunAnalyzerAsync(source);
 
-        Diagnostic diag = Assert.Single(diagnostics, d => d.Id == UiLayoutRulesAnalyzer.WrappedTextAncestorId);
-        Assert.Contains("workspace", diag.GetMessage(), StringComparison.Ordinal);
+        // SGUI001 is retired in 0.3.0: wrapped text lays out under any ancestor, so the rule is off by default.
+        Assert.DoesNotContain(diagnostics, d => d.Id == UiLayoutRulesAnalyzer.WrappedTextAncestorId);
     }
 
     [Fact]
@@ -282,8 +282,8 @@ public sealed class UiLayoutAnalyzerTests
             """;
 
         ImmutableArray<Diagnostic> diagnostics = await RunAnalyzerAsync(source);
-        Diagnostic single = Assert.Single(diagnostics, d => d.Id == UiLayoutRulesAnalyzer.WrappedTextAncestorId);
-        Assert.Contains("content", single.GetMessage());
+        // SGUI001 is retired in 0.3.0, so even the label under a row is not reported.
+        Assert.DoesNotContain(diagnostics, d => d.Id == UiLayoutRulesAnalyzer.WrappedTextAncestorId);
     }
 
     [Fact]

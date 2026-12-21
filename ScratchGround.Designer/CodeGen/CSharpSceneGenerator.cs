@@ -1376,15 +1376,66 @@ public static partial class CSharpSceneGenerator
         sb.AppendLine("    }");
     }
 
-    private static string FormatLayout(LayoutSpec layout) =>
-        $"new ElementLayout(ElementDirection.{layout.Direction}, {FormatFloat(layout.Padding)}, {FormatFloat(layout.Gap)}) {{ Width = {FormatSize(layout.Width)}, Height = {FormatSize(layout.Height)} }}";
-
-    private static string FormatSize(SizeSpec size) => size.Mode switch
+    private static string FormatLayout(LayoutSpec layout)
     {
-        ElementSizeMode.Fixed => $"ElementSize.Fixed({FormatFloat(size.Value)})",
-        ElementSizeMode.Grow => "ElementSize.Grow",
-        _ => "ElementSize.Fit"
-    };
+        var options = new StringBuilder();
+        options.Append($"Width = {FormatSize(layout.Width)}, Height = {FormatSize(layout.Height)}");
+        if (layout.AlignX != ElementAlign.Start)
+        {
+            options.Append($", AlignX = ElementAlign.{layout.AlignX}");
+        }
+
+        if (layout.AlignY != ElementAlign.Start)
+        {
+            options.Append($", AlignY = ElementAlign.{layout.AlignY}");
+        }
+
+        if (layout.Sides is { } sides)
+        {
+            options.Append($", Sides = new ElementPadding({FormatFloat(sides.Left)}, {FormatFloat(sides.Top)}, {FormatFloat(sides.Right)}, {FormatFloat(sides.Bottom)})");
+        }
+
+        if (layout.AspectRatio > 0)
+        {
+            options.Append($", AspectRatio = {FormatFloat(layout.AspectRatio)}");
+        }
+
+        return $"new ElementLayout(ElementDirection.{layout.Direction}, {FormatFloat(layout.Padding)}, {FormatFloat(layout.Gap)}) {{ {options} }}";
+    }
+
+    private static string FormatSize(SizeSpec size)
+    {
+        string basic = size.Mode switch
+        {
+            ElementSizeMode.Fixed => $"ElementSize.Fixed({FormatFloat(size.Value)})",
+            ElementSizeMode.Grow => "ElementSize.Grow",
+            ElementSizeMode.Percent => $"ElementSize.Percent({FormatFloat(size.Value)})",
+            _ => "ElementSize.Fit"
+        };
+
+        if (size.Mode == ElementSizeMode.Fixed || !size.HasLimits)
+        {
+            return basic;
+        }
+
+        var limits = new List<string>(3);
+        if (size.Min > 0)
+        {
+            limits.Add($"Min = {FormatFloat(size.Min)}");
+        }
+
+        if (size.Max > 0)
+        {
+            limits.Add($"Max = {FormatFloat(size.Max)}");
+        }
+
+        if (size.Shrink && size.Mode != ElementSizeMode.Percent)
+        {
+            limits.Add("Shrink = true");
+        }
+
+        return limits.Count == 0 ? basic : $"{basic} with {{ {string.Join(", ", limits)} }}";
+    }
 
     private static string FormatBackground(BackgroundSpec bg) =>
         $"new ElementBackground({FormatColor(bg.Color)}, {FormatFloat(bg.Radius)})";

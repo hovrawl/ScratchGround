@@ -100,7 +100,8 @@ public class WrappedLayoutTests
         Assert.Equal(new DrawRect(5, 5, 64, boxHeight), frame.Elements[1].Bounds);
         Assert.Equal(new DrawRect(7, 7, 60, textHeight), Text(frame).Bounds);
         Assert.True(Text(frame).Wrap);
-        Assert.Equal(TextShape.WrappedTo(60), Assert.Single(measuring.ShapedCalls).Shape);
+        // A Fixed or Grow height needs no measurement of the wrapped text.
+        Assert.Empty(measuring.ShapedCalls);
     }
 
     [Theory]
@@ -120,7 +121,7 @@ public class WrappedLayoutTests
 
     [Theory]
     [InlineData(ElementSizeMode.Fit)]
-    public void WrappedFitUnderFitWidthParentStillRejectsAndAllowsRecovery(ElementSizeMode mode)
+    public void WrappedFitUnderFitWidthParentLaysOut(ElementSizeMode mode)
     {
         Measuring measuring = new();
         using var adapter = new UiLayout(measuring);
@@ -131,8 +132,8 @@ public class WrappedLayoutTests
         };
 
         ElementDescription parent = new("parent", new(), [label]);
-        Assert.Throws<NotSupportedException>(() => adapter.Arrange([parent], 300, 300));
-        Assert.Empty(measuring.ShapedCalls);
+        adapter.Arrange([parent], 300, 300);
+        Assert.Single(measuring.ShapedCalls);
         AssertRecovered(adapter);
     }
 

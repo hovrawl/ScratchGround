@@ -17,17 +17,17 @@ description that would throw. [Build rules](../analyzers.md) explains how they w
 
 | Rule | Mistake | What happens at runtime | Do this instead |
 | --- | --- | --- | --- |
-| SGUI001 | Wrapped text (`Wrap: true`) with `Fit` or `Grow` width inside a `Row` or a `Fit`-width ancestor | `NotSupportedException` from layout | Give the text `ElementSize.Fixed(...)` width, or keep every ancestor a `Column` with `Fixed` or `Grow` width |
 | SGUI002 | An element with `Text` that has children | `NotSupportedException` | Put the text in a child label of a container |
 | SGUI003 | `Interaction` on an element without a named id, or with an empty action | `ArgumentException` | `ui.OpenElement("save", new() { Interaction = new ElementInteraction("save") })` |
 | SGUI004 | Two siblings with the same id | `ArgumentException` from `OpenElement` | Unique ids among siblings (they only need to be unique under one parent) |
-| SGUI005 | Negative or fractional `Padding`/`Gap`; wrapped `Fixed` text no wider than twice its padding | `ArgumentOutOfRangeException` | Whole numbers of 0 or more; a wider box or less padding |
+| SGUI005 | Negative or fractional `Padding`/`Gap`; wrapped `Fixed` text no wider than its left and right padding | `ArgumentOutOfRangeException` | Whole numbers of 0 or more; a wider box or less padding |
 | SGUI006 | `ui.OpenElement(...)` whose scope is thrown away | `InvalidOperationException` from `Complete`; later siblings become its children | `using (ui.OpenElement(...)) { }` or `using var _ = ui.OpenElement(...);` |
 | SGUI007 | A constant that is out of range: negative `ElementSize.Fixed`, border width or radius, interaction radius; `NaN`/infinite clip or floating offsets; `TextStyle` with no family, size 0 or less, weight outside 1–999; `TextRun` with negative start, length 0 or less, weight outside 1–999 | `ArgumentOutOfRangeException` from layout, text drawing or `TextRuns.Create` | Valid values; clamp computed values (see below) |
 | SGUI008 | Calling `ElementPresentation.TranslateSubtree` or `MapSubtreeToBounds` inside a loop (warning) | Clones the entire frame's elements and commands on every iteration | Batch transforms with `FramePresentation` or `ElementPresentation.Apply` |
 | SGUI009 | Allocating `new UiBuilder()` or calling `ui.Complete()` inside `WindowsUiWindow.Describe` or `BrowserUiCanvas.Describe` | Defeats host buffer reuse; `ui.Complete()` on the host builder throws `InvalidOperationException` | Write elements directly into the `ui` parameter passed to `Describe` |
 | SGUI010 | Unconditionally creating `UiLayout`, `TextEditor`, `ScrollModel`, `ScrollArea`, `BoundsTransition`, `ScalarTransition`, or `CaretBlinkModel` inside `Describe` or `PresentFrame` | Resets retained state and allocates every frame | Store it in a field on the window or scene (or lazily initialize with `??=`) |
 | SGUI011 | Assigning or returning `UiBuilder.ElementScope` as `IDisposable` or `object` (warning) | Boxes the scope struct on the heap for every element | Use `using (ui.OpenElement(...))` or `using var`, and return `UiBuilder.ElementScope` from helpers |
+| SGUI012 | `ElementSize` `Min`/`Max` negative or with `Max` below `Min`; a Percent outside 0 to 1; a negative `AspectRatio`; an `ElementPadding` side that is negative or fractional | `ArgumentOutOfRangeException` from layout | Valid values; clamp computed values |
 
 > **Warning:** The rules only see constants and the structure of your code. A value computed at runtime, such as
 > `ElementSize.Fixed(available - 40)` going negative on a small window, or an offset from a division by zero, passes

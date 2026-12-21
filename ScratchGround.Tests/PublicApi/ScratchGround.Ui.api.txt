@@ -218,6 +218,10 @@
   ScratchGround.ElementAddress :: Method Int32 GetHashCode()
   ScratchGround.ElementAddress :: Method ScratchGround.ElementAddress Child(System.String)
   ScratchGround.ElementAddress :: Method ScratchGround.ElementAddress Root(System.String)
+  ScratchGround.ElementAlign :: Field Byte value__
+  ScratchGround.ElementAlign :: Field ScratchGround.ElementAlign Center
+  ScratchGround.ElementAlign :: Field ScratchGround.ElementAlign End
+  ScratchGround.ElementAlign :: Field ScratchGround.ElementAlign Start
   ScratchGround.ElementAnchor :: Field Int32 value__
   ScratchGround.ElementAnchor :: Field ScratchGround.ElementAnchor CenterBottom
   ScratchGround.ElementAnchor :: Field ScratchGround.ElementAnchor CenterCenter
@@ -408,23 +412,37 @@
   ScratchGround.ElementLayout :: Method Boolean op_Equality(ScratchGround.ElementLayout, ScratchGround.ElementLayout)
   ScratchGround.ElementLayout :: Method Boolean op_Inequality(ScratchGround.ElementLayout, ScratchGround.ElementLayout)
   ScratchGround.ElementLayout :: Method Int32 GetHashCode()
+  ScratchGround.ElementLayout :: Method ScratchGround.ElementAlign get_AlignX()
+  ScratchGround.ElementLayout :: Method ScratchGround.ElementAlign get_AlignY()
   ScratchGround.ElementLayout :: Method ScratchGround.ElementDirection get_Direction()
+  ScratchGround.ElementLayout :: Method ScratchGround.ElementPadding get_EffectivePadding()
   ScratchGround.ElementLayout :: Method ScratchGround.ElementSize get_Height()
   ScratchGround.ElementLayout :: Method ScratchGround.ElementSize get_Width()
+  ScratchGround.ElementLayout :: Method Single get_AspectRatio()
   ScratchGround.ElementLayout :: Method Single get_Gap()
   ScratchGround.ElementLayout :: Method Single get_Padding()
+  ScratchGround.ElementLayout :: Method System.Nullable`1[ScratchGround.ElementPadding] get_Sides()
   ScratchGround.ElementLayout :: Method System.String ToString()
   ScratchGround.ElementLayout :: Method Void Deconstruct(ScratchGround.ElementDirection ByRef, Single ByRef, Single ByRef)
+  ScratchGround.ElementLayout :: Method Void set_AlignX(ScratchGround.ElementAlign)
+  ScratchGround.ElementLayout :: Method Void set_AlignY(ScratchGround.ElementAlign)
+  ScratchGround.ElementLayout :: Method Void set_AspectRatio(Single)
   ScratchGround.ElementLayout :: Method Void set_Direction(ScratchGround.ElementDirection)
   ScratchGround.ElementLayout :: Method Void set_Gap(Single)
   ScratchGround.ElementLayout :: Method Void set_Height(ScratchGround.ElementSize)
   ScratchGround.ElementLayout :: Method Void set_Padding(Single)
+  ScratchGround.ElementLayout :: Method Void set_Sides(System.Nullable`1[ScratchGround.ElementPadding])
   ScratchGround.ElementLayout :: Method Void set_Width(ScratchGround.ElementSize)
+  ScratchGround.ElementLayout :: Property ScratchGround.ElementAlign AlignX
+  ScratchGround.ElementLayout :: Property ScratchGround.ElementAlign AlignY
   ScratchGround.ElementLayout :: Property ScratchGround.ElementDirection Direction
+  ScratchGround.ElementLayout :: Property ScratchGround.ElementPadding EffectivePadding
   ScratchGround.ElementLayout :: Property ScratchGround.ElementSize Height
   ScratchGround.ElementLayout :: Property ScratchGround.ElementSize Width
+  ScratchGround.ElementLayout :: Property Single AspectRatio
   ScratchGround.ElementLayout :: Property Single Gap
   ScratchGround.ElementLayout :: Property Single Padding
+  ScratchGround.ElementLayout :: Property System.Nullable`1[ScratchGround.ElementPadding] Sides
   ScratchGround.ElementOptions :: Constructor Void .ctor()
   ScratchGround.ElementOptions :: Method Boolean Equals(ScratchGround.ElementOptions)
   ScratchGround.ElementOptions :: Method Boolean Equals(System.Object)
@@ -469,6 +487,28 @@
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementSharedTexture] SharedTexture
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementText] Text
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.UiCursor] Cursor
+  ScratchGround.ElementPadding :: Constructor Void .ctor(Single, Single, Single, Single)
+  ScratchGround.ElementPadding :: Method Boolean Equals(ScratchGround.ElementPadding)
+  ScratchGround.ElementPadding :: Method Boolean Equals(System.Object)
+  ScratchGround.ElementPadding :: Method Boolean op_Equality(ScratchGround.ElementPadding, ScratchGround.ElementPadding)
+  ScratchGround.ElementPadding :: Method Boolean op_Inequality(ScratchGround.ElementPadding, ScratchGround.ElementPadding)
+  ScratchGround.ElementPadding :: Method Int32 GetHashCode()
+  ScratchGround.ElementPadding :: Method ScratchGround.ElementPadding All(Single)
+  ScratchGround.ElementPadding :: Method ScratchGround.ElementPadding Symmetric(Single, Single)
+  ScratchGround.ElementPadding :: Method Single get_Bottom()
+  ScratchGround.ElementPadding :: Method Single get_Left()
+  ScratchGround.ElementPadding :: Method Single get_Right()
+  ScratchGround.ElementPadding :: Method Single get_Top()
+  ScratchGround.ElementPadding :: Method System.String ToString()
+  ScratchGround.ElementPadding :: Method Void Deconstruct(Single ByRef, Single ByRef, Single ByRef, Single ByRef)
+  ScratchGround.ElementPadding :: Method Void set_Bottom(Single)
+  ScratchGround.ElementPadding :: Method Void set_Left(Single)
+  ScratchGround.ElementPadding :: Method Void set_Right(Single)
+  ScratchGround.ElementPadding :: Method Void set_Top(Single)
+  ScratchGround.ElementPadding :: Property Single Bottom
+  ScratchGround.ElementPadding :: Property Single Left
+  ScratchGround.ElementPadding :: Property Single Right
+  ScratchGround.ElementPadding :: Property Single Top
   ScratchGround.ElementPresentation :: Method ScratchGround.ElementFrame Apply(ScratchGround.ElementFrame, System.ReadOnlySpan`1[ScratchGround.SubtreeTransform])
   ScratchGround.ElementPresentation :: Method ScratchGround.ElementFrame MapSubtreeToBounds(ScratchGround.ElementFrame, System.String, ScratchGround.DrawRect)
   ScratchGround.ElementPresentation :: Method ScratchGround.ElementFrame TranslateSubtree(ScratchGround.ElementFrame, System.String, Single, Single)
@@ -486,26 +526,37 @@
   ScratchGround.ElementSize :: Constructor Void .ctor(ScratchGround.ElementSizeMode, Single)
   ScratchGround.ElementSize :: Method Boolean Equals(ScratchGround.ElementSize)
   ScratchGround.ElementSize :: Method Boolean Equals(System.Object)
+  ScratchGround.ElementSize :: Method Boolean get_Shrink()
   ScratchGround.ElementSize :: Method Boolean op_Equality(ScratchGround.ElementSize, ScratchGround.ElementSize)
   ScratchGround.ElementSize :: Method Boolean op_Inequality(ScratchGround.ElementSize, ScratchGround.ElementSize)
   ScratchGround.ElementSize :: Method Int32 GetHashCode()
   ScratchGround.ElementSize :: Method ScratchGround.ElementSize Fixed(Single)
+  ScratchGround.ElementSize :: Method ScratchGround.ElementSize Percent(Single)
   ScratchGround.ElementSize :: Method ScratchGround.ElementSize get_Fit()
   ScratchGround.ElementSize :: Method ScratchGround.ElementSize get_Grow()
   ScratchGround.ElementSize :: Method ScratchGround.ElementSizeMode get_Mode()
+  ScratchGround.ElementSize :: Method Single get_Max()
+  ScratchGround.ElementSize :: Method Single get_Min()
   ScratchGround.ElementSize :: Method Single get_Value()
   ScratchGround.ElementSize :: Method System.String ToString()
   ScratchGround.ElementSize :: Method Void Deconstruct(ScratchGround.ElementSizeMode ByRef, Single ByRef)
+  ScratchGround.ElementSize :: Method Void set_Max(Single)
+  ScratchGround.ElementSize :: Method Void set_Min(Single)
   ScratchGround.ElementSize :: Method Void set_Mode(ScratchGround.ElementSizeMode)
+  ScratchGround.ElementSize :: Method Void set_Shrink(Boolean)
   ScratchGround.ElementSize :: Method Void set_Value(Single)
+  ScratchGround.ElementSize :: Property Boolean Shrink
   ScratchGround.ElementSize :: Property ScratchGround.ElementSize Fit
   ScratchGround.ElementSize :: Property ScratchGround.ElementSize Grow
   ScratchGround.ElementSize :: Property ScratchGround.ElementSizeMode Mode
+  ScratchGround.ElementSize :: Property Single Max
+  ScratchGround.ElementSize :: Property Single Min
   ScratchGround.ElementSize :: Property Single Value
   ScratchGround.ElementSizeMode :: Field Int32 value__
   ScratchGround.ElementSizeMode :: Field ScratchGround.ElementSizeMode Fit
   ScratchGround.ElementSizeMode :: Field ScratchGround.ElementSizeMode Fixed
   ScratchGround.ElementSizeMode :: Field ScratchGround.ElementSizeMode Grow
+  ScratchGround.ElementSizeMode :: Field ScratchGround.ElementSizeMode Percent
   ScratchGround.ElementText :: Constructor Void .ctor(System.String, ScratchGround.TextStyle, ScratchGround.DrawColor, Boolean, Boolean, ScratchGround.TextRuns)
   ScratchGround.ElementText :: Method Boolean Equals(ScratchGround.ElementText)
   ScratchGround.ElementText :: Method Boolean Equals(System.Object)
@@ -2266,6 +2317,7 @@ type abstract class ScratchGround.PathSegment
 type abstract class ScratchGround.WindowsUiWindow
 type class ScratchGround.ElementAspectRenderer
 type enum ScratchGround.CacheTrimStage
+type enum ScratchGround.ElementAlign
 type enum ScratchGround.ElementAnchor
 type enum ScratchGround.ElementDirection
 type enum ScratchGround.ElementSizeMode
@@ -2370,6 +2422,7 @@ type struct ScratchGround.ElementFloating
 type struct ScratchGround.ElementImage
 type struct ScratchGround.ElementInteraction
 type struct ScratchGround.ElementLayout
+type struct ScratchGround.ElementPadding
 type struct ScratchGround.ElementSharedTexture
 type struct ScratchGround.ElementSize
 type struct ScratchGround.ElementText

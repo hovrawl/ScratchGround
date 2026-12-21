@@ -220,7 +220,7 @@ exception the first time the window draws. [Build rules](analyzers.md) lists the
 | --- | --- |
 | `lib/net11.0-windows/ScratchGround.Ui.dll` | The library. |
 | `ScratchGround.Ui.xml` | The API docs IntelliSense shows as you type. |
-| `analyzers/dotnet/cs/ScratchGround.Ui.Analyzers.dll` | Build rules SGUI001–SGUI007, which turn layouts that would throw at runtime into build errors. |
+| `analyzers/dotnet/cs/ScratchGround.Ui.Analyzers.dll` | Build rules SGUI002–SGUI012, which turn layouts that would throw at runtime into build errors. |
 | Dependency `ScratchGround.Ui.Core` | The platform-neutral core, including the layout pass (adapted from Clay, with no other layout package). Nothing native to ship. |
 
 ## Things to know before you go further

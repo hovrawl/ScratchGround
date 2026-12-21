@@ -87,15 +87,15 @@ public sealed class ScrollArea
             return false;
         }
 
-        float padding = viewport.Options.Layout.Padding;
-        float extent = 2 * padding;
+        ElementPadding padding = viewport.Options.Layout.EffectivePadding;
+        float extent = padding.Top + padding.Bottom;
         foreach (ArrangedElement element in frame.Elements)
         {
             IReadOnlyList<string> clips = element.ClipAncestors;
             if (clips.Count > 0 && string.Equals(clips[^1], viewport.Path, StringComparison.Ordinal))
             {
                 // Children sit Offset higher than they would unscrolled.
-                extent = Math.Max(extent, element.Bounds.Bottom + Model.Offset - viewport.Bounds.Y + padding);
+                extent = Math.Max(extent, element.Bounds.Bottom + Model.Offset - viewport.Bounds.Y + padding.Bottom);
             }
         }
 

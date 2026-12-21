@@ -149,11 +149,9 @@ internal sealed class FramePainter
                     }
                     else if (options.Text is { } textOption)
                     {
-                        float padding = options.Layout.Padding;
                         DrawRect bounds = element.Bounds;
                         commands.Add(new TextBoxCommand(textOption.Content, textOption.Style,
-                            new(bounds.X + padding, bounds.Y + padding,
-                                Math.Max(0, bounds.Width - 2 * padding), Math.Max(0, bounds.Height - 2 * padding)),
+                            TextBounds(bounds, node),
                             textOption.Wrap, textOption.Color, textOption.CacheBitmap && textOption.Runs is null,
                             textOption.Runs));
                         commandSources.Add(new(path));
@@ -221,6 +219,11 @@ internal sealed class FramePainter
             CommandSources = commandSources.AsReadOnly()
         };
     }
+
+    private static DrawRect TextBounds(DrawRect bounds, in LayoutNode node) =>
+        new(bounds.X + node.PaddingLeft, bounds.Y + node.PaddingTop,
+            Math.Max(0, bounds.Width - (node.PaddingLeft + node.PaddingRight)),
+            Math.Max(0, bounds.Height - (node.PaddingTop + node.PaddingBottom)));
 
     private static void AppendCommands(IReadOnlyList<DrawCommand> aspectCommands, string elementPath,
         List<DrawCommand> commands, List<DrawCommandSource> commandSources)

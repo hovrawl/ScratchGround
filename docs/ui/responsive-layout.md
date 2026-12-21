@@ -97,6 +97,10 @@ describes the browser demo from `DemoState`, and `DemoSceneResponsiveTests` chec
 - **Use `Fixed` only for things that have one size,** like icons and swatches. Give panels and content `Grow` or
   `Fit`, so they can shrink.
 - **Keep padding and gaps small where space is tight.** They are part of every minimum above them.
+- **Give sizes limits.** `ElementSize.Grow with { Min = 280, Max = 640 }` keeps a panel readable on a phone and stops
+  it stretching across a desktop; `ElementSize.Percent(0.5f)` takes half the room whatever the screen.
+- **Let a row give way.** `Shrink = true` on a Fit or Grow child lets it go below its content (clip or ellipsize what's
+  inside), and wrapped text in a row takes the width the row leaves it.
 - **Change the arrangement when there isn't room.** `Describe` runs again on every resize, so read the size and
   choose: a row side by side when it fits, a column when it doesn't. The browser host gives `Host.Width` and
   `Host.Height` in logical units; the Windows host gives `Host.Bounds` in pixels and `Host.Dpi`. Keep ids the same in
@@ -113,6 +117,8 @@ page is narrower than the image and the shapes side by side.
 
 ## What's coming
 
-Minimum and maximum sizes on Grow and Fit, percentages, child alignment, padding per side and aspect ratio come with
-ScratchGround's own layout pass. A viewport in `Describe` shared by every host, opt-in size classes, and touch scrolling
-come after. See [the research note](../research/responsive-layout.md) for the plan.
+Since 0.3.0 layout has minimum and maximum sizes, percentages, `Shrink`, child alignment, padding per side and aspect
+ratio, and wrapped text works under any ancestor (see [Describing UI](describing-ui.md#layout)). A host frame also skips
+drawing what can't show: commands wholly outside the window or their clip are dropped from the presented frame. Next
+come line breaking in the core library, a viewport in `Describe` shared by every host, opt-in size classes, and touch
+scrolling. See [the research note](../research/responsive-layout.md) for the plan.

@@ -68,13 +68,14 @@ public class ElementAspectRenderer
             return Array.Empty<DrawCommand>();
         }
 
-        float padding = element.Options.Layout.Padding;
+        ElementPadding padding = element.Options.Layout.EffectivePadding;
         DrawRect bounds = element.Bounds;
         return
         [
             new TextBoxCommand(text.Content, text.Style,
-                new(bounds.X + padding, bounds.Y + padding,
-                    Math.Max(0, bounds.Width - 2 * padding), Math.Max(0, bounds.Height - 2 * padding)),
+                new(bounds.X + padding.Left, bounds.Y + padding.Top,
+                    Math.Max(0, bounds.Width - (padding.Left + padding.Right)),
+                    Math.Max(0, bounds.Height - (padding.Top + padding.Bottom))),
                 text.Wrap, text.Color, text.CacheBitmap && text.Runs is null, text.Runs)
         ];
     }

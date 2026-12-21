@@ -115,6 +115,13 @@ public sealed class LayoutPassReferenceTests
     private static void AssertSame(ElementFrame? expected, Exception? expectedError, ElementFrame? actual,
         Exception? actualError, string label)
     {
+        if (expectedError is not null && actualError is null && RelaxedSince03(expectedError))
+        {
+            // Wrapped text the reference rejected (a narrow computed width, or a row or Fit-width ancestor) lays out
+            // since 0.3.0.
+            return;
+        }
+
         if (expectedError is not null || actualError is not null)
         {
             Assert.True(expectedError is not null && actualError is not null,
@@ -150,6 +157,11 @@ public sealed class LayoutPassReferenceTests
 
         Assert.Equal(expected.CommandSources, actual.CommandSources);
     }
+
+    private static bool RelaxedSince03(Exception error) =>
+        error is ArgumentOutOfRangeException { ParamName: "wrapped content width" } ||
+        (error is NotSupportedException && error.Message.StartsWith("Wrapped Fit/Grow text", StringComparison.Ordinal)) ||
+        (error is InvalidOperationException && error.Message.StartsWith("Wrapped text changed width", StringComparison.Ordinal));
 
     private static DrawRect Bounds(DrawCommand command) => command switch
     {

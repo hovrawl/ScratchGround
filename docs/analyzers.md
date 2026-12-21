@@ -14,23 +14,11 @@ the rules are errors by default. This page lists the rules, how they get into yo
 
 ## The rules
 
-### SGUI001: wrapped Fit/Grow text needs a column chain
+### SGUI001: retired in 0.3.0
 
-Wrapped text measures its height from its width. With `Fit` or `Grow` width, that width is only known after layout,
-which works when every ancestor is a `Column` with `Fixed` or `Grow` width. A `Row` or a `Fit`-width ancestor breaks
-it and layout throws `NotSupportedException`.
-
-```csharp
-using (ui.OpenElement("row", new() { Layout = new(ElementDirection.Row) { Width = ElementSize.Grow } }))
-{
-    // error SGUI001: broken by 'row'
-    using (ui.OpenElement("note", new() { Layout = new() { Width = ElementSize.Grow },
-        Text = new ElementText(longText, body, ink, Wrap: true) })) { }
-}
-```
-
-Fix: give the text a `Fixed` width (`Width = ElementSize.Fixed(280)`), or make the chain columns. The rule follows
-helper methods across the project, including helpers with a `wrap` parameter.
+This rule reported wrapped `Fit` or `Grow` text under a `Row` or a `Fit`-width ancestor, which layout used to reject.
+Since 0.3.0 layout settles every width before it measures wrapped text, so that text lays out under any ancestor. The
+rule is off by default and its id is not reused.
 
 ### SGUI002: text elements must be leaves
 
@@ -106,19 +94,31 @@ field is allowed).
 allocate nothing. Assigning or returning it as `IDisposable` or `object` boxes it on the heap for every element. Keep
 the concrete `UiBuilder.ElementScope` type.
 
+### SGUI012: layout options out of range
+
+`ElementSize` `Min` and `Max` must be finite and 0 or more, and a `Max` other than 0 must not be below `Min`. A Percent
+size must be from 0 to 1 (so `ElementSize.Percent(0.5f)` is half). `ElementLayout.AspectRatio` must be finite and 0 or
+more, and each side of an `ElementPadding` a whole number from 0 to 65535. Layout throws
+`ArgumentOutOfRangeException` otherwise.
+
+```csharp
+var size = ElementSize.Grow with { Min = 200, Max = 100 }; // error SGUI012: Max below Min
+var half = ElementSize.Percent(50);                         // error SGUI012: from 0 to 1
+```
+
 ## Changing a rule's severity
 
-Correctness rules (`SGUI001`–`SGUI007`, `SGUI009`, `SGUI010`) are errors by default; performance guidance rules
+Correctness rules (`SGUI002`–`SGUI007`, `SGUI009`, `SGUI010`, `SGUI012`) are errors by default; performance guidance rules
 (`SGUI008`, `SGUI011`) are warnings by default. To change any rule in your project, add it to an `.editorconfig` next to
 your project:
 
 ```ini
 [*.cs]
-dotnet_diagnostic.SGUI001.severity = warning
+dotnet_diagnostic.SGUI005.severity = warning
 ```
 
 `none` turns a rule off. A one-off suppression works too:
-`#pragma warning disable SGUI001` ... `#pragma warning restore SGUI001`.
+`#pragma warning disable SGUI005` ... `#pragma warning restore SGUI005`.
 
 > **Warning:** Lowering a rule doesn't make the layout work. The same code still throws when the window draws it.
 
@@ -130,7 +130,7 @@ nesting depth, or threads. [What can go wrong](ui/pitfalls.md) lists those.
 ## Working on the analyzer
 
 - Source: `ScratchGround.Ui.Analyzers/UiLayoutRulesAnalyzer.cs` (SGUI001–SGUI005), `UiValueRulesAnalyzer.cs`
-  (SGUI006–SGUI007), and `UiPerformanceRulesAnalyzer.cs` (SGUI008–SGUI011). It targets `netstandard2.0` as Roslyn
+  (SGUI006, SGUI007, SGUI012), and `UiPerformanceRulesAnalyzer.cs` (SGUI008–SGUI011). It targets `netstandard2.0` as Roslyn
   requires.
 - Tests: `ScratchGround.Tests/UiLayoutAnalyzerTests.cs`, `UiValueAnalyzerTests.cs`, and
   `UiPerformanceAnalyzerTests.cs` compile small sources and check the diagnostics.
