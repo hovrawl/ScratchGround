@@ -27,8 +27,15 @@ shrinks, and what would it take for one canvas scene to look right on a desktop 
   as a warning.
 - **The browser host's resize path is fine.** What phones still need is the layout features above, the viewport in
   `Describe` on every host, and touch scrolling.
-- **Five rounds,** each a draft PR you can run: (1) find the clipping, (2) the own layout pass with today's behaviour,
-  (3) the new layout features, (4) viewport and portrait layouts, (5) phone input.
+- **Decided: line breaking moves into Core,** so labels and editors break the same way on every host, tested on the
+  Passenger Scratch editor.
+- **Decided: layout becomes a stage of the frame,** split into a layout pass and a frame painter that `FrameCore`
+  owns, with one public type for laying out without a host. `ClayLayoutAdapter` goes.
+- **Decided: size classes come later** as an opt-in responsive layout feature with app-defined breakpoints, in a
+  checkpoint of their own.
+- **Six rounds now, and that later checkpoint,** each a draft PR you can run: (1) find the clipping, (2) the own
+  layout pass with today's behaviour, (3) the new layout features, (4) text in Core, (5) viewport and portrait
+  layouts, (6) phone input.
 
 ## What the demo does today
 
@@ -102,9 +109,26 @@ Keeping it safe:
   testing). The hard parts, grow and shrink distribution and floating placement, are what these tests catch. Clay.Net's
   hang guard (D5) is kept.
 - **Benchmarks** before and after (`ScratchGround.Benchmarks`, `docs/performance/`), so Windows doesn't get slower.
-- **Names:** `ClayLayoutAdapter` keeps its public name so the Designer and apps don't break; renaming it is a later,
-  separate decision.
+- **No adapter left.** See "Where layout sits" below: `ClayLayoutAdapter` is replaced, not renamed.
 - **Licence:** Clay is zlib-licensed. The layout folder keeps its notice and says the code is adapted from Clay.
+
+## Decided: where layout sits in the frame
+
+Today `ClayLayoutAdapter` does five jobs in one class: it checks the description, builds the prepared tree, runs Clay
+(twice when there is wrapped text), collects bounds, and works out paint order and draw commands. Each host creates
+one and hands it to `FrameCore.Arrange`. With the pass our own, it is split by stage:
+
+| Where | What | Visibility |
+| --- | --- | --- |
+| `Layout/` | The layout tree: checks the description and builds the nodes straight from `UiBuilder` | internal |
+| `Layout/` | The layout pass: widths, wrapped text, heights, positions, floating, writing bounds onto the nodes | internal |
+| `Rendering/` | The frame painter: paint order and draw commands from the laid-out tree, through `ElementAspectRenderer` | internal |
+| `Hosting/FrameCore` | Owns the three, so a frame reads describe, lay out, paint, present, encode, draw. Hosts stop creating adapters | internal |
+| one public type (name to settle, for example `UiLayout`) | Laying out with no host: a measurer, an optional aspect renderer and a capacity in, an `ElementFrame` out. Used by the Designer, the Visualiser's details panel, the benchmarks, the Consumer check and tests | public |
+
+`ClayLayoutAdapter` is removed. Its `HasActiveTransitions` was always false and its frame-time overload only fed Clay's
+transitions, so neither carries over. `LayoutCapacity` stays as the opt-in guard. The change touches 53 test files,
+25 doc mentions, the Designer, the Visualiser, the Consumer check and the benchmarks, by the type name only.
 
 ## Decided: which Clay ideas to take, and which to leave
 
@@ -115,7 +139,7 @@ Keeping it safe:
 | Padding per side | Take (round 3) | Today one value covers all four sides |
 | Aspect ratio | Take (round 3) | Images and similar |
 | Culling | Take the principle (round 3) | ScratchGround builds and sends draw commands for every element today, even ones scrolled out of view. Skip elements fully outside the viewport or a clip ancestor, checked on the **presented** frame so an element animating into view isn't skipped |
-| Text measuring and wrapping | Wrap inside our pass (round 3); where line breaking lives is open | Clay has no caret, hit test or selection, so it can't serve an editor |
+| Text measuring and wrapping | Wrap inside our pass (round 3); line breaking moves into Core (round 4) | Clay has no caret, hit test or selection, so it can't serve an editor |
 | Scroll containers | Leave; borrow the ideas (round 5) | Clay keeps the offset; ScratchGround apps own theirs. Borrow drag and fling (time-based, not Clay's fixed decay per frame) and a horizontal axis for `ScrollArea` |
 | Pointer hit-testing | Leave | Clay's uses the resting layout; ScratchGround hit-tests the presented frame for `ElementPresentation` moves |
 | Transitions | Leave | Would duplicate `ScalarTransition`, `BoundsTransition` and presentation, and take control from apps |
@@ -142,7 +166,7 @@ A label that shrinks to an ellipsis is not reported (the label got smaller; noth
 editor's own scrolling.
 
 **The scroll flag.** At offset 0 a `ScrollArea` clip and a plain clip are the same value, so `ElementClip` gains two
-init properties (names to settle, for example `ScrollsX` and `ScrollsY`), off by default. `ScrollArea.Clip()` sets the
+init properties, `ScrollsX` and `ScrollsY` (decided), off by default. `ScrollArea.Clip()` sets the
 vertical one, so existing scroll areas get it with no change. A hand-built clip with an offset sets it itself or shows
 as a warning. It doesn't change layout or drawing, and it later tells a host which areas a touch drag should scroll.
 
@@ -172,8 +196,11 @@ Width is the better switch than orientation (a desktop window can be tall; a tab
 - **Narrow:** a bottom tab bar instead of the rail, list and detail stacked or as separate screens.
 - **Short:** collapse headers and keep one scrolling column.
 
-Whether the library also names size classes (for example Compact under 600 DIPs, Medium under 840, Expanded above) or
-leaves breakpoints to apps is open.
+**Decided: size classes come later, opt-in.** Round 5 only gives `Describe` the viewport. A later checkpoint adds
+responsive layouts for apps that want them, in the same shape as `ElementAspectRenderer` (a base the library provides
+that an app can override or replace): the library names three classes (Compact, Medium, Expanded), the app sets the
+width each one starts at, the app provides a layout for each class, and the frame picks the layout for the current
+size. Apps that don't opt in branch in `Describe` themselves, or not at all.
 
 ## Phone input
 
@@ -184,40 +211,62 @@ leaves breakpoints to apps is open.
 - Touch targets around 44 DIPs: a guideline, using `Min` on Fit from round 3.
 - Notches and rounded corners are the page's business (CSS `env(safe-area-inset-*)`), not the library's.
 
+## Decided: line breaking in Core
+
+Today each host breaks lines its own way: DirectWrite on Windows, and the browser host breaks rows itself from
+measured widths (`BrowserTextLayout.cs`, about 390 lines, which also gives caret, hit tests and selection). Moving that
+approach into Core, with hosts only measuring and drawing runs:
+
+- lines break the same way on Windows, the browser, Mac and iOS, for labels and editors alike;
+- the layout pass knows the lines, so wrapped heights come in one pass;
+- apps decide wrapping, tab width and "break anywhere" for code at runtime;
+- caret, hit tests and selection (`ITextEditorLayout`) are written once, so a new host gets editors with no editor
+  code of its own;
+- it can be tested on Linux.
+
+The cost: simple rules to start (break after spaces, inside a word wider than the row, never inside a character),
+where DirectWrite is smarter for Thai, CJK and right-to-left text; and more measure calls, one per word, cached as the
+browser host does now. If that matters later, a host can supply where breaks are allowed (DirectWrite can report
+break points) while Core still decides the lines. The Passenger Scratch editor is where it gets tested first.
+
 ## Rounds
 
 Each round is a draft PR you can run, with its Designer part in the same round.
 
-1. **Find the clipping.** The overflow finder and the scroll flag in Core, with tests. In the Designer: artboard
+1. **Find the clipping.** The overflow finder and `ScrollsX`/`ScrollsY` in Core, with tests. In the Designer: artboard
    presets, the portrait/landscape swap, outlines and the "Check sizes" list. A "Responsive layout" guide under
    `docs/ui/` with today's rules (a scrolling root, clipped rows, Fixed only for things with one size). The demo fixed
    at the three phone sizes with today's rules, checked by a test and by headless browser screenshots. Optionally, the
    finder run over Passenger Scratch and HomeSpace scenes to list their overflowing elements.
-2. **Our own layout pass, same behaviour.** The pass in `ScratchGround.Ui.Core/Layout`, the adapter switched to it,
-   the Clay.Net package reference moved to the test project, differential tests, benchmarks before and after, the zlib
-   notice. No new features and no public API change.
-3. **New layout features.** Wrapped text inside the pass (the second pass goes; SGUI001 likely goes), percent, min,
-   max and shrink, child alignment, padding per side, aspect ratio, and culling on the presented frame. New SGUI rules
-   for bad values (min above max, percent outside 0 to 1, values that aren't finite). In the Designer: inspector
-   fields, the scene file, the code generator and the C# importer.
-4. **Viewport and portrait layouts.** `ui.Viewport` on both hosts, in the Designer's artboard and in tests, and a demo
+2. **Our own layout pass, same behaviour.** The layout tree and pass in `Layout/`, the frame painter in `Rendering/`,
+   `FrameCore` owning them, the public layout type replacing `ClayLayoutAdapter`, the Clay.Net package reference moved
+   to the test project, differential tests, benchmarks before and after, the zlib notice. Layout results don't change.
+3. **New layout features.** Wrapped text inside the pass (still measured by the host; the second pass goes and SGUI001
+   likely goes), percent, min, max and shrink, child alignment, padding per side, aspect ratio, and culling on the
+   presented frame. New SGUI rules for bad values. In the Designer: inspector fields, the scene file, the code
+   generator and the C# importer.
+4. **Text in Core.** The line breaker and `ITextEditorLayout` in Core, from the browser host's approach; hosts measure
+   and draw runs; labels and editors on both hosts switch to it. Checked in the Passenger Scratch editor with wrapping
+   on and off.
+5. **Viewport and portrait layouts.** `ui.Viewport` on both hosts, in the Designer's artboard and in tests, and a demo
    that switches between a two-pane landscape layout and a stacked portrait one, checked at the presets.
-5. **Phone input.** Drag and fling, a horizontal `ScrollArea`, and the on-screen keyboard in the browser host.
+6. **Phone input.** Drag and fling, a horizontal `ScrollArea`, and the on-screen keyboard in the browser host.
 
-How existing code is affected: rounds 1 and 2 change no layout results. Round 3 only adds options whose defaults
-match today (min and max 0 meaning none, alignment at the start), except that wrapped text moving into the pass may
-change line heights slightly where the two-pass result differed; the differential tests and screenshots would show
-it. New members of `ElementSizeMode` go at the end of the enum, and the public API snapshot test changes only by
-additions.
+Later, its own checkpoint: **opt-in responsive layouts** with size classes, as above.
+
+How existing code is affected: rounds 1 and 2 change no layout results; round 2 replaces `ClayLayoutAdapter` with
+the new public type. Round 3 only adds options whose defaults match today (min and max 0 meaning none, alignment at
+the start), except that wrapped text moving into the pass may change line heights slightly where the two-pass result
+differed. Round 4 changes where lines break on Windows, which is the round to watch in Passenger Scratch. New members
+of `ElementSizeMode` go at the end of the enum.
 
 ## Open decisions
 
-- **Where line breaking lives.** Today each host breaks lines its own way (DirectWrite on Windows; the browser host
-  breaks rows itself from measured widths). Moving line breaking into Core, with hosts only measuring and drawing runs,
-  would make labels and editors break the same way on Windows, the browser and Mac, and let apps decide wrapping, tab
-  width and break rules at runtime, which suits the Passenger Scratch editor. The cost is DirectWrite's full Unicode
-  line-break rules for complex scripts. Round 3 can wrap labels in the pass with either.
-- **Size classes:** named by the library, or breakpoints left to apps.
-- **The scroll flag's names,** and whether to take it at all or have apps pass scroll areas to the finder (which the
-  Designer couldn't know).
-- **When to rename `ClayLayoutAdapter`,** if at all.
+Raised before implementation; see the PR discussion for the answers.
+
+- The public layout type's name.
+- Whether `ClayLayoutAdapter` is removed outright or kept for one version as an obsolete forwarder.
+- How the rounds land: stacked draft PRs reviewed at the end, or merged one at a time.
+- Whether the Windows host keeps DirectWrite's line layout as an option during round 4, to compare in Passenger
+  Scratch.
+- The package version these changes ship in (0.2.0 is not tagged or published yet).
