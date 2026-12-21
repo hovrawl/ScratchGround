@@ -124,7 +124,7 @@ one and hands it to `FrameCore.Arrange`. With the pass our own, it is split by s
 | `Layout/` | The layout pass: widths, wrapped text, heights, positions, floating, writing bounds onto the nodes | internal |
 | `Rendering/` | The frame painter: paint order and draw commands from the laid-out tree, through `ElementAspectRenderer` | internal |
 | `Hosting/FrameCore` | Owns the three, so a frame reads describe, lay out, paint, present, encode, draw. Hosts stop creating adapters | internal |
-| one public type (name to settle, for example `UiLayout`) | Laying out with no host: a measurer, an optional aspect renderer and a capacity in, an `ElementFrame` out. Used by the Designer, the Visualiser's details panel, the benchmarks, the Consumer check and tests | public |
+| one public type (`UiLayout`) | Laying out with no host: a measurer, an optional aspect renderer and a capacity in, an `ElementFrame` out. Used by the Designer, the Visualiser's details panel, the benchmarks, the Consumer check and tests | public |
 
 `ClayLayoutAdapter` is removed. Its `HasActiveTransitions` was always false and its frame-time overload only fed Clay's
 transitions, so neither carries over. `LayoutCapacity` stays as the opt-in guard. The change touches 53 test files,
@@ -260,13 +260,11 @@ the start), except that wrapped text moving into the pass may change line height
 differed. Round 4 changes where lines break on Windows, which is the round to watch in Passenger Scratch. New members
 of `ElementSizeMode` go at the end of the enum.
 
-## Open decisions
+## Answered before implementation
 
-Raised before implementation; see the PR discussion for the answers.
-
-- The public layout type's name.
-- Whether `ClayLayoutAdapter` is removed outright or kept for one version as an obsolete forwarder.
-- How the rounds land: stacked draft PRs reviewed at the end, or merged one at a time.
-- Whether the Windows host keeps DirectWrite's line layout as an option during round 4, to compare in Passenger
-  Scratch.
-- The package version these changes ship in (0.2.0 is not tagged or published yet).
+- **The public layout type** is `UiLayout`.
+- **`ClayLayoutAdapter`** is removed in round 2, with no obsolete forwarder.
+- **Each round is merged as it is done.**
+- **Round 4** keeps DirectWrite's line layout as a Windows host option only if it is a simple code path with no
+  noticeable bloat or performance loss. Whether to keep it is reviewed later.
+- **The version** goes to 0.3.0 (0.2.0 was never tagged or published).
