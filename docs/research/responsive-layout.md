@@ -25,6 +25,10 @@ phone held upright?
 - **An orientation switch is an app decision, and the app can already make it.** `Describe` runs again on every
   resize, so a scene can pick `Row` or `Column`, show a rail or a tab bar, from the viewport size. The library's part
   is small: hand `Describe` the viewport the same way on every host, and perhaps a helper that names a size class.
+- **The Designer is the right place to check this, and code can use the same check.** The Designer already lays a
+  scene out with `ClayLayoutAdapter` at an artboard size, with no window behind it. One shared helper in Core that
+  arranges a description at several viewport sizes and reports what overflows would serve both: the Designer shows
+  it on the artboard (phone presets, red outlines), and app tests run it on any OS in milliseconds.
 - **Recommendation:** four small rounds, each runnable: (1) an overflow finder plus a guide to today's rules, used to
   fix the demo at phone sizes; (2) expose Clay's min, max, percent and alignment; (3) the viewport in `Describe` and a
   demo that switches between a landscape and a portrait layout; (4) touch scrolling and the on-screen keyboard. A
@@ -184,18 +188,49 @@ For a scene to be usable on a phone, not just look right:
 - Notches and rounded corners are the page's business (CSS `env(safe-area-inset-*)` around the canvas), not the
   library's.
 
+## Using the Designer, and the same helpers in code
+
+`ScratchGround.Designer` previews a scene by calling `ClayLayoutAdapter.Arrange(descriptions, artboardWidth,
+artboardHeight)` (`Preview/PreviewComposer.cs`). A layout is a pure function of the description and two numbers, so
+checking a scene at a phone size needs no browser and no window: arranging the demo at 320 × 640 is the same call
+with different numbers. The screenshots above took a headless browser; the check itself doesn't.
+
+That makes one set of helpers, in `ScratchGround.Ui.Core`, useful twice:
+
+| Helper (names to settle) | What it does | In the Designer | In code |
+| --- | --- | --- | --- |
+| `LayoutViewport` presets | Named sizes: small phone 320 × 640, phone 390 × 844, phone on its side 844 × 390, tablet 820 × 1180, desktop 1280 × 800 | Artboard presets beside today's 640 × 420 and 800 × 600, and a portrait/landscape swap button | The sizes a test arranges at |
+| Overflow finder (option E) | From an arranged frame: each element that passes its parent's content box on an axis the parent doesn't clip, by how much, and the nearest ancestor that set the floor (Fixed sizes, padding and gaps in a row that doesn't clip) | Red outlines on the artboard and a list in a panel; a "Check sizes" action that arranges at every preset and lists the sizes that overflow | `Assert.Empty(...)` in an app's tests, or a debug overlay in a running app |
+| Viewport in the builder (option C) | `ui.Viewport` (width, height, scale, size class) | Set from the artboard, so a scene that branches on size class previews its portrait layout when the artboard is a phone | Set by each host from its own size; set by tests from the preset |
+| New size options (option B) | `Grow(min, max)`, `Fit(min, max)`, `Percent`, alignment | Inspector fields, saved in `.sgscene.json` (`SizeSpec` gains min and max), and written by the code generator | Used directly |
+
+For the code side to check a real app scene, the scene's description has to be callable without a host. Today
+`Describe` is a protected method of `WindowsUiWindow` or `BrowserUiCanvas`. The Designer's live preview already has
+the convention that works: a `static` method taking `UiBuilder` first (`[UiWidget]`). A scene written as
+`static void Describe(UiBuilder ui, MyState state)`, called from the window's or canvas's `Describe`, can be previewed
+by the Designer, arranged in tests at every preset, and shared between hosts, as `ScratchGround.Web.Scenes` does now.
+That is guidance, not a requirement: apps that don't split it out lose only the automated check.
+
+Limits: the Designer is a Windows app, so its changes can only be built here, not run; you'd check them on Windows.
+Text measured in tests uses whichever measurer the test passes, so widths can differ slightly from the browser's
+`measureText` or DirectWrite; a test should check the floor (no overflow), not exact pixels. Core has no measurer that runs everywhere today (each test file defines its own fake), so round 1 would add a simple approximate one for tests and the Designer's checks to share, with the real host measurer used where it's available.
+
 ## Recommendation
 
-Do A, E, B, C and F, in four rounds, each a draft PR you can run:
+Do A, E, B, C and F, in four rounds, each a draft PR you can run, with the Designer and code helpers built in the
+same round as the feature they show:
 
-1. **Find and explain the clipping.** The overflow finder (E), the "Responsive layout" guide (A), and the demo fixed
-   at 320 × 640, 390 × 844 and 844 × 390 with today's rules: a scrolling root and clipped rows. Headless screenshots
-   at those sizes in the PR. Optionally run the finder over Passenger Scratch and HomeSpace scenes in tests to list
-   their overflowing elements.
-2. **Min, max, percent and alignment** (B), with SGUI rules, tests, docs and the guide updated to use them.
-3. **Viewport and size classes** (C) on both hosts, and a demo that switches between a two-pane landscape layout and
-   a stacked portrait one, checked at the three sizes.
-4. **Phone input** (F): touch drag scrolling with fling, and the on-screen keyboard.
+1. **Find and explain the clipping.** The overflow finder (E) and the viewport presets in Core, with tests. In the
+   Designer: phone presets, a portrait/landscape swap, red outlines and a "Check sizes" list. The "Responsive layout"
+   guide (A). The demo scene fixed at 320 × 640, 390 × 844 and 844 × 390 with today's rules (a scrolling root and
+   clipped rows), checked by a test at those sizes and by headless browser screenshots in the PR. Optionally run the
+   finder over Passenger Scratch and HomeSpace scenes to list their overflowing elements.
+2. **Min, max, percent and alignment** (B), with SGUI rules, tests and docs, plus the Designer's inspector fields,
+   scene file and code generator.
+3. **Viewport and size classes** (C) on both hosts and in the Designer's artboard, and a demo that switches between a
+   two-pane landscape layout and a stacked portrait one, checked at the presets.
+4. **Phone input** (F): touch drag scrolling with fling, and the on-screen keyboard. Browser only; nothing for the
+   Designer.
 
 The wrapping row (D) can follow if the guide or the apps show it's needed.
 
@@ -204,3 +239,4 @@ Decisions that are yours:
 - Whether the library should name size classes, or only give the viewport and leave breakpoints to apps.
 - Whether `Grow` should get a shrink option, or minimums and clips should be the only tools.
 - Whether to start with round 1 alone, or 1 and 2 together.
+- Whether the helpers' Designer half goes in each round (as above), or in one Designer round after the library work.
