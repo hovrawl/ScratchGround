@@ -122,13 +122,13 @@ impossible.
 Mirror Clay's sizing in `ElementSize` and `ElementLayout`, keeping today's names and defaults:
 
 ```csharp
-Width = ElementSize.Grow(min: 200, max: 720)   // fill, within limits
-Width = ElementSize.Fit(min: 44)               // e.g. a touch target that never gets smaller
-Width = ElementSize.Percent(0.33f)             // of the parent's content width, 0 to 1
+Width = ElementSize.Grow with { Min = 200, Max = 720 }   // fill, within limits
+Width = ElementSize.Fit with { Min = 44 }                // e.g. a touch target that never gets smaller
+Width = ElementSize.Percent(0.33f)                       // of the parent's content width, 0 to 1
 Layout = new ElementLayout(ElementDirection.Row) { AlignX = ElementAlign.Center, AlignY = ElementAlign.Center }
 ```
 
-Each maps to one Clay field the adapter already sets to a default, so it should cost little layout time. New checks
+`Grow` and `Fit` are static properties today, and C# can't have a `Grow(min, max)` method beside a `Grow` property, so limits are init properties (`Min`, `Max`, default 0 meaning none) set with `with`; existing code keeps compiling. `Percent` is a new `ElementSizeMode` member added at the end of the enum. Each maps to one Clay field the adapter already sets to a default, so it should cost little layout time. New checks
 (min above max, percent outside 0 to 1, non-finite values) would get SGUI rules and analyzer support like the existing
 ones. Possibly also `Shrink: true` on Grow (Clay.Net's `GrowShrink`), which lets a panel shrink below its content
 without cutting it, for content that copes with being squeezed. Aspect ratio is in Clay too, useful for images; it can
@@ -205,7 +205,7 @@ For a scene to be usable on a phone, not just look right:
 - The on-screen keyboard: on phones it covers the canvas rather than resizing it, so the host should follow
   `window.visualViewport` and give `Describe` the visible height, or the app should scroll the focused editor into
   view.
-- Touch targets around 44 DIPs: a guideline, plus `Fit(min: 44)` from option B.
+- Touch targets around 44 DIPs: a guideline, plus `Fit with { Min = 44 }` from option B.
 - Notches and rounded corners are the page's business (CSS `env(safe-area-inset-*)` around the canvas), not the
   library's.
 
