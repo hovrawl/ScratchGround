@@ -34,12 +34,15 @@ internal enum DockPanelId
     WidgetData,
     Animation,
     Shape,
-    Code
+    Code,
+    Sizes
 }
 
 internal sealed class DesignerScene : IDisposable
 {
     private static readonly DrawColor WindowSurface = new(0.055f, 0.070f, 0.105f);
+    private static readonly DrawColor OverflowFill = new(0.36f, 0.12f, 0.14f);
+    private static readonly DrawColor WarningFill = new(0.36f, 0.27f, 0.10f);
     private static readonly DrawColor ChromeSurface = new(0.080f, 0.100f, 0.150f);
     private static readonly DrawColor PanelSurface = new(0.072f, 0.090f, 0.135f);
     private static readonly DrawColor ViewportSurface = new(0.038f, 0.048f, 0.075f);
@@ -79,6 +82,7 @@ internal sealed class DesignerScene : IDisposable
     private SceneDocument document;
     private DesignerMode mode = DesignerMode.Design;
     private ITextLayoutMeasurer? currentMeasurer;
+    private IReadOnlyList<SizeCheckResult>? lastSizeCheck;
     private string? selectedNodePath;
     private string? selectedOverlayId;
     private string? currentFilePath;
@@ -96,7 +100,8 @@ internal sealed class DesignerScene : IDisposable
         [DockPanelId.WidgetData] = DockSide.Right,
         [DockPanelId.Animation] = DockSide.Right,
         [DockPanelId.Shape] = DockSide.Right,
-        [DockPanelId.Code] = DockSide.Right
+        [DockPanelId.Code] = DockSide.Right,
+        [DockPanelId.Sizes] = DockSide.Left
     };
     private DockPanelId? activeLeftPanel = DockPanelId.Hierarchy;
     private DockPanelId? activeRightPanel = DockPanelId.Inspector;
@@ -248,6 +253,12 @@ internal sealed class DesignerScene : IDisposable
         (activeLeftPanel == panel || activeRightPanel == panel);
 
     internal bool ShowCodePanel => IsDockPanelActive(DockPanelId.Code);
+
+    internal bool ShowSizesPanel => IsDockPanelActive(DockPanelId.Sizes);
+
+    internal IReadOnlyList<LayoutOverflow> PreviewOverflow => previewComposer.LastOverflow;
+
+    internal IReadOnlyList<SizeCheckResult>? LastSizeCheck => lastSizeCheck;
 
     internal bool ShowAnimationStudio => IsDockPanelActive(DockPanelId.Animation);
 
@@ -903,6 +914,13 @@ internal sealed class DesignerScene : IDisposable
             return;
         }
 
+        if (action.StartsWith("sizes-select:", StringComparison.Ordinal))
+        {
+            selectedNodePath = action["sizes-select:".Length..];
+            statusMessage = $"Selected {selectedNodePath}, which doesn't fit.";
+            return;
+        }
+
         if (action.StartsWith("select-node:", StringComparison.Ordinal))
         {
             if (suppressNextSelectNode)
@@ -1104,6 +1122,32 @@ internal sealed class DesignerScene : IDisposable
         if (action.StartsWith("project-sample-cycle:", StringComparison.Ordinal))
         {
             CycleModelSampleProperty(action["project-sample-cycle:".Length..]);
+            return;
+        }
+
+        if (action == "artboard-swap")
+        {
+            document = SceneDocumentMutations.UpdateArtboard(document, document.Artboard.Height, document.Artboard.Width);
+            statusMessage = $"Artboard turned to {document.Artboard.Width:0}x{document.Artboard.Height:0}.";
+            return;
+        }
+
+        if (action == "overflow-toggle")
+        {
+            previewComposer.ShowOverflow = !previewComposer.ShowOverflow;
+            statusMessage = previewComposer.ShowOverflow ? "Overflow outlines on." : "Overflow outlines off.";
+            return;
+        }
+
+        if (action == "sizes-check")
+        {
+            CheckArtboardSizes();
+            return;
+        }
+
+        if (action == "sizes-toggle")
+        {
+            ToggleDockPanel(DockPanelId.Sizes);
             return;
         }
 
@@ -2484,6 +2528,9 @@ internal sealed class DesignerScene : IDisposable
             case DockPanelId.WidgetData:
                 DescribeWidgetDataPanel(ui);
                 break;
+            case DockPanelId.Sizes:
+                DescribeSizesPanel(ui);
+                break;
         }
     }
 
@@ -3608,6 +3655,101 @@ internal sealed class DesignerScene : IDisposable
                 Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
                 Text = new ElementText(previewLines[i], MonoStyle, Muted)
             })) { }
+        }
+    }
+
+    internal void CheckArtboardSizes()
+    {
+        if (currentMeasurer is null)
+        {
+            statusMessage = "Sizes can be checked once the preview has been drawn.";
+            return;
+        }
+
+        lastSizeCheck = previewComposer.CheckSizes(
+            document,
+            currentMeasurer,
+            ArtboardPresets.All,
+            runtimeState,
+            liveAssemblyPreviewEnabled ? liveAssemblyHost : null,
+            previewWidgetResolver);
+        int failing = lastSizeCheck.Count(result => result.Overflows > 0 || result.Warnings > 0 || result.Error is not null);
+        statusMessage = failing == 0
+            ? $"All {lastSizeCheck.Count} sizes fit."
+            : $"{failing} of {lastSizeCheck.Count} sizes have content that doesn't fit.";
+    }
+
+    private void DescribeSizesPanel(UiBuilder ui)
+    {
+        using (ui.OpenElement("sizes-current", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Text = new ElementText($"Artboard {document.Artboard.Width:0}x{document.Artboard.Height:0}", MonoStyle, Foreground)
+        })) { }
+
+        for (int i = 0; i < ArtboardPresets.All.Count; i++)
+        {
+            ArtboardPreset preset = ArtboardPresets.All[i];
+            bool current = document.Artboard.Width == preset.Width && document.Artboard.Height == preset.Height;
+            DescribeToggleButton(ui, $"sizes-preset-{i}", $"{preset.Name} {preset.Label}", preset.Action, current, 280);
+        }
+
+        using (ui.OpenElement("sizes-actions", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(26) }
+        }))
+        {
+            DescribeSmallButton(ui, "btn-artboard-swap", "Turn", "artboard-swap", 52);
+            DescribeToggleButton(ui, "btn-overflow-toggle", previewComposer.ShowOverflow ? "Outlines: ON" : "Outlines: OFF",
+                "overflow-toggle", previewComposer.ShowOverflow, 96);
+            DescribeSmallButton(ui, "btn-sizes-check", "Check sizes", "sizes-check", 86, AccentFill);
+        }
+
+        if (lastSizeCheck is { } results)
+        {
+            for (int i = 0; i < results.Count; i++)
+            {
+                SizeCheckResult result = results[i];
+                string summary = result.Error is not null
+                    ? "layout error"
+                    : result.Overflows == 0 && result.Warnings == 0
+                        ? "fits"
+                        : $"{result.Overflows} overflow, {result.Warnings} warning";
+                DescribeSmallButton(ui, $"sizes-result-{i}", $"{result.Preset.Label}: {summary}", result.Preset.Action, 280,
+                    result.Error is not null || result.Overflows > 0 ? OverflowFill : result.Warnings > 0 ? WarningFill : null);
+            }
+        }
+
+        using (ui.OpenElement("sizes-findings-hdr", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Text = new ElementText("At this size", HeadingStyle, Muted)
+        })) { }
+
+        IReadOnlyList<LayoutOverflow> findings = previewComposer.LastOverflow;
+        if (findings.Count == 0)
+        {
+            using (ui.OpenElement("sizes-fits", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+                Text = new ElementText("Everything fits.", SmallStyle, Muted)
+            })) { }
+            return;
+        }
+
+        for (int i = 0; i < findings.Count && i < 6; i++)
+        {
+            LayoutOverflow finding = findings[i];
+            ArrangedElement first = finding.Elements[0];
+            string? logical = previewComposer.LogicalPathOf(first);
+            string name = first.Id ?? logical ?? "(anonymous)";
+            string where = finding.Container?.Id ?? "artboard";
+            string axis = finding.Axis == LayoutAxis.Horizontal ? "wide" : "tall";
+            string grade = finding.Grade == LayoutOverflowGrade.Overflow ? "Overflow" : "Cut off";
+            string more = finding.Elements.Count > 1 ? $" +{finding.Elements.Count - 1}" : string.Empty;
+            string label = $"{grade}: {name}{more} is {finding.Amount:0} too {axis} for {where}";
+            DescribeSmallButton(ui, $"sizes-finding-{i}", label, logical is null ? "sizes-check" : $"sizes-select:{logical}", 280,
+                finding.Grade == LayoutOverflowGrade.Overflow ? OverflowFill : WarningFill);
         }
     }
 
@@ -6176,6 +6318,7 @@ internal sealed class DesignerScene : IDisposable
         DockPanelId.Animation => "Anim",
         DockPanelId.Shape => "Shape",
         DockPanelId.Code => "Code",
+        DockPanelId.Sizes => "Sizes",
         _ => panel.ToString()
     };
 
@@ -6190,6 +6333,7 @@ internal sealed class DesignerScene : IDisposable
         DockPanelId.Animation => "ANIMATION STUDIO",
         DockPanelId.Shape => "SHAPE STUDIO",
         DockPanelId.Code => "C# CODE EXPORT",
+        DockPanelId.Sizes => "SIZES & OVERFLOW",
         _ => panel.ToString().ToUpperInvariant()
     };
 

@@ -10,6 +10,7 @@ tool for making apps, and example apps. Start with Getting started, then read th
 | [Getting started](getting-started.md) | You want a first window from the NuGet package |
 | [How ScratchGround.Ui works](ui/concepts.md) | Before your first real screen: the frame pipeline and who owns what |
 | [Describing UI](ui/describing-ui.md) | Building screens with `UiBuilder` and `ElementOptions`: sizing, text, interaction, overlays, clipping and scrolling |
+| [Responsive layout](ui/responsive-layout.md) | Screens that change size: why content gets cut off, finding it with `FindOverflow`, and rules that keep a scene fitting from a phone to a desktop |
 | [Text and editing](ui/text-and-editing.md) | Fonts, wrapping, styled runs and editable text fields |
 | [Animation and presentation](ui/animation-and-presentation.md) | Moving, fading and scaling elements or the whole window |
 | [The browser host](ui/browser-host.md) | Drawing a scene on a canvas in your own web page with .NET WebAssembly: setup, the page and server you own, input, text |

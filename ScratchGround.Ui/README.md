@@ -16,7 +16,7 @@ you. It removes the Win32 and rendering boilerplate and leaves state, focus, inp
 ## Install
 
 ```xml
-<PackageReference Include="ScratchGround.Ui" Version="0.2.0" />
+<PackageReference Include="ScratchGround.Ui" Version="0.3.0" />
 ```
 
 [Getting started](https://github.com/hovrawl/ScratchGround/blob/main/docs/getting-started.md) walks through the feed, the DPI manifest and a first window.

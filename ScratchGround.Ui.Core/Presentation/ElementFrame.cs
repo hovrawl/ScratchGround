@@ -257,6 +257,24 @@ public sealed record ElementFrame(
             return index;
         });
 
+    /// <summary>
+    /// Lists content that doesn't fit its container in this frame: per container and axis, the children that pass
+    /// its content box (its bounds less padding), or for a root element the viewport. Run it on an arranged frame,
+    /// in tests or a tool such as the Designer; a presented frame may move elements out on purpose.
+    /// </summary>
+    /// <remarks>
+    /// <para>Each finding is graded by what the container does on that axis. A container that doesn't clip gives an
+    /// <see cref="LayoutOverflowGrade.Overflow"/>: the content is drawn past its edge. One that clips but doesn't
+    /// scroll gives a <see cref="LayoutOverflowGrade.Warning"/>: the content is cut off, and an area that doesn't
+    /// scroll is assumed not to be meant to overflow. One that clips and is marked as scrolling
+    /// (<see cref="ElementClip.ScrollsX"/>, <see cref="ElementClip.ScrollsY"/>) isn't reported.</para>
+    /// <para>Floating elements are checked against the viewport only, since they are placed against what they are
+    /// attached to rather than inside it. A label shrunk to an ellipsis isn't reported: the label got smaller and
+    /// nothing overflowed. Differences under 0.01 logical units are ignored.</para>
+    /// </remarks>
+    /// <returns>The findings in paint order of their containers, the viewport's first; empty when everything fits.</returns>
+    public IReadOnlyList<LayoutOverflow> FindOverflow() => LayoutOverflowFinder.Find(this);
+
     private static bool Contains(DrawRect bounds, float x, float y) =>
         x >= bounds.X && x < bounds.Right && y >= bounds.Y && y < bounds.Bottom;
 

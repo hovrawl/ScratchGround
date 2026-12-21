@@ -60,10 +60,14 @@ public sealed class ScrollArea
     /// <summary>Whether a thumb drag is in progress, between <see cref="BeginThumbDrag"/> and <see cref="EndThumbDrag"/>.</summary>
     public bool IsDraggingThumb { get; private set; }
 
-    /// <summary>The viewport's clip: vertical, scrolled by <see cref="Offset"/>, and horizontal unless turned off.</summary>
+    /// <summary>
+    /// The viewport's clip: vertical, scrolled by <see cref="Offset"/> and marked with
+    /// <see cref="ElementClip.ScrollsY"/>, and horizontal unless turned off.
+    /// </summary>
     /// <param name="horizontal">Whether the viewport also cuts its content at the left and right edges.</param>
     /// <returns>The clip to set as the viewport's <see cref="ElementOptions.Clip"/>.</returns>
-    public ElementClip Clip(bool horizontal = true) => new(horizontal, Vertical: true, OffsetY: Model.Offset);
+    public ElementClip Clip(bool horizontal = true) =>
+        new(horizontal, Vertical: true, OffsetY: Model.Offset) { ScrollsY = true };
 
     /// <summary>
     /// Reads the viewport's height and its content's extent from a frame arranged with <see cref="Clip"/>, and keeps

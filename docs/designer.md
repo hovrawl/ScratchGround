@@ -48,6 +48,7 @@ switch between them with tabs:
 | Anim | Animation Studio | Right |
 | Shape | Shape Studio | Right |
 | Code | Generated C# preview, copy and export | Right |
+| Sizes | Phone, tablet and desktop artboard sizes, and what doesn't fit at them | Left |
 
 Right-click a panel tab to move that panel to the other side.
 
@@ -104,6 +105,24 @@ running. Fix the element and the preview returns.
 
 The Designer does refuse two mistakes outright: a sibling ID that is already used, and an ID containing `/`. The
 status bar says why.
+
+## Sizes and overflow
+
+The **Sizes** panel checks how the scene fits at common screen sizes:
+
+- Its size buttons set the artboard to a small phone (320 x 640), a phone (390 x 844), a phone on its side
+  (844 x 390), a tablet (820 x 1180) or a desktop (1280 x 800). `Turn` swaps the artboard's width and height.
+- In Design mode the canvas outlines content that doesn't fit: red where it is drawn past its container's edge, amber
+  where a container cuts it off without scrolling. The outlines are drawn outside the artboard too, so you can see where
+  content runs. `Outlines: ON/OFF` hides them.
+- `Check sizes` lays the scene out at every size without drawing it and lists each size as fitting or with its counts.
+  Click a size to switch to it.
+- Under "At this size", each finding names the element, how far it doesn't fit and its container. Click one to select
+  the element.
+
+The panel uses `ElementFrame.FindOverflow()` on the artboard's resting layout, so it sees what an app's tests would.
+Overlays aren't checked. See [responsive layout](ui/responsive-layout.md) for why content gets cut off and the rules that
+keep it fitting.
 
 ## Preview mode
 

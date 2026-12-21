@@ -236,6 +236,19 @@ public readonly record struct ElementClip(bool Horizontal = true, bool Vertical 
     public ElementClip() : this(Horizontal: true, Vertical: true, OffsetX: 0, OffsetY: 0)
     {
     }
+
+    /// <summary>
+    /// Marks the horizontal axis as one the app scrolls. It changes no layout or drawing: it tells
+    /// <see cref="ElementFrame.FindOverflow"/> that content past the left or right edge is meant to be reached by
+    /// scrolling, so it isn't reported. A clip that doesn't scroll is assumed not to be meant to overflow.
+    /// </summary>
+    public bool ScrollsX { get; init; }
+
+    /// <summary>
+    /// Marks the vertical axis as one the app scrolls. <see cref="ScrollArea.Clip"/> sets it. Like
+    /// <see cref="ScrollsX"/>, it changes no layout or drawing.
+    /// </summary>
+    public bool ScrollsY { get; init; }
 }
 
 /// <summary>

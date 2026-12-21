@@ -1576,3 +1576,38 @@ Three checkpoints reducing per-frame managed allocations across `ScratchGround.U
   - Run Native AOT publish on Windows and compare idle/active working set against the previous ~50 MB baseline.
   - Run `Apps/ScratchGround.Web.AppHost` (`.NET WASM` + `NetWasm`) in a desktop browser to verify `DemoCanvas` with
     the reusable `UiBuilder`.
+
+## Responsive layout, round 1: finding what doesn't fit (2026-12-22, branch layout/round1-overflow)
+
+The first of six rounds planned in [docs/research/responsive-layout.md](docs/research/responsive-layout.md). No layout
+results change.
+
+- **Overflow finder** (`ScratchGround.Ui.Core/Presentation/LayoutOverflow.cs`, `ElementFrame.FindOverflow()`): lists,
+  per container and axis, children that pass the container's content box (a root element: the viewport). Graded
+  `Overflow` when the container doesn't clip that axis and `Warning` when it clips without scrolling (the user's rule:
+  an area that doesn't scroll is not meant to overflow); clips that scroll aren't reported. Floating elements are
+  checked against the viewport only. Parent paths are read segment by segment (`ElementPath.TryGetParent`), since ids
+  may contain `/`.
+- **Scroll flag**: `ElementClip.ScrollsX` and `ScrollsY` (init, off by default; no layout or drawing change).
+  `ScrollArea.Clip()` sets `ScrollsY`.
+- **Designer** (`Model/ArtboardPresets.cs`, `Preview/PreviewComposer.cs`, `DesignerScene.cs`): a Sizes dock panel
+  (left) with five presets (320x640, 390x844, 844x390, 820x1180, 1280x800; they live in the Designer, not the library),
+  `Turn`, red and amber outlines drawn outside the artboard's clip, `Check sizes` over every preset, and findings that
+  select their element.
+- **Demo** (`Apps/ScratchGround.Web.Scenes`): the description moved to static `DemoScene.Describe(ui, DemoState)`, the
+  pattern the new guide recommends so tests can lay a scene out without a host. The root is a vertical `ScrollArea`
+  (wheel scrolling, a thumb), padding 28 to 20, the title wraps, and the art row stacks into a column below 372 wide.
+- **Docs**: new `docs/ui/responsive-layout.md`; `describing-ui.md` (scroll flag), `designer.md` (Sizes panel),
+  `docs/README.md`, Web.Scenes and Tests READMEs.
+- **Version** 0.2.0 to 0.3.0 (0.2.0 was never tagged).
+
+Checks (Linux, .NET 11.0.101): solution builds with 0 errors. Tests 1550 pass, 26 fail (the known Win32-only ones:
+Emoter 17, LibraryWindowLayout 8, LibraryImage 1), 3 skipped. New: `LayoutOverflowTests` (16), `DesignerSizesPanelTests`
+(4), `DemoSceneResponsiveTests` (8, with `ApproximateTextMeasurer`). Public API snapshot: additions only. The published
+web client in headless Chromium fits at 320x640, 390x844 and 844x390 and scrolls with the wheel (screenshots in
+`docs/research/responsive/after-*.png`).
+
+Awaiting the user on Windows: the Designer's Sizes panel (presets, Turn, outlines, Check sizes, selecting a finding),
+and the demo in a real browser at a narrow width. Not run: the finder over Passenger Scratch and HomeSpace.
+
+Next: round 2, ScratchGround's own layout pass with today's behaviour, replacing `ClayLayoutAdapter` with `UiLayout`.

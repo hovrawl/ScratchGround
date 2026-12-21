@@ -280,6 +280,8 @@
   ScratchGround.ElementClip :: Method Boolean Equals(ScratchGround.ElementClip)
   ScratchGround.ElementClip :: Method Boolean Equals(System.Object)
   ScratchGround.ElementClip :: Method Boolean get_Horizontal()
+  ScratchGround.ElementClip :: Method Boolean get_ScrollsX()
+  ScratchGround.ElementClip :: Method Boolean get_ScrollsY()
   ScratchGround.ElementClip :: Method Boolean get_Vertical()
   ScratchGround.ElementClip :: Method Boolean op_Equality(ScratchGround.ElementClip, ScratchGround.ElementClip)
   ScratchGround.ElementClip :: Method Boolean op_Inequality(ScratchGround.ElementClip, ScratchGround.ElementClip)
@@ -291,8 +293,12 @@
   ScratchGround.ElementClip :: Method Void set_Horizontal(Boolean)
   ScratchGround.ElementClip :: Method Void set_OffsetX(Single)
   ScratchGround.ElementClip :: Method Void set_OffsetY(Single)
+  ScratchGround.ElementClip :: Method Void set_ScrollsX(Boolean)
+  ScratchGround.ElementClip :: Method Void set_ScrollsY(Boolean)
   ScratchGround.ElementClip :: Method Void set_Vertical(Boolean)
   ScratchGround.ElementClip :: Property Boolean Horizontal
+  ScratchGround.ElementClip :: Property Boolean ScrollsX
+  ScratchGround.ElementClip :: Property Boolean ScrollsY
   ScratchGround.ElementClip :: Property Boolean Vertical
   ScratchGround.ElementClip :: Property Single OffsetX
   ScratchGround.ElementClip :: Property Single OffsetY
@@ -364,6 +370,7 @@
   ScratchGround.ElementFrame :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.ArrangedElement] get_Elements()
   ScratchGround.ElementFrame :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.DrawCommandSource] get_CommandSources()
   ScratchGround.ElementFrame :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.DrawCommand] get_Commands()
+  ScratchGround.ElementFrame :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.LayoutOverflow] FindOverflow()
   ScratchGround.ElementFrame :: Method System.String ToString()
   ScratchGround.ElementFrame :: Method Void Deconstruct(ScratchGround.DrawRect ByRef, System.Collections.Generic.IReadOnlyList`1[ScratchGround.DrawCommand] ByRef, System.Collections.Generic.IReadOnlyList`1[ScratchGround.ArrangedElement] ByRef)
   ScratchGround.ElementFrame :: Method Void set_CommandSources(System.Collections.Generic.IReadOnlyList`1[ScratchGround.DrawCommandSource])
@@ -612,12 +619,42 @@
   ScratchGround.ImageCommand :: Property ScratchGround.DrawRect Bounds
   ScratchGround.ImageCommand :: Property ScratchGround.PixelImage Image
   ScratchGround.ImageCommand :: Property System.Type EqualityContract
+  ScratchGround.LayoutAxis :: Field Int32 value__
+  ScratchGround.LayoutAxis :: Field ScratchGround.LayoutAxis Horizontal
+  ScratchGround.LayoutAxis :: Field ScratchGround.LayoutAxis Vertical
   ScratchGround.LayoutCapacity :: Field Int32 value__
   ScratchGround.LayoutCapacity :: Field ScratchGround.LayoutCapacity Compact
   ScratchGround.LayoutCapacity :: Field ScratchGround.LayoutCapacity ExtraLarge
   ScratchGround.LayoutCapacity :: Field ScratchGround.LayoutCapacity Large
   ScratchGround.LayoutCapacity :: Field ScratchGround.LayoutCapacity Standard
   ScratchGround.LayoutCapacity :: Field ScratchGround.LayoutCapacity Unlimited
+  ScratchGround.LayoutOverflow :: Constructor Void .ctor(ScratchGround.ArrangedElement, ScratchGround.LayoutAxis, ScratchGround.LayoutOverflowGrade, Single, System.Collections.Generic.IReadOnlyList`1[ScratchGround.ArrangedElement])
+  ScratchGround.LayoutOverflow :: Method Boolean Equals(ScratchGround.LayoutOverflow)
+  ScratchGround.LayoutOverflow :: Method Boolean Equals(System.Object)
+  ScratchGround.LayoutOverflow :: Method Boolean op_Equality(ScratchGround.LayoutOverflow, ScratchGround.LayoutOverflow)
+  ScratchGround.LayoutOverflow :: Method Boolean op_Inequality(ScratchGround.LayoutOverflow, ScratchGround.LayoutOverflow)
+  ScratchGround.LayoutOverflow :: Method Int32 GetHashCode()
+  ScratchGround.LayoutOverflow :: Method ScratchGround.ArrangedElement get_Container()
+  ScratchGround.LayoutOverflow :: Method ScratchGround.LayoutAxis get_Axis()
+  ScratchGround.LayoutOverflow :: Method ScratchGround.LayoutOverflow <Clone>$()
+  ScratchGround.LayoutOverflow :: Method ScratchGround.LayoutOverflowGrade get_Grade()
+  ScratchGround.LayoutOverflow :: Method Single get_Amount()
+  ScratchGround.LayoutOverflow :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.ArrangedElement] get_Elements()
+  ScratchGround.LayoutOverflow :: Method System.String ToString()
+  ScratchGround.LayoutOverflow :: Method Void Deconstruct(ScratchGround.ArrangedElement ByRef, ScratchGround.LayoutAxis ByRef, ScratchGround.LayoutOverflowGrade ByRef, Single ByRef, System.Collections.Generic.IReadOnlyList`1[ScratchGround.ArrangedElement] ByRef)
+  ScratchGround.LayoutOverflow :: Method Void set_Amount(Single)
+  ScratchGround.LayoutOverflow :: Method Void set_Axis(ScratchGround.LayoutAxis)
+  ScratchGround.LayoutOverflow :: Method Void set_Container(ScratchGround.ArrangedElement)
+  ScratchGround.LayoutOverflow :: Method Void set_Elements(System.Collections.Generic.IReadOnlyList`1[ScratchGround.ArrangedElement])
+  ScratchGround.LayoutOverflow :: Method Void set_Grade(ScratchGround.LayoutOverflowGrade)
+  ScratchGround.LayoutOverflow :: Property ScratchGround.ArrangedElement Container
+  ScratchGround.LayoutOverflow :: Property ScratchGround.LayoutAxis Axis
+  ScratchGround.LayoutOverflow :: Property ScratchGround.LayoutOverflowGrade Grade
+  ScratchGround.LayoutOverflow :: Property Single Amount
+  ScratchGround.LayoutOverflow :: Property System.Collections.Generic.IReadOnlyList`1[ScratchGround.ArrangedElement] Elements
+  ScratchGround.LayoutOverflowGrade :: Field Int32 value__
+  ScratchGround.LayoutOverflowGrade :: Field ScratchGround.LayoutOverflowGrade Overflow
+  ScratchGround.LayoutOverflowGrade :: Field ScratchGround.LayoutOverflowGrade Warning
   ScratchGround.LineSegmentCommand :: Constructor Void .ctor(Single, Single, Single, Single, Single, ScratchGround.DrawColor)
   ScratchGround.LineSegmentCommand :: Method Boolean Equals(ScratchGround.DrawCommand)
   ScratchGround.LineSegmentCommand :: Method Boolean Equals(ScratchGround.LineSegmentCommand)
@@ -2236,7 +2273,9 @@ type enum ScratchGround.ElementAnchor
 type enum ScratchGround.ElementDirection
 type enum ScratchGround.ElementSizeMode
 type enum ScratchGround.FloatingAttach
+type enum ScratchGround.LayoutAxis
 type enum ScratchGround.LayoutCapacity
+type enum ScratchGround.LayoutOverflowGrade
 type enum ScratchGround.PathFillRule
 type enum ScratchGround.SharedTextureFormat
 type enum ScratchGround.TextEditorKey
@@ -2268,6 +2307,7 @@ type sealed class ScratchGround.ElementOptions
 type sealed class ScratchGround.EllipseCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.FramePresentation
 type sealed class ScratchGround.ImageCommand : ScratchGround.DrawCommand
+type sealed class ScratchGround.LayoutOverflow
 type sealed class ScratchGround.LineSegmentCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.LineToSegment : ScratchGround.PathSegment
 type sealed class ScratchGround.PathCommand : ScratchGround.DrawCommand
