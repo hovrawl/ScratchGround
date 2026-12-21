@@ -21,6 +21,8 @@ internal sealed class PreviewComposer : IDisposable
     private static readonly DrawColor ArtboardBorderColor = new(0.26f, 0.33f, 0.46f);
     private static readonly DrawColor SelectionBorderColor = new(0.32f, 0.72f, 1.00f, 0.96f);
     private static readonly DrawColor PaddingGuideColor = new(0.36f, 0.88f, 0.62f, 0.70f);
+    private static readonly DrawColor OverflowOutlineColor = new(0.95f, 0.30f, 0.32f, 0.95f);
+    private static readonly DrawColor WarningOutlineColor = new(0.98f, 0.70f, 0.22f, 0.95f);
     private static readonly DrawColor ErrorBannerFill = new(0.32f, 0.10f, 0.13f, 0.96f);
     private static readonly DrawColor ErrorBannerBorder = new(0.84f, 0.30f, 0.34f);
     private static readonly DrawColor ErrorBannerText = new(0.98f, 0.90f, 0.92f);
@@ -43,6 +45,12 @@ internal sealed class PreviewComposer : IDisposable
     public const float MaxZoom = 3.0f;
 
     public ElementFrame? LastPreviewFrame { get; private set; }
+
+    /// <summary>What didn't fit in the last preview, from its resting layout (before animation).</summary>
+    public IReadOnlyList<LayoutOverflow> LastOverflow { get; private set; } = Array.Empty<LayoutOverflow>();
+
+    /// <summary>Whether design mode outlines the content in <see cref="LastOverflow"/> on the canvas.</summary>
+    public bool ShowOverflow { get; set; } = true;
     public IReadOnlyList<ComposedOverlay> LastOverlays => lastOverlays;
     public DrawRect LastArtboardRect { get; private set; }
     public WindowsUiSurfacePresentation? LastSurfacePresentation { get; private set; }
@@ -280,6 +288,7 @@ internal sealed class PreviewComposer : IDisposable
             LastLiveWidgetCount = liveRenderedWidgetPaths.Count;
             ElementFrame arranged = adapter.Arrange(descriptions, Math.Max(1f, document.Artboard.Width), Math.Max(1f, document.Artboard.Height));
             RebuildPathMaps(arranged, logicalPaths);
+            LastOverflow = arranged.FindOverflow();
             if (animationEngine is not null)
             {
                 arranged = animationEngine.ApplyToBaseFrame(arranged, document, logicalPathToClayPath, runtimeState);
@@ -373,10 +382,17 @@ internal sealed class PreviewComposer : IDisposable
             }
 
             previewCommands.Add(new PopClipCommand());
+
+            // Outside the artboard's clip, so content that runs past the artboard's edge shows where it goes.
+            if (showDesignGuides && ShowOverflow)
+            {
+                AppendOverflowOutlines(previewCommands, LastOverflow, artboardRect.X, artboardRect.Y, effectiveScaleX, effectiveScaleY);
+            }
         }
         catch (Exception ex)
         {
             LastPreviewFrame = null;
+            LastOverflow = Array.Empty<LayoutOverflow>();
             LastError = ex.Message;
 
             DrawRect bannerRect = new(
@@ -519,6 +535,82 @@ internal sealed class PreviewComposer : IDisposable
                 bounds.Height - padY * 2f);
             commands.Add(new RoundedBorderCommand(inner, Math.Max(0f, radius - Math.Min(padX, padY)), 1f, PaddingGuideColor));
         }
+    }
+
+    private static void AppendOverflowOutlines(
+        List<DrawCommand> commands,
+        IReadOnlyList<LayoutOverflow> findings,
+        float originX,
+        float originY,
+        float scaleX,
+        float scaleY)
+    {
+        foreach (LayoutOverflow finding in findings)
+        {
+            DrawColor color = finding.Grade == LayoutOverflowGrade.Overflow ? OverflowOutlineColor : WarningOutlineColor;
+            if (finding.Container is { } container)
+            {
+                commands.Add(new RoundedBorderCommand(
+                    TransformRect(container.Bounds, originX, originY, scaleX, scaleY), 0f, 1f, color));
+            }
+
+            foreach (ArrangedElement element in finding.Elements)
+            {
+                commands.Add(new RoundedBorderCommand(
+                    TransformRect(element.Bounds, originX, originY, scaleX, scaleY), 0f, 2f, color));
+            }
+        }
+    }
+
+    /// <summary>The scene path of an element of the last preview frame, or null when it has none.</summary>
+    public string? LogicalPathOf(ArrangedElement element) =>
+        clayPathToLogicalPath.TryGetValue(element.Path, out string? logical) ? logical : null;
+
+    /// <summary>
+    /// Lays the scene out at each size, without drawing, and counts what doesn't fit. Overlays aren't included.
+    /// </summary>
+    public IReadOnlyList<SizeCheckResult> CheckSizes(
+        SceneDocument document,
+        ITextLayoutMeasurer measurer,
+        IReadOnlyList<ArtboardPreset> presets,
+        PreviewRuntimeState? runtimeState = null,
+        LiveProjectAssemblyHost? liveAssemblyHost = null,
+        PreviewWidgetResolver? widgetResolver = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(measurer);
+        ArgumentNullException.ThrowIfNull(presets);
+
+        IReadOnlyList<ElementDescription> descriptions;
+        try
+        {
+            descriptions = BuildDescriptions(document, out _, runtimeState, liveAssemblyHost, out _, widgetResolver);
+        }
+        catch (Exception ex)
+        {
+            return presets.Select(preset => new SizeCheckResult(preset, 0, 0, ex.Message)).ToArray();
+        }
+
+        ClayLayoutAdapter adapter = EnsureAdapter(measurer);
+        var results = new List<SizeCheckResult>(presets.Count);
+        foreach (ArtboardPreset preset in presets)
+        {
+            try
+            {
+                IReadOnlyList<LayoutOverflow> findings = adapter.Arrange(descriptions, preset.Width, preset.Height).FindOverflow();
+                results.Add(new SizeCheckResult(
+                    preset,
+                    findings.Count(finding => finding.Grade == LayoutOverflowGrade.Overflow),
+                    findings.Count(finding => finding.Grade == LayoutOverflowGrade.Warning),
+                    Error: null));
+            }
+            catch (Exception ex)
+            {
+                results.Add(new SizeCheckResult(preset, 0, 0, ex.Message));
+            }
+        }
+
+        return results;
     }
 
     internal static bool Contains(DrawRect rect, double x, double y) =>

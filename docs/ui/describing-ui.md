@@ -232,6 +232,10 @@ protected override bool OnInput(WindowsUiInputEvent input)
 }
 ```
 
+`ScrollArea.Clip()` also sets `ElementClip.ScrollsY`, which marks the axis as one that scrolls. It changes no layout
+or drawing; it tells `ElementFrame.FindOverflow()` that content past the edge is meant to be scrolled to. A clip you
+build yourself with an offset sets `ScrollsX` or `ScrollsY` itself; see [responsive layout](responsive-layout.md).
+
 `ScrollArea` draws no scrollbar. `results.ThumbBounds(frame, width: 6)` says where a thumb goes; draw it yourself,
 for example as a floating child of the viewport or as a command added in `PresentFrame`, and drive drags with
 `BeginThumbDrag`, `DragThumbTo` and `EndThumbDrag`. `EnsureVisible(frame, element)` scrolls a row into view.

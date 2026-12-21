@@ -33,7 +33,7 @@ Two projects, the way `Apps/ScratchGround.Web.Client` and `Apps/ScratchGround.We
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="ScratchGround.Ui.Browser" Version="0.2.0" />
+    <PackageReference Include="ScratchGround.Ui.Browser" Version="0.3.0" />
   </ItemGroup>
 </Project>
 ```

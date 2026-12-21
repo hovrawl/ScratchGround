@@ -14,7 +14,7 @@
     <!-- Lets the code compile into WebAssembly apps without platform warnings. -->
     <IsTrimmable>true</IsTrimmable>
     <PackageId>ScratchGround.Ui.Core</PackageId>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Authors>hovrawl</Authors>
     <Description>The platform-neutral core of ScratchGround: element descriptions, Clay layout, presentation, animation, hit testing, draw commands and text editing. Reference a platform host package (ScratchGround.Ui for Windows) to show it.</Description>
     <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>

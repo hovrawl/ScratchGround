@@ -32,13 +32,13 @@ Replace `HelloScratch.csproj` with:
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ScratchGround.Ui" Version="0.2.0" />
+    <PackageReference Include="ScratchGround.Ui" Version="0.3.0" />
   </ItemGroup>
 
 </Project>
 ```
 
-`WinExe` stops a console window opening next to yours. Use the newest published version in place of `0.2.0`.
+`WinExe` stops a console window opening next to yours. Use the newest published version in place of `0.3.0`.
 
 ## 2. Add the package feed
 

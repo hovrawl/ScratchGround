@@ -99,4 +99,59 @@ internal static class ElementPath
     public static string AppendNamed(string parentPath, string id) => $"{parentPath}/n{id.Length}:{id}";
 
     private static string AppendAnonymous(string parentPath, int index) => $"{parentPath}/a{index}";
+
+    /// <summary>
+    /// Reads a path built by <see cref="AppendElement"/> from the start and returns the path of its parent: null for
+    /// a root element. Ids may contain '/', so the path is read segment by segment using each named id's length.
+    /// </summary>
+    public static bool TryGetParent(string path, out string? parentPath)
+    {
+        parentPath = null;
+        int position = 0;
+        int lastStart = -1;
+        while (position < path.Length)
+        {
+            if (path[position] != '/' || position + 1 >= path.Length)
+            {
+                return false;
+            }
+
+            lastStart = position;
+            char kind = path[position + 1];
+            int cursor = position + 2;
+            int digitsStart = cursor;
+            while (cursor < path.Length && char.IsAsciiDigit(path[cursor]))
+            {
+                cursor++;
+            }
+
+            if (cursor == digitsStart)
+            {
+                return false;
+            }
+
+            if (kind == 'a')
+            {
+                position = cursor;
+            }
+            else if (kind == 'n' && cursor < path.Length && path[cursor] == ':' &&
+                     int.TryParse(path.AsSpan(digitsStart, cursor - digitsStart), out int length) &&
+                     cursor + 1 + length <= path.Length)
+            {
+                position = cursor + 1 + length;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (lastStart < 0)
+        {
+            return false;
+        }
+
+        parentPath = lastStart == 0 ? null : path[..lastStart];
+        return true;
+    }
 }

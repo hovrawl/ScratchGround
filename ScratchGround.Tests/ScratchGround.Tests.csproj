@@ -30,6 +30,7 @@
     <ProjectReference Include="..\Apps\ScratchGround.Emoter\ScratchGround.Emoter.csproj" />
     <ProjectReference Include="..\Apps\ScratchGround.Visualiser\ScratchGround.Visualiser.csproj" />
     <ProjectReference Include="..\Apps\Scratch.Library\Scratch.Library.csproj" />
+    <ProjectReference Include="..\Apps\ScratchGround.Web.Scenes\ScratchGround.Web.Scenes.csproj" />
   </ItemGroup>
 
   <ItemGroup>
