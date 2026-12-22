@@ -11,6 +11,7 @@ against, so read it with the current source.
 | [Platform backends without hurting Windows](platform-backends.md) | 2026-12-19 | How to add web and iPad hosts as separate projects on the shared draw commands, with Windows unchanged and apps owning their server or app shell. Read this first. |
 | [Supporting NetWasm beside dotnet wasm](netwasm-plan.md) | 2026-12-19 | What differs between Microsoft's WebAssembly runtime and NetWasm, and how one browser host can support both. Steps 1 to 3 built: the NetWasm example runs the demo. |
 | [Responsive layout](responsive-layout.md) | 2026-12-21 | Why layouts clip when the space shrinks, and the plan: ScratchGround's own layout pass from Clay's logic, an overflow finder shared by the Designer and tests, and portrait layouts. Not built. |
+| [The Designer in a browser](designer-in-browser.md) | 2026-12-22 | Can the Designer run in a browser, with files in browser storage or a remote agent that owns the project and builds? Includes a measured spike of Roslyn compiling on dotnet wasm. Not built. |
 | [fluent-gpu rendering](../fluent-gpu-research.md) | 2026-12-08 | What a Direct3D 12 renderer does that ScratchGround's Direct2D one doesn't, and what was adopted. |
 
 ## What the platform notes share
