@@ -106,3 +106,21 @@ public sealed class DesignerAgentTests : IDisposable
         Assert.False(AgentToken.Matches(first, null));
     }
 }
+
+public sealed class DesignerQuickTunnelTests
+{
+    [Theory]
+    [InlineData("2026-12-23T00:00:00Z INF |  https://quiet-river-bend-1234.trycloudflare.com                    |",
+        "wss://quiet-river-bend-1234.trycloudflare.com/designer")]
+    [InlineData("INF Requesting new quick Tunnel on trycloudflare.com...", null)]
+    [InlineData("https://evil.example/https://x.trycloudflare.com.evil.example", null)]
+    public void FindsTheQuickTunnelsAddressInCloudflaredsOutput(string line, string? address) =>
+        Assert.Equal(address, QuickTunnel.FindAddress(line));
+
+    [Fact]
+    public void TheTunnelIsOptIn()
+    {
+        Assert.False(AgentOptions.Parse(["App.csproj"]).QuickTunnel);
+        Assert.True(AgentOptions.Parse(["App.csproj", "--tunnel"]).QuickTunnel);
+    }
+}

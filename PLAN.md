@@ -1882,3 +1882,22 @@ path refusals incl. a symlink, conflict rules, origins, options, token). Manual 
 (`git status` showed `DemoScene.Designer.cs` and `DemoScene.sgscene.json` written), took a change made on disk,
 and reconnected after a reload; a WebSocket client was refused for a foreign origin (no upgrade), a wrong token
 (close 1008) and `..` paths. Not tried: Windows, Safari, Chrome's Local Network Access prompt from the deployed page.
+
+## Web Designer checkpoint 6: reach the agent through a Cloudflare Tunnel (2026-12-23, branch designer/tunnel)
+
+The user has no domain yet, and Access and named tunnel hostnames need one, so this checkpoint ships the no-domain
+path and documents the Access path.
+
+- `ScratchGround.Designer.Agent --tunnel`: `QuickTunnel` starts `cloudflared tunnel --no-autoupdate --url
+  http://127.0.0.1:<port>`, reads its output for the `https://<name>.trycloudflare.com` address, prints
+  `wss://…/designer`, and stops cloudflared with the agent. Without cloudflared it says how to install it.
+- Web: the agent address field accepts `https://`/`http://`/a bare host and turns it into `wss://…/designer`. CSP
+  `connect-src` adds `wss://*.trycloudflare.com`.
+- Agent README: quick tunnel steps and caveats (new address each start, token-only), and named tunnel + Access steps
+  (`cloudflared tunnel create/route dns/run`, an Access app allowing only the user's email with SameSite=None cookies,
+  the host added to `_headers`).
+
+Checks (Linux): tests pass as before plus `DesignerQuickTunnelTests`; the agent with `--tunnel` and no cloudflared
+prints the install hint and keeps serving locally. Not tried: a real tunnel (cloudflared and trycloudflare.com aren't
+reachable from here), the iPad, Access. Awaiting the user: run the agent with `--tunnel` on Windows and connect from
+the iPad; decide on a domain for a fixed address with Access.

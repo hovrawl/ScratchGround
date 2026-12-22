@@ -13,7 +13,7 @@ the output, and runs `wrangler deploy` here.
 | File | What it does |
 | --- | --- |
 | `wrangler.jsonc` | The Worker: its name (`scratchground-designer`), the published folder as its assets, the workers.dev address on. |
-| `_headers` | The content security policy and other headers, the same policy the example server sends. |
+| `_headers` | The content security policy and other headers. The page may connect to api.github.com, the agent on `ws://127.0.0.1` or `ws://localhost`, and quick tunnels (`wss://*.trycloudflare.com`); add a named tunnel's host here. |
 
 ## What the repository needs
 

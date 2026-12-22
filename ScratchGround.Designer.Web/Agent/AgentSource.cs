@@ -53,7 +53,7 @@ internal sealed class AgentSource : IDisposable
                 return null;
             }
 
-            var candidate = new AgentConnection(typed.Address, typed.Token.Length > 0 ? typed.Token : known?.Token ?? "");
+            var candidate = new AgentConnection(NormalizeAddress(typed.Address), typed.Token.Length > 0 ? typed.Token : known?.Token ?? "");
             try
             {
                 string project = await OpenAsync(candidate, progress);
@@ -162,6 +162,28 @@ internal sealed class AgentSource : IDisposable
         }
 
         return $"Saved {sent} file(s). {names} weren't saved: they changed on both sides.";
+    }
+
+    /// <summary>Accepts the address as the agent or a tunnel prints it: https:// and http:// become wss:// and ws://,
+    /// and a bare host gets the agent's /designer path.</summary>
+    internal static string NormalizeAddress(string address)
+    {
+        string trimmed = address.Trim();
+        if (trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = "wss://" + trimmed["https://".Length..];
+        }
+        else if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = "ws://" + trimmed["http://".Length..];
+        }
+        else if (!trimmed.Contains("://", StringComparison.Ordinal))
+        {
+            trimmed = "wss://" + trimmed;
+        }
+
+        var uri = new Uri(trimmed);
+        return uri.AbsolutePath is "" or "/" ? new UriBuilder(uri) { Path = "/designer" }.Uri.ToString().TrimEnd('/') : uri.ToString();
     }
 
     public void Dispose()

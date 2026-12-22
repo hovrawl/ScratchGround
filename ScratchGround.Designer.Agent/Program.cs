@@ -2,7 +2,7 @@ using System.Net;
 using ScratchGround.Designer.Agent;
 
 // The Designer agent: dotnet run --project ScratchGround.Designer.Agent -- <path to .csproj or its folder>
-//   [--port 47120] [--origin https://another-web-designer.example]
+//   [--port 47120] [--origin https://another-web-designer.example] [--tunnel]
 AgentOptions options = AgentOptions.Parse(args);
 var folder = new ProjectFolder(options.ProjectPath);
 string token = AgentToken.LoadOrCreate(AgentToken.DefaultPath);
@@ -36,10 +36,22 @@ app.Map("/designer", async (HttpContext context, ILogger<AgentSession> logger) =
     return Results.Empty;
 });
 
+await app.StartAsync();
 Console.WriteLine();
 Console.WriteLine($"  ScratchGround Designer agent for {folder.Name} ({Path.Combine(folder.Root, folder.ProjectFile)})");
 Console.WriteLine($"  Address:  ws://127.0.0.1:{options.Port}/designer (this machine only)");
+
+QuickTunnel? tunnel = null;
+if (options.QuickTunnel)
+{
+    (tunnel, string? tunnelAddress, string? problem) = await QuickTunnel.StartAsync(options.Port, TimeSpan.FromSeconds(30));
+    Console.WriteLine(tunnelAddress is not null
+        ? $"  Tunnel:   {tunnelAddress} (any device; new address each start; guarded by the token only)"
+        : $"  Tunnel:   not started. {problem}");
+}
+
 Console.WriteLine($"  Token:    {token}");
 Console.WriteLine($"  The token is kept in {AgentToken.DefaultPath}; the web Designer asks for it once.");
 Console.WriteLine();
-app.Run();
+await app.WaitForShutdownAsync();
+tunnel?.Dispose();
