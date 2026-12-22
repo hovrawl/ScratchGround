@@ -1767,3 +1767,30 @@ Checks (Linux): solution builds with 0 errors. Tests 1644 pass, 26 fail (the kno
 `SizeClassTests` (24 cases). The demo renders as before (one column at 390x844, two panes at 1280x800).
 
 The responsive plan's rounds are done. Next, separately: Passenger Scratch typing speed with the debugger attached.
+
+## Web Designer checkpoint 1: split the Designer (2026-12-23, branch designer/split-core)
+
+Plan: `docs/research/designer-web-plan.md` (draft PR 31). The user asked for all checkpoints, each committed and merged.
+
+- **`ScratchGround.Designer.Core`** (`net11.0`, on `ScratchGround.Ui.Core` and Roslyn syntax): the engine moved here
+  unchanged in behaviour, with the same namespaces: `DesignerScene`, `DesignerEditing`, `Model/`, `CodeGen/`,
+  `Preview/`, `Runtime/`, `Animation/`, `Shapes/`, `Widgets/`, `Persistence/`, `Project/`.
+- **`ScratchGround.Designer`** (`net11.0-windows`): `Program`, `DesignerWindow`, `WindowState` and new
+  `DesignerInput`, which turns `WindowsUiInputEvent` into the core's `UiInputEvent` (client pixels to DIPs, a typed
+  character to one-character text, keys and buttons by name; dropped files map to null).
+- Seams: the engine reads `UiInputEvent`/`UiKey`; typed text goes through `TextEditor.Character` one UTF-16 unit at a
+  time, as before. The title-bar drag calls the shell with a DIP delta; the desktop converts it back to pixels with the
+  input's DPI (exact for whole-pixel input, tested at 96 to 192 DPI). Surface animation sampling uses the core's
+  `PreviewSurfaceAnimation`/`PreviewAnimationTrack`/`PreviewSurfacePresentation` copies
+  (`Runtime/PreviewSurfaceAnimation.cs`); generated code still targets the Windows types.
+- Different from the plan: no `IDesignerFiles` or `IDesignerShell` interfaces yet. The engine keeps `System.IO`
+  (which compiles for `net11.0`), and `RecentProjectsStore`, `ProjectFileWatcher` and `LiveProjectAssemblyHost` stay in
+  the core because the scene drives them. The web client will decide in checkpoint 2 whether .NET's in-memory file
+  system can serve as its working copy, which would need no file seam in the engine.
+- Tests: `ScratchGround.Tests` references both projects; the Designer tests send Windows input through
+  `DesignerInput` (a test extension), so they check the same things. New `DesignerWindowsInputTests` (every key maps
+  by name, positions and text, DIP to pixel round trip).
+
+Checks (Linux): solution builds with 0 errors. Tests 1651 pass, 26 fail (the known Win32-only ones), 3 skipped.
+Awaiting the user on Windows: run the desktop Designer and click through the welcome screen, a project, Preview, Anim
+and Sizes; drag the window by its title bar at 100% and at another display scale; type in an inspector field.

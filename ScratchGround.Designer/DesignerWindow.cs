@@ -26,6 +26,7 @@ internal sealed class DesignerWindow : WindowsUiWindow
 
     private readonly WindowState windowState;
     private readonly DesignerScene scene;
+    private uint inputDpi = 96;
 
     internal DesignerWindow() : this(CreateInitialConfiguration())
     {
@@ -34,7 +35,7 @@ internal sealed class DesignerWindow : WindowsUiWindow
     private DesignerWindow(InitialConfiguration configuration) : base(configuration.Options)
     {
         windowState = new WindowState(configuration.Bounds, configuration.Dpi);
-        scene = new DesignerScene(MoveWindowByPixels, clipboard: new WindowsTextClipboard(), startOnWelcomeScreen: true);
+        scene = new DesignerScene(MoveWindowByDips, clipboard: new WindowsTextClipboard(), startOnWelcomeScreen: true);
     }
 
     protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) =>
@@ -114,7 +115,15 @@ internal sealed class DesignerWindow : WindowsUiWindow
 
     protected override bool HasActiveAnimations() => scene.HasActiveAnimations;
 
-    protected override bool OnInput(WindowsUiInputEvent input) => scene.HandleInput(input);
+    protected override bool OnInput(WindowsUiInputEvent input)
+    {
+        if (input.Dpi != 0)
+        {
+            inputDpi = input.Dpi;
+        }
+
+        return DesignerInput.FromWindows(input) is { } coreInput && scene.HandleInput(coreInput);
+    }
 
     protected override void AdvanceAnimations(double elapsedSeconds, double deltaSeconds) =>
         scene.AdvanceAnimations(elapsedSeconds, deltaSeconds);
@@ -124,14 +133,16 @@ internal sealed class DesignerWindow : WindowsUiWindow
 
     protected override void DisposeApplicationResources() => scene.Dispose();
 
-    private bool MoveWindowByPixels(int deltaX, int deltaY)
+    // The engine drags the window in DIPs; the window moves in pixels at the DPI the drag's input was read with.
+    private bool MoveWindowByDips(float deltaX, float deltaY)
     {
         if (windowState.IsMaximized)
         {
             return false;
         }
 
-        return windowState.MoveByPixels(deltaX, deltaY, Host.SetBounds);
+        return windowState.MoveByPixels(
+            DesignerInput.ToPixels(deltaX, inputDpi), DesignerInput.ToPixels(deltaY, inputDpi), Host.SetBounds);
     }
 
     private void ToggleMaximize()

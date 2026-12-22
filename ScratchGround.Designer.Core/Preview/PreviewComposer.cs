@@ -53,7 +53,7 @@ internal sealed class PreviewComposer : IDisposable
     public bool ShowOverflow { get; set; } = true;
     public IReadOnlyList<ComposedOverlay> LastOverlays => lastOverlays;
     public DrawRect LastArtboardRect { get; private set; }
-    public WindowsUiSurfacePresentation? LastSurfacePresentation { get; private set; }
+    public PreviewSurfacePresentation? LastSurfacePresentation { get; private set; }
     public string? LastError { get; private set; }
     public int LastLiveWidgetCount { get; private set; }
     public int LastLiveAspectCommandCount { get; private set; }
@@ -258,7 +258,7 @@ internal sealed class PreviewComposer : IDisposable
         DrawRect artboardRect = ComputeArtboardRect(viewport.Bounds, document.Artboard, Zoom, PanX, PanY);
         float effectiveScaleX = Zoom;
         float effectiveScaleY = Zoom;
-        WindowsUiSurfacePresentation? surfacePres = animationEngine?.SampleSurfaceAnimation(activeSurfaceAnimation);
+        PreviewSurfacePresentation? surfacePres = animationEngine?.SampleSurfaceAnimation(activeSurfaceAnimation);
         LastSurfacePresentation = surfacePres;
         if (surfacePres is { } sp)
         {

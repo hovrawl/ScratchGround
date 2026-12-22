@@ -53,9 +53,9 @@ internal sealed class DesignerEditing
         return editor.Snapshot(focusedEditorId == id && caretBlink.Visible);
     }
 
-    internal bool TryFocus(WindowsUiInputEvent input)
+    internal bool TryFocus(UiInputEvent input)
     {
-        if (input.Kind != WindowsUiInputKind.PointerDown || layout is null ||
+        if (input.Kind != UiInputKind.PointerDown || layout is null ||
             FindElement(input.PresentedFrame, input.ElementPath) is not { } element ||
             !TryGetEditor(element, out string id, out TextEditor editor))
         {
@@ -71,12 +71,12 @@ internal sealed class DesignerEditing
             caretBlink.Reset();
         }
 
-        editor.PointerDown(ToDips(input.ClientX, input.Dpi), ToDips(input.ClientY, input.Dpi),
+        editor.PointerDown(input.X, input.Y,
             input.TimeSeconds, layout);
         return true;
     }
 
-    internal bool HandleFocusedInput(WindowsUiInputEvent input, out string? committedEditorId)
+    internal bool HandleFocusedInput(UiInputEvent input, out string? committedEditorId)
     {
         committedEditorId = null;
         if (focusedEditorId is not { } id || layout is null || !editors.TryGetValue(id, out TextEditor? editor))
@@ -84,14 +84,14 @@ internal sealed class DesignerEditing
             return false;
         }
 
-        if (input.Kind == WindowsUiInputKind.KeyDown && input.Key == WindowsUiKey.Enter)
+        if (input.Kind == UiInputKind.KeyDown && input.Key == UiKey.Enter)
         {
             committedEditorId = id;
             Blur();
             return true;
         }
 
-        if (input.Kind == WindowsUiInputKind.KeyDown && input.Key == WindowsUiKey.Escape)
+        if (input.Kind == UiInputKind.KeyDown && input.Key == UiKey.Escape)
         {
             Blur();
             return true;
@@ -99,28 +99,28 @@ internal sealed class DesignerEditing
 
         bool changed = input.Kind switch
         {
-            WindowsUiInputKind.Character => editor.Character(input.Character, layout),
-            WindowsUiInputKind.PointerMoved => editor.PointerMove(
-                ToDips(input.ClientX, input.Dpi), ToDips(input.ClientY, input.Dpi), layout),
-            WindowsUiInputKind.CaretBlink => caretBlink.Toggle(),
-            WindowsUiInputKind.PointerUp => ReleasePointer(editor),
-            WindowsUiInputKind.PointerCaptureLost => ClearInteraction(editor),
-            WindowsUiInputKind.KeyDown => HandleKeyDown(editor, input, layout),
+            UiInputKind.Text => TypeText(editor, input.Text, layout),
+            UiInputKind.PointerMoved => editor.PointerMove(
+                input.X, input.Y, layout),
+            UiInputKind.CaretBlink => caretBlink.Toggle(),
+            UiInputKind.PointerUp => ReleasePointer(editor),
+            UiInputKind.PointerCaptureLost => ClearInteraction(editor),
+            UiInputKind.KeyDown => HandleKeyDown(editor, input, layout),
             _ => false
         };
 
-        if (input.Kind is WindowsUiInputKind.KeyDown or WindowsUiInputKind.Character or
-            WindowsUiInputKind.PointerDown or WindowsUiInputKind.PointerMoved)
+        if (input.Kind is UiInputKind.KeyDown or UiInputKind.Text or
+            UiInputKind.PointerDown or UiInputKind.PointerMoved)
         {
             caretBlink.Reset();
         }
 
-        if (changed && input.Kind is WindowsUiInputKind.Character or WindowsUiInputKind.KeyDown)
+        if (changed && input.Kind is UiInputKind.Text or UiInputKind.KeyDown)
         {
             committedEditorId = id;
         }
 
-        return changed || input.Kind is WindowsUiInputKind.CaretBlink or WindowsUiInputKind.Character;
+        return changed || input.Kind is UiInputKind.CaretBlink or UiInputKind.Text;
     }
 
     internal bool Blur()
@@ -177,9 +177,9 @@ internal sealed class DesignerEditing
         return frame with { Elements = elements, Commands = commands };
     }
 
-    private bool HandleKeyDown(TextEditor editor, WindowsUiInputEvent input, ITextEditorLayout textLayout)
+    private bool HandleKeyDown(TextEditor editor, UiInputEvent input, ITextEditorLayout textLayout)
     {
-        if (input.Key is not WindowsUiKey key || !TryMapKey(key, out TextEditorKey editorKey))
+        if (input.Key is not UiKey key || !TryMapKey(key, out TextEditorKey editorKey))
         {
             return false;
         }
@@ -212,31 +212,44 @@ internal sealed class DesignerEditing
         return false;
     }
 
-    private static float ToDips(int pixels, uint dpi) => dpi == 0 ? pixels : pixels * 96f / dpi;
+    // A host sends typed text as a string (Windows sends one UTF-16 unit at a time, a browser a whole composed
+    // string). Feed it through Character one unit at a time, so line breaks, control characters and surrogate pairs
+    // are treated the same as before.
+    private static bool TypeText(TextEditor editor, string? text, ITextEditorLayout textLayout)
+    {
+        bool changed = false;
+        foreach (char unit in text ?? string.Empty)
+        {
+            changed |= editor.Character(unit, textLayout);
+        }
 
-    private static bool TryMapKey(WindowsUiKey key, out TextEditorKey editorKey)
+        return changed;
+    }
+
+
+    private static bool TryMapKey(UiKey key, out TextEditorKey editorKey)
     {
         editorKey = key switch
         {
-            WindowsUiKey.A => TextEditorKey.A,
-            WindowsUiKey.C => TextEditorKey.C,
-            WindowsUiKey.X => TextEditorKey.X,
-            WindowsUiKey.V => TextEditorKey.V,
-            WindowsUiKey.Z => TextEditorKey.Z,
-            WindowsUiKey.Y => TextEditorKey.Y,
-            WindowsUiKey.Left => TextEditorKey.Left,
-            WindowsUiKey.Right => TextEditorKey.Right,
-            WindowsUiKey.Up => TextEditorKey.Up,
-            WindowsUiKey.Down => TextEditorKey.Down,
-            WindowsUiKey.Home => TextEditorKey.Home,
-            WindowsUiKey.End => TextEditorKey.End,
-            WindowsUiKey.Backspace => TextEditorKey.Backspace,
-            WindowsUiKey.Delete => TextEditorKey.Delete,
+            UiKey.A => TextEditorKey.A,
+            UiKey.C => TextEditorKey.C,
+            UiKey.X => TextEditorKey.X,
+            UiKey.V => TextEditorKey.V,
+            UiKey.Z => TextEditorKey.Z,
+            UiKey.Y => TextEditorKey.Y,
+            UiKey.Left => TextEditorKey.Left,
+            UiKey.Right => TextEditorKey.Right,
+            UiKey.Up => TextEditorKey.Up,
+            UiKey.Down => TextEditorKey.Down,
+            UiKey.Home => TextEditorKey.Home,
+            UiKey.End => TextEditorKey.End,
+            UiKey.Backspace => TextEditorKey.Backspace,
+            UiKey.Delete => TextEditorKey.Delete,
             _ => default
         };
-        return key is WindowsUiKey.A or WindowsUiKey.C or WindowsUiKey.X or WindowsUiKey.V or
-            WindowsUiKey.Z or WindowsUiKey.Y or WindowsUiKey.Left or WindowsUiKey.Right or
-            WindowsUiKey.Up or WindowsUiKey.Down or WindowsUiKey.Home or WindowsUiKey.End or
-            WindowsUiKey.Backspace or WindowsUiKey.Delete;
+        return key is UiKey.A or UiKey.C or UiKey.X or UiKey.V or
+            UiKey.Z or UiKey.Y or UiKey.Left or UiKey.Right or
+            UiKey.Up or UiKey.Down or UiKey.Home or UiKey.End or
+            UiKey.Backspace or UiKey.Delete;
     }
 }
