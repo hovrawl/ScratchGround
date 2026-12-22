@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!-- Research spike for docs/research/designer-in-browser.md, not part of the solution. It compiles C# with Roslyn
+       inside .NET's WebAssembly runtime, loads the result and lays it out with ScratchGround.Ui.Core. The native
+       comparison in the note ran the same Program.cs in a plain Microsoft.NET.Sdk console project. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <!-- Code compiled at run time calls framework and Core members the trimmer can't see; with trimming on, the
+         loaded scene failed with a TypeLoadException for System.MathF. -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <NoWarn>$(NoWarn);IL2026;IL2075</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+    <ProjectReference Include="..\..\..\ScratchGround.Ui.Core\ScratchGround.Ui.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Reference assemblies Roslyn compiles against, the sources it compiles, and the Designer's largest file to parse.
+       The browser has no file system with these in it, so they travel inside the app. -->
+  <ItemGroup>
+    <EmbeddedResource Include="$(NetCoreTargetingPackRoot)/Microsoft.NETCore.App.Ref/$(BundledNETCoreAppPackageVersion)/ref/net11.0/*.dll"
+                      LogicalName="ref/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\..\Apps\ScratchGround.Web.Scenes\DemoScene.cs" LogicalName="src/DemoScene.cs" />
+    <EmbeddedResource Include="..\..\..\Apps\ScratchGround.Web.Scenes\DemoState.cs" LogicalName="src/DemoState.cs" />
+    <EmbeddedResource Include="..\..\..\ScratchGround.Designer\DesignerScene.cs" LogicalName="big/DesignerScene.cs" />
+  </ItemGroup>
+
+  <!-- ScratchGround.Ui.Core's own assembly, as a metadata reference for the compiled code. -->
+  <Target Name="EmbedCoreReference" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <EmbeddedResource Include="@(ReferencePath)" Condition="'%(Filename)' == 'ScratchGround.Ui.Core'"
+                        LogicalName="core/ScratchGround.Ui.Core.dll" />
+    </ItemGroup>
+  </Target>
+
+</Project>
