@@ -14,6 +14,11 @@ internal static partial class WebDialogs
     [JSImport("askToken", ModuleName)]
     internal static partial Task<string> AskTokenAsync(string message, bool remember);
 
+    /// <summary>Asks for the Designer agent's address and token. Resolves to JSON
+    /// <c>{"Address": ..., "Token": ..., "Remember": ...}</c>; Token is empty to keep the saved one.</summary>
+    [JSImport("askAgent", ModuleName)]
+    internal static partial Task<string> AskAgentAsync(string message, string address, bool hasSavedToken);
+
     /// <summary>A filterable list to pick one item from. <paramref name="itemsJson"/> is an array of
     /// <c>{"Id", "Label", "Detail"}</c>; resolves to the chosen Id.</summary>
     [JSImport("chooseItem", ModuleName)]

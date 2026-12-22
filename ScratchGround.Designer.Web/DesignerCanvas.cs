@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ScratchGround.Designer.CodeGen;
 using ScratchGround.Designer.Persistence;
+using ScratchGround.Designer.Web.Agent;
 using ScratchGround.Designer.Web.GitHub;
 
 namespace ScratchGround.Designer.Web;
@@ -27,7 +28,10 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
     private const string CommitAction = "web-commit";
 
     private readonly DesignerScene scene;
+    private const string LastSourceKey = "last-project-source";
+
     private readonly GitHubSource gitHub = new();
+    private readonly AgentSource agent = new();
     private readonly bool apple;
     private int autosaveRevision;
     private bool busy;
@@ -44,12 +48,38 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
             recentProjectsFilePath: Path.Combine(WorkFolder, ".designer", "recent-projects.json"),
             windowControls: false,
             shellActions: [new DesignerShellAction("Commit…", CommitAction)]);
+        agent.Changed += (message, reload) =>
+        {
+            if (reload && scene.ProjectWorkspace is not null)
+            {
+                scene.Activate("project-refresh");
+            }
+
+            scene.ShowStatus(message);
+            Host.Invalidate();
+        };
     }
 
     /// <summary>Reopens work kept in browser storage from an earlier visit: a GitHub project with its uncommitted
     /// changes, or else an unsaved scene.</summary>
     internal async Task RestoreWorkingCopyAsync()
     {
+        string lastSource = await WebFiles.StoreGetAsync(LastSourceKey);
+        if (lastSource == "agent")
+        {
+            if (await agent.RestoreAsync(Progress) is { } agentProject && scene.OpenProject(agentProject))
+            {
+                scene.ShowStatus($"Reconnected to the agent: {agent.Describe()}.");
+            }
+            else
+            {
+                scene.ShowStatus("The Designer agent from last time isn't answering. Open Project to connect again.");
+            }
+
+            Host.Invalidate();
+            return;
+        }
+
         try
         {
             if (await gitHub.RestoreAsync(Progress) is { } project)
@@ -101,6 +131,17 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
                 Run(OpenSceneAsync);
                 break;
 
+            case "file-save" when agent.IsOpen && scene.ProjectWorkspace is not null:
+                // Through the agent, Save writes the scene into the project and straight on to its machine.
+                scene.Activate("project-save");
+                Run(async () => scene.ShowStatus(await agent.SendChangesAsync()));
+                break;
+
+            case "project-save" when agent.IsOpen:
+                scene.Activate("project-save");
+                Run(async () => scene.ShowStatus(await agent.SendChangesAsync()));
+                break;
+
             case "file-save" when gitHub.IsOpen && scene.ProjectWorkspace is not null:
                 // In a GitHub project, Save writes the scene back into the project's files here; nothing is
                 // committed until Commit.
@@ -120,11 +161,15 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
                 break;
 
             case "project-open":
-                Run(OpenFromGitHubAsync);
+                Run(OpenProjectAsync);
                 break;
 
             case "widgets-scan-project":
                 scene.ShowStatus("Open a project from GitHub to scan its widgets.");
+                break;
+
+            case CommitAction when agent.IsOpen:
+                scene.ShowStatus("Through the agent, Save writes to its machine; commit there with git.");
                 break;
 
             case CommitAction:
@@ -165,7 +210,11 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
 
     protected override ElementFrame PresentFrame(ElementFrame arrangedFrame) => scene.PresentFrame(arrangedFrame);
 
-    protected override void DisposeApplicationResources() => scene.Dispose();
+    protected override void DisposeApplicationResources()
+    {
+        agent.Dispose();
+        scene.Dispose();
+    }
 
     private async Task OpenSceneAsync()
     {
@@ -184,11 +233,26 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
         }
     }
 
-    private async Task OpenFromGitHubAsync()
+    private async Task OpenProjectAsync()
     {
-        if (await gitHub.PickAndOpenAsync(Progress) is { } project && scene.OpenProject(project))
+        string source = await WebDialogs.ChooseAsync("Open a project", "Where is the project?",
+            JsonSerializer.Serialize(new[]
+            {
+                new PickItem("github", "From GitHub", "Pick a repository, branch and project. Save keeps changes here; Commit sends them."),
+                new PickItem("agent", "From the Designer agent", "A project on your computer or another machine running the agent. Save writes straight to it.")
+            }, GitHubSessionJson.Default.PickItemArray),
+            await WebFiles.StoreGetAsync(LastSourceKey) is { Length: > 0 } last ? last : "github");
+        if (source == "github" && await gitHub.PickAndOpenAsync(Progress) is { } repositoryProject &&
+            scene.OpenProject(repositoryProject))
         {
+            await WebFiles.StorePutAsync(LastSourceKey, "github");
             scene.ShowStatus($"Opened {gitHub.Describe()}. Save writes into the project here; Commit sends it to GitHub.");
+        }
+        else if (source == "agent" && await agent.PickAndOpenAsync(Progress) is { } agentProject &&
+                 scene.OpenProject(agentProject))
+        {
+            await WebFiles.StorePutAsync(LastSourceKey, "agent");
+            scene.ShowStatus($"Opened {agent.Describe()}. Save writes straight to the agent's machine.");
         }
     }
 
@@ -232,6 +296,11 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
     // Unsaved work goes to browser storage a moment after the last change, so a reload or a closed tab loses nothing.
     private void AfterChange()
     {
+        if (agent.IsOpen)
+        {
+            return;
+        }
+
         if (gitHub.IsOpen)
         {
             int projectRevision = ++autosaveRevision;

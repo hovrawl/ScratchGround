@@ -20,6 +20,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="ScratchGround.Designer" />
     <InternalsVisibleTo Include="ScratchGround.Designer.Web" />
+    <InternalsVisibleTo Include="ScratchGround.Designer.Agent" />
     <InternalsVisibleTo Include="ScratchGround.Tests" />
   </ItemGroup>
 
