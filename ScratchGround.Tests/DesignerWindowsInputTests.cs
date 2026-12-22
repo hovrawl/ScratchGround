@@ -65,3 +65,45 @@ public sealed class DesignerWindowsInputTests
         }
     }
 }
+
+public sealed class DesignerShellOptionsTests
+{
+    [Fact]
+    public void AShellWithNoWindowLeavesOutTheWindowButtons()
+    {
+        var measurer = new StubMeasurer();
+        using var layout = new UiLayout(measurer);
+        using var desktop = new DesignerScene();
+        using var browser = new DesignerScene(windowControls: false);
+
+        static IEnumerable<string?> Actions(ElementFrame frame) =>
+            frame.Elements.Select(element => element.Options.Interaction?.Action);
+
+        ElementFrame withButtons = layout.Arrange(desktop.Describe(false, measurer), 1280, 780);
+        ElementFrame without = layout.Arrange(browser.Describe(true, measurer), 1280, 780);
+        Assert.Contains("close", Actions(withButtons));
+        Assert.DoesNotContain("close", Actions(without));
+        Assert.DoesNotContain("minimize", Actions(without));
+        Assert.DoesNotContain("maximize", Actions(without));
+        Assert.Contains("file-save", Actions(without));
+    }
+
+    [Fact]
+    public void AShellCanMarkARestoredSceneUnsavedAndShowItsOwnStatus()
+    {
+        using var scene = new DesignerScene();
+        Assert.False(scene.IsDirty);
+        scene.MarkUnsaved();
+        scene.ShowStatus("Restored.");
+        Assert.True(scene.IsDirty);
+        Assert.Equal("Restored.", scene.StatusMessage);
+    }
+
+    private sealed class StubMeasurer : ITextLayoutMeasurer
+    {
+        public TextSize Measure(string text, TextStyle style) =>
+            new(string.IsNullOrEmpty(text) ? 0f : text.Length * style.Size * 0.55f, style.Size * 1.35f);
+
+        public TextSize Measure(string text, TextStyle style, TextShape shape) => Measure(text, style);
+    }
+}

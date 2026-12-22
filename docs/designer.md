@@ -12,8 +12,8 @@ package and do nothing at runtime.
 ## Run it
 
 The Designer is a Windows app (`ScratchGround.Designer`) around a platform-neutral engine
-(`ScratchGround.Designer.Core`), which a browser Designer will share. From the root of a ScratchGround repository
-clone, on Windows:
+(`ScratchGround.Designer.Core`), which the browser Designer shares (see [In the browser](#in-the-browser)). From the
+root of a ScratchGround repository clone, on Windows:
 
 ```powershell
 dotnet run --project ScratchGround.Designer
@@ -414,6 +414,12 @@ real library on each test run.
 - The Designer itself is not published with Native AOT; it uses Roslyn and loads your DLL at runtime.
 - Accessibility, IME and DPI-change handling are not implemented in `ScratchGround.Ui`, so the Designer does not have
   them either.
+
+## In the browser
+
+`ScratchGround.Designer.Web` runs the same editor in a browser. It opens and saves `.sgscene.json` files through the
+browser's file pickers, keeps unsaved work in the browser between visits, and downloads exported C#. It can't open a
+`.csproj` project yet. See [its README](../ScratchGround.Designer.Web/README.md) to run it.
 
 ## See also
 
