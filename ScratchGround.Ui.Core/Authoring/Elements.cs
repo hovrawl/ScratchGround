@@ -628,6 +628,34 @@ public sealed class UiBuilder
     private bool completed;
     private bool hostLocked;
     private bool inHostPass;
+    private UiViewport viewport;
+
+    /// <summary>
+    /// The size this description is laid out at, in DIPs. Hosts set it before each <c>Describe</c>, so a description
+    /// can switch layouts at a size; see <see cref="UiViewport"/>.
+    /// </summary>
+    /// <remarks>
+    /// <c>default</c> (<see cref="UiViewport.IsKnown"/> false) on a new builder. On a builder you create yourself, in a
+    /// test or a tool, set it before describing; <see cref="Reset"/> keeps it. A host-owned builder's viewport can only
+    /// be read.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Set on a host-owned builder.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Set to a negative or non-finite width, height or scale.</exception>
+    public UiViewport Viewport
+    {
+        get => viewport;
+        set
+        {
+            ThrowIfHostLocked();
+            if (inHostPass)
+            {
+                throw new InvalidOperationException("The host sets the viewport of the UiBuilder it passes to Describe.");
+            }
+
+            UiViewport.Validate(value, nameof(value));
+            viewport = value;
+        }
+    }
 
     /// <summary>
     /// Opens an element as a child of the innermost open element (or as a root), and returns the scope that closes it.
@@ -750,8 +778,10 @@ public sealed class UiBuilder
         ResetInternal();
     }
 
-    internal void BeginHostPass()
+    internal void BeginHostPass(UiViewport size)
     {
+        UiViewport.Validate(size, nameof(size));
+        viewport = size;
         hostLocked = false;
         inHostPass = true;
         ResetInternal();

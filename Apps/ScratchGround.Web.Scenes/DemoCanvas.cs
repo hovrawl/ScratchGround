@@ -24,7 +24,7 @@ public sealed class DemoCanvas : BrowserUiCanvas
 
     protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout)
     {
-        state.ViewportWidth = Host.Width;
+        // The host has set ui.Viewport to the canvas's size; the scene picks its layout from it.
         DemoScene.Describe(ui, state);
     }
 

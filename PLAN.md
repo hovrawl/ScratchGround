@@ -1702,3 +1702,23 @@ layout tests moved to `TextLineLayoutTests` (18, including `SoftBreakSpaces`). T
 390x844. The Windows option is built but not run here; the default path is unchanged.
 
 Next: round 5, a viewport in `Describe` on both hosts.
+
+## Responsive layout, round 5: the viewport in Describe (2026-12-22, branch layout/round5-viewport)
+
+- **Core**: `UiViewport(Width, Height, Scale = 1)` with `IsPortrait` and `IsKnown`; `UiBuilder.Viewport` (settable on a
+  builder you own, kept by `Reset`, read-only on the host's builder; negative or non-finite values throw).
+  `BeginHostPass` takes the viewport.
+- **Hosts**: Windows sets the window's size in DIPs and `dpi / 96`; the browser host the canvas's CSS size and
+  `devicePixelRatio`.
+- **Designer**: descriptions see the artboard's size; `Check sizes` describes again at each preset; a live widget's
+  probe builder copies the viewport.
+- **Demo**: `DemoScene` reads `ui.Viewport`: from 720 wide (`TwoPaneWidth`) the controls and the art sit in two panes,
+  below it one stacked column (art row stacks below 372). `DemoState.ViewportWidth` removed. Ids unchanged, so editors
+  carry over.
+
+Checks (Linux): solution builds with 0 errors. Tests 1607 pass, 26 fail (the known Win32-only ones), 3 skipped. New
+`UiViewportTests` (4 + 3 cases); `DemoSceneResponsiveTests` now sets the viewport and checks the switch at 719/720.
+`LayoutPassReferenceTests` still match Clay.Net on the demo at four sizes. Headless browser: two panes at 1280x800 and
+844x390, one column at 390x844.
+
+Next: round 6, phone input.

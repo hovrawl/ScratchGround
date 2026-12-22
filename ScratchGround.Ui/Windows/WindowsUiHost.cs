@@ -416,7 +416,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         void BuildAndDraw(Action<UiBuilder, ITextLayoutMeasurer> build)
         {
             frameStats?.BeginFrame();
-            describeBuilder.BeginHostPass();
+            describeBuilder.BeginHostPass(CurrentViewport());
             try
             {
                 build(describeBuilder, text!);
@@ -2397,7 +2397,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
 
         frameStats?.BeginFrame();
-        describeBuilder.BeginHostPass();
+        describeBuilder.BeginHostPass(CurrentViewport());
         try
         {
             describe(describeBuilder, text!);
@@ -2409,6 +2409,10 @@ public sealed unsafe class WindowsUiHost : IDisposable
             describeBuilder.EndHostPass();
         }
     }
+
+    /// <summary>The window's size in DIPs and its scale, for <see cref="UiBuilder.Viewport"/>.</summary>
+    private UiViewport CurrentViewport() =>
+        new(FrameCore.ToDips(bounds.Width, dpi), FrameCore.ToDips(bounds.Height, dpi), dpi / 96f);
 
     private void RenderFrame(UiBuilder builder)
     {

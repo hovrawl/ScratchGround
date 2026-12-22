@@ -78,7 +78,7 @@ protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) => Li
 [InlineData(1280, 800)]
 public void LibraryFits(float width, float height)
 {
-    UiBuilder ui = new();
+    UiBuilder ui = new() { Viewport = new UiViewport(width, height) };
     LibraryScene.Describe(ui, new LibraryState());
     using var layout = new UiLayout(new ApproximateMeasurer());
     Assert.Empty(layout.Arrange(ui.Complete(), width, height).FindOverflow());
@@ -87,7 +87,44 @@ public void LibraryFits(float width, float height)
 
 The measurer decides text widths, so use one that wraps by width (the test project's `ApproximateTextMeasurer` is an
 example) and check that things fit rather than exact pixels. `ScratchGround.Web.Scenes` is written this way: `DemoScene`
-describes the browser demo from `DemoState`, and `DemoSceneResponsiveTests` checks it at five sizes.
+describes the browser demo from `DemoState`, and `DemoSceneResponsiveTests` checks it at five sizes. Set the builder's
+`Viewport` to the size you arrange at, so a scene that switches layouts on it (below) is checked in the layout it
+shows at that size.
+
+## Switching layouts at a size
+
+`Describe` runs again on every resize, and `ui.Viewport` (since 0.3.0) says the size it is describing for, on every
+host: width and height in logical units (DIPs), `Scale` (device pixels per DIP) and `IsPortrait`. The Windows host sets
+it from the window, the browser host from the canvas, the Designer from the artboard or the size it is checking.
+
+```csharp
+public static void Describe(UiBuilder ui, LibraryState state)
+{
+    bool twoPanes = ui.Viewport.Width >= 720;
+    using (ui.OpenElement("page", PageOptions))
+    {
+        if (twoPanes)
+        {
+            using (ui.OpenElement("panes", RowOptions))
+            {
+                ListPane(ui, state);   // ids "list", "search", ...
+                DetailPane(ui, state); // ids "detail", "notes", ...
+            }
+        }
+        else
+        {
+            ListPane(ui, state);
+            DetailPane(ui, state);
+        }
+    }
+}
+```
+
+Switch on width rather than orientation where you can: a desktop window can be tall, and a tablet on its side is wide.
+Keep the ids of what moves the same in both layouts, so editor text, focus, hover and scroll offsets carry over when
+the layout switches. Typical switches: a side rail when wide and a bottom bar when narrow, list and detail side by side
+or stacked, and a collapsed header when the window is short. A new `UiBuilder` has no viewport
+(`Viewport.IsKnown` is false) until you set one; pick a layout for that case too.
 
 ## Rules that keep a scene fitting
 
@@ -101,15 +138,14 @@ describes the browser demo from `DemoState`, and `DemoSceneResponsiveTests` chec
   it stretching across a desktop; `ElementSize.Percent(0.5f)` takes half the room whatever the screen.
 - **Let a row give way.** `Shrink = true` on a Fit or Grow child lets it go below its content (clip or ellipsize what's
   inside), and wrapped text in a row takes the width the row leaves it.
-- **Change the arrangement when there isn't room.** `Describe` runs again on every resize, so read the size and
-  choose: a row side by side when it fits, a column when it doesn't. The browser host gives `Host.Width` and
-  `Host.Height` in logical units; the Windows host gives `Host.Bounds` in pixels and `Host.Dpi`. Keep ids the same in
-  both arrangements, and state such as editors and scroll offsets carries over.
+- **Change the arrangement when there isn't room.** Read `ui.Viewport` and choose: a row side by side when it fits, a
+  column when it doesn't (see [Switching layouts at a size](#switching-layouts-at-a-size)).
 - **Clip a row only if it really scrolls.** Clipping stops a row's floor travelling up, but the cut-off content is then
   a warning unless the row scrolls and says so with `ScrollsX`.
 
-The browser demo uses all of these: its page scrolls, its padding is 20, and its art row stacks into a column when the
-page is narrower than the image and the shapes side by side.
+The browser demo uses all of these: its page scrolls, its padding is 20, and from 720 wide the controls and the art sit
+in two panes; below that they stack in one column, and the art row stacks too when the page is narrower than the image
+and the shapes side by side.
 
 | 320 × 640 | 320 × 640, scrolled | 844 × 390 |
 | --- | --- | --- |
@@ -121,5 +157,6 @@ Since 0.3.0 layout has minimum and maximum sizes, percentages, `Shrink`, child a
 ratio, and wrapped text works under any ancestor (see [Describing UI](describing-ui.md#layout)). A host frame also skips
 drawing what can't show: commands wholly outside the window or their clip are dropped from the presented frame, and
 line breaking lives in the core library, so wrapped text can break at the same places on Windows and in the browser
-(see [Text and editing](text-and-editing.md#where-rows-break)). Next come a viewport in `Describe` shared by every
-host, opt-in size classes, and touch scrolling. See [the research note](../research/responsive-layout.md) for the plan.
+(see [Text and editing](text-and-editing.md#where-rows-break)), and `ui.Viewport` gives every description the size it
+is for. Next come touch scrolling and the on-screen keyboard, then opt-in size classes. See
+[the research note](../research/responsive-layout.md) for the plan.

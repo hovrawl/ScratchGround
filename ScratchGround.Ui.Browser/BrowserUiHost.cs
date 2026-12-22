@@ -523,7 +523,7 @@ public sealed class BrowserUiHost : IDisposable
         }
 
         ElementFrame frame;
-        describeBuilder.BeginHostPass();
+        describeBuilder.BeginHostPass(new UiViewport(cssWidth, cssHeight, (float)devicePixelRatio));
         try
         {
             scene!.InvokeDescribe(describeBuilder, text);

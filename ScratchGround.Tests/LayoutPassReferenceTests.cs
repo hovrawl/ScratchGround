@@ -62,8 +62,8 @@ public sealed class LayoutPassReferenceTests
         using var layout = new UiLayout(measurer);
         foreach ((float width, float height) in new[] { (320f, 640f), (390f, 844f), (844f, 390f), (1280f, 800f) })
         {
-            var state = new ScratchGround.Web.Scenes.DemoState("tests") { ViewportWidth = width };
-            IReadOnlyList<ElementDescription> roots = DemoRoots(state);
+            var state = new ScratchGround.Web.Scenes.DemoState("tests");
+            IReadOnlyList<ElementDescription> roots = DemoRoots(state, width, height);
             Assert.True(Compare(reference, layout, roots, width, height, $"demo {width}x{height}"));
         }
     }
@@ -96,9 +96,10 @@ public sealed class LayoutPassReferenceTests
         Assert.Equal(new DrawRect(150, 120, 20, 10), tip);
     }
 
-    private static IReadOnlyList<ElementDescription> DemoRoots(ScratchGround.Web.Scenes.DemoState state)
+    private static IReadOnlyList<ElementDescription> DemoRoots(ScratchGround.Web.Scenes.DemoState state, float width,
+        float height)
     {
-        var ui = new UiBuilder();
+        var ui = new UiBuilder { Viewport = new UiViewport(width, height) };
         ScratchGround.Web.Scenes.DemoScene.Describe(ui, state);
         return ui.Complete();
     }

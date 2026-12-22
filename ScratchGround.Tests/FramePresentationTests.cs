@@ -185,7 +185,7 @@ public sealed class FramePresentationTests
         var ui = new UiBuilder();
         using var layout = new UiLayout(new FixedText());
 
-        ui.BeginHostPass();
+        ui.BeginHostPass(default);
         try
         {
             using (ui.OpenElement("root", new() { Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Grow } }))
@@ -205,7 +205,7 @@ public sealed class FramePresentationTests
         }
 
         // Next frame reuses the same UiBuilder cleanly.
-        ui.BeginHostPass();
+        ui.BeginHostPass(default);
         try
         {
             using (ui.OpenElement("root", new() { Layout = new() { Width = ElementSize.Grow, Height = ElementSize.Grow } }))
