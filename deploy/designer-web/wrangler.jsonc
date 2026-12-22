@@ -1,0 +1,14 @@
+// The browser Designer as a Cloudflare Worker with static assets only: no Worker code runs, Cloudflare serves the
+// published files. Deployed by .github/workflows/deploy-designer-web.yml to the account's workers.dev address,
+// https://scratchground-designer.<account subdomain>.workers.dev. To use a domain later, add a custom domain to the
+// Worker in the Cloudflare dashboard (or a "routes" entry here).
+{
+  "name": "scratchground-designer",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../../artifacts/designer-web/wwwroot",
+    "not_found_handling": "404-page"
+  }
+}

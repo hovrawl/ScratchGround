@@ -1819,3 +1819,16 @@ reload restoring unsaved changes, Save as a download and Open through the file i
 pickers removed). Also loaded through `ScratchGround.Web.Server` at `/designer/`. Tests: new `DesignerShellOptionsTests`.
 Not tried: Safari, iPad, the File System Access pickers by hand, the narrow layout (the Designer shell is built for
 1280 wide).
+
+## Web Designer checkpoint 3: deploy to Cloudflare (2026-12-23, branch designer/deploy-cloudflare)
+
+- `deploy/designer-web/wrangler.jsonc` (Worker `scratchground-designer`, static assets only, workers.dev on, PR preview
+  addresses off), `_headers` (CSP as the example server plus `frame-ancestors 'none'`, `nosniff`, `no-referrer`) and a
+  README.
+- `.github/workflows/deploy-designer-web.yml`: ubuntu, .NET 11, publish with `CompressionEnabled=false`, copy
+  `_headers`, `cloudflare/wrangler-action@v3 deploy` with the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+  secrets. Runs on pushes to `main` touching the Designer, the UI libraries, `deploy/designer-web` or itself, and by
+  hand.
+- The user has no domain yet, so the address is workers.dev; caching is Cloudflare's default (ETag revalidation),
+  because `_framework/dotnet.js` and the page aren't fingerprinted.
+- `SatelliteResourceLanguages=en` drops Roslyn's translated resource assemblies from the publish.
