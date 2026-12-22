@@ -60,6 +60,12 @@ running next to a project. The project's Designer files are copied in, Save writ
 as they change. The connection pings every 25 seconds and reconnects by itself, catching up on what changed. Commit
 isn't used here: commit on that machine with git.
 
+## Editing code
+
+The Source panel opens a project's C# files in a code editor with a syntax check as you type (see
+[Edit code](../docs/designer.md#edit-code)). In a GitHub project a saved file joins the changes Commit lists; through
+the agent it is written on the agent's machine straight away, refused like a scene if it also changed over there.
+
 ## Size
 
 No compiler is loaded, so the publish is trimmed, with the engine and Roslyn's syntax assemblies kept whole (the

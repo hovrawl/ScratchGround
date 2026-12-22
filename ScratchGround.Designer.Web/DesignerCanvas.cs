@@ -35,6 +35,8 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
     private readonly bool apple;
     private int autosaveRevision;
     private bool busy;
+    private bool sendingToAgent;
+    private bool sendToAgentAgain;
 
     internal DesignerCanvas(string canvasId)
         : base(new BrowserUiHostOptions(canvasId) { ClearColor = new DrawColor(0.055f, 0.070f, 0.105f) })
@@ -48,6 +50,14 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
             recentProjectsFilePath: Path.Combine(WorkFolder, ".designer", "recent-projects.json"),
             windowControls: false,
             shellActions: [new DesignerShellAction("Commit…", CommitAction)]);
+        scene.SourceFileSaved += savedPath =>
+        {
+            // A code file saved in an agent project goes straight on to the agent's machine, like a saved scene.
+            if (agent.IsOpen)
+            {
+                _ = SendSourceToAgentAsync();
+            }
+        };
         agent.Changed += (message, reload) =>
         {
             if (reload && scene.ProjectWorkspace is not null)
@@ -361,6 +371,38 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
         {
             busy = false;
             Host.Invalidate();
+        }
+    }
+
+    // Saves can come faster than the agent answers; one send runs at a time, and a save during it sends again after.
+    private async Task SendSourceToAgentAsync()
+    {
+        if (sendingToAgent)
+        {
+            sendToAgentAgain = true;
+            return;
+        }
+
+        sendingToAgent = true;
+        try
+        {
+            do
+            {
+                sendToAgentAgain = false;
+                string sent = await agent.SendChangesAsync();
+                scene.ShowStatus(sent);
+                Host.Invalidate();
+            }
+            while (sendToAgentAgain);
+        }
+        catch (Exception ex)
+        {
+            scene.ShowStatus($"Saved here, but sending it to the agent didn't work: {ex.Message}");
+            Host.Invalidate();
+        }
+        finally
+        {
+            sendingToAgent = false;
         }
     }
 

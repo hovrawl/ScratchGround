@@ -1922,3 +1922,30 @@ visual"). On an iPad in landscape (1180 wide) the top bar and the Inspector ran 
 Checks (Linux): tests pass (the same 26 Win32-only failures); new `DesignerResponsiveShellTests` (fits at 1366, 1180
 and 1024 wide, collapse and expand, widths per size class). Headless Chromium at 1180x820 and 1024x768: everything on
 screen, both panels collapsed give the preview the full width, a tab on the strip reopens that side.
+
+## Web Designer checkpoint 7: light code editing (2026-12-23, branch designer/code-editing)
+
+The last checkpoint of the plan in draft PR 31: edit a project's C# files in the browser (and the desktop Designer),
+with a syntax check, saving through the project's source, and no compile.
+
+- Source panel (`DockPanelId.Source`, left side): the project's `.cs` files (the working copy's skipped folders left
+  out, 2000 at most), a Find filter, the first 14 matches; the open file with Save, Revert, Preview or Code, Close;
+  up to 8 syntax errors, each jumping to its place.
+- The open file shows in the centre in place of the preview (`source-editor`, a multi-line `TextEditor` in Cascadia
+  Mono 12): a bar with the file, `Ln, Col`, the error count, Save and Preview. `DesignerEditing.OpenDocument` adds
+  code documents: Enter keeps the indent (and swallows the `\r` Windows sends after Enter), Tab inserts four spaces,
+  Page Up and Page Down move 20 lines, the wheel scrolls (`TryScroll`), Escape leaves.
+- Editors get `SetBounds` only when their bounds change. Setting them every frame scrolled the caret back into view,
+  which undid a wheel scroll (and a click after one landed on the wrong line), and measured the whole text each frame.
+- Syntax check: `CSharpSyntaxTree.ParseText(...).GetDiagnostics()` errors, 100 at most, half a second after typing
+  stops, driven by `HasActiveAnimations`/`AdvanceAnimations`.
+- Save (button or Ctrl+S): written with the file's own line endings and byte order mark (`SourceFileText`), then
+  `RefreshProject`, then `SourceFileSaved`; the web client sends it to the agent (queued, one send at a time). In a
+  GitHub project the autosave after the change keeps it for Commit. A refresh takes changes on disk when there are no
+  unsaved edits; with unsaved edits it keeps them and says so. Another file opens only after Save or Revert.
+- Not done: syntax colouring, line numbers, completion, find and replace, compile errors.
+
+Checks (Linux): tests pass (the same 26 Win32-only failures); new `DesignerSourceFilesTests` and
+`DesignerSourceEditorTests`. Headless Chromium against the agent on a copy of the web demo: opened `DemoState.cs`,
+scrolled, clicked a line, deleting a `;` showed "15:26 ; expected", added a line with the indent kept, Ctrl+S wrote
+it on the agent's machine (git diff showed the one line) and the status said "Saved 1 file(s)".

@@ -35,10 +35,11 @@ internal enum DockPanelId
     Animation,
     Shape,
     Code,
-    Sizes
+    Sizes,
+    Source
 }
 
-internal sealed class DesignerScene : IDisposable
+internal sealed partial class DesignerScene : IDisposable
 {
     private static readonly DrawColor WindowSurface = new(0.055f, 0.070f, 0.105f);
     private static readonly DrawColor OverflowFill = new(0.36f, 0.12f, 0.14f);
@@ -103,7 +104,8 @@ internal sealed class DesignerScene : IDisposable
         [DockPanelId.Animation] = DockSide.Right,
         [DockPanelId.Shape] = DockSide.Right,
         [DockPanelId.Code] = DockSide.Right,
-        [DockPanelId.Sizes] = DockSide.Left
+        [DockPanelId.Sizes] = DockSide.Left,
+        [DockPanelId.Source] = DockSide.Left
     };
     // The shell's widths follow the window or page: full side panels from ExpandedFrom, narrower ones below it, and
     // narrower still under MediumFrom. A collapsed side panel shrinks to a strip of its tabs, giving the preview room.
@@ -359,7 +361,7 @@ internal sealed class DesignerScene : IDisposable
 
     public bool HasFocusedTextEditor => editing.HasFocusedEditor;
 
-    public bool HasActiveAnimations => animationEngine.HasActiveAnimations;
+    public bool HasActiveAnimations => animationEngine.HasActiveAnimations || sourceCheckPending;
 
     public IReadOnlyList<ElementDescription> Describe(bool isMaximized, ITextLayoutMeasurer measurer)
     {
@@ -474,7 +476,7 @@ internal sealed class DesignerScene : IDisposable
         }
 
         ElementFrame withEditors = editing.UpdateFrame(arrangedFrame);
-        if (showWelcomeScreen || currentMeasurer is null)
+        if (showWelcomeScreen || currentMeasurer is null || ShowSourceEditor)
         {
             return AppendHierarchyOverlays(withEditors);
         }
@@ -656,13 +658,30 @@ internal sealed class DesignerScene : IDisposable
             return blurred;
         }
 
+        // Ctrl+S (Command+S on a Mac) saves the open code file while it's on screen.
+        if (input.Kind == UiInputKind.KeyDown && input.Control && !input.Alt && input.Key == UiKey.S &&
+            ShowSourceEditor)
+        {
+            SaveSourceFile();
+            return true;
+        }
+
+        if (input.Kind == UiInputKind.PointerWheel && editing.TryScroll(input))
+        {
+            return true;
+        }
+
         if (editing.HasFocusedEditor &&
             input.Kind is UiInputKind.Text or UiInputKind.KeyDown or
             UiInputKind.CaretBlink or UiInputKind.PointerMoved or
             UiInputKind.PointerUp or UiInputKind.PointerCaptureLost)
         {
             bool handled = editing.HandleFocusedInput(input, out string? committedId);
-            if (committedId is not null)
+            if (committedId == SourceEditorId)
+            {
+                SourceEdited();
+            }
+            else if (committedId is not null)
             {
                 ApplyInspectorField(committedId, editing.Text(committedId));
             }
@@ -1191,6 +1210,11 @@ internal sealed class DesignerScene : IDisposable
             return;
         }
 
+        if (TryActivateSource(action))
+        {
+            return;
+        }
+
         if (action == "sizes-toggle")
         {
             ToggleDockPanel(DockPanelId.Sizes);
@@ -1629,6 +1653,7 @@ internal sealed class DesignerScene : IDisposable
         }
 
         animationEngine.Advance(document, elapsedSeconds, deltaSeconds);
+        AdvanceSourceCheck(elapsedSeconds);
     }
 
     public void Dispose()
@@ -1902,6 +1927,7 @@ internal sealed class DesignerScene : IDisposable
     {
         editing.SyncValue("code-ns", codeNamespace);
         editing.SyncValue("code-class", codeClassName);
+        editing.SyncValue(SourceFilterId, sourceFilter);
         editing.SyncValue("action-search", actionSearchQuery);
         editing.SyncValue("new-action-name", newActionNameInput);
         editing.SyncValue("action-arg-name", newActionArgNameInput);
@@ -2011,6 +2037,9 @@ internal sealed class DesignerScene : IDisposable
                 return;
             case "code-class":
                 codeClassName = rawValue;
+                return;
+            case SourceFilterId:
+                sourceFilter = rawValue;
                 return;
             case "artboard-w":
                 if (InspectorValueParser.TryParseFloat(rawValue, 120f, 3840f, out float aw))
@@ -2713,6 +2742,9 @@ internal sealed class DesignerScene : IDisposable
             case DockPanelId.Sizes:
                 DescribeSizesPanel(ui);
                 break;
+            case DockPanelId.Source:
+                DescribeSourcePanel(ui);
+                break;
         }
     }
 
@@ -3041,6 +3073,12 @@ internal sealed class DesignerScene : IDisposable
             }
         }))
         {
+            if (ShowSourceEditor)
+            {
+                DescribeSourceEditor(ui);
+                return;
+            }
+
             if (IsEditingWidget)
             {
                 DescribeWidgetBreadcrumbBar(ui);
@@ -5661,7 +5699,10 @@ internal sealed class DesignerScene : IDisposable
 
         try
         {
-            projectWorkspace = ProjectWorkspaceLoader.LoadFromDirectory(path);
+            ProjectWorkspace opened = ProjectWorkspaceLoader.LoadFromDirectory(path);
+            CloseSourceFile(discardChanges: true);
+            sourceFilesDirectory = null;
+            projectWorkspace = opened;
             discoveredWidgets = projectWorkspace.Widgets;
             SyncPreviewWidgetResolver();
             lastScannedWidgetSource = string.IsNullOrWhiteSpace(projectWorkspace.ProjectFilePath)
@@ -5740,6 +5781,8 @@ internal sealed class DesignerScene : IDisposable
             }
 
             statusMessage = $"Refreshed '{projectWorkspace.ProjectName}' ({projectWorkspace.Scenes.Count} scene(s), {projectWorkspace.Models.Count} model(s){(liveAssemblyHost.IsLoaded ? ", live DLL" : "")}).";
+            sourceFilesDirectory = null;
+            SyncSourceWithDisk();
             return true;
         }
         catch (Exception ex)
@@ -6597,6 +6640,7 @@ internal sealed class DesignerScene : IDisposable
         DockPanelId.Shape => "Shape",
         DockPanelId.Code => "Code",
         DockPanelId.Sizes => "Sizes",
+        DockPanelId.Source => "Source",
         _ => panel.ToString()
     };
 
@@ -6612,6 +6656,7 @@ internal sealed class DesignerScene : IDisposable
         DockPanelId.Shape => "SHAPE STUDIO",
         DockPanelId.Code => "C# CODE EXPORT",
         DockPanelId.Sizes => "SIZES & OVERFLOW",
+        DockPanelId.Source => "PROJECT SOURCE",
         _ => panel.ToString().ToUpperInvariant()
     };
 
