@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- The Designer agent: runs on the machine that holds a project and lets the browser Designer read and save its
+       files over one WebSocket. Listens on 127.0.0.1 only; reach it from another device through a Cloudflare Tunnel
+       (see README.md). -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Designer.Core\ScratchGround.Designer.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ScratchGround.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -52,6 +52,14 @@ Fine-grained tokens, Generate new token; pick the repositories, and set Reposito
 write. It is sent only to api.github.com (the page's content security policy allows no other address), and kept in
 this browser's storage only if you tick Remember on this device.
 
+## Projects through the agent
+
+Open Project, From the Designer agent, connects to [ScratchGround.Designer.Agent](../ScratchGround.Designer.Agent/)
+running next to a project. The project's Designer files are copied in, Save writes the changed ones straight back
+(refusing any that also changed over there, and asking which version to keep), and files changed over there come in
+as they change. The connection pings every 25 seconds and reconnects by itself, catching up on what changed. Commit
+isn't used here: commit on that machine with git.
+
 ## Size
 
 No compiler is loaded, so the publish is trimmed, with the engine and Roslyn's syntax assemblies kept whole (the
@@ -68,5 +76,6 @@ Brotli, most of it Roslyn (3.3 MB) and the runtime (1.1 MB).
 | `WebDialogs.cs`, `wwwroot/dialogs.js` | The page's own dialogs: the GitHub token, pickers and the commit review. |
 | `GitHub/GitHubApi.cs` | The GitHub REST calls (repositories, branches, trees, blobs, and the Git data calls for a commit). |
 | `GitHub/GitHubSource.cs` | Opening a project from a branch, remembering changes, and committing. |
+| `Agent/AgentSource.cs` | Opening a project through the agent, saving through it, taking its changes, reconnecting. |
 | `wwwroot/index.html`, `app.js`, `app.css` | The page and its entry script. |
 | `wwwroot/designer-web.js` | File pickers, downloads and IndexedDB storage. |

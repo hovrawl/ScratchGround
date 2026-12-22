@@ -420,7 +420,9 @@ real library on each test run.
 `ScratchGround.Designer.Web` runs the same editor in a browser. It opens and saves `.sgscene.json` files through the
 browser's file pickers, keeps unsaved work in the browser between visits, and downloads exported C#. Open Project
 opens a project from a GitHub repository; Save keeps changes in the browser and Commit sends them to GitHub after
-showing what changed. See [its README](../ScratchGround.Designer.Web/README.md).
+showing what changed, or from the [Designer agent](../ScratchGround.Designer.Agent/README.md) running next to a
+project on your machine, where Save writes straight into its files. See
+[its README](../ScratchGround.Designer.Web/README.md).
 
 ## See also
 

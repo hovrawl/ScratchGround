@@ -142,3 +142,32 @@ export function reviewCommit(reviewJson) {
         setTimeout(() => message.focus(), 0);
     });
 }
+
+export function askAgent(message, address, hasSavedToken) {
+    return open((form, finish) => {
+        form.append(element("h2", "", "Connect to the Designer agent"));
+        form.append(element("p", "", message));
+        const where = element("input");
+        where.value = address;
+        where.required = true;
+        where.spellcheck = false;
+        form.append(element("label", "sg-field", "Address (ws://127.0.0.1:47120/designer on this computer, or your tunnel's wss:// address)"), where);
+        const token = element("input");
+        token.type = "password";
+        token.autocomplete = "off";
+        token.placeholder = hasSavedToken ? "Saved on this device" : "The token the agent printed";
+        token.required = !hasSavedToken;
+        form.append(element("label", "sg-field", "Token"), token);
+        const label = element("label", "sg-check");
+        const check = element("input");
+        check.type = "checkbox";
+        check.checked = true;
+        label.append(check, document.createTextNode(" Remember on this device"));
+        form.append(label);
+        buttons(form, finish, "Connect", () => {
+            if (where.value.trim() && (token.value.trim() || hasSavedToken))
+                finish(JSON.stringify({ Address: where.value.trim(), Token: token.value.trim(), Remember: check.checked }));
+        });
+        setTimeout(() => (hasSavedToken ? where : token).focus(), 0);
+    });
+}

@@ -28,6 +28,7 @@ SGUI build rules) and the API docs for IntelliSense. [Getting started](docs/gett
 | [ScratchGround.Designer](ScratchGround.Designer/) | A tool for making ScratchGround apps: visual scene editing with live preview, model binding, shapes, animations and C# code generation. The desktop (Windows) app. |
 | [ScratchGround.Designer.Core](ScratchGround.Designer.Core/) | The Designer's platform-neutral engine, shared by the desktop Designer and the browser Designer. |
 | [ScratchGround.Designer.Web](ScratchGround.Designer.Web/) | The Designer in a browser, on .NET's WebAssembly runtime. |
+| [ScratchGround.Designer.Agent](ScratchGround.Designer.Agent/) | Lets the browser Designer open and save a project on your machine. |
 | [ScratchGround.Tests](ScratchGround.Tests/) | Tests for the library, the rules, the Designer and the apps. |
 | [Apps/ScratchGround.Dock](Apps/ScratchGround.Dock/) | Example: a hotkey-summoned panel showing layout, text editing and animation. Start here. |
 | [Apps/ScratchGround.Emoter](Apps/ScratchGround.Emoter/) | Example: a background emoji picker with a tray icon, keyboard hook and virtualised grid. |

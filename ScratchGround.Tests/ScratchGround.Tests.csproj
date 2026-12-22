@@ -29,6 +29,7 @@
     <ProjectReference Include="..\ScratchGround.Ui.Analyzers\ScratchGround.Ui.Analyzers.csproj" />
     <ProjectReference Include="..\ScratchGround.Designer.Core\ScratchGround.Designer.Core.csproj" />
     <ProjectReference Include="..\ScratchGround.Designer\ScratchGround.Designer.csproj" />
+    <ProjectReference Include="..\ScratchGround.Designer.Agent\ScratchGround.Designer.Agent.csproj" />
     <ProjectReference Include="..\Apps\ScratchGround.Dock\ScratchGround.Dock.csproj" />
     <ProjectReference Include="..\Apps\ScratchGround.Emoter\ScratchGround.Emoter.csproj" />
     <ProjectReference Include="..\Apps\ScratchGround.Visualiser\ScratchGround.Visualiser.csproj" />

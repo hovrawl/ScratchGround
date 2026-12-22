@@ -1857,3 +1857,28 @@ blob IDs, scope rules, change listing, path confinement, diff). Headless Chromiu
 holding `Apps/ScratchGround.Web.Scenes`: token, repository picker, project load (2 scenes, 2 models), open DemoScene,
 rename, Save, Commit review (2 added files with diffs), commit to main (blobs, tree, commit, branch moved), commit to a
 new branch (main untouched), reload reopening the project. Not tried against the real GitHub (needs the user's token).
+
+## Web Designer checkpoint 5: the agent and file sync (2026-12-23, branch designer/agent)
+
+- **`ScratchGround.Designer.Agent`** (`Microsoft.NET.Sdk.Web`, `net11.0`, slim builder): `Program` (loopback
+  Kestrel, `/designer` WebSocket, origin check, banner with address and token), `AgentOptions` (project path,
+  `--port` default 47120, `--origin`; default origins are the deployed workers.dev address and localhost/127.0.0.1 on
+  any port), `AgentToken` (24 random bytes, base64url, kept in the local app data folder, user-only on Unix, compared
+  in fixed time), `ProjectFolder` (Designer files only via `WorkingCopy.IsCopied`, refuses `..`, rooted, backslash and
+  linked paths, writes and deletes only over the version the client saw), `ProjectWatcher` (300 ms batches),
+  `AgentSession` (hello within 15 s, then read/write/delete/ping; pushes `changed`), `AgentProtocol` (one camelCase
+  JSON message type, Git blob IDs as file IDs).
+- **Web**: `Agent/AgentSource` (ClientWebSocket; copies the project into `/work/agent`; Save in an agent project runs
+  Save -> Proj then sends changed files; conflicts ask whether to keep the agent's version or overwrite it; pushed
+  changes are taken when not also changed here, then the project is refreshed; ping every 25 s; reconnects with
+  back-off and catches up). Open Project now asks GitHub or the agent; the last choice reconnects on reload. CSP
+  `connect-src` adds `ws://127.0.0.1:*` and `ws://localhost:*`.
+- Fix found while testing: answers to requests made while handling a pushed change came through the same receive loop,
+  so the pull now runs beside the loop.
+
+Checks (Linux): tests 1684 pass, 26 fail (the known Win32-only ones), 3 skipped; new `DesignerAgentTests` (listing,
+path refusals incl. a symlink, conflict rules, origins, options, token). Manual against a running agent on a copy of
+`Apps/ScratchGround.Web.Scenes` in git: headless Chromium opened it through the agent, renamed and saved DemoScene
+(`git status` showed `DemoScene.Designer.cs` and `DemoScene.sgscene.json` written), took a change made on disk,
+and reconnected after a reload; a WebSocket client was refused for a foreign origin (no upgrade), a wrong token
+(close 1008) and `..` paths. Not tried: Windows, Safari, Chrome's Local Network Access prompt from the deployed page.
