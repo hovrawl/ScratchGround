@@ -1,7 +1,8 @@
 # The Designer in a browser
 
 Research, 2026-12-22, checked against `main` at `1f3c9cb` (ScratchGround 0.3.0). Nothing here is built except a
-throwaway spike in [designer-browser-spike/](designer-browser-spike/), which is not in the solution.
+throwaway spike in [designer-browser-spike/](designer-browser-spike/), which is not in the solution. Revised on
+2026-12-23 after discussing it: the decisions so far are marked **Decided**.
 
 The question: what are ScratchGround's limits in WebAssembly, and can `ScratchGround.Designer` run in a browser, with
 its files in browser storage, or as a remote session whose project and builds live on another machine?
@@ -24,13 +25,19 @@ its files in browser storage, or as a remote session whose project and builds li
   (OPFS) and IndexedDB work in every current browser. Opening a real folder on disk and writing back to it works only
   in Chrome and Edge; Firefox and Safari have said they won't add it.
 - **That makes the remote session the strongest shape.** A small agent on the machine that owns the project (local or
-  cloud) reads and writes files, watches them and runs `dotnet build`. The browser does everything that is instant:
-  layout, preview, animation, size checks. Data edits never wait for a build; C# edits either compile in the browser
-  (fast, approximate) or go back to the agent (slower, exact).
-- **dotnet wasm, not NetWasm, for the Designer.** NetWasm compiles a closed world: it can't load code compiled at run
-  time, so it can't host live widgets or Roslyn compiles. It could only run a data-only Designer.
-- **Suggested order:** split the Designer's shell from its engine (Windows unchanged), then a data-only browser
-  Designer, then projects from a folder, then the agent, then builds through it, then remote machines.
+  cloud) sends the project's files to the browser and takes saves back. The browser does everything that must be
+  instant: layout, preview, animation, size checks, and light code edits.
+- **Decided: design first, builds later.** The main use is visual design of the UI and animations, with light code
+  editing. None of that needs a compile, so the first version is plain file sync with no compiler in the browser.
+  Builds on the agent, and live widgets from the built DLL, come later; compiling in the browser is kept as an option,
+  not a plan.
+- **Decided: split the Designer into projects.** A shared `ScratchGround.Designer.Core` holds the engine, the existing
+  desktop app stays `ScratchGround.Designer`, and a new `ScratchGround.Designer.Web` is the browser client, so the
+  bespoke web shell never changes the desktop app. See [Splitting the Designer](#splitting-the-designer).
+- **dotnet wasm, not NetWasm, for the web client.** The Designer uses Roslyn to read sources, and live widgets later
+  need code loaded at run time; NetWasm compiles a closed world and supports neither as far as its docs say.
+- **Suggested order:** split the projects (desktop unchanged), a data-only web client, the agent's file sync, light
+  code editing, then builds through the agent.
 
 ## Your assumptions, checked
 
@@ -76,6 +83,43 @@ The Designer previews a scene in three ways, and only the last needs a compiler:
    code: from the agent's build, or compiled in the browser.
 
 So a browser Designer is useful at step 1, more useful with step 2, and only needs builds for step 3.
+
+That is why design and animation work need no compile: everything the Animation Studio and the Sizes panel preview
+comes from step 1. Until builds arrive, two things are missing in the browser: project shapes that paint through your
+own `ElementAspectRenderer` (they draw only from the built DLL), and widgets the source reader can't expand, which show
+as `[Widget]` placeholders. Both return with builds through the agent.
+
+## Splitting the Designer
+
+**Decided:** the Designer becomes a shared core and one project per client, so the web client can be as bespoke as it
+needs without touching the desktop app, and both share the same engine, libraries and build rules.
+
+| Project | Target | Holds |
+| --- | --- | --- |
+| `ScratchGround.Designer.Core` | `net11.0` class library; references `ScratchGround.Ui.Core` and `Microsoft.CodeAnalysis.CSharp` | The engine: `DesignerScene`, `DesignerEditing`, `Model/`, `Persistence/SceneJsonSerializer`, `CodeGen/`, `Preview/`, `Runtime/`, `Animation/`, `Shapes/`, `Widgets/`, and the importers, writer and workspace in `Project/`. Plus the seams below and, later, the agent's message types. |
+| `ScratchGround.Designer` | `net11.0-windows` `WinExe`, as today | The desktop shell: `Program`, `DesignerWindow`, `WindowState`, disk files, Win32 dialogs, the `FileSystemWatcher`, recent projects in `%LOCALAPPDATA%`, and `LiveProjectAssemblyHost`. Keeps its name, so `dotnet run --project ScratchGround.Designer` and the docs still work. |
+| `ScratchGround.Designer.Web` | `net11.0` `Microsoft.NET.Sdk.WebAssembly` app on `ScratchGround.Ui.Browser` | The browser shell: a `BrowserUiCanvas`, its page and script, browser storage, file pickers and downloads, and the client side of the agent connection. |
+| `ScratchGround.Designer.Agent` (later) | `net11.0` console app or `dotnet` tool | Serves the web client's files and the WebSocket; reads, writes and watches the project; runs builds once that round comes. |
+
+What moving the engine into the core needs. Each is a small seam, not a framework:
+
+- **Input.** `DesignerScene` and `DesignerEditing` take Core's `UiInputEvent` and `UiKey` instead of the Windows types.
+  The desktop shell converts `WindowsUiInputEvent` before passing it on; the browser host already sends `UiInputEvent`.
+- **Surface animation.** `PreviewAnimationEngine` and `PreviewComposer` sample `WindowsUiSurfaceAnimation` and
+  `WindowsUiSurfacePresentation` in managed code; the core gets its own small sample type. `CodeGen/` and
+  `ProjectWriter` only write these names into generated text, which stays as it is.
+- **The project's files.** The about 70 `File`, `Directory` and path calls across `Project/`, `Widgets/`, `Preview/` and
+  `Persistence/` go through one interface: list, read, write, exists, last write time, under a project root. Disk on
+  the desktop; browser storage or the agent on the web.
+- **The shell.** Open and save dialogs, window actions (close, minimise, maximise, move) and the clipboard come from the
+  client. Core already has `ITextClipboard`; the dialogs and window actions are a few callbacks, and the web client
+  simply doesn't offer the window actions.
+- **Watching and live DLLs.** File change events and the live assembly come from the client: `FileSystemWatcher` and
+  the bin folder on the desktop, the agent's pushed changes (and later its builds) on the web.
+
+The build rules come along without new wiring: `Directory.Build.targets` attaches the SGUI analyzer to any project in
+the repository that references `ScratchGround.Ui.Core`, which all three will. `ScratchGround.Tests` reaches Designer
+internals today through `InternalsVisibleTo` on the desktop project; that moves to the core.
 
 ## Compiling in the browser
 
@@ -144,10 +188,13 @@ for a Home Screen web app). So OPFS is a cache or a working copy, never the only
 | --- | --- |
 | The Designer UI, scene model, undo | The project folder: list, read, write, rename |
 | Layout, preview, rules and states, animation sampling | Watching files and pushing changes |
-| Sizes and overflow checks | `dotnet build` of the project, and its diagnostics |
-| Syntax import of scenes and widgets | The built DLL and its dependencies, sent as bytes |
-| Generated C# (shown, then sent to be written) | Writing generated files back |
-| Optional fast compile of edited widgets | |
+| Sizes and overflow checks | Writing saved and generated files back |
+| Syntax import of scenes and widgets, light code edits | Later: `dotnet build` and its diagnostics |
+| Generated C# (shown, then sent to be written) | Later: the built DLL and its dependencies, sent as bytes |
+| Maybe, much later: a fast compile of edited widgets | |
+
+The browser keeps the open project in its private storage (OPFS) as a working copy, so edits survive a reload and a
+dropped connection; Save sends the changed files to the agent, which stays the owner of the real files.
 
 The agent would be a small `dotnet` tool started in the project folder, much like `dotnet watch`. It could also be a
 resource in the existing Aspire AppHost (`Apps/ScratchGround.Web.AppHost`), which already publishes the browser builds.
@@ -165,10 +212,10 @@ resource in the existing Aspire AppHost (`Apps/ScratchGround.Web.AppHost`), whic
   doesn't need to know it's remote; builds just take longer to arrive.
 
 A WebSocket with small JSON messages is enough; the payloads are file text, a build result and DLL bytes. For example:
-`project.open`, `files.list`, `file.read`, `file.write`, `files.changed` (pushed), `build.run`, `build.result`
-(diagnostics plus assembly bytes). `.sgscene.json` is already the scene's exchange format.
+`project.open`, `files.list`, `file.read`, `file.write`, `files.changed` (pushed), and later `build.run` and
+`build.result` (diagnostics plus assembly bytes). `.sgscene.json` is already the scene's exchange format.
 
-### Reloading after a build
+### Reloading after a build (later)
 
 Data edits apply at once, with no round trip. After a C# edit the agent builds and sends the new DLL; the browser loads
 it next to the old one (it can't unload) and the preview switches to it. Two things to settle:
@@ -211,32 +258,37 @@ product, not a port.
 
 ## Suggested rounds
 
-Each round is a small, runnable checkpoint, and the Windows Designer keeps working after each one.
+The [implementation plan](designer-web-plan.md) turns these into checkpoints, with deployment to Cloudflare.
 
-1. **Split the Designer's shell from its engine.** Move `DesignerScene` and its helpers onto Core's neutral
-   `UiInputEvent`, a neutral surface-animation sample type, and three small seams: the project's files, dialogs, and
-   clipboard. `DesignerWindow` stays the Windows shell and converts input. No browser code yet; the test suite proves
-   nothing changed.
-2. **A data-only Designer in the browser.** A `BrowserUiCanvas` shell, with `.sgscene.json` open and save through
-   OPFS, file pickers and downloads, plus the starter sample, Sizes and Preview. Untrimmed only if Roslyn is in; this
-   round can trim.
-3. **Projects from a folder.** Chromium's folder picker, or a one-way folder upload into OPFS elsewhere; Roslyn syntax
-   import and source-read widgets in the browser.
-4. **The agent, local.** A `dotnet` tool that serves the Designer and the WebSocket, with file read, write and watch.
-   `Save -> Proj` writes on the machine.
-5. **Builds through the agent.** `build.run`, diagnostics in the Designer, DLL bytes into the preview. Then, if it
-   earns its place, a fast in-browser compile of edited widgets in a Web Worker.
-6. **Other machines.** Tunnels and the token for a cloud or second machine, and an Aspire resource for the agent.
+Each round is a small, runnable checkpoint, and the desktop Designer keeps working after each one.
+
+1. **Split the Designer into projects.** Create `ScratchGround.Designer.Core` and move the engine into it behind the
+   seams in [Splitting the Designer](#splitting-the-designer); `ScratchGround.Designer` becomes the desktop shell over
+   it. No browser code yet. The test suite, plus a run of the desktop Designer on Windows, show nothing changed.
+2. **A data-only web client.** `ScratchGround.Designer.Web` on the browser host: open and save `.sgscene.json` through
+   browser storage, file pickers and downloads, with the starter sample, the Animation Studio, Sizes and Preview. No
+   compiler, so it can be trimmed.
+3. **The agent's file sync.** `ScratchGround.Designer.Agent` serves the web client on `localhost` with a WebSocket and
+   the token: open a project, send its files over, push changes, take saves back. Scene import from source and
+   source-read widget previews work from the synced files.
+4. **Light code editing.** Open a `.cs` file from the project in a text editor inside the web client, with the
+   Designer's syntax parse to catch errors before Save. No compile.
+5. **Builds through the agent.** `dotnet build` on the agent, its diagnostics in the Designer, and the built DLL loaded
+   into the preview for live widgets and project shapes.
+6. **Other machines, and only if they earn it, browser compiles.** Tunnels for a cloud or second machine, an Aspire
+   resource for the agent, and a fast in-browser compile in a Web Worker if waiting for the agent's build turns out to
+   be the slow part.
 
 ## Open questions
 
-- Is the first target "the Designer at `localhost` on my own machine" (rounds 1 to 5), or a hosted Designer reached from
-  anywhere (round 6 and the Local Network Access prompt)?
-- Should widgets the Designer previews move into a `net11.0`, Core-only project in your apps, or should the agent build
-  a design target for them?
-- Is a 12 MB first load acceptable for the full Designer, or should the data-only Designer load first and Roslyn arrive
-  later, when a project opens?
-- Does the browser Designer need to write to a real folder without the agent? That would be Chrome and Edge only.
+- Is the first target "the web client at `localhost`, served by the agent on my own machine" (rounds 2 to 5), or a
+  hosted web client reached from anywhere (round 6 and Chrome's Local Network Access prompt)?
+- Should the `WindowsUiInputEvent` to `UiInputEvent` conversion live in the desktop Designer only, or in the Windows
+  host, where other apps that share scenes with the browser host could use it too?
+- Should the agent's message types sit in `ScratchGround.Designer.Core`, or in their own small project shared by the
+  web client and the agent?
+- Later, for builds: should widgets the Designer previews move into a `net11.0`, Core-only project in your apps, or
+  should the agent build a design target for them?
 
 ## Sources
 
