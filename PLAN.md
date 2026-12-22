@@ -1949,3 +1949,22 @@ Checks (Linux): tests pass (the same 26 Win32-only failures); new `DesignerSourc
 `DesignerSourceEditorTests`. Headless Chromium against the agent on a copy of the web demo: opened `DemoState.cs`,
 scrolled, clicked a line, deleting a `;` showed "15:26 ; expected", added a line with the indent kept, Ctrl+S wrote
 it on the agent's machine (git diff showed the one line) and the status said "Saved 1 file(s)".
+
+## Web Designer: drag to pan the preview, drag to resize the side panels (2026-12-23, branch designer/pan-and-resize)
+
+The user asked for the two items left out of the responsive round ("Can you build those two"): dragging the preview to
+pan, and resizing panels by their edges. Both by mouse and touch.
+
+- Pan (`DesignerScene.Gestures.cs`): a press on the preview becomes a pan once it moves 5 DIPs, so a tap still selects
+  (Design) or presses (Preview). In Design mode the press selects first; in Preview mode a press that runs an action
+  doesn't pan. The middle button pans at once from anywhere on the preview. Not in Shape Studio, which drags its own
+  points.
+- Resize: a 12-wide handle with a grip line sits between each expanded side panel and the preview (the workspace gap
+  is now the handles). Dragging sets that side's width, kept between 200 and 560 and at most 40% of the window; two
+  presses within 0.4 s put it back to the size class's width. A collapsed side has no handle. Widths aren't saved
+  between sessions.
+
+Checks (Linux): tests pass (the same 26 Win32-only failures); new `DesignerPanAndResizeTests` (mouse and touch pans, a
+tap doesn't pan, middle-button pan, resize both sides with the 40% limit and the double press, the shell still fits
+at 1366, 1180 and 1024). Headless Chromium at 1180x820 with real touch events: a mouse drag and a touch drag panned
+the starter scene, a mouse drag widened the left panel by 80 and a touch drag narrowed the right one to its 200 limit.

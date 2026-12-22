@@ -1,0 +1,163 @@
+using ScratchGround.Designer;
+using ScratchGround.Designer.Preview;
+
+namespace ScratchGround.Tests;
+
+public sealed class DesignerPanAndResizeTests
+{
+    private const float Width = 1366;
+    private const float Height = 768;
+    private double clock = 1;
+
+    private sealed class Measurer : ITextLayoutMeasurer
+    {
+        public TextSize Measure(string text, TextStyle style) =>
+            new(string.IsNullOrEmpty(text) ? 0f : text.Length * style.Size * 0.55f, style.Size * 1.35f);
+
+        public TextSize Measure(string text, TextStyle style, TextShape shape) => Measure(text, style);
+    }
+
+    [Theory]
+    [InlineData(UiPointerKind.Mouse)]
+    [InlineData(UiPointerKind.Touch)]
+    public void DraggingThePreviewPansIt(UiPointerKind kind)
+    {
+        using var scene = new DesignerScene();
+        ElementFrame frame = Present(scene);
+        ArrangedElement viewport = Element(frame, PreviewComposer.ViewportElementId);
+        float x = viewport.Bounds.X + 6;
+        float y = viewport.Bounds.Y + 6;
+
+        Pointer(scene, frame, UiInputKind.PointerDown, viewport.Path, x, y, kind);
+        Pointer(scene, frame, UiInputKind.PointerMoved, viewport.Path, x + 40, y + 10, kind);
+        Assert.True(scene.IsPanningPreview);
+        Pointer(scene, frame, UiInputKind.PointerMoved, viewport.Path, x + 100, y + 50, kind);
+        Pointer(scene, frame, UiInputKind.PointerUp, viewport.Path, x + 100, y + 50, kind);
+
+        Assert.Equal((100f, 50f), scene.PreviewPan);
+        Assert.False(scene.IsPanningPreview);
+    }
+
+    [Fact]
+    public void ATapOnThePreviewDoesNotPan()
+    {
+        using var scene = new DesignerScene();
+        ElementFrame frame = Present(scene);
+        ArrangedElement viewport = Element(frame, PreviewComposer.ViewportElementId);
+        float x = viewport.Bounds.X + 6;
+        float y = viewport.Bounds.Y + 6;
+
+        Pointer(scene, frame, UiInputKind.PointerDown, viewport.Path, x, y, UiPointerKind.Touch);
+        Pointer(scene, frame, UiInputKind.PointerMoved, viewport.Path, x + 3, y + 2, UiPointerKind.Touch);
+        Pointer(scene, frame, UiInputKind.PointerUp, viewport.Path, x + 3, y + 2, UiPointerKind.Touch);
+
+        Assert.Equal((0f, 0f), scene.PreviewPan);
+    }
+
+    [Fact]
+    public void TheMiddleButtonPansStraightAway()
+    {
+        using var scene = new DesignerScene();
+        ElementFrame frame = Present(scene);
+        ArrangedElement viewport = Element(frame, PreviewComposer.ViewportElementId);
+        float x = viewport.Bounds.X + viewport.Bounds.Width / 2;
+        float y = viewport.Bounds.Y + viewport.Bounds.Height / 2;
+
+        Pointer(scene, frame, UiInputKind.PointerDown, viewport.Path, x, y, UiPointerKind.Mouse, UiPointerButton.Middle);
+        Pointer(scene, frame, UiInputKind.PointerMoved, viewport.Path, x - 2, y + 3, UiPointerKind.Mouse);
+        Pointer(scene, frame, UiInputKind.PointerUp, viewport.Path, x - 2, y + 3, UiPointerKind.Mouse, UiPointerButton.Middle);
+
+        Assert.Equal((-2f, 3f), scene.PreviewPan);
+    }
+
+    [Theory]
+    [InlineData(UiPointerKind.Mouse)]
+    [InlineData(UiPointerKind.Touch)]
+    public void DraggingAPanelsEdgeResizesItAndADoublePressResetsIt(UiPointerKind kind)
+    {
+        using var scene = new DesignerScene();
+        ElementFrame frame = Present(scene);
+        float before = Element(frame, "left-dock-panel").Bounds.Width;
+        float previewBefore = Element(frame, "center-column").Bounds.Width;
+        Drag(scene, frame, "dock-resize-Left", 80, kind);
+
+        ElementFrame wider = Present(scene);
+        Assert.Equal(before + 80, Element(wider, "left-dock-panel").Bounds.Width, 0.5f);
+        Assert.Equal(previewBefore - 80, Element(wider, "center-column").Bounds.Width, 0.5f);
+
+        Drag(scene, wider, "dock-resize-Right", -60, kind);
+        Assert.Equal(before + 60, Element(Present(scene), "right-dock-panel").Bounds.Width, 0.5f);
+
+        // Past the limit the panel stops at 40% of the window.
+        Drag(scene, Present(scene), "dock-resize-Left", 2000, kind);
+        Assert.Equal(Width * 0.4f, scene.DockWidth(DockSide.Left), 0.5f);
+
+        ElementFrame current = Present(scene);
+        ArrangedElement handle = Element(current, "dock-resize-Left");
+        float hx = handle.Bounds.X + handle.Bounds.Width / 2;
+        float hy = handle.Bounds.Y + 100;
+        Pointer(scene, current, UiInputKind.PointerDown, handle.Path, hx, hy, kind, timeStep: 0.1);
+        Pointer(scene, current, UiInputKind.PointerUp, handle.Path, hx, hy, kind, timeStep: 0.1);
+        Pointer(scene, current, UiInputKind.PointerDown, handle.Path, hx, hy, kind, timeStep: 0.1);
+        Pointer(scene, current, UiInputKind.PointerUp, handle.Path, hx, hy, kind, timeStep: 0.1);
+        Assert.Equal(before, Element(Present(scene), "left-dock-panel").Bounds.Width, 0.5f);
+    }
+
+    [Fact]
+    public void ACollapsedSideHasNoResizeHandle()
+    {
+        using var scene = new DesignerScene();
+        scene.Activate("dock-collapse:Left");
+        ElementFrame frame = Present(scene);
+        Assert.DoesNotContain(frame.Elements, e => e.Id == "dock-resize-Left");
+        Assert.Contains(frame.Elements, e => e.Id == "dock-resize-Right");
+    }
+
+    [Theory]
+    [InlineData(1366, 768)]
+    [InlineData(1180, 820)]
+    [InlineData(1024, 768)]
+    public void TheShellStillFitsWithTheHandles(float width, float height)
+    {
+        using var scene = new DesignerScene();
+        var measurer = new Measurer();
+        using var layout = new UiLayout(measurer);
+        var ui = new UiBuilder { Viewport = new UiViewport(width, height) };
+        scene.Describe(ui, true, measurer);
+        ElementFrame frame = layout.Arrange(ui.Complete(), width, height);
+        ArrangedElement right = Element(frame, "right-dock-panel");
+        Assert.True(right.Bounds.Right <= width + 0.5f, $"The right panel ends at {right.Bounds.Right}.");
+    }
+
+    private void Drag(DesignerScene scene, ElementFrame frame, string handleId, float dx, UiPointerKind kind)
+    {
+        ArrangedElement handle = Element(frame, handleId);
+        float x = handle.Bounds.X + handle.Bounds.Width / 2;
+        float y = handle.Bounds.Y + 100;
+        Pointer(scene, frame, UiInputKind.PointerDown, handle.Path, x, y, kind);
+        Assert.True(scene.IsResizingDock);
+        Pointer(scene, frame, UiInputKind.PointerMoved, handle.Path, x + dx / 2, y + 4, kind);
+        Pointer(scene, frame, UiInputKind.PointerMoved, handle.Path, x + dx, y + 8, kind);
+        Pointer(scene, frame, UiInputKind.PointerUp, handle.Path, x + dx, y + 8, kind);
+        Assert.False(scene.IsResizingDock);
+    }
+
+    private ElementFrame Present(DesignerScene scene)
+    {
+        var measurer = new Measurer();
+        using var layout = new UiLayout(measurer);
+        var ui = new UiBuilder { Viewport = new UiViewport(Width, Height) };
+        scene.Describe(ui, true, measurer);
+        return scene.PresentFrame(layout.Arrange(ui.Complete(), Width, Height));
+    }
+
+    private static ArrangedElement Element(ElementFrame frame, string id) =>
+        Assert.Single(frame.Elements, e => e.Id == id);
+
+    private void Pointer(DesignerScene scene, ElementFrame frame, UiInputKind kind, string path, float x, float y,
+        UiPointerKind pointer, UiPointerButton button = UiPointerButton.Primary, double timeStep = 1)
+    {
+        clock += timeStep;
+        scene.HandleInput(new UiInputEvent(kind, frame, path, null, x, y, clock, Button: button, PointerKind: pointer));
+    }
+}

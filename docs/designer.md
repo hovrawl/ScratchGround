@@ -60,12 +60,18 @@ The side panels narrow on windows under 1280 wide and again under 1000, and a fe
 `<<` and `>>` in a side panel's header collapse it to a strip of its tabs, giving the preview the room; `>>`/`<<` at the
 top of the strip, or any tab on it, opens it again.
 
+Drag the edge between a side panel and the canvas (the short line halfway down) to make the panel wider or narrower,
+from 200 wide up to 40% of the window. Pressing that edge twice in quick succession puts the panel back to its usual
+width. Both work with a mouse, a pen or a finger.
+
 ## Mouse and keyboard
 
 | Input | Effect |
 | --- | --- |
 | Click an element on the canvas (Design mode) | Selects it in the hierarchy and inspector. |
 | Click an element on the canvas (Preview mode) | Runs its action against the scene's states and rules. |
+| Drag on the canvas, with a mouse or a finger | Pans the canvas once the press has moved a few pixels, so a tap still selects or clicks. In Design mode the press selects what's under it first; in Preview mode a press on something with an action runs the action instead of panning. |
+| Middle-button drag on the canvas | Pans straight away, even over an element. |
 | Mouse wheel over the canvas | Pans up and down. |
 | Shift + wheel, or horizontal wheel | Pans left and right. |
 | Ctrl + wheel over the canvas | Zooms in and out. The `+` and `-` buttons do the same; the percentage button resets to 100%. |
