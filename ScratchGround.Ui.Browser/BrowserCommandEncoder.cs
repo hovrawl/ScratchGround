@@ -25,14 +25,15 @@ internal sealed class BrowserCommandEncoder
     internal const double Text = 9;
     internal const double FillRect = 10;
 
-    private readonly BrowserTextService text;
+    private readonly TextLineService text;
     private readonly IBrowserImageCache images;
+    private readonly BrowserFonts fonts = new();
     private readonly List<string> strings = [];
     private readonly Dictionary<string, int> stringIndex = new(StringComparer.Ordinal);
     private double[] ops = new double[1024];
     private int count;
 
-    internal BrowserCommandEncoder(BrowserTextService text, IBrowserImageCache images)
+    internal BrowserCommandEncoder(TextLineService text, IBrowserImageCache images)
     {
         this.text = text;
         this.images = images;
@@ -120,7 +121,7 @@ internal sealed class BrowserCommandEncoder
         }
 
         TextShape shape = label.Wrap ? TextShape.WrappedTo(bounds.Width) : TextShape.SingleLine;
-        BrowserTextLayout layout = text.Layout(label.Text, label.Style, shape);
+        TextLineLayout layout = text.Layout(label.Text, label.Style, shape);
         bool clip = layout.Height > bounds.Height + 0.5f || (!label.Wrap && layout.Width > bounds.Width + 0.5f);
         if (clip)
         {
@@ -129,7 +130,7 @@ internal sealed class BrowserCommandEncoder
 
         for (int row = 0; row < layout.Lines.Count; row++)
         {
-            BrowserTextLine line = layout.Lines[row];
+            TextLine line = layout.Lines[row];
             float top = bounds.Y + row * layout.LineHeight;
             if (top > bounds.Bottom)
             {
@@ -151,10 +152,10 @@ internal sealed class BrowserCommandEncoder
             string content = label.Text.Substring(line.Start, line.VisibleLength);
             if (!label.Wrap && line.Width > bounds.Width)
             {
-                content = BrowserTextLayout.Ellipsize(content, layout.Font, bounds.Width, text.FontMeasure);
+                content = text.Ellipsize(content, layout.Style, bounds.Width);
             }
 
-            AddText(bounds.X, baseline, layout.Font, content, label.Color, 0, 0, label.Style.Size);
+            AddText(bounds.X, baseline, fonts.Font(layout.Style), content, label.Color, 0, 0, label.Style.Size);
         }
 
         if (clip)
@@ -163,7 +164,7 @@ internal sealed class BrowserCommandEncoder
         }
     }
 
-    private void EncodeStyledRow(BrowserTextLayout layout, BrowserTextLine line, TextRuns runs, float x, float top,
+    private void EncodeStyledRow(TextLineLayout layout, TextLine line, TextRuns runs, float x, float top,
         float baseline, DrawColor color, float size)
     {
         int rowEnd = line.Start + line.VisibleLength;
@@ -181,7 +182,7 @@ internal sealed class BrowserCommandEncoder
             }
 
             int flags = (run?.Underline == true ? 1 : 0) | (run?.Strikethrough == true ? 2 : 0);
-            AddText(left, baseline, layout.Font, layout.Text[position..next], run?.Color ?? color, flags,
+            AddText(left, baseline, fonts.Font(layout.Style), layout.Text[position..next], run?.Color ?? color, flags,
                 right - left, size);
             position = next;
         }
@@ -231,7 +232,7 @@ internal sealed class BrowserCommandEncoder
         float width = Math.Max(1, bounds.Width - 2 * appearance.HorizontalInset -
                                   (snapshot.MultiLine ? appearance.ScrollbarGutter : 0));
         TextShape shape = snapshot.MultiLine ? TextShape.WrappedTo(width) : TextShape.SingleLine;
-        BrowserTextLayout layout = text.Layout(snapshot.Text, snapshot.Style, shape);
+        TextLineLayout layout = text.Layout(snapshot.Text, snapshot.Style, shape);
         float lineHeight = text.MaxLineHeight(snapshot.Text, snapshot.Style, shape);
         float originX = bounds.X + appearance.HorizontalInset - snapshot.HorizontalScroll;
         float originY = snapshot.MultiLine
@@ -255,14 +256,14 @@ internal sealed class BrowserCommandEncoder
 
         for (int row = 0; row < layout.Lines.Count; row++)
         {
-            BrowserTextLine line = layout.Lines[row];
+            TextLine line = layout.Lines[row];
             float top = originY + row * layout.LineHeight;
             if (line.ContentLength == 0 || top > clipBottom || top + layout.LineHeight < clipTop)
             {
                 continue;
             }
 
-            AddText(originX, top + layout.Ascent, layout.Font, snapshot.Text.Substring(line.Start, line.ContentLength),
+            AddText(originX, top + layout.Ascent, fonts.Font(layout.Style), snapshot.Text.Substring(line.Start, line.ContentLength),
                 appearance.TextColor, 0, 0, snapshot.Style.Size);
         }
 

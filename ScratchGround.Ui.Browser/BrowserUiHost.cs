@@ -30,7 +30,7 @@ public sealed class BrowserUiHost : IDisposable
 
     private readonly FrameCore core = new();
     private readonly UiBuilder describeBuilder = new();
-    private readonly BrowserTextService text;
+    private readonly TextLineService text;
     private readonly BrowserImageCache images;
     private readonly BrowserCommandEncoder encoder;
     private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -73,7 +73,7 @@ public sealed class BrowserUiHost : IDisposable
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.CanvasId);
         Options = options;
-        text = new BrowserTextService(new CanvasFontMeasure());
+        text = new TextLineService(new CanvasFontMeasure());
         core.SetUpLayout(text, options.LayoutCapacity);
         images = new BrowserImageCache(this);
         encoder = new BrowserCommandEncoder(text, images);

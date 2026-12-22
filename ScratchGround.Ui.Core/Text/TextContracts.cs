@@ -175,3 +175,18 @@ public interface ITextClipboard
     /// <returns>True when the text was copied; false when the clipboard could not be written.</returns>
     bool TryWriteText(string text);
 }
+/// <summary>Who decides where wrapped text breaks into rows.</summary>
+/// <remarks>
+/// The browser host always uses <see cref="ScratchGround"/>, because the canvas has no line layout of its own. The
+/// Windows host uses <see cref="Native"/> (DirectWrite) unless its options ask for
+/// <see cref="ScratchGround"/>, which makes wrapped text break at the same places it does in the browser.
+/// </remarks>
+public enum TextLineBreaking
+{
+    /// <summary>The platform's own text layout breaks rows (DirectWrite on Windows).</summary>
+    Native,
+
+    /// <summary>ScratchGround breaks rows itself: at line feeds, after spaces and tabs, and inside a word only when
+    /// the word alone is wider than the row.</summary>
+    ScratchGround,
+}

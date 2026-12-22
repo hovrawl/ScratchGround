@@ -111,9 +111,10 @@ browser's default action so copy and paste events still happen.
 ## Text
 
 Text is measured with the canvas's own `measureText` and drawn with `fillText`, so measurements match drawing. The
-browser has no text layout that reports rows or hit tests, so the host lays text out itself from measured widths:
-rows break at line feeds and, when wrapping, after spaces (or inside a word wider than the row). Caret positions, hit
-tests and selection rectangles come from the same rows. Measurements and layouts are cached.
+browser has no text layout that reports rows or hit tests, so the host uses ScratchGround's own line breaking (in the
+core library since 0.3.0, see [Text and editing](text-and-editing.md#where-rows-break)) over measured widths: rows
+break at line feeds and, when wrapping, after spaces (or inside a word wider than the row). Caret positions, hit tests
+and selection rectangles come from the same rows. Measurements and layouts are cached.
 
 Font families fall back to the system's own: `"Segoe UI"` becomes `"Segoe UI", system-ui, ...`, a name with Mono,
 Consolas or Cascadia falls back to the system monospace font, and an emoji family to the system emoji font. A web

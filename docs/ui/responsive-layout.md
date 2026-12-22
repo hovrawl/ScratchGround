@@ -119,6 +119,7 @@ page is narrower than the image and the shapes side by side.
 
 Since 0.3.0 layout has minimum and maximum sizes, percentages, `Shrink`, child alignment, padding per side and aspect
 ratio, and wrapped text works under any ancestor (see [Describing UI](describing-ui.md#layout)). A host frame also skips
-drawing what can't show: commands wholly outside the window or their clip are dropped from the presented frame. Next
-come line breaking in the core library, a viewport in `Describe` shared by every host, opt-in size classes, and touch
-scrolling. See [the research note](../research/responsive-layout.md) for the plan.
+drawing what can't show: commands wholly outside the window or their clip are dropped from the presented frame, and
+line breaking lives in the core library, so wrapped text can break at the same places on Windows and in the browser
+(see [Text and editing](text-and-editing.md#where-rows-break)). Next come a viewport in `Describe` shared by every
+host, opt-in size classes, and touch scrolling. See [the research note](../research/responsive-layout.md) for the plan.

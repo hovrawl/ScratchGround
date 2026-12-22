@@ -1,156 +1,19 @@
 namespace ScratchGround.Tests;
 
 /// <summary>
-/// The browser host's pure parts: text rows, caret and hit testing over measured widths, key mapping, the draw op
-/// buffer and image conversion. Drawing and input in a real browser are checked by hand (see
+/// The browser host's pure parts: CSS fonts, key mapping, the draw op buffer and image conversion. Its line breaking
+/// is Core's (see <see cref="TextLineLayoutTests"/>). Drawing and input in a real browser are checked by hand (see
 /// Apps/ScratchGround.Web.Client/README.md).
 /// </summary>
 public sealed class BrowserHostTests
 {
-    private const string Font = "400 10px \"Test\"";
-
-    /// <summary>Every character is 10 wide; ascent 8 and descent 2 make 10-high rows.</summary>
-    private sealed class FixedWidthMeasure : IBrowserFontMeasure
-    {
-        public int Calls { get; private set; }
-
-        public float Width(string font, string text)
-        {
-            Calls++;
-            return text.Length * 10;
-        }
-
-        public (float Ascent, float Descent) Metrics(string font) => (8, 2);
-    }
-
-    private static BrowserTextLayout Layout(string text, float maxWidth = float.PositiveInfinity, bool wrap = false) =>
-        BrowserTextLayout.Create(text, Font, maxWidth, wrap, new FixedWidthMeasure());
-
-    [Fact]
-    public void SingleLineMeasuresWholeText()
-    {
-        BrowserTextLayout layout = Layout("hello");
-        Assert.Single(layout.Lines);
-        Assert.Equal(50, layout.Width);
-        Assert.Equal(10, layout.Height);
-        Assert.Equal(8, layout.Ascent);
-    }
-
-    [Fact]
-    public void LineFeedsBreakRowsAndEmptyTextHasOneRow()
-    {
-        BrowserTextLayout layout = Layout("ab\r\ncd\n");
-        Assert.Equal(3, layout.Lines.Count);
-        Assert.Equal(new BrowserTextLine(0, 4, 2, 2, 20), layout.Lines[0]);
-        Assert.Equal(new BrowserTextLine(4, 3, 2, 2, 20), layout.Lines[1]);
-        Assert.Equal(new BrowserTextLine(7, 0, 0, 0, 0), layout.Lines[2]);
-        Assert.Single(Layout("").Lines);
-        Assert.Equal(10, Layout("").Height);
-    }
-
-    [Fact]
-    public void WrapsAfterSpacesAndHangsTrailingSpaces()
-    {
-        // "aaa bbb ccc" at 75 wide: "aaa bbb" is 70, so rows are "aaa bbb " and "ccc".
-        BrowserTextLayout layout = Layout("aaa bbb ccc", 75, wrap: true);
-        Assert.Equal(2, layout.Lines.Count);
-        Assert.Equal(new BrowserTextLine(0, 8, 8, 7, 70), layout.Lines[0]);
-        Assert.Equal(new BrowserTextLine(8, 3, 3, 3, 30), layout.Lines[1]);
-        Assert.Equal(70, layout.Width);
-    }
-
-    [Fact]
-    public void BreaksInsideAWordWiderThanTheRow()
-    {
-        BrowserTextLayout layout = Layout("abcdefgh", 35, wrap: true);
-        Assert.Equal(["abc", "def", "gh"], layout.Lines.Select(line => layout.Text.Substring(line.Start, line.Length)));
-    }
-
-    [Fact]
-    public void NeverSplitsASurrogatePair()
-    {
-        string text = "a\U0001F600b";
-        BrowserTextLayout layout = Layout(text, 25, wrap: true);
-        Assert.All(layout.Lines, line => Assert.False(char.IsLowSurrogate(text[line.Start])));
-    }
-
-    [Fact]
-    public void CaretSitsAtMeasuredPrefixAndFollowsTrailingAtRowEnds()
-    {
-        BrowserTextLayout layout = Layout("aaa bbb ccc", 75, wrap: true);
-        Assert.Equal(new CaretPosition(30, 0, 10), layout.CaretAt(3, false));
-        // Index 8 starts the second row, or ends the first when trailing.
-        Assert.Equal(new CaretPosition(0, 10, 10), layout.CaretAt(8, false));
-        Assert.Equal(new CaretPosition(80, 0, 10), layout.CaretAt(8, true));
-        Assert.Equal(new CaretPosition(30, 10, 10), layout.CaretAt(11, false));
-    }
-
-    [Fact]
-    public void HitTestPicksTheNearerSideOfACharacter()
-    {
-        BrowserTextLayout layout = Layout("abcd");
-        Assert.Equal((1, false), layout.HitTest(12, 5));
-        Assert.Equal((2, true), layout.HitTest(17, 5));
-        Assert.Equal((4, true), layout.HitTest(200, 5));
-        Assert.Equal((0, false), layout.HitTest(-5, 5));
-        Assert.Equal(2, layout.CharacterAt(25, 5));
-        Assert.Equal(3, layout.CharacterAt(200, 5));
-    }
-
-    [Fact]
-    public void HitTestUsesTheRowUnderThePoint()
-    {
-        BrowserTextLayout layout = Layout("ab\ncd");
-        Assert.Equal((4, false), layout.HitTest(12, 15));
-        Assert.Equal((2, true), layout.HitTest(50, 5));
-    }
-
-    [Fact]
-    public void RangeRectsCoverEachRowAndShowSelectedLineBreaks()
-    {
-        BrowserTextLayout layout = Layout("ab\ncd");
-        IReadOnlyList<TextRect> rects = layout.RangeRects(1, 3);
-        Assert.Equal(2, rects.Count);
-        Assert.Equal(new TextRect(10, 0, 12.5f, 10), rects[0]);
-        Assert.Equal(new TextRect(0, 10, 10, 10), rects[1]);
-        Assert.Empty(layout.RangeRects(2, 0));
-    }
-
-    [Fact]
-    public void EllipsizeCutsToFitWithAnEllipsis()
-    {
-        var measure = new FixedWidthMeasure();
-        Assert.Equal("hello", BrowserTextLayout.Ellipsize("hello", Font, 50, measure));
-        Assert.Equal("hel\u2026", BrowserTextLayout.Ellipsize("hello world", Font, 40, measure));
-        Assert.Equal("\u2026", BrowserTextLayout.Ellipsize("hello", Font, 5, measure));
-    }
-
-    [Fact]
-    public void TextServiceCachesLayoutsAndAnswersEditorQueries()
-    {
-        var measure = new FixedWidthMeasure();
-        var service = new BrowserTextService(measure);
-        var style = new TextStyle("Segoe UI", 14);
-        Assert.Equal(new TextSize(110, 10), service.Measure("hello world", style));
-        int calls = measure.Calls;
-        service.Measure("hello world", style);
-        Assert.Equal(calls, measure.Calls);
-        Assert.Equal(10, service.MaxLineHeight("", style, TextShape.SingleLine));
-        Assert.Equal((0, false), service.VerticalCaretIndex("ab\ncd", style, TextShape.SingleLine, 1, false,
-            down: false, preferredX: 10));
-        Assert.Equal((4, false), service.VerticalCaretIndex("ab\ncd", style, TextShape.SingleLine, 1, false,
-            down: true, preferredX: 10));
-        Assert.Equal((5, false), service.VerticalCaretIndex("ab\ncd", style, TextShape.SingleLine, 4, false,
-            down: true, preferredX: 10));
-    }
-
     [Theory]
     [InlineData("Segoe UI", "400 14px \"Segoe UI\", system-ui")]
     [InlineData("Cascadia Mono", "400 14px \"Cascadia Mono\", ui-monospace")]
     [InlineData("Segoe UI Emoji", "400 14px \"Segoe UI Emoji\", \"Apple Color Emoji\"")]
     public void CssFontNamesTheFamilyThenAFallback(string family, string expectedStart)
     {
-        Assert.StartsWith(expectedStart, BrowserTextService.CssFont(new TextStyle(family, 14)));
+        Assert.StartsWith(expectedStart, BrowserFonts.CssFont(new TextStyle(family, 14)));
     }
 
     [Theory]
@@ -203,7 +66,7 @@ public sealed class BrowserHostTests
     public void EncoderWritesOneOpPerCommandWithItsArguments()
     {
         var images = new RecordingImages();
-        var encoder = new BrowserCommandEncoder(new BrowserTextService(new FixedWidthMeasure()), images);
+        var encoder = new BrowserCommandEncoder(new TextLineService(new FixedWidthRunMeasure()), images);
         var red = new DrawColor(1, 0, 0);
         encoder.Encode(
         [
@@ -229,7 +92,7 @@ public sealed class BrowserHostTests
     [Fact]
     public void UnwrappedTextWiderThanItsBoxIsEllipsizedAndClipped()
     {
-        var encoder = new BrowserCommandEncoder(new BrowserTextService(new FixedWidthMeasure()), new RecordingImages());
+        var encoder = new BrowserCommandEncoder(new TextLineService(new FixedWidthRunMeasure()), new RecordingImages());
         var white = new DrawColor(1, 1, 1);
         encoder.Encode([new TextBoxCommand("hello world", new TextStyle("Segoe UI", 14), new DrawRect(0, 0, 40, 20), false,
             white)]);

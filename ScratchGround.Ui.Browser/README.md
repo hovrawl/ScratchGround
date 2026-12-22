@@ -21,7 +21,7 @@ await canvas.MountAsync();
 | `BrowserUiHostOptions.cs` | Canvas id, layout capacity, module URL, clear colour, caret interval |
 | `BrowserInterop.cs` | Every call between C# and `scratchground.js`: imports only, plus the two callbacks handed over at mount |
 | `BrowserEvents.cs` | The event kinds and numbers the module sends through the event callback |
-| `BrowserTextLayout.cs`, `BrowserTextService.cs` | Rows, caret, hit tests and selection over canvas text measurement |
+| `BrowserFonts.cs` | CSS font strings and the canvas run measure that Core's line breaking (`TextLineLayout`) uses |
 | `BrowserCommandEncoder.cs` | Draw commands to one op buffer and string table per frame |
 | `BrowserImageCache.cs` | Uploads `PixelImage` pixels once per version |
 | `BrowserKeys.cs` | DOM `KeyboardEvent.code` to `UiKey` |
