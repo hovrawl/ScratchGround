@@ -105,6 +105,12 @@ internal sealed class DesignerScene : IDisposable
         [DockPanelId.Code] = DockSide.Right,
         [DockPanelId.Sizes] = DockSide.Left
     };
+    // The shell's widths follow the window or page: full side panels from ExpandedFrom, narrower ones below it, and
+    // narrower still under MediumFrom. A collapsed side panel shrinks to a strip of its tabs, giving the preview room.
+    private static readonly UiSizeClasses ShellSizes = new(MediumFrom: 1000, ExpandedFrom: 1280);
+    private UiSizeClass shellSize = UiSizeClass.Expanded;
+    private bool leftDockCollapsed;
+    private bool rightDockCollapsed;
     private DockPanelId? activeLeftPanel = DockPanelId.Hierarchy;
     private DockPanelId? activeRightPanel = DockPanelId.Inspector;
     private readonly Dictionary<string, DockPanelId> renderedDockTabPaths = new(StringComparer.Ordinal);
@@ -238,6 +244,17 @@ internal sealed class DesignerScene : IDisposable
 
     internal DockSide GetDockSide(DockPanelId panel) => dockPanelSides[panel];
 
+    internal bool IsDockCollapsed(DockSide side) => side == DockSide.Left ? leftDockCollapsed : rightDockCollapsed;
+
+    internal UiSizeClass ShellSize => shellSize;
+
+    private float DockPanelWidth => shellSize switch
+    {
+        UiSizeClass.Expanded => 300,
+        UiSizeClass.Medium => 270,
+        _ => 240
+    };
+
     internal IReadOnlyList<DockPanelId> GetDockPanels(DockSide side)
     {
         var result = new List<DockPanelId>();
@@ -362,6 +379,7 @@ internal sealed class DesignerScene : IDisposable
         }
 
         SyncInspectorFields();
+        shellSize = ui.Viewport.SizeClass(ShellSizes);
 
         using (ui.OpenElement("designer-shell", new ElementOptions
         {
@@ -860,6 +878,20 @@ internal sealed class DesignerScene : IDisposable
             {
                 ActivateDockPanel(tabId);
             }
+            return;
+        }
+
+        if (action.StartsWith("dock-collapse:", StringComparison.Ordinal) &&
+            Enum.TryParse(action["dock-collapse:".Length..], ignoreCase: false, out DockSide collapseSide))
+        {
+            SetDockCollapsed(collapseSide, true);
+            return;
+        }
+
+        if (action.StartsWith("dock-expand:", StringComparison.Ordinal) &&
+            Enum.TryParse(action["dock-expand:".Length..], ignoreCase: false, out DockSide expandSide))
+        {
+            SetDockCollapsed(expandSide, false);
             return;
         }
 
@@ -2209,7 +2241,8 @@ internal sealed class DesignerScene : IDisposable
                 Height = ElementSize.Fixed(42)
             },
             Background = new ElementBackground(ChromeSurface, 8),
-            Border = new ElementBorder(PanelBorder, 1, 8)
+            Border = new ElementBorder(PanelBorder, 1, 8),
+            Clip = new ElementClip(Horizontal: true, Vertical: false)
         }))
         {
             if (!showWelcomeScreen)
@@ -2229,7 +2262,8 @@ internal sealed class DesignerScene : IDisposable
             {
                 using (ui.OpenElement("app-name", new ElementOptions
                 {
-                    Layout = new ElementLayout { Width = ElementSize.Fit, Height = ElementSize.Grow },
+                    // Names shorten with an ellipsis before the buttons run out of room.
+                    Layout = new ElementLayout { Width = ElementSize.Fit with { Shrink = true }, Height = ElementSize.Grow },
                     Text = new ElementText("ScratchGround Designer", TitleStyle, Foreground)
                 })) { }
 
@@ -2240,7 +2274,7 @@ internal sealed class DesignerScene : IDisposable
                         : $"{document.Name}{(isDirty ? "*" : string.Empty)} ({document.Artboard.Width:0}x{document.Artboard.Height:0})";
                     using (ui.OpenElement("scene-badge", new ElementOptions
                     {
-                        Layout = new ElementLayout { Width = ElementSize.Fit, Height = ElementSize.Grow },
+                        Layout = new ElementLayout { Width = ElementSize.Fit with { Shrink = true }, Height = ElementSize.Grow },
                         Text = new ElementText(badgeText, BodyStyle, IsEditingWidget ? AccentBorder : Muted)
                     })) { }
                 }
@@ -2274,8 +2308,11 @@ internal sealed class DesignerScene : IDisposable
 
                 DescribeToggleButton(ui, "btn-design", "Design", "mode-design", mode == DesignerMode.Design, 62);
                 DescribeToggleButton(ui, "btn-preview", "Preview", "mode-preview", mode == DesignerMode.Preview, 66);
-                DescribeSmallButton(ui, "preset-640", "640x420", "preset:640x420", 66);
-                DescribeSmallButton(ui, "preset-800", "800x600", "preset:800x600", 66);
+                if (shellSize != UiSizeClass.Compact)
+                {
+                    DescribeSmallButton(ui, "preset-640", "640x420", "preset:640x420", 66);
+                    DescribeSmallButton(ui, "preset-800", "800x600", "preset:800x600", 66);
+                }
             }
 
             // A shell with no window of its own to move, minimise or close (the browser) leaves these out.
@@ -2483,24 +2520,32 @@ internal sealed class DesignerScene : IDisposable
         }
 
         string panelId = side == DockSide.Left ? "left-dock-panel" : "right-dock-panel";
+        if (IsDockCollapsed(side))
+        {
+            DescribeCollapsedDock(ui, side, panelId, tabs, active);
+            return;
+        }
+
         using (ui.OpenElement(panelId, new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Column, Padding: 10, Gap: 6)
             {
-                Width = ElementSize.Fixed(300),
+                Width = ElementSize.Fixed(DockPanelWidth),
                 Height = ElementSize.Grow
             },
             Background = new ElementBackground(PanelSurface, 8),
             Border = new ElementBorder(PanelBorder, 1, 8)
         }))
         {
+            // Rows wider than the panel are cut at its edge rather than widening the whole shell.
             using (ui.OpenElement($"{panelId}-body", new ElementOptions
             {
                 Layout = new ElementLayout(ElementDirection.Column, Gap: 6)
                 {
                     Width = ElementSize.Grow,
                     Height = ElementSize.Grow
-                }
+                },
+                Clip = new ElementClip(Horizontal: true, Vertical: false)
             }))
             {
                 if (active is { } activePanel)
@@ -2520,6 +2565,35 @@ internal sealed class DesignerScene : IDisposable
             DescribeDockRail(ui, side, tabs, active);
         }
     }
+
+    // A collapsed side panel: a narrow strip with an expand button and a short tab for each panel on that side.
+    private void DescribeCollapsedDock(UiBuilder ui, DockSide side, string panelId, IReadOnlyList<DockPanelId> tabs,
+        DockPanelId? active)
+    {
+        using (ui.OpenElement(panelId, new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Column, Padding: 4, Gap: 4)
+            {
+                Width = ElementSize.Fixed(54),
+                Height = ElementSize.Grow
+            },
+            Background = new ElementBackground(PanelSurface, 8),
+            Border = new ElementBorder(PanelBorder, 1, 8)
+        }))
+        {
+            DescribeSmallButton(ui, $"{panelId}-expand", side == DockSide.Left ? ">>" : "<<", $"dock-expand:{side}", 46);
+            foreach (DockPanelId tab in tabs)
+            {
+                string label = GetDockTabLabel(tab);
+                DescribeSmallButton(ui, $"dock-tab-btn-{tab}", label.Length > 4 ? label[..4] : label, $"dock-tab:{tab}", 46,
+                    active == tab ? AccentFill : null);
+            }
+        }
+    }
+
+    private void DescribeDockCollapseButton(UiBuilder ui, DockPanelId panel) =>
+        DescribeSmallButton(ui, $"dock-collapse-{panel}", dockPanelSides[panel] == DockSide.Left ? "<<" : ">>",
+            $"dock-collapse:{dockPanelSides[panel]}", 30);
 
     private void DescribeDockRail(
         UiBuilder ui,
@@ -2592,11 +2666,23 @@ internal sealed class DesignerScene : IDisposable
             return;
         }
 
-        using (ui.OpenElement($"dock-hdr-{panel}", new ElementOptions
+        using (ui.OpenElement($"dock-hdr-row-{panel}", new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
-            Text = new ElementText(GetDockPanelHeaderTitle(panel), HeadingStyle, Muted)
-        })) { }
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(22)
+            }
+        }))
+        {
+            using (ui.OpenElement($"dock-hdr-{panel}", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                Text = new ElementText(GetDockPanelHeaderTitle(panel), HeadingStyle, Muted)
+            })) { }
+
+            DescribeDockCollapseButton(ui, panel);
+        }
 
         switch (panel)
         {
@@ -2657,6 +2743,7 @@ internal sealed class DesignerScene : IDisposable
                 })) { }
 
                 DescribeSmallButton(ui, "btn-fold-all", collapsedPaths.Count > 0 ? "+All" : "-All", "tree-toggle-all", 40);
+                DescribeDockCollapseButton(ui, DockPanelId.Hierarchy);
             }
 
             using (ui.OpenElement("hierarchy-actions", new ElementOptions
@@ -3080,17 +3167,27 @@ internal sealed class DesignerScene : IDisposable
                 Height = ElementSize.Fixed(38)
             },
             Background = new ElementBackground(ChromeSurface, 8),
-            Border = new ElementBorder(PanelBorder, 1, 8)
+            Border = new ElementBorder(PanelBorder, 1, 8),
+            Clip = new ElementClip(Horizontal: true, Vertical: false)
         }))
         {
             DescribeToggleButton(ui, "anim-play", animationEngine.IsPlaying ? "Pause" : "Play", "anim-play-pause", animationEngine.IsPlaying, 56);
             DescribeSmallButton(ui, "anim-rst", "Reset", "anim-reset", 50);
             DescribeToggleButton(ui, "anim-lp", "Loop", "anim-loop", animationEngine.Loop, 48);
-            DescribeSmallButton(ui, "anim-b", "-50ms", "anim-scrub-back", 50);
-            DescribeSmallButton(ui, "anim-0", "0%", "anim-scrub-0", 36);
-            DescribeSmallButton(ui, "anim-50", "50%", "anim-scrub-50", 40);
+            // The fine scrub steps go first when the preview is narrow; the Animation Studio has them too.
+            if (shellSize == UiSizeClass.Expanded)
+            {
+                DescribeSmallButton(ui, "anim-b", "-50ms", "anim-scrub-back", 50);
+                DescribeSmallButton(ui, "anim-0", "0%", "anim-scrub-0", 36);
+                DescribeSmallButton(ui, "anim-50", "50%", "anim-scrub-50", 40);
+            }
+
             DescribeSmallButton(ui, "anim-100", "100%", "anim-scrub-100", 46);
-            DescribeSmallButton(ui, "anim-f", "+50ms", "anim-scrub-fwd", 52);
+            if (shellSize == UiSizeClass.Expanded)
+            {
+                DescribeSmallButton(ui, "anim-f", "+50ms", "anim-scrub-fwd", 52);
+            }
+
             DescribeSmallButton(ui, "anim-new", "+Anim", "anim-add", 50);
             DescribeSmallButton(ui, "zoom-out", "-", "zoom-out", 26);
             DescribeSmallButton(ui, "zoom-rst", $"{(int)MathF.Round(previewComposer.Zoom * 100f)}%", "zoom-reset", 48);
@@ -3100,7 +3197,7 @@ internal sealed class DesignerScene : IDisposable
             {
                 Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
                 {
-                    Width = ElementSize.Grow,
+                    Width = ElementSize.Grow with { Shrink = true },
                     Height = ElementSize.Grow
                 },
                 Text = new ElementText(
@@ -4311,6 +4408,11 @@ internal sealed class DesignerScene : IDisposable
         })) { }
     }
 
+    // A button's width: its natural width when there's room, narrower (its label cut short) when a row runs out of
+    // room, so a narrow window squeezes buttons instead of pushing panels off the edge.
+    private static ElementSize ButtonWidth(float width) =>
+        ElementSize.Grow with { Min = Math.Min(width, 24), Max = width, Shrink = true };
+
     private static void DescribeChromeButton(UiBuilder ui, string id, string label, string action) =>
         DescribeSmallButton(ui, id, label, action, 32);
 
@@ -4326,7 +4428,7 @@ internal sealed class DesignerScene : IDisposable
         {
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
             {
-                Width = ElementSize.Fixed(width),
+                Width = ButtonWidth(width),
                 Height = ElementSize.Fixed(26)
             },
             Background = new ElementBackground(fill ?? ButtonSurface, 5),
@@ -4348,7 +4450,7 @@ internal sealed class DesignerScene : IDisposable
         {
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
             {
-                Width = ElementSize.Fixed(width),
+                Width = ButtonWidth(width),
                 Height = ElementSize.Fixed(26)
             },
             Background = new ElementBackground(active ? AccentFill : ButtonSurface, 5),
@@ -6368,9 +6470,24 @@ internal sealed class DesignerScene : IDisposable
             activeRightPanel = panel;
         }
 
+        // Picking a panel shows it, so a tab on a collapsed strip expands that side.
+        SetDockCollapsed(dockPanelSides[panel], false);
+
         if (panel == DockPanelId.Shape)
         {
             EnsureSelectedShape();
+        }
+    }
+
+    internal void SetDockCollapsed(DockSide side, bool collapsed)
+    {
+        if (side == DockSide.Left)
+        {
+            leftDockCollapsed = collapsed;
+        }
+        else
+        {
+            rightDockCollapsed = collapsed;
         }
     }
 

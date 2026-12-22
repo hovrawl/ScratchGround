@@ -54,6 +54,12 @@ switch between them with tabs:
 
 Right-click a panel tab to move that panel to the other side.
 
+## Smaller screens
+
+The side panels narrow on windows under 1280 wide and again under 1000, and a few transport buttons step aside.
+`<<` and `>>` in a side panel's header collapse it to a strip of its tabs, giving the preview the room; `>>`/`<<` at the
+top of the strip, or any tab on it, opens it again.
+
 ## Mouse and keyboard
 
 | Input | Effect |
