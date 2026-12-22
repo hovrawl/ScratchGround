@@ -12,6 +12,7 @@ against, so read it with the current source.
 | [Supporting NetWasm beside dotnet wasm](netwasm-plan.md) | 2026-12-19 | What differs between Microsoft's WebAssembly runtime and NetWasm, and how one browser host can support both. Steps 1 to 3 built: the NetWasm example runs the demo. |
 | [Responsive layout](responsive-layout.md) | 2026-12-21 | Why layouts clip when the space shrinks, and the plan: ScratchGround's own layout pass from Clay's logic, an overflow finder shared by the Designer and tests, and portrait layouts. Not built. |
 | [HTML-in-canvas and the browser host](html-in-canvas.md) | 2026-12-22 | What Chrome's HTML-in-canvas API would give the browser host, what it would not, and a proposal: semantics in core, HTML slots the app fills, overlay fallbacks. Not built. |
+| [Accessibility: roles in the element DSL](accessibility.md) | 2026-12-22 | How valuable roles and names in the element options would be, how core builds a semantics tree each frame, and a UI Automation provider for Windows versus AccessKit. Not built. |
 | [fluent-gpu rendering](../fluent-gpu-research.md) | 2026-12-08 | What a Direct3D 12 renderer does that ScratchGround's Direct2D one doesn't, and what was adopted. |
 
 ## What the platform notes share
