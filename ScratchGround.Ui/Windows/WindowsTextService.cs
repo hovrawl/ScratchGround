@@ -20,6 +20,8 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
     private readonly Dictionary<TextStyle, nint> formats = [];
     private readonly Dictionary<TextStyle, nint> trimmingSigns = [];
     private readonly WindowsTextLayoutCache<TextLayoutKey, CachedLayout> layouts;
+    private readonly TextLineBreaking lineBreaking;
+    private DirectWriteRunMeasure? runMeasure;
 
     private readonly record struct TextLayoutKey(
         string Text,
@@ -47,8 +49,9 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         public IDWriteTextLayout* LayoutPtr => (IDWriteTextLayout*)Layout;
     }
 
-    public WindowsTextService()
+    public WindowsTextService(TextLineBreaking lineBreaking = TextLineBreaking.Native)
     {
+        this.lineBreaking = lineBreaking;
         locale = CultureInfo.CurrentUICulture.Name.Length > 0 ? CultureInfo.CurrentUICulture.Name : "en-US";
         layouts = new WindowsTextLayoutCache<TextLayoutKey, CachedLayout>(CacheCapacity,
             cached => WindowsComOwner.Release(cached.Layout));
@@ -476,9 +479,12 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
     {
         IDWriteTextFormat* format = GetFormat(key.Style);
         IDWriteTextLayout* layout = null;
-        fixed (char* text = key.Text)
+        string layoutText = key.Wrap && lineBreaking == TextLineBreaking.ScratchGround
+            ? WithScratchGroundBreaks(key.Text, key.Style, key.MaxWidth)
+            : key.Text;
+        fixed (char* text = layoutText)
         {
-            factory->CreateTextLayout(text, (uint)key.Text.Length, format, key.MaxWidth, key.MaxHeight, &layout);
+            factory->CreateTextLayout(text, (uint)layoutText.Length, format, key.MaxWidth, key.MaxHeight, &layout);
         }
 
         try
@@ -537,6 +543,80 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
             WindowsComOwner.Release(layout);
             throw;
         }
+    }
+
+    /// <summary>
+    /// The text with each space ScratchGround breaks after turned into a line separator (U+2028), so DirectWrite
+    /// breaks there too. The length stays the same, so every index (carets, selections, runs) still lines up; the
+    /// string is only handed to DirectWrite. A break inside a word that is wider than its row is left to
+    /// DirectWrite's own wrapping, which also breaks between characters.
+    /// </summary>
+    private string WithScratchGroundBreaks(string text, TextStyle style, float maxWidth)
+    {
+        if (!float.IsFinite(maxWidth) || (text.IndexOf(' ') < 0 && text.IndexOf('\t') < 0))
+        {
+            return text;
+        }
+
+        TextLineLayout rows = TextLineLayout.Create(text, style, maxWidth, wrap: true,
+            runMeasure ??= new DirectWriteRunMeasure(this));
+        char[]? chars = null;
+        foreach (int space in rows.SoftBreakSpaces())
+        {
+            (chars ??= text.ToCharArray())[space] = '\u2028';
+        }
+
+        return chars is null ? text : new string(chars);
+    }
+
+    /// <summary>Widths of single runs from DirectWrite, for <see cref="TextLineBreaking.ScratchGround"/>. Each is a
+    /// throwaway unwrapped layout, so the shared layout cache isn't filled with prefixes; widths are cached.</summary>
+    private sealed class DirectWriteRunMeasure(WindowsTextService service) : ITextRunMeasure
+    {
+        private const int MaxCachedWidths = 16384;
+        private readonly Dictionary<(TextStyle Style, string Text), float> widths = [];
+
+        public float Width(TextStyle style, string text)
+        {
+            if (text.Length == 0)
+            {
+                return 0;
+            }
+
+            if (widths.TryGetValue((style, text), out float width))
+            {
+                return width;
+            }
+
+            if (widths.Count >= MaxCachedWidths)
+            {
+                widths.Clear();
+            }
+
+            IDWriteTextFormat* format = service.GetFormat(style);
+            IDWriteTextLayout* layout = null;
+            fixed (char* chars = text)
+            {
+                service.factory->CreateTextLayout(chars, (uint)text.Length, format, Unconstrained, Unconstrained,
+                    &layout);
+            }
+
+            try
+            {
+                layout->SetWordWrapping(DWRITE_WORD_WRAPPING.DWRITE_WORD_WRAPPING_NO_WRAP);
+                width = MetricsOf(layout).Width;
+            }
+            finally
+            {
+                WindowsComOwner.Release(layout);
+            }
+
+            widths[(style, text)] = width;
+            return width;
+        }
+
+        // Only the breaks are used, never the row heights.
+        public (float Ascent, float Descent) Metrics(TextStyle style) => (0, 0);
     }
 
     private IDWriteTextFormat* GetFormat(TextStyle style)

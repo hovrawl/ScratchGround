@@ -1356,6 +1356,9 @@
   ScratchGround.TextEditorSnapshot :: Property Single HorizontalScroll
   ScratchGround.TextEditorSnapshot :: Property Single VerticalScroll
   ScratchGround.TextEditorSnapshot :: Property System.String Text
+  ScratchGround.TextLineBreaking :: Field Int32 value__
+  ScratchGround.TextLineBreaking :: Field ScratchGround.TextLineBreaking Native
+  ScratchGround.TextLineBreaking :: Field ScratchGround.TextLineBreaking ScratchGround
   ScratchGround.TextNavigation :: Method System.Nullable`1[System.Single] AdjacentRowY(Single, Boolean, System.Collections.Generic.IReadOnlyList`1[System.Single], System.Collections.Generic.IReadOnlyList`1[System.Single])
   ScratchGround.TextRect :: Constructor Void .ctor(Single, Single, Single, Single)
   ScratchGround.TextRect :: Method Boolean Equals(ScratchGround.TextRect)
@@ -1960,6 +1963,7 @@
   ScratchGround.WindowsUiHostOptions :: Method Int32 GetHashCode()
   ScratchGround.WindowsUiHostOptions :: Method ScratchGround.LayoutCapacity get_LayoutCapacity()
   ScratchGround.WindowsUiHostOptions :: Method ScratchGround.ScreenPixelRect get_Bounds()
+  ScratchGround.WindowsUiHostOptions :: Method ScratchGround.TextLineBreaking get_LineBreaking()
   ScratchGround.WindowsUiHostOptions :: Method ScratchGround.WindowsUiHostOptions <Clone>$()
   ScratchGround.WindowsUiHostOptions :: Method ScratchGround.WindowsUiHotKey get_HotKey()
   ScratchGround.WindowsUiHostOptions :: Method ScratchGround.WindowsUiWindowChrome get_Chrome()
@@ -1967,12 +1971,14 @@
   ScratchGround.WindowsUiHostOptions :: Method System.String ToString()
   ScratchGround.WindowsUiHostOptions :: Method System.String get_Title()
   ScratchGround.WindowsUiHostOptions :: Method Void set_LayoutCapacity(ScratchGround.LayoutCapacity)
+  ScratchGround.WindowsUiHostOptions :: Method Void set_LineBreaking(ScratchGround.TextLineBreaking)
   ScratchGround.WindowsUiHostOptions :: Property Boolean AcceptsFileDrops
   ScratchGround.WindowsUiHostOptions :: Property Boolean NoActivate
   ScratchGround.WindowsUiHostOptions :: Property Boolean ShowInTaskbar
   ScratchGround.WindowsUiHostOptions :: Property Boolean Topmost
   ScratchGround.WindowsUiHostOptions :: Property ScratchGround.LayoutCapacity LayoutCapacity
   ScratchGround.WindowsUiHostOptions :: Property ScratchGround.ScreenPixelRect Bounds
+  ScratchGround.WindowsUiHostOptions :: Property ScratchGround.TextLineBreaking LineBreaking
   ScratchGround.WindowsUiHostOptions :: Property ScratchGround.WindowsUiHotKey HotKey
   ScratchGround.WindowsUiHostOptions :: Property ScratchGround.WindowsUiWindowChrome Chrome
   ScratchGround.WindowsUiHostOptions :: Property Single PresentationPaddingDips
@@ -2328,6 +2334,7 @@ type enum ScratchGround.LayoutOverflowGrade
 type enum ScratchGround.PathFillRule
 type enum ScratchGround.SharedTextureFormat
 type enum ScratchGround.TextEditorKey
+type enum ScratchGround.TextLineBreaking
 type enum ScratchGround.UiCursor
 type enum ScratchGround.UiInputKind
 type enum ScratchGround.UiKey

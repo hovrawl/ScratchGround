@@ -362,4 +362,17 @@ public sealed record WindowsUiHostOptions
     /// initializer: <c>new WindowsUiHostOptions("App", bounds) { LayoutCapacity = LayoutCapacity.Large }</c>.
     /// </remarks>
     public LayoutCapacity LayoutCapacity { get; init; } = LayoutCapacity.Unlimited;
+
+    /// <summary>
+    /// Who breaks wrapped text into rows: DirectWrite (<see cref="TextLineBreaking.Native"/>, the default) or
+    /// ScratchGround (<see cref="TextLineBreaking.ScratchGround"/>), which breaks at the same places as the browser
+    /// host.
+    /// </summary>
+    /// <remarks>
+    /// With <see cref="TextLineBreaking.ScratchGround"/>, ScratchGround picks the breaks after spaces and DirectWrite
+    /// still shapes, draws, hit-tests and breaks a word that is wider than its row. It costs extra measuring the
+    /// first time each wrapped text is laid out at a width; single-line text is unaffected. Set it with an object
+    /// initializer: <c>new WindowsUiHostOptions("App", bounds) { LineBreaking = TextLineBreaking.ScratchGround }</c>.
+    /// </remarks>
+    public TextLineBreaking LineBreaking { get; init; } = TextLineBreaking.Native;
 }

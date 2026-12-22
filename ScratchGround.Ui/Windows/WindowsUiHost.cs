@@ -352,7 +352,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 PInvoke.WM_APP + CompositorTickMessageOffset,
                 PInvoke.WM_APP + CompositorFallbackMessageOffset);
             devices = new WindowsGraphicsDevice();
-            text = new WindowsTextService();
+            text = new WindowsTextService(options.LineBreaking);
             renderer = new WindowsCommandRenderer(devices, text);
             frameCore.SetUpLayout(text, options.LayoutCapacity);
             BuildCompositionTree();

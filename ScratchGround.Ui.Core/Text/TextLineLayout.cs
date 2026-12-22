@@ -1,13 +1,15 @@
 namespace ScratchGround;
 
-/// <summary>Measures strings in one CSS font. The browser implementation asks the canvas; tests use a fake.</summary>
-internal interface IBrowserFontMeasure
+/// <summary>Measures single runs of text in one style. A host that can measure a string but has no line layout of its
+/// own (the browser's canvas) supplies one, and <see cref="TextLineLayout"/> builds rows, carets and hit tests from
+/// it. Tests use a fake.</summary>
+internal interface ITextRunMeasure
 {
     /// <summary>The advance width of <paramref name="text"/> in DIPs (CSS pixels).</summary>
-    float Width(string font, string text);
+    float Width(TextStyle style, string text);
 
     /// <summary>The font's ascent and descent in DIPs; a line is their sum.</summary>
-    (float Ascent, float Descent) Metrics(string font);
+    (float Ascent, float Descent) Metrics(TextStyle style);
 }
 
 /// <summary>One laid-out row of text.</summary>
@@ -18,37 +20,37 @@ internal interface IBrowserFontMeasure
 /// <param name="VisibleLength">Characters that count for width: <paramref name="ContentLength"/> without trailing
 /// spaces, which hang past the row's edge as they do on Windows.</param>
 /// <param name="Width">The drawn width in DIPs.</param>
-internal readonly record struct BrowserTextLine(int Start, int Length, int ContentLength, int VisibleLength, float Width)
+internal readonly record struct TextLine(int Start, int Length, int ContentLength, int VisibleLength, float Width)
 {
     public int End => Start + Length;
 }
 
 /// <summary>
-/// Text laid out into rows the way the browser host draws it: hard breaks at line feeds, and with wrapping, greedy
-/// breaks after spaces, falling back to breaking inside a word that is wider than the row. Everything the editor
-/// needs (caret positions, hit tests, selection rectangles) comes from these rows, so what is measured is what is
-/// drawn.
+/// Text laid out into rows by ScratchGround itself: hard breaks at line feeds, and with wrapping, greedy breaks after
+/// spaces, falling back to breaking inside a word that is wider than the row. Everything the editor needs (caret
+/// positions, hit tests, selection rectangles) comes from these rows, so a host that draws each row as it is laid
+/// out draws exactly what was measured.
 /// </summary>
 /// <remarks>
-/// The browser has no text layout API that reports rows or hit tests, only <c>measureText</c> for one string. This
-/// class builds the rest from measured widths, the same approach as the Pretext library. It doesn't do bidirectional
-/// text or shaping across rows; the browser shapes each row it draws.
+/// Only single-run widths are measured (<see cref="ITextRunMeasure"/>); the rest is built from them, the same
+/// approach as the Pretext library. The browser host uses it because the canvas has no text layout API that reports
+/// rows or hit tests. It doesn't do bidirectional text or shaping across rows; the host shapes each row it draws.
 /// </remarks>
-internal sealed class BrowserTextLayout
+internal sealed class TextLineLayout
 {
-    private readonly IBrowserFontMeasure measure;
+    private readonly ITextRunMeasure measure;
 
-    private BrowserTextLayout(string text, string font, IBrowserFontMeasure measure, BrowserTextLine[] lines,
+    private TextLineLayout(string text, TextStyle style, ITextRunMeasure measure, TextLine[] lines,
         float ascent, float descent)
     {
         Text = text;
-        Font = font;
+        Style = style;
         this.measure = measure;
         Lines = lines;
         Ascent = ascent;
         LineHeight = ascent + descent;
         float width = 0;
-        foreach (BrowserTextLine line in lines)
+        foreach (TextLine line in lines)
         {
             width = Math.Max(width, line.Width);
         }
@@ -57,19 +59,19 @@ internal sealed class BrowserTextLayout
     }
 
     public string Text { get; }
-    public string Font { get; }
-    public IReadOnlyList<BrowserTextLine> Lines { get; }
+    public TextStyle Style { get; }
+    public IReadOnlyList<TextLine> Lines { get; }
     public float Ascent { get; }
     public float LineHeight { get; }
     public float Width { get; }
     public float Height => Lines.Count * LineHeight;
 
-    public static BrowserTextLayout Create(string text, string font, float maxWidth, bool wrap,
-        IBrowserFontMeasure measure)
+    public static TextLineLayout Create(string text, TextStyle style, float maxWidth, bool wrap,
+        ITextRunMeasure measure)
     {
         ArgumentNullException.ThrowIfNull(text);
-        (float ascent, float descent) = measure.Metrics(font);
-        var lines = new List<BrowserTextLine>();
+        (float ascent, float descent) = measure.Metrics(style);
+        var lines = new List<TextLine>();
         int paragraphStart = 0;
         while (true)
         {
@@ -79,7 +81,7 @@ internal sealed class BrowserTextLayout
             int contentEnd = paragraphEnd > paragraphStart && text[paragraphEnd - 1] == '\r'
                 ? paragraphEnd - 1
                 : paragraphEnd;
-            AddParagraph(text, font, paragraphStart, contentEnd, paragraphEnd + breakLength,
+            AddParagraph(text, style, paragraphStart, contentEnd, paragraphEnd + breakLength,
                 wrap && float.IsFinite(maxWidth) ? maxWidth : float.PositiveInfinity, measure, lines);
             if (newline < 0)
             {
@@ -89,14 +91,29 @@ internal sealed class BrowserTextLayout
             paragraphStart = newline + 1;
         }
 
-        return new BrowserTextLayout(text, font, measure, [.. lines], ascent, descent);
+        return new TextLineLayout(text, style, measure, [.. lines], ascent, descent);
+    }
+
+    /// <summary>For each row that wraps after a space (not at a line feed, not inside a word), the index of the last
+    /// space it ends on. A host with its own line layout can turn these into forced breaks to get the same rows.
+    /// </summary>
+    public IEnumerable<int> SoftBreakSpaces()
+    {
+        foreach (TextLine line in Lines)
+        {
+            int end = line.Start + line.ContentLength;
+            if (line.Length == line.ContentLength && end < Text.Length && line.VisibleLength < line.ContentLength)
+            {
+                yield return end - 1;
+            }
+        }
     }
 
     /// <summary>The x of a caret before <paramref name="index"/> on a row.</summary>
-    public float XAt(BrowserTextLine line, int index)
+    public float XAt(TextLine line, int index)
     {
         int end = Math.Clamp(index, line.Start, line.Start + line.ContentLength);
-        return end == line.Start ? 0 : measure.Width(Font, Text.Substring(line.Start, end - line.Start));
+        return end == line.Start ? 0 : measure.Width(Style, Text.Substring(line.Start, end - line.Start));
     }
 
     /// <summary>The row a caret index sits on. A caret at a row's end belongs to the next row unless
@@ -134,7 +151,7 @@ internal sealed class BrowserTextLayout
             return (0, false);
         }
 
-        BrowserTextLine line = Lines[RowAt(y)];
+        TextLine line = Lines[RowAt(y)];
         if (line.ContentLength == 0)
         {
             return (line.Start, false);
@@ -155,7 +172,7 @@ internal sealed class BrowserTextLayout
             return 0;
         }
 
-        BrowserTextLine line = Lines[RowAt(y)];
+        TextLine line = Lines[RowAt(y)];
         int character = line.ContentLength == 0 ? line.Start : CharacterOnRow(line, x);
         return Math.Min(character, Text.Length - 1);
     }
@@ -180,7 +197,7 @@ internal sealed class BrowserTextLayout
         var rects = new List<TextRect>();
         for (int i = 0; i < Lines.Count; i++)
         {
-            BrowserTextLine line = Lines[i];
+            TextLine line = Lines[i];
             int from = Math.Max(start, line.Start);
             int to = Math.Min(end, line.End);
             if (to <= from)
@@ -204,9 +221,9 @@ internal sealed class BrowserTextLayout
 
     /// <summary>The text cut to fit <paramref name="maxWidth"/> with a trailing ellipsis, or the text itself when it
     /// fits.</summary>
-    public static string Ellipsize(string text, string font, float maxWidth, IBrowserFontMeasure measure)
+    public static string Ellipsize(string text, TextStyle style, float maxWidth, ITextRunMeasure measure)
     {
-        if (!float.IsFinite(maxWidth) || measure.Width(font, text) <= maxWidth)
+        if (!float.IsFinite(maxWidth) || measure.Width(style, text) <= maxWidth)
         {
             return text;
         }
@@ -217,7 +234,7 @@ internal sealed class BrowserTextLayout
         while (low < high)
         {
             int middle = (low + high + 1) / 2;
-            if (measure.Width(font, string.Concat(text.AsSpan(0, middle).TrimEnd(), Ellipsis)) <= maxWidth)
+            if (measure.Width(style, string.Concat(text.AsSpan(0, middle).TrimEnd(), Ellipsis)) <= maxWidth)
             {
                 low = middle;
             }
@@ -240,7 +257,7 @@ internal sealed class BrowserTextLayout
 
     /// <summary>The character on a row whose box holds <paramref name="x"/>, clamped to the row's drawn
     /// characters.</summary>
-    private int CharacterOnRow(BrowserTextLine line, float x)
+    private int CharacterOnRow(TextLine line, float x)
     {
         int low = line.Start;
         int high = line.Start + line.ContentLength - 1;
@@ -277,40 +294,40 @@ internal sealed class BrowserTextLayout
             ? 2
             : 1);
 
-    private static void AddParagraph(string text, string font, int start, int contentEnd, int end, float maxWidth,
-        IBrowserFontMeasure measure, List<BrowserTextLine> lines)
+    private static void AddParagraph(string text, TextStyle style, int start, int contentEnd, int end, float maxWidth,
+        ITextRunMeasure measure, List<TextLine> lines)
     {
         if (contentEnd == start)
         {
-            lines.Add(new BrowserTextLine(start, end - start, 0, 0, 0));
+            lines.Add(new TextLine(start, end - start, 0, 0, 0));
             return;
         }
 
-        float whole = measure.Width(font, text[start..contentEnd]);
+        float whole = measure.Width(style, text[start..contentEnd]);
         if (whole <= maxWidth)
         {
             int visible = VisibleEnd(text, start, contentEnd);
-            lines.Add(new BrowserTextLine(start, end - start, contentEnd - start, visible - start,
-                RowWidth(text, font, start, visible, measure)));
+            lines.Add(new TextLine(start, end - start, contentEnd - start, visible - start,
+                RowWidth(text, style, start, visible, measure)));
             return;
         }
 
         int lineStart = start;
         while (lineStart < contentEnd)
         {
-            int lineEnd = FitRow(text, font, lineStart, contentEnd, maxWidth, measure);
+            int lineEnd = FitRow(text, style, lineStart, contentEnd, maxWidth, measure);
             int visibleEnd = VisibleEnd(text, lineStart, lineEnd);
             bool last = lineEnd >= contentEnd;
-            lines.Add(new BrowserTextLine(lineStart, (last ? end : lineEnd) - lineStart, lineEnd - lineStart,
-                visibleEnd - lineStart, RowWidth(text, font, lineStart, visibleEnd, measure)));
+            lines.Add(new TextLine(lineStart, (last ? end : lineEnd) - lineStart, lineEnd - lineStart,
+                visibleEnd - lineStart, RowWidth(text, style, lineStart, visibleEnd, measure)));
             lineStart = lineEnd;
         }
     }
 
     /// <summary>Where the row starting at <paramref name="lineStart"/> ends: after the last space-separated word
     /// that fits, or inside the first word when even that is too wide.</summary>
-    private static int FitRow(string text, string font, int lineStart, int contentEnd, float maxWidth,
-        IBrowserFontMeasure measure)
+    private static int FitRow(string text, TextStyle style, int lineStart, int contentEnd, float maxWidth,
+        ITextRunMeasure measure)
     {
         int fitted = -1;
         int position = lineStart;
@@ -328,7 +345,7 @@ internal sealed class BrowserTextLayout
                 spacesEnd++;
             }
 
-            if (RowWidth(text, font, lineStart, wordEnd, measure) > maxWidth)
+            if (RowWidth(text, style, lineStart, wordEnd, measure) > maxWidth)
             {
                 break;
             }
@@ -348,7 +365,7 @@ internal sealed class BrowserTextLayout
         while (low < high)
         {
             int middle = (low + high + 1) / 2;
-            if (RowWidth(text, font, lineStart, middle, measure) <= maxWidth)
+            if (RowWidth(text, style, lineStart, middle, measure) <= maxWidth)
             {
                 low = middle;
             }
@@ -382,6 +399,6 @@ internal sealed class BrowserTextLayout
         return end;
     }
 
-    private static float RowWidth(string text, string font, int start, int end, IBrowserFontMeasure measure) =>
-        end <= start ? 0 : measure.Width(font, text[start..end]);
+    private static float RowWidth(string text, TextStyle style, int start, int end, ITextRunMeasure measure) =>
+        end <= start ? 0 : measure.Width(style, text[start..end]);
 }

@@ -64,6 +64,25 @@ using (ui.OpenElement("body", new ElementOptions
 A wrapped label in a row takes the width the row leaves it: give it `Width = ElementSize.Grow` beside its siblings, and
 the row is as tall as the wrapped text.
 
+### Where rows break
+
+ScratchGround has its own line breaking in the core library (since 0.3.0): rows break at line feeds and, when
+wrapping, after spaces and tabs; a word wider than the row breaks between characters. Trailing spaces hang past the
+row's edge. The browser host always uses it, because the canvas has no line layout.
+
+The Windows host lets DirectWrite break rows by default (`TextLineBreaking.Native`), which also breaks after hyphens
+and between Chinese or Japanese characters. Set `LineBreaking` on the host's options to use ScratchGround's breaks, so
+wrapped text breaks at the same places as in the browser:
+
+```csharp
+var options = new WindowsUiHostOptions("App", bounds) { LineBreaking = TextLineBreaking.ScratchGround };
+```
+
+DirectWrite still shapes, draws and hit-tests the text, and still breaks a word that is too wide for its row. Each
+wrapped text is measured a little more the first time it is laid out at a width; single-line text is not affected.
+Bold or italic runs inside a wrapped label are measured in the label's own style when picking breaks, so a row with
+bold words can still be rebroken by DirectWrite. This option is open for review once it has been tried in a real app.
+
 ### Styled runs
 
 `TextRuns` styles ranges of one text without splitting it into elements. Build them with `TextRuns.Create`, which

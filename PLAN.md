@@ -1425,7 +1425,7 @@ Step 5 of the [platform backends](docs/research/platform-backends.md) order: the
   `BrowserUiCanvas` (same hooks as `WindowsUiWindow`), `BrowserUiHost` (mount on a canvas id, frames only on change
   from `requestAnimationFrame`, `FrameCore` for press/activation/cursor, caret timer, capture, errors stop the host and
   fault `Stopped`), `BrowserTextLayout`/`BrowserTextService` (rows, caret, hit tests and selection from canvas
-  `measureText`, cached), `BrowserCommandEncoder` (one op buffer plus string table per frame, text laid out in C#),
+  `measureText`, cached; moved into Core as `TextLineLayout`/`TextLineService` in 0.3.0), `BrowserCommandEncoder` (one op buffer plus string table per frame, text laid out in C#),
   `BrowserImageCache`, `BrowserKeys`. A hidden textarea takes keys and text while the scene reports a focused editor
   (IME, emoji picker, mobile keyboards, paste).
 - Example: `Apps/ScratchGround.Web.Client` (the WebAssembly app) and `Apps/ScratchGround.Web.Server` (the app's own
@@ -1682,3 +1682,23 @@ reference rejected. Benchmarks (in-process): Dock frame 16.8 to 18.6 µs, about 
 layout record is larger); the 400-row list frame 0.85 to 0.76 ms (culling). The web demo renders as before.
 
 Next: round 4, line breaking in Core.
+
+## Responsive layout, round 4: line breaking in Core (2026-12-22, branch layout/round4-text-core)
+
+- **Core** (`Text/TextLineLayout.cs`, `Text/TextLineService.cs`, internal): the browser host's line layout moved into
+  the core library, keyed by `TextStyle` over an `ITextRunMeasure` (width of one run, ascent and descent). Rows break
+  at line feeds, after spaces and tabs, and inside a word wider than the row; carets, hit tests, selection rectangles
+  and ellipsis come from the rows. `TextLineService` is an `ITextEditorLayout` with a layout cache.
+- **Browser host**: `BrowserTextLayout`/`BrowserTextService` removed. `BrowserFonts.cs` keeps the CSS font strings and
+  `CanvasFontMeasure` (now an `ITextRunMeasure`); the host and `BrowserCommandEncoder` use `TextLineService`.
+- **Windows host**: public `TextLineBreaking { Native, ScratchGround }` and `WindowsUiHostOptions.LineBreaking`
+  (default `Native`, unchanged). With `ScratchGround`, `WindowsTextService` asks `TextLineLayout` where wrapped text
+  breaks (widths from throwaway unwrapped DirectWrite layouts, cached) and turns each space a row ends on into U+2028
+  in the string handed to DirectWrite, so DirectWrite breaks there; indices stay the same, and DirectWrite still
+  shapes, draws, hit-tests and breaks over-wide words. Open for review after trying it in Passenger Scratch.
+
+Checks (Linux): solution builds with 0 errors. Tests 1595 pass, 26 fail (the known Win32-only ones), 3 skipped. Line
+layout tests moved to `TextLineLayoutTests` (18, including `SoftBreakSpaces`). The web demo renders as before at
+390x844. The Windows option is built but not run here; the default path is unchanged.
+
+Next: round 5, a viewport in `Describe` on both hosts.
