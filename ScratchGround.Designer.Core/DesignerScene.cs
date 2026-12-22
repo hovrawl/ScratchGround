@@ -63,6 +63,7 @@ internal sealed class DesignerScene : IDisposable
 
     private readonly Func<float, float, bool>? moveWindowByDips;
     private readonly bool windowControls;
+    private readonly IReadOnlyList<DesignerShellAction> shellActions;
     private readonly ITextClipboard? clipboard;
     private readonly RecentProjectsStore recentProjectsStore;
     private readonly DesignerEditing editing;
@@ -165,8 +166,10 @@ internal sealed class DesignerScene : IDisposable
         ITextClipboard? clipboard = null,
         bool startOnWelcomeScreen = false,
         string? recentProjectsFilePath = null,
-        bool windowControls = true)
+        bool windowControls = true,
+        IReadOnlyList<DesignerShellAction>? shellActions = null)
     {
+        this.shellActions = shellActions ?? [];
         this.moveWindowByDips = moveWindowByDips;
         this.windowControls = windowControls;
         this.clipboard = clipboard;
@@ -2260,6 +2263,13 @@ internal sealed class DesignerScene : IDisposable
                     DescribeSmallButton(ui, "btn-redo", "Redo", "edit-redo", 46);
                     DescribeSmallButton(ui, "btn-open", "Open", "file-open", 46);
                     DescribeSmallButton(ui, "btn-save", "Save", "file-save", 46);
+                }
+
+                // The shell's own actions (the browser's Commit, for one); the shell handles them in its OnActivate.
+                foreach (DesignerShellAction shellAction in shellActions)
+                {
+                    DescribeSmallButton(ui, "shell-" + shellAction.Action, shellAction.Label, shellAction.Action,
+                        Math.Max(46, shellAction.Label.Length * 7 + 18));
                 }
 
                 DescribeToggleButton(ui, "btn-design", "Design", "mode-design", mode == DesignerMode.Design, 62);

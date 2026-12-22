@@ -27,3 +27,143 @@ main {
   top: 16px;
   margin: 0;
 }
+
+/* The browser Designer's own dialogs (dialogs.js): GitHub, pickers and the commit review. */
+.sg-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid #304060;
+  border-radius: 10px;
+  background: #121826;
+  color: #dde3ef;
+  font-size: 14px;
+}
+
+.sg-dialog::backdrop {
+  background: rgba(5, 8, 14, 0.6);
+}
+
+.sg-dialog:has(.sg-wide) {
+  width: min(860px, calc(100vw - 32px));
+}
+
+.sg-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px;
+}
+
+.sg-dialog h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.sg-dialog p, .sg-steps {
+  margin: 0;
+  color: #a7b2c6;
+  line-height: 1.45;
+}
+
+.sg-steps {
+  padding-left: 20px;
+}
+
+.sg-dialog input, .sg-dialog textarea {
+  padding: 8px 10px;
+  border: 1px solid #304060;
+  border-radius: 6px;
+  background: #0b101a;
+  color: inherit;
+  font: inherit;
+}
+
+.sg-check, .sg-field {
+  color: #a7b2c6;
+}
+
+.sg-list, .sg-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 46vh;
+  overflow: auto;
+}
+
+.sg-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid #263248;
+  border-radius: 6px;
+  background: #182033;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sg-item.sg-chosen {
+  border-color: #5c8fe6;
+  background: #20365f;
+}
+
+.sg-detail {
+  color: #8f9bb1;
+  font-size: 12px;
+}
+
+.sg-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.sg-buttons button {
+  padding: 8px 14px;
+  border: 1px solid #304060;
+  border-radius: 6px;
+  background: #1d2638;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sg-buttons .sg-primary {
+  border-color: #5c8fe6;
+  background: #2e5bb0;
+}
+
+.sg-files summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.sg-kind {
+  display: inline-block;
+  min-width: 64px;
+  font-size: 12px;
+  color: #8f9bb1;
+}
+
+.sg-added { color: #7fd18b; }
+.sg-modified { color: #e0bf62; }
+.sg-deleted { color: #e07a7a; }
+
+.sg-diff {
+  margin: 4px 0 8px;
+  padding: 8px;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: 6px;
+  background: #0b101a;
+  font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre;
+}
+
+.sg-diff .sg-add { color: #7fd18b; }
+.sg-diff .sg-remove { color: #e07a7a; }

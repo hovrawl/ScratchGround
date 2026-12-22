@@ -37,9 +37,13 @@ app.Use(async (context, next) =>
     string scripts = context.Request.Path.StartsWithSegments("/netwasm")
         ? "script-src 'self' blob: 'wasm-unsafe-eval'"
         : "script-src 'self' 'wasm-unsafe-eval'";
+    // The Designer talks to GitHub's API from the page; nothing else here connects anywhere.
+    string connect = context.Request.Path.StartsWithSegments("/designer")
+        ? "connect-src 'self' https://api.github.com"
+        : "connect-src 'self'";
     context.Response.Headers.ContentSecurityPolicy =
         $"default-src 'self'; {scripts}; style-src 'self'; img-src 'self' data:; " +
-        "connect-src 'self'; object-src 'none'; base-uri 'none'";
+        $"{connect}; object-src 'none'; base-uri 'none'";
     context.Response.Headers.XContentTypeOptions = "nosniff";
     await next();
 });

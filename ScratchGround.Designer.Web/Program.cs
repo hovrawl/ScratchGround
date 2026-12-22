@@ -5,6 +5,7 @@ using ScratchGround.Designer.Web;
 // file module, then mount the Designer on the canvas. Main can return: the runtime keeps running and the host keeps
 // drawing.
 await JSHost.ImportAsync(WebFiles.ModuleName, WebFiles.ModuleUrl);
+await JSHost.ImportAsync(WebDialogs.ModuleName, WebDialogs.ModuleUrl);
 var canvas = new DesignerCanvas("designer");
 await canvas.MountAsync();
 await canvas.RestoreWorkingCopyAsync();
