@@ -1832,3 +1832,28 @@ Not tried: Safari, iPad, the File System Access pickers by hand, the narrow layo
 - The user has no domain yet, so the address is workers.dev; caching is Cloudflare's default (ETag revalidation),
   because `_framework/dotnet.js` and the page aren't fingerprinted.
 - `SatelliteResourceLanguages=en` drops Roslyn's translated resource assemblies from the publish.
+
+## Web Designer checkpoint 4: projects from GitHub (2026-12-23, branch designer/github-source)
+
+Added at the user's ask ("connect to GitHub and load a repo and chose projects from that to design even if we don't
+have a remote host"; "Save should not auto commit. We would need bespoke ui to show the commit").
+
+- Core: `Sync/WorkingCopy` (a copied project folder against base Git blob IDs: added, modified and deleted files,
+  path confinement, `Accept` after a commit), `Sync/LineDiff` (unified-style diff with context, capped at 4,000
+  lines), `DesignerShellAction` (shell buttons on the top bar).
+- Web: `GitHub/GitHubApi` (HttpClient to api.github.com with the person's token, source-generated JSON),
+  `GitHub/GitHubSource` (token, repository, branch and project pickers; copies the project folder into `/work/github`;
+  remembers uncommitted changes in IndexedDB; commit = blobs, a tree on the parent's tree, a commit, then a
+  fast-forward of the branch or a new branch from the opened commit; refuses when the same files changed on the branch
+  since), `WebDialogs` + `wwwroot/dialogs.js` (HTML `<dialog>`s: token with steps, filterable pickers, commit review
+  with diffs, message and branch). Save in a GitHub project runs Save -> Proj; Commit… is a shell button.
+- CSP: `connect-src 'self' https://api.github.com` in `deploy/designer-web/_headers` and for `/designer` in
+  `ScratchGround.Web.Server`.
+- Decision: the GitHub dialogs are page HTML, not ScratchGround elements: they're bespoke to the web client, the
+  token field is a real password field, and they need no text-field plumbing from the engine.
+
+Checks (Linux): tests 1665 pass, 26 fail (the known Win32-only ones), 3 skipped; new `DesignerWorkingCopyTests` (Git
+blob IDs, scope rules, change listing, path confinement, diff). Headless Chromium against a fake api.github.com
+holding `Apps/ScratchGround.Web.Scenes`: token, repository picker, project load (2 scenes, 2 models), open DemoScene,
+rename, Save, Commit review (2 added files with diffs), commit to main (blobs, tree, commit, branch moved), commit to a
+new branch (main untouched), reload reopening the project. Not tried against the real GitHub (needs the user's token).

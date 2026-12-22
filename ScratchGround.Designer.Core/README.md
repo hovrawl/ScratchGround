@@ -13,6 +13,7 @@ host can draw a `UiBuilder` description and send `UiInputEvent` input.
 | Opening a `.csproj`, scanning for `[UiWidget]`, `[UiScene]` and other attributes, write-back | `Project/`, `Widgets/` |
 | Shape Studio and Animation Studio | `Shapes/`, `Animation/` |
 | `.sgscene.json` files, recent projects, C# code generation | `Persistence/`, `CodeGen/` |
+| A project copied from elsewhere: what changed since, Git blob IDs, a line diff | `Sync/` |
 
 What a shell supplies:
 
@@ -22,6 +23,8 @@ What a shell supplies:
   and passing the rest to `DesignerScene.Activate`. Dragging the title bar calls the shell's move callback with a
   delta in DIPs; a shell with no window to move passes none.
 - **A clipboard** as an `ITextClipboard`, or none.
+- **Its own buttons**, if any, as `DesignerShellAction`s on the top bar (the browser's Commit), handled in its own
+  activation hook.
 
 Files are read and written with `System.IO`, so the desktop Designer works on the disk as before. Roslyn is used for
 syntax only (importing scenes, shapes and widgets, and checking code before it is written); nothing is compiled here.

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ScratchGround.Designer.CodeGen;
 using ScratchGround.Designer.Persistence;
+using ScratchGround.Designer.Web.GitHub;
 
 namespace ScratchGround.Designer.Web;
 
@@ -23,7 +24,10 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
     private const string WorkingCopyKey = "working-copy";
     private static readonly TimeSpan AutosaveDelay = TimeSpan.FromSeconds(1.5);
 
+    private const string CommitAction = "web-commit";
+
     private readonly DesignerScene scene;
+    private readonly GitHubSource gitHub = new();
     private readonly bool apple;
     private int autosaveRevision;
     private bool busy;
@@ -38,16 +42,35 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
             clipboard: Host.Clipboard,
             startOnWelcomeScreen: true,
             recentProjectsFilePath: Path.Combine(WorkFolder, ".designer", "recent-projects.json"),
-            windowControls: false);
+            windowControls: false,
+            shellActions: [new DesignerShellAction("Commit…", CommitAction)]);
     }
 
-    /// <summary>Reopens unsaved work kept in browser storage from an earlier visit, if there is any.</summary>
+    /// <summary>Reopens work kept in browser storage from an earlier visit: a GitHub project with its uncommitted
+    /// changes, or else an unsaved scene.</summary>
     internal async Task RestoreWorkingCopyAsync()
     {
         try
         {
+            if (await gitHub.RestoreAsync(Progress) is { } project)
+            {
+                scene.OpenProject(project);
+                scene.ShowStatus(gitHub.PendingChanges == 0
+                    ? $"Reopened {gitHub.Describe()}."
+                    : $"Reopened {gitHub.Describe()} with {gitHub.PendingChanges} uncommitted file(s).");
+                Host.Invalidate();
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            scene.ShowStatus($"Couldn't reopen the GitHub project: {ex.Message}");
+        }
+
+        try
+        {
             string stored = await WebFiles.StoreGetAsync(WorkingCopyKey);
-            if (stored.Length == 0 || JsonSerializer.Deserialize(stored, WebJson.Default.WorkingCopy) is not { } copy)
+            if (stored.Length == 0 || JsonSerializer.Deserialize(stored, WebJson.Default.StoredScene) is not { } copy)
             {
                 return;
             }
@@ -78,6 +101,12 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
                 Run(OpenSceneAsync);
                 break;
 
+            case "file-save" when gitHub.IsOpen && scene.ProjectWorkspace is not null:
+                // In a GitHub project, Save writes the scene back into the project's files here; nothing is
+                // committed until Commit.
+                scene.Activate("project-save");
+                break;
+
             case "file-save":
                 Run(() => SaveSceneAsync(pickNewFile: false));
                 break;
@@ -91,9 +120,15 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
                 break;
 
             case "project-open":
+                Run(OpenFromGitHubAsync);
+                break;
+
             case "widgets-scan-project":
-                scene.ShowStatus("Projects open from a GitHub repository or the Designer agent, which come next. " +
-                                 "For now, open and save scenes (.sgscene.json).");
+                scene.ShowStatus("Open a project from GitHub to scan its widgets.");
+                break;
+
+            case CommitAction:
+                Run(async () => scene.ShowStatus(await gitHub.CommitAsync(Progress)));
                 break;
 
             default:
@@ -149,6 +184,20 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
         }
     }
 
+    private async Task OpenFromGitHubAsync()
+    {
+        if (await gitHub.PickAndOpenAsync(Progress) is { } project && scene.OpenProject(project))
+        {
+            scene.ShowStatus($"Opened {gitHub.Describe()}. Save writes into the project here; Commit sends it to GitHub.");
+        }
+    }
+
+    private void Progress(string message)
+    {
+        scene.ShowStatus(message);
+        Host.Invalidate();
+    }
+
     private async Task SaveSceneAsync(bool pickNewFile)
     {
         string name = scene.CurrentFilePath is { } current && !pickNewFile
@@ -183,6 +232,13 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
     // Unsaved work goes to browser storage a moment after the last change, so a reload or a closed tab loses nothing.
     private void AfterChange()
     {
+        if (gitHub.IsOpen)
+        {
+            int projectRevision = ++autosaveRevision;
+            _ = RememberProjectChangesAsync(projectRevision);
+            return;
+        }
+
         if (!scene.IsDirty || !scene.HasOpenScene)
         {
             return;
@@ -190,6 +246,15 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
 
         int revision = ++autosaveRevision;
         _ = AutosaveAsync(revision);
+    }
+
+    private async Task RememberProjectChangesAsync(int revision)
+    {
+        await Task.Delay(AutosaveDelay);
+        if (revision == autosaveRevision)
+        {
+            await gitHub.RememberChangesAsync();
+        }
     }
 
     private async Task AutosaveAsync(int revision)
@@ -201,8 +266,8 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
         }
 
         string name = scene.CurrentFilePath is { } current ? Path.GetFileName(current) : $"{scene.Document.Name}.sgscene.json";
-        var copy = new WorkingCopy(name, SceneJsonSerializer.Serialize(scene.Document));
-        await WebFiles.StorePutAsync(WorkingCopyKey, JsonSerializer.Serialize(copy, WebJson.Default.WorkingCopy));
+        var copy = new StoredScene(name, SceneJsonSerializer.Serialize(scene.Document));
+        await WebFiles.StorePutAsync(WorkingCopyKey, JsonSerializer.Serialize(copy, WebJson.Default.StoredScene));
     }
 
     // The pickers and storage are asynchronous; the action that started one returns at once, and the frame is drawn
@@ -237,8 +302,8 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
 
 internal sealed record PickedFile(string Name, string Text);
 
-internal sealed record WorkingCopy(string Name, string Json);
+internal sealed record StoredScene(string Name, string Json);
 
 [JsonSerializable(typeof(PickedFile))]
-[JsonSerializable(typeof(WorkingCopy))]
+[JsonSerializable(typeof(StoredScene))]
 internal sealed partial class WebJson : JsonSerializerContext;
