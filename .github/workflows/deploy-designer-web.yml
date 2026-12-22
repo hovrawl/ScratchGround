@@ -56,5 +56,7 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # The action installs an old Wrangler by default; assets-only Workers need Wrangler 4.
+          wranglerVersion: "4.177.0"
           workingDirectory: deploy/designer-web
           command: deploy
