@@ -39,7 +39,7 @@ app.Use(async (context, next) =>
         : "script-src 'self' 'wasm-unsafe-eval'";
     // The Designer talks to GitHub's API from the page; nothing else here connects anywhere.
     string connect = context.Request.Path.StartsWithSegments("/designer")
-        ? "connect-src 'self' https://api.github.com ws://127.0.0.1:* ws://localhost:*"
+        ? "connect-src 'self' https://api.github.com ws://127.0.0.1:* ws://localhost:* wss://*.trycloudflare.com"
         : "connect-src 'self'";
     context.Response.Headers.ContentSecurityPolicy =
         $"default-src 'self'; {scripts}; style-src 'self'; img-src 'self' data:; " +

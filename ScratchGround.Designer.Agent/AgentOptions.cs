@@ -5,7 +5,8 @@ namespace ScratchGround.Designer.Agent;
 /// <param name="Port">The loopback port to listen on.</param>
 /// <param name="AllowedOrigins">Page origins allowed to open the socket. An entry ending in <c>:*</c> allows any port
 /// on that scheme and host.</param>
-internal sealed record AgentOptions(string ProjectPath, int Port, IReadOnlyList<string> AllowedOrigins)
+/// <param name="QuickTunnel">Whether to start a Cloudflare quick tunnel to the agent.</param>
+internal sealed record AgentOptions(string ProjectPath, int Port, IReadOnlyList<string> AllowedOrigins, bool QuickTunnel = false)
 {
     internal const int DefaultPort = 47120;
 
@@ -50,6 +51,7 @@ internal sealed record AgentOptions(string ProjectPath, int Port, IReadOnlyList<
     {
         string? project = null;
         int port = DefaultPort;
+        bool tunnel = false;
         var origins = new List<string>(DefaultOrigins);
         for (int index = 0; index < args.Length; index++)
         {
@@ -57,6 +59,9 @@ internal sealed record AgentOptions(string ProjectPath, int Port, IReadOnlyList<
             {
                 case "--port" when index + 1 < args.Length:
                     port = int.Parse(args[++index], System.Globalization.CultureInfo.InvariantCulture);
+                    break;
+                case "--tunnel":
+                    tunnel = true;
                     break;
                 case "--origin" when index + 1 < args.Length:
                     origins.Add(args[++index].TrimEnd('/'));
@@ -67,6 +72,6 @@ internal sealed record AgentOptions(string ProjectPath, int Port, IReadOnlyList<
             }
         }
 
-        return new AgentOptions(project ?? Directory.GetCurrentDirectory(), port, origins);
+        return new AgentOptions(project ?? Directory.GetCurrentDirectory(), port, origins, tunnel);
     }
 }
