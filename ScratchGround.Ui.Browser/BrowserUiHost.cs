@@ -54,6 +54,7 @@ public sealed class BrowserUiHost : IDisposable
     private int lastPointerId = -1;
     private int releasedPointerId = -1;
     private int cssWidth;
+    private float keyboardInset;
     private int cssHeight;
     private double devicePixelRatio = 1;
     private double startMilliseconds;
@@ -249,7 +250,7 @@ public sealed class BrowserUiHost : IDisposable
         switch (kind)
         {
             case BrowserEvents.Resize:
-                HandleResize(a[0], a[1], a[2]);
+                HandleResize(a[0], a[1], a[2], a[3]);
                 return false;
             case BrowserEvents.Pointer:
                 HandlePointer((int)a[0], (float)a[1], (float)a[2], (int)a[3], (int)a[4], (int)a[5], (int)a[6]);
@@ -274,14 +275,24 @@ public sealed class BrowserUiHost : IDisposable
         }
     }
 
-    internal void HandleResize(double width, double height, double ratio) => Guard(() =>
+    internal void HandleResize(double width, double height, double ratio, double bottomInset = 0) => Guard(() =>
     {
         int newWidth = (int)Math.Round(width);
         int newHeight = (int)Math.Round(height);
+        float inset = double.IsFinite(bottomInset) ? (float)Math.Clamp(Math.Round(bottomInset), 0, newHeight) : 0;
         if (newWidth == cssWidth && newHeight == cssHeight && ratio == devicePixelRatio && started)
         {
+            if (inset != keyboardInset)
+            {
+                // Only the on-screen keyboard moved: the canvas is unchanged, so describe again without clearing it.
+                keyboardInset = inset;
+                RequestFrame();
+            }
+
             return;
         }
+
+        keyboardInset = inset;
 
         cssWidth = newWidth;
         cssHeight = newHeight;
@@ -324,6 +335,7 @@ public sealed class BrowserUiHost : IDisposable
                 pointerInside = true;
                 pointerX = x;
                 pointerY = y;
+                core.MovedDips(x, y, kind);
                 Dispatch(Input(UiInputKind.PointerMoved, x, y, core.HitTestDips(x, y)?.Path, modifiers) with
                 {
                     PointerKind = kind
@@ -523,7 +535,7 @@ public sealed class BrowserUiHost : IDisposable
         }
 
         ElementFrame frame;
-        describeBuilder.BeginHostPass(new UiViewport(cssWidth, cssHeight, (float)devicePixelRatio));
+        describeBuilder.BeginHostPass(new UiViewport(cssWidth, cssHeight, (float)devicePixelRatio) { BottomInset = keyboardInset });
         try
         {
             scene!.InvokeDescribe(describeBuilder, text);

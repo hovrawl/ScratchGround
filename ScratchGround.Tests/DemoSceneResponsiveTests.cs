@@ -64,6 +64,30 @@ public class DemoSceneResponsiveTests
         Assert.True(state.Page.CanScroll);
     }
 
+    [Theory]
+    [InlineData(320, 640, true)]
+    [InlineData(1280, 800, false)]
+    public void TheSwatchesScrollSidewaysOnlyWhenTheyDontFit(float width, float height, bool scrolls)
+    {
+        var state = new DemoState("a test");
+        using var layout = new UiLayout(new ApproximateTextMeasurer());
+        ElementFrame frame = layout.Arrange(Describe(state, width, height), width, height);
+        state.SwatchesNarrow.Measure(frame);
+        state.SwatchesWide.Measure(frame);
+
+        Assert.Equal(scrolls, state.SwatchesNarrow.CanScroll || state.SwatchesWide.CanScroll);
+    }
+
+    [Fact]
+    public void TheKeyboardInsetAddsRoomAtTheEndOfThePage()
+    {
+        var ui = new UiBuilder { Viewport = new UiViewport(390, 844) { BottomInset = 300 } };
+        DemoScene.Describe(ui, new DemoState("a test"));
+
+        ElementDescription root = Assert.Single(ui.Complete());
+        Assert.Equal(320, root.Options.Layout.EffectivePadding.Bottom);
+    }
+
     [Fact]
     public void ABuilderWithNoViewportGetsTheDesktopLayout()
     {

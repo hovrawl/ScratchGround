@@ -16,6 +16,13 @@ namespace ScratchGround;
 /// <param name="Scale">Device pixels per DIP: 1 at 96 DPI or 100% zoom, 2 on most phones.</param>
 public readonly record struct UiViewport(float Width, float Height, float Scale = 1)
 {
+    /// <summary>
+    /// How much of the viewport's bottom, in DIPs, an on-screen keyboard covers; 0 when none shows. Pad the page's
+    /// bottom by it (or end a scroll area above it) and keep the focused editor in view, so what is typed stays
+    /// visible. The browser host sets it from <c>window.visualViewport</c>; other hosts leave it 0.
+    /// </summary>
+    public float BottomInset { get; init; }
+
     /// <summary>Whether the viewport is taller than it is wide.</summary>
     public bool IsPortrait => Height > Width;
 
@@ -27,10 +34,11 @@ public readonly record struct UiViewport(float Width, float Height, float Scale 
     {
         if (!float.IsFinite(viewport.Width) || viewport.Width < 0 ||
             !float.IsFinite(viewport.Height) || viewport.Height < 0 ||
-            !float.IsFinite(viewport.Scale) || viewport.Scale < 0)
+            !float.IsFinite(viewport.Scale) || viewport.Scale < 0 ||
+            !float.IsFinite(viewport.BottomInset) || viewport.BottomInset < 0)
         {
             throw new ArgumentOutOfRangeException(name,
-                "A viewport's width, height and scale must be finite and not negative.");
+                "A viewport's width, height, scale and bottom inset must be finite and not negative.");
         }
     }
 }

@@ -29,8 +29,21 @@ public sealed class DemoState
     /// <summary>The two text editors, by element id.</summary>
     public IReadOnlyDictionary<string, TextEditor> Editors { get; }
 
-    /// <summary>The scrolling page: the root element is its viewport.</summary>
+    /// <summary>The scrolling page: the root element is its viewport. On a touch screen a finger drags and flings it.</summary>
     public ScrollArea Page { get; } = new(ElementAddress.Root("root"));
+
+    /// <summary>The strip of swatches, which scrolls sideways when it is wider than the page. Its address depends on
+    /// the layout (in the two-pane layout it sits inside the controls pane), so the scene keeps both.</summary>
+    public ScrollArea SwatchesNarrow { get; } =
+        new(ElementAddress.Root("root").Child("swatches"), ScrollAxis.Horizontal);
+
+    /// <summary>The swatch strip in the two-pane layout.</summary>
+    public ScrollArea SwatchesWide { get; } =
+        new(ElementAddress.Root("root").Child("panes").Child("controls").Child("swatches"), ScrollAxis.Horizontal);
+
+    /// <summary>The keyboard inset the page was last kept in view for, so the focused editor is scrolled into view
+    /// once when the on-screen keyboard opens.</summary>
+    public float KeyboardInset { get; set; }
 
     /// <summary>The image the scene draws.</summary>
     public PixelImage Gradient { get; } = DemoScene.MakeGradient(96, 96);

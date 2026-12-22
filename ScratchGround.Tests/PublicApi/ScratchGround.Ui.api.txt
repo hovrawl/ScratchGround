@@ -1024,24 +1024,38 @@
   ScratchGround.ScreenPixelRect :: Property Int32 X
   ScratchGround.ScreenPixelRect :: Property Int32 Y
   ScratchGround.ScrollArea :: Constructor Void .ctor(ScratchGround.ElementAddress)
+  ScratchGround.ScrollArea :: Constructor Void .ctor(ScratchGround.ElementAddress, ScratchGround.ScrollAxis)
+  ScratchGround.ScrollArea :: Method Boolean Advance(Double)
   ScratchGround.ScrollArea :: Method Boolean DragThumbTo(Single, Single, Single)
   ScratchGround.ScrollArea :: Method Boolean EnsureVisible(ScratchGround.ElementFrame, ScratchGround.ArrangedElement)
+  ScratchGround.ScrollArea :: Method Boolean HandleTouch(ScratchGround.UiInputEvent)
   ScratchGround.ScrollArea :: Method Boolean Measure(ScratchGround.ElementFrame)
   ScratchGround.ScrollArea :: Method Boolean Wheel(Int32, Single)
+  ScratchGround.ScrollArea :: Method Boolean Wheel(ScratchGround.UiInputEvent, Single)
   ScratchGround.ScrollArea :: Method Boolean get_CanScroll()
+  ScratchGround.ScrollArea :: Method Boolean get_IsDragging()
   ScratchGround.ScrollArea :: Method Boolean get_IsDraggingThumb()
+  ScratchGround.ScrollArea :: Method Boolean get_IsFlinging()
   ScratchGround.ScrollArea :: Method ScratchGround.ElementAddress get_Viewport()
   ScratchGround.ScrollArea :: Method ScratchGround.ElementClip Clip(Boolean)
+  ScratchGround.ScrollArea :: Method ScratchGround.ScrollAxis get_Axis()
   ScratchGround.ScrollArea :: Method ScratchGround.ScrollModel get_Model()
   ScratchGround.ScrollArea :: Method Single get_Offset()
   ScratchGround.ScrollArea :: Method System.Nullable`1[ScratchGround.DrawRect] ThumbBounds(ScratchGround.ElementFrame, Single, Single, Single)
   ScratchGround.ScrollArea :: Method Void BeginThumbDrag(Single)
   ScratchGround.ScrollArea :: Method Void EndThumbDrag()
+  ScratchGround.ScrollArea :: Method Void StopFling()
   ScratchGround.ScrollArea :: Property Boolean CanScroll
+  ScratchGround.ScrollArea :: Property Boolean IsDragging
   ScratchGround.ScrollArea :: Property Boolean IsDraggingThumb
+  ScratchGround.ScrollArea :: Property Boolean IsFlinging
   ScratchGround.ScrollArea :: Property ScratchGround.ElementAddress Viewport
+  ScratchGround.ScrollArea :: Property ScratchGround.ScrollAxis Axis
   ScratchGround.ScrollArea :: Property ScratchGround.ScrollModel Model
   ScratchGround.ScrollArea :: Property Single Offset
+  ScratchGround.ScrollAxis :: Field Int32 value__
+  ScratchGround.ScrollAxis :: Field ScratchGround.ScrollAxis Horizontal
+  ScratchGround.ScrollAxis :: Field ScratchGround.ScrollAxis Vertical
   ScratchGround.ScrollModel :: Constructor Void .ctor()
   ScratchGround.ScrollModel :: Method Boolean EnsureVisible(Single, Single)
   ScratchGround.ScrollModel :: Method Boolean ScrollBy(Single)
@@ -1784,16 +1798,19 @@
   ScratchGround.UiViewport :: Method Boolean op_Equality(ScratchGround.UiViewport, ScratchGround.UiViewport)
   ScratchGround.UiViewport :: Method Boolean op_Inequality(ScratchGround.UiViewport, ScratchGround.UiViewport)
   ScratchGround.UiViewport :: Method Int32 GetHashCode()
+  ScratchGround.UiViewport :: Method Single get_BottomInset()
   ScratchGround.UiViewport :: Method Single get_Height()
   ScratchGround.UiViewport :: Method Single get_Scale()
   ScratchGround.UiViewport :: Method Single get_Width()
   ScratchGround.UiViewport :: Method System.String ToString()
   ScratchGround.UiViewport :: Method Void Deconstruct(Single ByRef, Single ByRef, Single ByRef)
+  ScratchGround.UiViewport :: Method Void set_BottomInset(Single)
   ScratchGround.UiViewport :: Method Void set_Height(Single)
   ScratchGround.UiViewport :: Method Void set_Scale(Single)
   ScratchGround.UiViewport :: Method Void set_Width(Single)
   ScratchGround.UiViewport :: Property Boolean IsKnown
   ScratchGround.UiViewport :: Property Boolean IsPortrait
+  ScratchGround.UiViewport :: Property Single BottomInset
   ScratchGround.UiViewport :: Property Single Height
   ScratchGround.UiViewport :: Property Single Scale
   ScratchGround.UiViewport :: Property Single Width
@@ -2356,6 +2373,7 @@ type enum ScratchGround.LayoutAxis
 type enum ScratchGround.LayoutCapacity
 type enum ScratchGround.LayoutOverflowGrade
 type enum ScratchGround.PathFillRule
+type enum ScratchGround.ScrollAxis
 type enum ScratchGround.SharedTextureFormat
 type enum ScratchGround.TextEditorKey
 type enum ScratchGround.TextLineBreaking

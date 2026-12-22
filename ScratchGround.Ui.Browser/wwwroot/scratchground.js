@@ -125,11 +125,19 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
             canvas.width = width;
             canvas.height = height;
         }
-        emit(host, EVENT_RESIZE, null, rect.width, rect.height, host.dpr);
+        // An on-screen keyboard shrinks the visual viewport but not the canvas: report how much of the canvas's
+        // bottom it covers.
+        const visual = window.visualViewport;
+        const inset = visual ? Math.max(0, Math.min(rect.height, rect.bottom - (visual.offsetTop + visual.height))) : 0;
+        emit(host, EVENT_RESIZE, null, rect.width, rect.height, host.dpr, inset);
     };
 
     host.observer = new ResizeObserver(resize);
     host.observer.observe(canvas);
+    if (window.visualViewport) {
+        listen(window.visualViewport, "resize", resize);
+        listen(window.visualViewport, "scroll", resize);
+    }
     const watchScale = () => {
         host.dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
         const changed = () => {

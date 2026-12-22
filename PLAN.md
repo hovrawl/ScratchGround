@@ -1722,3 +1722,30 @@ Checks (Linux): solution builds with 0 errors. Tests 1607 pass, 26 fail (the kno
 844x390, one column at 390x844.
 
 Next: round 6, phone input.
+
+## Responsive layout, round 6: phone input (2026-12-22, branch input/round6-phone)
+
+Names agreed with the user before building.
+
+- **Sideways scrolling**: `ScrollAxis { Vertical, Horizontal }` and `new ScrollArea(viewport, ScrollAxis.Horizontal)`
+  (the one-argument constructor stays). `Clip`, `Measure`, `EnsureVisible`, `ThumbBounds` and the thumb drag follow the
+  axis. New `Wheel(UiInputEvent, detent)` takes only a wheel in the area's own direction (sideways or Shift for a
+  horizontal area).
+- **Touch**: `HandleTouch(UiInputEvent)` (touch and pen; a press in the measured viewport becomes a drag after 10
+  DIPs mostly along the axis, else it is left for another area; the press itself returns false so taps still click),
+  `Advance(time)` for flings (exponential slow-down, time constant 0.325 s, stops under 20 DIPs/s or at an end),
+  `IsDragging`, `IsFlinging`, `StopFling()`. Velocity from the last 100 ms of samples.
+- **Drags never click**: `FrameCore.MovedDips` drops the press when a touch or pen pointer moves past 10 DIPs; the
+  browser host calls it. The Windows host reports every pointer as a mouse, so nothing changes there.
+- **Keyboard**: `UiViewport.BottomInset`; `scratchground.js` reports the visual viewport's cover of the canvas with each
+  resize and on `visualViewport` resize and scroll; the host describes again when only the inset changes.
+- **Demo**: twelve swatches in a sideways strip (`SwatchesNarrow`/`SwatchesWide`, one per layout), page and strip
+  drag and fling, sideways wheel over the strip, extra bottom padding and the focused editor kept in view while the
+  keyboard shows.
+
+Checks (Linux): solution builds with 0 errors. Tests 1619 pass, 26 fail (the known Win32-only ones), 3 skipped. New
+`ScrollAreaTouchTests` (8), a `FrameCore` slop test, two demo tests. Headless phone browser (390x600, touch via CDP):
+a slow drag scrolls the page, a quick flick flings it to the end, a sideways drag moves the swatch strip, taps still
+press. The keyboard inset was not tried on a real phone.
+
+Next: opt-in size classes, a checkpoint of its own.

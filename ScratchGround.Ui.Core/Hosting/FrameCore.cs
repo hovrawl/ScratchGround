@@ -211,7 +211,29 @@ internal sealed class FrameCore
     {
         ArrangedElement? target = HitTestDips(x, y);
         pressedPath = target?.Options.Interaction is null ? null : target.Path;
+        pressX = x;
+        pressY = y;
         return target;
+    }
+
+    /// <summary>
+    /// A pointer move in DIPs while a press may be held: a finger or pen that moves further than
+    /// <see cref="ScrollArea.TouchSlop"/> from where it pressed is dragging, not tapping, so the press is dropped and
+    /// letting go activates nothing. A mouse keeps its press, as it always has.
+    /// </summary>
+    internal void MovedDips(float x, float y, UiPointerKind kind)
+    {
+        if (pressedPath is null || kind == UiPointerKind.Mouse)
+        {
+            return;
+        }
+
+        float dx = x - pressX;
+        float dy = y - pressY;
+        if (dx * dx + dy * dy > ScrollArea.TouchSlop * ScrollArea.TouchSlop)
+        {
+            pressedPath = null;
+        }
     }
 
     /// <summary>A primary release at a point in DIPs; see <see cref="Release(int, int, uint)"/>.</summary>
@@ -233,6 +255,9 @@ internal sealed class FrameCore
 
     /// <summary>Ends a press without activating anything (capture or focus was lost).</summary>
     internal void CancelPress() => pressedPath = null;
+
+    private float pressX;
+    private float pressY;
 
     /// <summary>The cursor the presented frame asks for at a point, or the default outside the surface.</summary>
     internal UiCursor ResolveCursor(bool pointerInside, int x, int y, uint dpi) =>
