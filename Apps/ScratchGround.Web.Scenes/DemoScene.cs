@@ -41,19 +41,37 @@ public static class DemoScene
     private const float ShapesWidth = 220;
     private const float ArtGap = 16;
 
-    /// <summary>The width, in DIPs, from which the controls and the art sit in two panes side by side.</summary>
+    /// <summary>The width, in DIPs, from which the controls and the art sit in two panes side by side: where the
+    /// scene's <see cref="UiSizeClass.Medium"/> class starts.</summary>
     public const float TwoPaneWidth = 720;
+
+    /// <summary>The scene's size classes: Compact below <see cref="TwoPaneWidth"/>, Medium from it, Expanded from
+    /// 1100.</summary>
+    public static UiSizeClasses SizeClasses => Layouts.SizeClasses;
+
+    private static readonly DemoLayouts Layouts = new();
 
     /// <summary>Describes the whole scene from <paramref name="state"/>, at the size in
     /// <see cref="UiBuilder.Viewport"/>.</summary>
-    /// <param name="ui">The builder to describe into. Its viewport picks the layout: two panes from
-    /// <see cref="TwoPaneWidth"/> wide, one stacked column below it.</param>
+    /// <param name="ui">The builder to describe into. Its viewport picks the layout by size class: one stacked column
+    /// when Compact, two panes when Medium, and Expanded falls back to Medium.</param>
     /// <param name="state">What to show.</param>
-    public static void Describe(UiBuilder ui, DemoState state)
+    public static void Describe(UiBuilder ui, DemoState state) => Layouts.Describe(ui, state);
+
+    /// <summary>One layout per size class. Only Compact and Medium are written; Expanded uses Medium's.</summary>
+    private sealed class DemoLayouts : ResponsiveScene<DemoState>
+    {
+        public override UiSizeClasses SizeClasses { get; } = new(MediumFrom: TwoPaneWidth, ExpandedFrom: 1100);
+
+        protected override void DescribeCompact(UiBuilder ui, DemoState state) => DescribePage(ui, state, twoPanes: false);
+
+        protected override void DescribeMedium(UiBuilder ui, DemoState state) => DescribePage(ui, state, twoPanes: true);
+    }
+
+    private static void DescribePage(UiBuilder ui, DemoState state, bool twoPanes)
     {
         UiViewport viewport = ui.Viewport;
         float width = viewport.IsKnown ? viewport.Width : 1280;
-        bool twoPanes = width >= TwoPaneWidth;
 
         // The root is the page's scroll viewport: it scrolls up and down and doesn't cut anything sideways, so a
         // page too wide for the screen shows as overflow instead of being hidden. While an on-screen keyboard covers

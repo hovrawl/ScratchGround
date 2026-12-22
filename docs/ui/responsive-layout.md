@@ -120,6 +120,38 @@ public static void Describe(UiBuilder ui, LibraryState state)
 }
 ```
 
+### Size classes (opt-in)
+
+For more than one switch, name the width bands instead. `UiSizeClass` has three: `Compact` (a phone held upright),
+`Medium` (a small tablet, or a phone on its side) and `Expanded` (a large tablet or a desktop window). The widths they
+start at are yours: `UiSizeClasses.Default` starts Medium at 600 and Expanded at 840, and
+`new UiSizeClasses(MediumFrom: 720, ExpandedFrom: 1100)` moves them. `ui.Viewport.SizeClass(classes)` gives the class;
+a builder with no viewport counts as Expanded.
+
+To write one layout per class, subclass `ResponsiveScene<TState>`. Write `DescribeCompact`; `DescribeMedium` falls
+back to it and `DescribeExpanded` falls back to Medium, so override only the classes that differ. Override
+`SizeClasses` to move the breakpoints, or `Classify` to choose another way, such as treating a short window as Compact:
+
+```csharp
+public sealed class LibraryLayouts : ResponsiveScene<LibraryState>
+{
+    public override UiSizeClasses SizeClasses { get; } = new(MediumFrom: 720, ExpandedFrom: 1100);
+
+    protected override void DescribeCompact(UiBuilder ui, LibraryState state) { /* one column, bottom bar */ }
+
+    protected override void DescribeMedium(UiBuilder ui, LibraryState state) { /* list and detail side by side */ }
+
+    // Expanded falls back to Medium.
+}
+
+// In the window or canvas: keep one instance and describe with it.
+private readonly LibraryLayouts layouts = new();
+protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) => layouts.Describe(ui, state);
+```
+
+Nothing uses size classes unless you do; branching on `ui.Viewport` yourself still works. The browser demo's
+`DemoScene` is written this way, with Compact and Medium layouts.
+
 On a phone the browser host also sets `ui.Viewport.BottomInset`: how much of the canvas's bottom the on-screen keyboard
 covers (0 when none shows). Give the page that much more bottom padding while it is above 0, and scroll the focused
 editor into view when it changes, so what is being typed stays visible. The browser demo does both.
@@ -163,6 +195,6 @@ drawing what can't show: commands wholly outside the window or their clip are dr
 line breaking lives in the core library, so wrapped text can break at the same places on Windows and in the browser
 (see [Text and editing](text-and-editing.md#where-rows-break)), and `ui.Viewport` gives every description the size it
 is for. On touch screens a finger drags and flings `ScrollArea`s, up and down or sideways (see
-[Describing UI](describing-ui.md#touch-drag-and-fling)), and the page can make room for the on-screen keyboard. Next
-come opt-in size classes. See
+[Describing UI](describing-ui.md#touch-drag-and-fling)), and the page can make room for the on-screen keyboard. Size
+classes let an app write one layout per width band. See
 [the research note](../research/responsive-layout.md) for the plan.
