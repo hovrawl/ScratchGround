@@ -22,6 +22,13 @@ string netWasmRoot = Path.GetFullPath(app.Configuration["NetWasmRoot"] ??
                                           "web-netwasm"));
 bool hasNetWasm = File.Exists(Path.Combine(netWasmRoot, "index.html"));
 
+// The browser Designer (ScratchGround.Designer.Web) is a static site of its own, with its own page; served at
+// /designer/ when its publish output is there, for trying it locally before it's deployed.
+string designerRoot = Path.GetFullPath(app.Configuration["DesignerRoot"] ??
+                                       Path.Combine(app.Environment.ContentRootPath, "..", "..", "artifacts",
+                                           "designer-web", "wwwroot"));
+bool hasDesigner = File.Exists(Path.Combine(designerRoot, "index.html"));
+
 // A strict content security policy: no inline script and no eval. WebAssembly needs 'wasm-unsafe-eval' to compile.
 // NetWasm checks each of its JavaScript modules' bytes and imports them from blob: URLs, so its page also allows
 // blob: scripts.
@@ -116,6 +123,31 @@ else
         "No NetWasm build at {NetWasmRoot}, so /netwasm/ is not served. Run: dotnet publish " +
         "Apps/ScratchGround.Web.NetWasm -c Release -o artifacts/web-netwasm (or pass --NetWasmRoot <folder>).",
         netWasmRoot);
+}
+
+// The browser Designer, published with
+// dotnet publish ScratchGround.Designer.Web -c Release -o artifacts/designer-web.
+if (hasDesigner)
+{
+    var designerFiles = new PhysicalFileProvider(designerRoot);
+    app.Use(async (context, next) =>
+    {
+        if (context.Request.Path.Value == "/designer")
+        {
+            context.Response.Redirect("/designer/");
+            return;
+        }
+
+        await next();
+    });
+    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = designerFiles, RequestPath = "/designer" });
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = designerFiles,
+        RequestPath = "/designer",
+        ContentTypeProvider = contentTypes,
+        OnPrepareResponse = NoCache
+    });
 }
 
 app.Run();

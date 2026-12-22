@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!-- The browser Designer: the shared engine (ScratchGround.Designer.Core) on the browser host, with its own page in
+       wwwroot. Bespoke to the web (file pickers, browser storage, downloads), so the desktop Designer is untouched.
+       Publish output is a folder of static files (wwwroot/ with _framework/ and _content/), deployed as is. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>ScratchGround.Designer.Web</RootNamespace>
+    <!-- The engine's own messages are English; no culture data is needed. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Everything here runs in a browser; as in the browser host, keep the platform analyzer quiet. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <!-- No compiler is loaded in the browser, so the publish is trimmed. The engine reads and writes scenes with
+         reflection-based System.Text.Json and keeps Roslyn's syntax API for importing, so both stay whole. -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <TrimmerRootAssembly Include="ScratchGround.Designer.Core" />
+    <TrimmerRootAssembly Include="Microsoft.CodeAnalysis" />
+    <TrimmerRootAssembly Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Designer.Core\ScratchGround.Designer.Core.csproj" />
+    <ProjectReference Include="..\ScratchGround.Ui.Browser\ScratchGround.Ui.Browser.csproj" />
+  </ItemGroup>
+
+</Project>

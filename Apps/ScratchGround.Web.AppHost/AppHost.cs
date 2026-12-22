@@ -20,12 +20,20 @@ IResourceBuilder<ExecutableResource> netWasm = builder
     .AddExecutable("publish-netwasm", "dotnet", repositoryRoot,
         "publish", "Apps/ScratchGround.Web.NetWasm", "-c", configuration, "-o", "artifacts/web-netwasm");
 
+// The browser Designer, served by the same server at /designer/.
+IResourceBuilder<ExecutableResource> designer = builder
+    .AddExecutable("publish-designer", "dotnet", repositoryRoot,
+        "publish", "ScratchGround.Designer.Web", "-c", configuration, "-o", "artifacts/designer-web",
+        "-p:CompressionEnabled=false");
+
 builder.AddDotnetProject("web", Path.Combine(repositoryRoot, "Apps", "ScratchGround.Web.Server"))
     .WithHttpEndpoint()
     .WaitForCompletion(client)
     .WaitForCompletion(netWasm)
+    .WaitForCompletion(designer)
     .WithEnvironment("ClientRoot", Path.Combine(repositoryRoot, "artifacts", "web-client", "wwwroot"))
     .WithEnvironment("NetWasmRoot", Path.Combine(repositoryRoot, "artifacts", "web-netwasm"))
+    .WithEnvironment("DesignerRoot", Path.Combine(repositoryRoot, "artifacts", "designer-web", "wwwroot"))
     .WithUrls(context =>
     {
         // The dashboard links each build's page: the site's root and /netwasm/.
@@ -36,6 +44,12 @@ builder.AddDotnetProject("web", Path.Combine(repositoryRoot, "Apps", "ScratchGro
             {
                 Url = site.Url.TrimEnd('/') + "/netwasm/",
                 DisplayText = "NetWasm build",
+                Endpoint = site.Endpoint
+            });
+            context.Urls.Add(new ResourceUrlAnnotation
+            {
+                Url = site.Url.TrimEnd('/') + "/designer/",
+                DisplayText = "Designer",
                 Endpoint = site.Endpoint
             });
         }

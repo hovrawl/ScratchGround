@@ -1794,3 +1794,28 @@ Plan: `docs/research/designer-web-plan.md` (draft PR 31). The user asked for all
 Checks (Linux): solution builds with 0 errors. Tests 1651 pass, 26 fail (the known Win32-only ones), 3 skipped.
 Awaiting the user on Windows: run the desktop Designer and click through the welcome screen, a project, Preview, Anim
 and Sizes; drag the window by its title bar at 100% and at another display scale; type in an inspector field.
+
+## Web Designer checkpoint 2: the data-only web client (2026-12-23, branch designer/web-client)
+
+- **`ScratchGround.Designer.Web`** (`Microsoft.NET.Sdk.WebAssembly`, `net11.0`): `DesignerCanvas` (a
+  `BrowserUiCanvas` hosting `DesignerScene`), `WebFiles` (`[JSImport]` calls), `Program`, and its page in `wwwroot/`
+  (`index.html`, `app.js`, `app.css`, `designer-web.js` for pickers, downloads and IndexedDB).
+- Files: the engine keeps `System.IO`; in the browser it works in .NET's in-memory file system under `/work`. Open
+  copies a picked file in; Save writes back through the File System Access handle (Chrome, Edge), else a save picker,
+  else a download. Unsaved work goes to IndexedDB 1.5 s after the last change and is restored, marked unsaved, on the
+  next load. `navigator.storage.persist()` is asked for on the first store.
+- Core additions: `DesignerScene(windowControls: false)` leaves out minimise, maximise and close;
+  `ShowStatus(message)` and `MarkUnsaved()` for the shell. Command maps to Ctrl on Apple platforms in the web shell.
+- Publish is trimmed with `ScratchGround.Designer.Core`, `Microsoft.CodeAnalysis` and `Microsoft.CodeAnalysis.CSharp`
+  rooted and reflection JSON on; `InvariantGlobalization`. 26.4 MB raw, 8.3 MB Brotli (q5), 76 files.
+- Local runs: `ScratchGround.Web.Server` serves the publish at `/designer/` (`DesignerRoot`), and
+  `ScratchGround.Web.AppHost` publishes it as `publish-designer` and links it.
+- Different from the plan: OPFS isn't used; the in-memory file system plus IndexedDB covers a working copy without a
+  file seam in the engine. Project opening waits for the GitHub source and the agent.
+
+Checks (Linux, headless Chromium 1280x800): loads in about 0.6 s from a local server; welcome screen, starter sample,
+renaming in the inspector, Ctrl+P to Preview and a click that opens the menu overlay, the Anim and Sizes panels,
+reload restoring unsaved changes, Save as a download and Open through the file input (with the File System Access
+pickers removed). Also loaded through `ScratchGround.Web.Server` at `/designer/`. Tests: new `DesignerShellOptionsTests`.
+Not tried: Safari, iPad, the File System Access pickers by hand, the narrow layout (the Designer shell is built for
+1280 wide).

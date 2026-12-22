@@ -62,6 +62,7 @@ internal sealed class DesignerScene : IDisposable
     private static readonly TextStyle MonoStyle = new("Consolas", 11);
 
     private readonly Func<float, float, bool>? moveWindowByDips;
+    private readonly bool windowControls;
     private readonly ITextClipboard? clipboard;
     private readonly RecentProjectsStore recentProjectsStore;
     private readonly DesignerEditing editing;
@@ -163,9 +164,11 @@ internal sealed class DesignerScene : IDisposable
         SceneDocument? initialDocument = null,
         ITextClipboard? clipboard = null,
         bool startOnWelcomeScreen = false,
-        string? recentProjectsFilePath = null)
+        string? recentProjectsFilePath = null,
+        bool windowControls = true)
     {
         this.moveWindowByDips = moveWindowByDips;
+        this.windowControls = windowControls;
         this.clipboard = clipboard;
         recentProjectsStore = new RecentProjectsStore(recentProjectsFilePath);
         recentProjects = recentProjectsStore.Load();
@@ -181,6 +184,14 @@ internal sealed class DesignerScene : IDisposable
     }
 
     internal SceneDocument Document => document;
+
+    /// <summary>Shows a message in the status bar, for a shell's own actions (a file picker that failed, an action
+    /// the shell doesn't offer).</summary>
+    internal void ShowStatus(string message) => statusMessage = message;
+
+    /// <summary>Marks the open scene as having unsaved changes, for a shell that restores a working copy kept since
+    /// the last save.</summary>
+    internal void MarkUnsaved() => isDirty = true;
 
     internal DocumentHistory History => history;
 
@@ -2257,9 +2268,13 @@ internal sealed class DesignerScene : IDisposable
                 DescribeSmallButton(ui, "preset-800", "800x600", "preset:800x600", 66);
             }
 
-            DescribeChromeButton(ui, "minimize", "_", "minimize");
-            DescribeChromeButton(ui, "maximize", isMaximized ? "[]" : "[ ]", "maximize");
-            DescribeChromeButton(ui, "close", "X", "close");
+            // A shell with no window of its own to move, minimise or close (the browser) leaves these out.
+            if (windowControls)
+            {
+                DescribeChromeButton(ui, "minimize", "_", "minimize");
+                DescribeChromeButton(ui, "maximize", isMaximized ? "[]" : "[ ]", "maximize");
+                DescribeChromeButton(ui, "close", "X", "close");
+            }
         }
     }
 
