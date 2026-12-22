@@ -382,6 +382,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         SyncInspectorFields();
         shellSize = ui.Viewport.SizeClass(ShellSizes);
+        shellViewportWidth = ui.Viewport.Width;
 
         using (ui.OpenElement("designer-shell", new ElementOptions
         {
@@ -566,12 +567,29 @@ internal sealed partial class DesignerScene : IDisposable
                 return true;
             }
 
+            if (input.Button == UiPointerButton.Middle)
+            {
+                // The middle button drags the preview from anywhere on it, even over an element.
+                if (viewportPath is not null && input.ElementPath == viewportPath && !ShowShapeStudio)
+                {
+                    BeginPreviewPan(input, immediately: true);
+                    return true;
+                }
+
+                return false;
+            }
+
             if (editing.TryFocus(input))
             {
                 return true;
             }
 
             bool blurred = editing.Blur();
+
+            if (TryBeginDockResize(input))
+            {
+                return true;
+            }
 
             if (headerDragPath is not null && input.ElementPath == headerDragPath)
             {
@@ -638,6 +656,8 @@ internal sealed partial class DesignerScene : IDisposable
                             return true;
                         }
 
+                        // A press on something with no action may still turn into a pan.
+                        BeginPreviewPan(input, immediately: false);
                         if (pressChanged)
                         {
                             return true;
@@ -645,13 +665,19 @@ internal sealed partial class DesignerScene : IDisposable
                     }
                     else
                     {
+                        // The press selects; dragging on from it pans the preview.
                         selectedNodePath = hit.IsOverlay ? selectedNodePath : hit.ElementPath;
                         selectedOverlayId = hit.IsOverlay ? hit.OverlayId : null;
                         statusMessage = hit.IsOverlay
                             ? $"Selected overlay '{hit.OverlayId}'."
                             : $"Selected '{hit.ElementPath}'.";
+                        BeginPreviewPan(input, immediately: false);
                         return true;
                     }
+                }
+                else
+                {
+                    BeginPreviewPan(input, immediately: false);
                 }
             }
 
@@ -692,6 +718,11 @@ internal sealed partial class DesignerScene : IDisposable
         switch (input.Kind)
         {
             case UiInputKind.PointerMoved:
+                if (HandleGestureMove(input) is { } gestureChanged)
+                {
+                    return gestureChanged;
+                }
+
                 if (dragCandidatePath is not null)
                 {
                     return HandleHierarchyDragMove(input);
@@ -821,6 +852,14 @@ internal sealed partial class DesignerScene : IDisposable
 
             case UiInputKind.PointerUp:
                 draggingWindow = false;
+                if (gesture != PointerGesture.None)
+                {
+                    bool gestureDrew = EndGesture();
+                    bool released = runtimeState.PressedElementPath is not null;
+                    runtimeState.PressedElementPath = null;
+                    return gestureDrew || released;
+                }
+
                 if (dragCandidatePath is not null)
                 {
                     return CompleteHierarchyDrag(input);
@@ -851,6 +890,11 @@ internal sealed partial class DesignerScene : IDisposable
             case UiInputKind.PointerCaptureLost:
             case UiInputKind.FocusLost:
                 draggingWindow = false;
+                if (gesture != PointerGesture.None)
+                {
+                    return EndGesture();
+                }
+
                 if (dragCandidatePath is not null)
                 {
                     bool wasDragging = isDraggingHierarchyNode;
@@ -897,6 +941,12 @@ internal sealed partial class DesignerScene : IDisposable
             {
                 ActivateDockPanel(tabId);
             }
+            return;
+        }
+
+        // A resize handle works by dragging; its click does nothing more.
+        if (action.StartsWith(DockResizeAction, StringComparison.Ordinal))
+        {
             return;
         }
 
@@ -2526,15 +2576,18 @@ internal sealed partial class DesignerScene : IDisposable
     {
         using (ui.OpenElement("workspace", new ElementOptions
         {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 8)
+            Layout = new ElementLayout(ElementDirection.Row)
             {
                 Width = ElementSize.Grow,
                 Height = ElementSize.Grow
             }
         }))
         {
+            // Between each side panel and the preview is a handle that resizes the panel when dragged.
             DescribeDockPanel(ui, DockSide.Left);
+            DescribeDockResizeHandle(ui, DockSide.Left);
             DescribePreviewPanel(ui);
+            DescribeDockResizeHandle(ui, DockSide.Right);
             DescribeDockPanel(ui, DockSide.Right);
         }
     }
@@ -2559,7 +2612,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             Layout = new ElementLayout(ElementDirection.Column, Padding: 10, Gap: 6)
             {
-                Width = ElementSize.Fixed(DockPanelWidth),
+                Width = ElementSize.Fixed(DockWidth(side)),
                 Height = ElementSize.Grow
             },
             Background = new ElementBackground(PanelSurface, 8),
