@@ -1901,3 +1901,24 @@ Checks (Linux): tests pass as before plus `DesignerQuickTunnelTests`; the agent 
 prints the install hint and keeps serving locally. Not tried: a real tunnel (cloudflared and trycloudflare.com aren't
 reachable from here), the iPad, Access. Awaiting the user: run the agent with `--tunnel` on Windows and connect from
 the iPad; decide on a domain for a fixed address with Access.
+
+## Web Designer: a layout that fits tablets, and collapsible side panels (2026-12-23, branch designer/responsive-shell)
+
+From the user's iPad feedback ("make the layout more responsive … We don't need a vertical layout for now. We can't
+drag the preview section. I think adding collapse and expand buttons to the panels can help give room to the
+visual"). On an iPad in landscape (1180 wide) the top bar and the Inspector ran off the right edge.
+
+- Shell size classes (`UiSizeClasses(MediumFrom: 1000, ExpandedFrom: 1280)` from `ui.Viewport`): side panels 300
+  wide when Expanded (the desktop's 1280 default included), 270 when Medium, 240 when Compact. Medium and Compact drop
+  the fine scrub buttons (-50ms, 0%, 50%, +50ms); Compact also drops the artboard presets.
+- Collapse and expand: each side panel's header has `<<`/`>>` (`dock-collapse:Left|Right`); a collapsed side is a
+  54-wide strip with `>>`/`<<` (`dock-expand:…`) and a short tab per panel; picking any panel's tab expands its side.
+  Shared by the desktop Designer.
+- Nothing pushes the shell wider than the window any more: the small and toggle buttons are `Grow` up to their old
+  width with `Shrink` (labels cut short when a row runs out of room), the app name and scene badge shrink, the
+  animation readout shrinks, and the top bar, the transport bar and the panel bodies clip sideways.
+- Not done: dragging panel edges to resize, a vertical (portrait) layout, dragging the preview to pan.
+
+Checks (Linux): tests pass (the same 26 Win32-only failures); new `DesignerResponsiveShellTests` (fits at 1366, 1180
+and 1024 wide, collapse and expand, widths per size class). Headless Chromium at 1180x820 and 1024x768: everything on
+screen, both panels collapsed give the preview the full width, a tab on the strip reopens that side.
