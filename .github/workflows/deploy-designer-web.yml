@@ -1,0 +1,60 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+
+# Publishes the browser Designer (ScratchGround.Designer.Web) and deploys it to Cloudflare as a Worker with static
+# assets. Needs the repository secrets CLOUDFLARE_API_TOKEN (a token that can edit Workers scripts) and
+# CLOUDFLARE_ACCOUNT_ID. See deploy/designer-web/README.md.
+name: Deploy the web Designer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'ScratchGround.Designer.Web/**'
+      - 'ScratchGround.Designer.Core/**'
+      - 'ScratchGround.Ui.Core/**'
+      - 'ScratchGround.Ui.Browser/**'
+      - 'deploy/designer-web/**'
+      - '.github/workflows/deploy-designer-web.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-designer-web
+  cancel-in-progress: false
+
+env:
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+  DOTNET_NOLOGO: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            11.0.x
+
+      # Cloudflare compresses responses itself, so the .br and .gz copies aren't uploaded.
+      - name: Publish the web Designer
+        run: |
+          dotnet publish ScratchGround.Designer.Web/ScratchGround.Designer.Web.csproj -c Release \
+            -o artifacts/designer-web -p:CompressionEnabled=false
+          cp deploy/designer-web/_headers artifacts/designer-web/wwwroot/_headers
+          du -sh artifacts/designer-web/wwwroot
+          find artifacts/designer-web/wwwroot -type f | wc -l
+
+      - name: Deploy to Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: deploy/designer-web
+          command: deploy

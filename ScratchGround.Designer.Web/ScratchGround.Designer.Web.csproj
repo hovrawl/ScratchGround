@@ -13,6 +13,8 @@
     <RootNamespace>ScratchGround.Designer.Web</RootNamespace>
     <!-- The engine's own messages are English; no culture data is needed. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Only English resources: Roslyn otherwise ships satellite assemblies for a dozen languages. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- Everything here runs in a browser; as in the browser host, keep the platform analyzer quiet. -->
     <NoWarn>$(NoWarn);CA1416</NoWarn>
     <!-- No compiler is loaded in the browser, so the publish is trimmed. The engine reads and writes scenes with
