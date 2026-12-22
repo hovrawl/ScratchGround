@@ -98,7 +98,12 @@ Input arrives as the platform-neutral `UiInputEvent` from `ScratchGround.Ui.Core
   multi-line editor app calls `editor.Character('\r', layout)` for it.
 - **Keys** are `UiKey`, with the same names as `WindowsUiKey` plus `Meta` (the Windows key, or Command on a Mac).
   `UiInputEvent.Meta` is set while it's held; Mac users expect Command shortcuts where Windows uses Ctrl.
-- **Pointer kinds:** `PointerKind` says mouse, touch or pen. Touch and pen press as the primary button.
+- **Pointer kinds:** `PointerKind` says mouse, touch or pen. Touch and pen press as the primary button. The canvas
+  sets `touch-action: none`, so the page itself doesn't scroll under a finger; `ScrollArea.HandleTouch` drags and
+  flings the scene's own scroll areas instead. A finger or pen that moves more than 10 DIPs drops its press, so a
+  drag never clicks.
+- **On-screen keyboard:** the host follows `window.visualViewport` and gives `Describe` how much of the canvas the
+  keyboard covers as `ui.Viewport.BottomInset`.
 - **Wheel** deltas are converted to Windows units (120 per notch, positive up), so `TextEditor.Scroll` works as is.
 - **Capture** ends when the pointer is released; browsers don't keep it across presses.
 - **No file drops** yet.

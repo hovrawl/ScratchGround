@@ -210,7 +210,8 @@ Children cut off this way are not hit-tested outside the clip. `OffsetX` and `Of
 many logical units; an offset on an axis that is not clipped is ignored.
 
 Your app owns the scroll offset. `ScrollModel` holds the arithmetic (offset, range, keep-in-view, thumb size), and
-`ScrollArea` adds measuring the content from an arranged frame and wheel and thumb handling for one vertical region:
+`ScrollArea` adds measuring the content from an arranged frame, and wheel, thumb and touch handling, for one region
+that scrolls up and down (or, with `ScrollAxis.Horizontal`, left and right):
 
 ```csharp
 private readonly ScrollArea results = new(ElementAddress.Root("panel").Child("results"));
@@ -260,6 +261,47 @@ build yourself with an offset sets `ScrollsX` or `ScrollsY` itself; see [respons
 `ScrollArea` draws no scrollbar. `results.ThumbBounds(frame, width: 6)` says where a thumb goes; draw it yourself,
 for example as a floating child of the viewport or as a command added in `PresentFrame`, and drive drags with
 `BeginThumbDrag`, `DragThumbTo` and `EndThumbDrag`. `EnsureVisible(frame, element)` scrolls a row into view.
+`Wheel(input)` takes a whole wheel event and scrolls only for a wheel in the area's own direction (sideways, or Shift
+and the wheel, for a horizontal area), so an event it leaves can go to an outer area.
+
+### Sideways strips
+
+`new ScrollArea(address, ScrollAxis.Horizontal)` scrolls left and right: `Clip()` sets `OffsetX` and `ScrollsX`,
+`Measure` reads widths, and `ThumbBounds` puts the thumb along the bottom edge. Give the strip `Width = ElementSize.Grow`
+and its items Fit or Fixed widths. Inside a page that scrolls up and down, give the page `Clip(horizontal: false)`: a
+page that also clips sideways lets a Grow strip widen to its whole content (as Clay does for scroll containers), and
+then the strip has nothing to scroll.
+
+### Touch: drag and fling
+
+On a touch screen (the browser host on a phone or tablet), a finger drags the content and a quick release flings it.
+Pass every input event to `HandleTouch` before your own handling, and move flings on from your animation hook:
+
+```csharp
+protected override bool OnInput(UiInputEvent input)
+{
+    // A sideways strip first, then the page: each takes only drags along its own axis.
+    if (strip.HandleTouch(input) || page.HandleTouch(input))
+    {
+        return true; // a drag moved or ended; nothing else should see it
+    }
+
+    // ... the app's own handling; a tap still arrives as a press and a release
+}
+
+protected override bool HasActiveAnimations() => page.IsFlinging || strip.IsFlinging;
+
+protected override void AdvanceAnimations(double elapsedSeconds, double deltaSeconds)
+{
+    page.Advance(elapsedSeconds);
+    strip.Advance(elapsedSeconds);
+}
+```
+
+A press becomes a drag once the finger moves 10 DIPs, and from then on the host drops the press, so letting go never
+clicks the button the drag started on. `HandleTouch` returns false for the press itself, so a tap still focuses an
+editor or presses a button. Mouse input is ignored; wheels and thumbs stay as they were. `StopFling()` stops a fling
+where it is, for example before the app scrolls the area itself.
 
 > **Warning:** Clip and floating offsets must be finite (SGUI007). A `NaN` offset from a division by zero throws
 > during layout.

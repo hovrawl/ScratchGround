@@ -60,6 +60,24 @@ public sealed class FrameCoreTests
     }
 
     [Fact]
+    public void AFingerThatMovesPastTheSlopDropsThePressButAMouseKeepsIt()
+    {
+        var core = new FrameCore(new Measuring());
+        core.Arrange(Scene(Blue), 400, 200, Dpi, null);
+
+        core.PressDips(10, 10);
+        core.MovedDips(14, 16, UiPointerKind.Touch);
+        Assert.True(core.HasPress);
+        core.MovedDips(10, 30, UiPointerKind.Touch);
+        Assert.False(core.HasPress);
+        Assert.Null(core.ReleaseDips(10, 10).Activated);
+
+        core.PressDips(10, 10);
+        core.MovedDips(10, 60, UiPointerKind.Mouse);
+        Assert.True(core.HasPress);
+    }
+
+    [Fact]
     public void ReleaseElsewhereOrAfterCancelActivatesNothing()
     {
         var core = new FrameCore(new Measuring());

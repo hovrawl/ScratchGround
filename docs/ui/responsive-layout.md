@@ -120,6 +120,10 @@ public static void Describe(UiBuilder ui, LibraryState state)
 }
 ```
 
+On a phone the browser host also sets `ui.Viewport.BottomInset`: how much of the canvas's bottom the on-screen keyboard
+covers (0 when none shows). Give the page that much more bottom padding while it is above 0, and scroll the focused
+editor into view when it changes, so what is being typed stays visible. The browser demo does both.
+
 Switch on width rather than orientation where you can: a desktop window can be tall, and a tablet on its side is wide.
 Keep the ids of what moves the same in both layouts, so editor text, focus, hover and scroll offsets carry over when
 the layout switches. Typical switches: a side rail when wide and a bottom bar when narrow, list and detail side by side
@@ -158,5 +162,7 @@ ratio, and wrapped text works under any ancestor (see [Describing UI](describing
 drawing what can't show: commands wholly outside the window or their clip are dropped from the presented frame, and
 line breaking lives in the core library, so wrapped text can break at the same places on Windows and in the browser
 (see [Text and editing](text-and-editing.md#where-rows-break)), and `ui.Viewport` gives every description the size it
-is for. Next come touch scrolling and the on-screen keyboard, then opt-in size classes. See
+is for. On touch screens a finger drags and flings `ScrollArea`s, up and down or sideways (see
+[Describing UI](describing-ui.md#touch-drag-and-fling)), and the page can make room for the on-screen keyboard. Next
+come opt-in size classes. See
 [the research note](../research/responsive-layout.md) for the plan.

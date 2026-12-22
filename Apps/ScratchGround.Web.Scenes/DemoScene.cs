@@ -31,7 +31,9 @@ public static class DemoScene
     internal static readonly DrawColor[] Swatches =
     [
         new(0.95f, 0.36f, 0.36f), new(0.98f, 0.66f, 0.25f), new(0.96f, 0.86f, 0.35f),
-        new(0.38f, 0.80f, 0.50f), new(0.35f, 0.62f, 1.00f), new(0.66f, 0.48f, 0.98f)
+        new(0.38f, 0.80f, 0.50f), new(0.35f, 0.62f, 1.00f), new(0.66f, 0.48f, 0.98f),
+        new(0.95f, 0.50f, 0.75f), new(0.30f, 0.78f, 0.80f), new(0.78f, 0.62f, 0.45f),
+        new(0.55f, 0.85f, 0.30f), new(0.60f, 0.64f, 0.72f), new(0.90f, 0.42f, 0.20f)
     ];
 
     private const float PagePadding = 20;
@@ -54,13 +56,17 @@ public static class DemoScene
         bool twoPanes = width >= TwoPaneWidth;
 
         // The root is the page's scroll viewport: it scrolls up and down and doesn't cut anything sideways, so a
-        // page too wide for the screen shows as overflow instead of being hidden.
+        // page too wide for the screen shows as overflow instead of being hidden. While an on-screen keyboard covers
+        // the bottom, the page gets that much more room at its end, so everything can still scroll above it.
         using (ui.OpenElement("root", new ElementOptions
                {
                    Layout = new ElementLayout(ElementDirection.Column, Padding: PagePadding, Gap: 18)
                    {
                        Width = ElementSize.Grow,
-                       Height = ElementSize.Grow
+                       Height = ElementSize.Grow,
+                       Sides = viewport.BottomInset > 0
+                           ? new ElementPadding(PagePadding, PagePadding, PagePadding, PagePadding + viewport.BottomInset)
+                           : null
                    },
                    Clip = state.Page.Clip(horizontal: false)
                }))
@@ -86,7 +92,7 @@ public static class DemoScene
                                Layout = new ElementLayout(ElementDirection.Column, Gap: 18) { Width = ElementSize.Grow }
                            }))
                     {
-                        Controls(ui, state);
+                        Controls(ui, state, state.SwatchesWide);
                     }
 
                     Art(ui, state, ElementDirection.Column);
@@ -96,7 +102,7 @@ public static class DemoScene
             {
                 // Narrow (a phone held upright): one column. The image and the shapes side by side need 332 units;
                 // they stack too when the page is narrower.
-                Controls(ui, state);
+                Controls(ui, state, state.SwatchesNarrow);
                 bool sideBySide = width - 2 * PagePadding >= ImageSize + ArtGap + ShapesWidth;
                 Art(ui, state, sideBySide ? ElementDirection.Row : ElementDirection.Column);
             }
@@ -112,7 +118,7 @@ public static class DemoScene
         }
     }
 
-    private static void Controls(UiBuilder ui, DemoState state)
+    private static void Controls(UiBuilder ui, DemoState state, ScrollArea swatches)
     {
         using (ui.OpenElement("buttons", Row(12)))
         {
@@ -122,7 +128,13 @@ public static class DemoScene
             ButtonElement(ui, state, "animate", state.Animating ? "Stop animation" : "Start animation");
         }
 
-        using (ui.OpenElement("swatches", Row(10)))
+        // Twelve swatches are wider than a phone: the strip scrolls sideways (a finger drags it, a sideways wheel or
+        // Shift and the wheel scroll it) and cuts nothing at its top and bottom, so the picked swatch's border shows.
+        using (ui.OpenElement("swatches", new ElementOptions
+               {
+                   Layout = new ElementLayout(ElementDirection.Row, Gap: 10) { Width = ElementSize.Grow },
+                   Clip = swatches.Clip(horizontal: false)
+               }))
         {
             for (int index = 0; index < Swatches.Length; index++)
             {

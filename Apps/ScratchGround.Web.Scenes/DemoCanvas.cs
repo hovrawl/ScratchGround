@@ -13,6 +13,7 @@ public sealed class DemoCanvas : BrowserUiCanvas
     private readonly DemoState state;
     private readonly CaretBlinkModel caret = new();
     private string? focusedEditor;
+    private float keyboardInset;
 
     /// <param name="canvasId">The id of the page's canvas.</param>
     /// <param name="runtime">The runtime the scene names in its intro, such as ".NET's WebAssembly runtime".</param>
@@ -25,6 +26,7 @@ public sealed class DemoCanvas : BrowserUiCanvas
     protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout)
     {
         // The host has set ui.Viewport to the canvas's size; the scene picks its layout from it.
+        keyboardInset = ui.Viewport.BottomInset;
         DemoScene.Describe(ui, state);
     }
 
@@ -61,8 +63,25 @@ public sealed class DemoCanvas : BrowserUiCanvas
             commands.AddRange(DemoScene.Shapes(shapes.Bounds, state));
         }
 
-        // The page scrolls: keep its offset in range, and show a thumb when there is more to see.
-        if (state.Page.Measure(arrangedFrame))
+        // The page scrolls: keep its offset in range, and show a thumb when there is more to see. The swatch strip
+        // scrolls sideways the same way.
+        bool remeasure = state.Page.Measure(arrangedFrame);
+        remeasure |= state.SwatchesNarrow.Measure(arrangedFrame);
+        remeasure |= state.SwatchesWide.Measure(arrangedFrame);
+
+        // When the on-screen keyboard opens, scroll the focused editor into view above it, once.
+        float inset = keyboardInset;
+        if (inset != state.KeyboardInset)
+        {
+            state.KeyboardInset = inset;
+            if (inset > 0 && focusedEditor is { } focusedId &&
+                elements.FirstOrDefault(element => element.Id == focusedId) is { } focusedElement)
+            {
+                remeasure |= state.Page.EnsureVisible(arrangedFrame, focusedElement);
+            }
+        }
+
+        if (remeasure)
         {
             Host.Invalidate();
         }
@@ -99,6 +118,19 @@ public sealed class DemoCanvas : BrowserUiCanvas
 
     protected override bool OnInput(UiInputEvent input)
     {
+        // A finger drags the swatch strip sideways or the page up and down: the strip first, so a sideways drag on it
+        // moves the strip and an up-and-down one moves the page. Once a drag has started, nothing else sees it.
+        if (state.SwatchesNarrow.HandleTouch(input) || state.SwatchesWide.HandleTouch(input) ||
+            state.Page.HandleTouch(input))
+        {
+            if (focusedEditor is { } dragged)
+            {
+                state.Editors[dragged].PointerUp();
+            }
+
+            return true;
+        }
+
         bool changed = false;
         switch (input.Kind)
         {
@@ -133,18 +165,34 @@ public sealed class DemoCanvas : BrowserUiCanvas
         }
 
         bool editorChanged = HandleEditors(input);
-        if (!editorChanged && input.Kind == UiInputKind.PointerWheel && !input.HorizontalWheel)
+        if (!editorChanged && input.Kind == UiInputKind.PointerWheel)
         {
-            // A wheel the editors didn't take scrolls the page.
-            changed |= state.Page.Wheel(input.WheelDelta);
+            // A sideways wheel (or Shift and the wheel) over the swatches scrolls them; any other wheel the editors
+            // didn't take scrolls the page.
+            bool overSwatches = input.ElementPath?.Contains("/swatches/", StringComparison.Ordinal) == true;
+            bool strip = overSwatches &&
+                         (state.SwatchesNarrow.Wheel(input) | state.SwatchesWide.Wheel(input));
+            changed |= strip || state.Page.Wheel(input);
         }
 
         return editorChanged | changed;
     }
 
-    protected override bool HasActiveAnimations() => state.Animating;
+    protected override bool HasActiveAnimations() =>
+        state.Animating || state.Page.IsFlinging || state.SwatchesNarrow.IsFlinging || state.SwatchesWide.IsFlinging;
 
-    protected override void AdvanceAnimations(double elapsedSeconds, double deltaSeconds) => state.Phase += deltaSeconds;
+    protected override void AdvanceAnimations(double elapsedSeconds, double deltaSeconds)
+    {
+        if (state.Animating)
+        {
+            state.Phase += deltaSeconds;
+        }
+
+        // Flings move on the same clock as input events.
+        state.Page.Advance(elapsedSeconds);
+        state.SwatchesNarrow.Advance(elapsedSeconds);
+        state.SwatchesWide.Advance(elapsedSeconds);
+    }
 
     private bool HandleEditors(UiInputEvent input)
     {
