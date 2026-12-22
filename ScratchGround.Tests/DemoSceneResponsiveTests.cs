@@ -3,7 +3,8 @@ using ScratchGround.Web.Scenes;
 
 namespace ScratchGround.Tests;
 
-// The browser demo scene laid out at phone and desktop sizes, the way an app's own tests would check theirs.
+// The browser demo scene laid out at phone and desktop sizes, the way an app's own tests would check theirs: set the
+// builder's viewport, describe, arrange at the same size.
 public class DemoSceneResponsiveTests
 {
     [Theory]
@@ -14,60 +15,89 @@ public class DemoSceneResponsiveTests
     [InlineData(1280, 800)]
     public void DemoFitsAtEverySize(float width, float height)
     {
-        var state = new DemoState("a test") { ViewportWidth = width };
-        UiBuilder ui = new();
-        DemoScene.Describe(ui, state);
-
+        var state = new DemoState("a test");
         using var layout = new UiLayout(new ApproximateTextMeasurer());
-        ElementFrame frame = layout.Arrange(ui.Complete(), width, height);
+        ElementFrame frame = layout.Arrange(Describe(state, width, height), width, height);
 
         Assert.Empty(frame.FindOverflow());
     }
 
     [Fact]
-    public void SideBySideArtWouldOverflowAPhone()
+    public void TheDesktopLayoutWouldOverflowAPhone()
     {
-        // The scene laid out for a desktop width but shown on a 320-wide phone: the art row widens the page.
-        var state = new DemoState("a test") { ViewportWidth = 1280 };
-        UiBuilder ui = new();
-        DemoScene.Describe(ui, state);
-
+        // The scene described for a desktop window but shown on a 320-wide phone: the two panes widen the page.
+        var state = new DemoState("a test");
         using var layout = new UiLayout(new ApproximateTextMeasurer());
-        LayoutOverflow finding = Assert.Single(layout.Arrange(ui.Complete(), 320, 640).FindOverflow());
+        IReadOnlyList<LayoutOverflow> findings =
+            layout.Arrange(Describe(state, 1280, 800), 320, 640).FindOverflow();
 
-        Assert.Null(finding.Container);
-        Assert.Equal(LayoutAxis.Horizontal, finding.Axis);
-        Assert.Equal("root", Assert.Single(finding.Elements).Id);
+        Assert.NotEmpty(findings);
+        Assert.All(findings, finding => Assert.Equal(LayoutAxis.Horizontal, finding.Axis));
     }
 
-    [Fact]
-    public void ArtStacksWhenThePageIsNarrow()
+    [Theory]
+    [InlineData(320, 640, false, ElementDirection.Column)]
+    [InlineData(390, 844, false, ElementDirection.Row)]
+    [InlineData(719, 900, false, ElementDirection.Row)]
+    [InlineData(720, 900, true, ElementDirection.Column)]
+    [InlineData(844, 390, true, ElementDirection.Column)]
+    [InlineData(1280, 800, true, ElementDirection.Column)]
+    public void LayoutSwitchesOnTheViewportWidth(float width, float height, bool twoPanes, ElementDirection art)
     {
-        Assert.Equal(ElementDirection.Column, ArtDirection(320));
-        Assert.Equal(ElementDirection.Row, ArtDirection(390));
+        ElementDescription root = Assert.Single(Describe(new DemoState("a test"), width, height));
+
+        Assert.Equal(twoPanes, root.Children.Any(child => child.Id == "panes"));
+        Assert.Equal(art, Find(root, "art").Options.Layout.Direction);
+        // The same ids in both layouts, so editor text and focus survive a rotation.
+        Assert.NotNull(Find(root, "name"));
+        Assert.NotNull(Find(root, "notes"));
     }
 
     [Fact]
     public void ShortPageScrollsInsteadOfOverflowing()
     {
-        var state = new DemoState("a test") { ViewportWidth = 844 };
-        UiBuilder ui = new();
-        DemoScene.Describe(ui, state);
-
+        var state = new DemoState("a test");
         using var layout = new UiLayout(new ApproximateTextMeasurer());
-        ElementFrame frame = layout.Arrange(ui.Complete(), 844, 390);
+        ElementFrame frame = layout.Arrange(Describe(state, 844, 390), 844, 390);
 
-        Assert.True(state.Page.Measure(frame) || state.Page.CanScroll);
+        state.Page.Measure(frame);
         Assert.True(state.Page.CanScroll);
     }
 
-    private static ElementDirection ArtDirection(float width)
+    [Fact]
+    public void ABuilderWithNoViewportGetsTheDesktopLayout()
     {
-        var state = new DemoState("a test") { ViewportWidth = width };
-        UiBuilder ui = new();
+        var ui = new UiBuilder();
+        DemoScene.Describe(ui, new DemoState("a test"));
+
+        Assert.Contains(Assert.Single(ui.Complete()).Children, child => child.Id == "panes");
+    }
+
+    private static IReadOnlyList<ElementDescription> Describe(DemoState state, float width, float height)
+    {
+        var ui = new UiBuilder { Viewport = new UiViewport(width, height) };
         DemoScene.Describe(ui, state);
-        ElementDescription root = Assert.Single(ui.Complete());
-        ElementDescription art = Assert.Single(root.Children, child => child.Id == "art");
-        return art.Options.Layout.Direction;
+        return ui.Complete();
+    }
+
+    private static ElementDescription Find(ElementDescription root, string id) =>
+        FindOrNull(root, id) ?? throw new Xunit.Sdk.XunitException($"No element '{id}'.");
+
+    private static ElementDescription? FindOrNull(ElementDescription element, string id)
+    {
+        if (element.Id == id)
+        {
+            return element;
+        }
+
+        foreach (ElementDescription child in element.Children)
+        {
+            if (FindOrNull(child, id) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 }

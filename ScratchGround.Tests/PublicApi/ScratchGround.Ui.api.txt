@@ -1528,9 +1528,12 @@
   ScratchGround.UiAnimationAttribute :: Property System.String Name
   ScratchGround.UiBuilder :: Constructor Void .ctor()
   ScratchGround.UiBuilder :: Method ElementScope OpenElement(System.String, ScratchGround.ElementOptions)
+  ScratchGround.UiBuilder :: Method ScratchGround.UiViewport get_Viewport()
   ScratchGround.UiBuilder :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription] Complete()
   ScratchGround.UiBuilder :: Method Void Reset()
+  ScratchGround.UiBuilder :: Method Void set_Viewport(ScratchGround.UiViewport)
   ScratchGround.UiBuilder :: NestedType ScratchGround.UiBuilder+ElementScope
+  ScratchGround.UiBuilder :: Property ScratchGround.UiViewport Viewport
   ScratchGround.UiBuilder+ElementScope :: Method Void Dispose()
   ScratchGround.UiCursor :: Field Int32 value__
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor Crosshair
@@ -1773,6 +1776,27 @@
   ScratchGround.UiViewAttribute :: Property System.String Name
   ScratchGround.UiViewAttribute :: Property System.String Source
   ScratchGround.UiViewAttribute :: Property System.Type Model
+  ScratchGround.UiViewport :: Constructor Void .ctor(Single, Single, Single)
+  ScratchGround.UiViewport :: Method Boolean Equals(ScratchGround.UiViewport)
+  ScratchGround.UiViewport :: Method Boolean Equals(System.Object)
+  ScratchGround.UiViewport :: Method Boolean get_IsKnown()
+  ScratchGround.UiViewport :: Method Boolean get_IsPortrait()
+  ScratchGround.UiViewport :: Method Boolean op_Equality(ScratchGround.UiViewport, ScratchGround.UiViewport)
+  ScratchGround.UiViewport :: Method Boolean op_Inequality(ScratchGround.UiViewport, ScratchGround.UiViewport)
+  ScratchGround.UiViewport :: Method Int32 GetHashCode()
+  ScratchGround.UiViewport :: Method Single get_Height()
+  ScratchGround.UiViewport :: Method Single get_Scale()
+  ScratchGround.UiViewport :: Method Single get_Width()
+  ScratchGround.UiViewport :: Method System.String ToString()
+  ScratchGround.UiViewport :: Method Void Deconstruct(Single ByRef, Single ByRef, Single ByRef)
+  ScratchGround.UiViewport :: Method Void set_Height(Single)
+  ScratchGround.UiViewport :: Method Void set_Scale(Single)
+  ScratchGround.UiViewport :: Method Void set_Width(Single)
+  ScratchGround.UiViewport :: Property Boolean IsKnown
+  ScratchGround.UiViewport :: Property Boolean IsPortrait
+  ScratchGround.UiViewport :: Property Single Height
+  ScratchGround.UiViewport :: Property Single Scale
+  ScratchGround.UiViewport :: Property Single Width
   ScratchGround.UiWidgetAttribute :: Constructor Void .ctor(System.String)
   ScratchGround.UiWidgetAttribute :: Method System.String get_Category()
   ScratchGround.UiWidgetAttribute :: Method System.String get_Description()
@@ -2448,6 +2472,7 @@ type struct ScratchGround.TextStyle
 type struct ScratchGround.UiAction
 type struct ScratchGround.UiBuilder+ElementScope
 type struct ScratchGround.UiInputEvent
+type struct ScratchGround.UiViewport
 type struct ScratchGround.WindowsMonitorInfo
 type struct ScratchGround.WindowsUiAnimationKeyframe
 type struct ScratchGround.WindowsUiInputEvent

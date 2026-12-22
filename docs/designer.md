@@ -126,6 +126,8 @@ The **Sizes** panel checks how the scene fits at common screen sizes:
   the element.
 
 The panel uses `ElementFrame.FindOverflow()` on the artboard's resting layout, so it sees what an app's tests would.
+Live widgets from your project see the artboard's size in `ui.Viewport`, and `Check sizes` describes the scene again
+at each size, so a widget that switches layout at a width is checked in the layout it shows there.
 Overlays aren't checked. See [responsive layout](ui/responsive-layout.md) for why content gets cut off and the rules that
 keep it fitting.
 

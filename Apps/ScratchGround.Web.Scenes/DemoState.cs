@@ -4,7 +4,8 @@ namespace ScratchGround.Web.Scenes;
 
 /// <summary>
 /// Everything the demo scene shows, kept by the app. <see cref="DemoCanvas"/> changes it from input;
-/// <see cref="DemoScene.Describe"/> only reads it, so tests can describe the scene at any size without a browser.
+/// <see cref="DemoScene.Describe"/> only reads it, so tests can describe the scene at any size without a browser
+/// (the size comes from <see cref="UiBuilder.Viewport"/>).
 /// </summary>
 public sealed class DemoState
 {
@@ -33,12 +34,6 @@ public sealed class DemoState
 
     /// <summary>The image the scene draws.</summary>
     public PixelImage Gradient { get; } = DemoScene.MakeGradient(96, 96);
-
-    /// <summary>
-    /// The width the scene is laid out at, in logical units. The canvas sets it from its own size before each
-    /// description; the scene stacks its art when there isn't room for it side by side.
-    /// </summary>
-    public float ViewportWidth { get; set; } = 1280;
 
     /// <summary>The path of the element under the pointer, if any.</summary>
     public string? Hovered { get; set; }

@@ -168,7 +168,7 @@ internal sealed class LiveProjectAssemblyHost : IDisposable
         {
             // Probe first on a fresh UiBuilder so we know the exact emitted element count
             // and never leave the real builder half-open if the widget throws.
-            var probeBuilder = new UiBuilder();
+            var probeBuilder = new UiBuilder { Viewport = builder.Viewport };
             object?[] probeArgs = BindWidgetArguments(method, probeBuilder, widget, nodeId);
             method.Invoke(null, probeArgs);
             IReadOnlyList<ElementDescription> probedRoots = probeBuilder.Complete();

@@ -107,10 +107,12 @@ internal sealed class PreviewComposer : IDisposable
         PreviewRuntimeState? runtimeState,
         LiveProjectAssemblyHost? liveAssemblyHost,
         out HashSet<string> liveRenderedWidgetPaths,
-        PreviewWidgetResolver? widgetResolver = null)
+        PreviewWidgetResolver? widgetResolver = null,
+        UiViewport? viewport = null)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var builder = new UiBuilder();
+        // Live widgets read ui.Viewport the way they do in an app: the artboard, or the size being checked.
+        var builder = new UiBuilder { Viewport = viewport ?? ArtboardViewport(document.Artboard) };
         List<string> paths = [];
         liveRenderedWidgetPaths = new HashSet<string>(StringComparer.Ordinal);
         var activeWidgetStack = new HashSet<string>(StringComparer.Ordinal);
@@ -140,10 +142,11 @@ internal sealed class PreviewComposer : IDisposable
         PreviewRuntimeState? runtimeState = null,
         LiveProjectAssemblyHost? liveAssemblyHost = null,
         HashSet<string>? liveRenderedWidgetPaths = null,
-        PreviewWidgetResolver? widgetResolver = null)
+        PreviewWidgetResolver? widgetResolver = null,
+        UiViewport viewport = default)
     {
         ArgumentNullException.ThrowIfNull(overlay);
-        var builder = new UiBuilder();
+        var builder = new UiBuilder { Viewport = viewport };
         List<string> paths = [];
         var activeWidgetStack = new HashSet<string>(StringComparer.Ordinal);
         EmitNode(
@@ -161,6 +164,10 @@ internal sealed class PreviewComposer : IDisposable
         logicalPaths = paths;
         return builder.Complete();
     }
+
+    /// <summary>The viewport a description sees on the artboard: its size in DIPs at scale 1.</summary>
+    internal static UiViewport ArtboardViewport(ArtboardSpec artboard) =>
+        new(Math.Max(1f, artboard.Width), Math.Max(1f, artboard.Height));
 
     public static DrawRect ComputeArtboardRect(
         DrawRect viewport,
@@ -325,7 +332,8 @@ internal sealed class PreviewComposer : IDisposable
                 }
 
                 IReadOnlyList<ElementDescription> overlayDescs = BuildOverlayDescriptions(
-                    overlay, out IReadOnlyList<string> overlayPaths, runtimeState, liveAssemblyHost, liveRenderedWidgetPaths, widgetResolver);
+                    overlay, out IReadOnlyList<string> overlayPaths, runtimeState, liveAssemblyHost, liveRenderedWidgetPaths, widgetResolver,
+                    ArtboardViewport(document.Artboard));
                 if (overlayDescs.Count == 0)
                 {
                     continue;
@@ -581,22 +589,16 @@ internal sealed class PreviewComposer : IDisposable
         ArgumentNullException.ThrowIfNull(measurer);
         ArgumentNullException.ThrowIfNull(presets);
 
-        IReadOnlyList<ElementDescription> descriptions;
-        try
-        {
-            descriptions = BuildDescriptions(document, out _, runtimeState, liveAssemblyHost, out _, widgetResolver);
-        }
-        catch (Exception ex)
-        {
-            return presets.Select(preset => new SizeCheckResult(preset, 0, 0, ex.Message)).ToArray();
-        }
-
         UiLayout adapter = EnsureAdapter(measurer);
         var results = new List<SizeCheckResult>(presets.Count);
         foreach (ArtboardPreset preset in presets)
         {
             try
             {
+                // Described again at each size, so a live widget that switches layout on ui.Viewport is checked in
+                // the layout it shows at that size.
+                IReadOnlyList<ElementDescription> descriptions = BuildDescriptions(document, out _, runtimeState,
+                    liveAssemblyHost, out _, widgetResolver, new UiViewport(preset.Width, preset.Height));
                 IReadOnlyList<LayoutOverflow> findings = adapter.Arrange(descriptions, preset.Width, preset.Height).FindOverflow();
                 results.Add(new SizeCheckResult(
                     preset,

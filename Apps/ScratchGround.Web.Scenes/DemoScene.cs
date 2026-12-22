@@ -7,9 +7,10 @@ namespace ScratchGround.Web.Scenes;
 /// <see cref="DemoCanvas"/>'s <c>Describe</c>, and tests call it to lay the scene out at phone and desktop sizes.
 /// </summary>
 /// <remarks>
-/// It fits from a 320-wide phone held upright to a desktop window with today's layout rules: the page scrolls up and
-/// down (<see cref="ScrollArea"/>), rows keep their Fixed widths small, and the art row stacks when it is narrower
-/// than its two pieces side by side.
+/// It fits from a 320-wide phone held upright to a desktop window: the page scrolls up and down
+/// (<see cref="ScrollArea"/>), and the layout switches on <see cref="UiBuilder.Viewport"/>: two panes from
+/// <see cref="TwoPaneWidth"/> wide, one stacked column below it, where the art row stacks too when it is narrower than
+/// its two pieces side by side.
 /// </remarks>
 public static class DemoScene
 {
@@ -38,11 +39,20 @@ public static class DemoScene
     private const float ShapesWidth = 220;
     private const float ArtGap = 16;
 
-    /// <summary>Describes the whole scene from <paramref name="state"/>.</summary>
-    /// <param name="ui">The builder to describe into.</param>
+    /// <summary>The width, in DIPs, from which the controls and the art sit in two panes side by side.</summary>
+    public const float TwoPaneWidth = 720;
+
+    /// <summary>Describes the whole scene from <paramref name="state"/>, at the size in
+    /// <see cref="UiBuilder.Viewport"/>.</summary>
+    /// <param name="ui">The builder to describe into. Its viewport picks the layout: two panes from
+    /// <see cref="TwoPaneWidth"/> wide, one stacked column below it.</param>
     /// <param name="state">What to show.</param>
     public static void Describe(UiBuilder ui, DemoState state)
     {
+        UiViewport viewport = ui.Viewport;
+        float width = viewport.IsKnown ? viewport.Width : 1280;
+        bool twoPanes = width >= TwoPaneWidth;
+
         // The root is the page's scroll viewport: it scrolls up and down and doesn't cut anything sideways, so a
         // page too wide for the screen shows as overflow instead of being hidden.
         using (ui.OpenElement("root", new ElementOptions
@@ -61,79 +71,34 @@ public static class DemoScene
                 "the server that sent it belong to the app; ScratchGround only draws into the canvas it was given.",
                 Body, Muted, wrap: true);
 
-            using (ui.OpenElement("buttons", Row(12)))
+            if (twoPanes)
             {
-                ButtonElement(ui, state, "increment",
-                    $"Clicked {state.Clicks} {(state.Clicks == 1 ? "time" : "times")}", primary: true);
-                ButtonElement(ui, state, "reset", "Reset");
-                ButtonElement(ui, state, "animate", state.Animating ? "Stop animation" : "Start animation");
-            }
-
-            using (ui.OpenElement("swatches", Row(10)))
-            {
-                for (int index = 0; index < Swatches.Length; index++)
+                // Wide (a desktop window, a phone on its side): the controls on the left, the art in its own column on
+                // the right. The ids inside don't change, so editors, hover and focus carry over when the layout
+                // switches.
+                using (ui.OpenElement("panes", new ElementOptions
+                       {
+                           Layout = new ElementLayout(ElementDirection.Row, Gap: 24) { Width = ElementSize.Grow }
+                       }))
                 {
-                    string id = $"swatch-{index}";
-                    bool hover = state.Hovered?.EndsWith(id, StringComparison.Ordinal) == true;
-                    using (ui.OpenElement(id, new ElementOptions
+                    using (ui.OpenElement("controls", new ElementOptions
                            {
-                               Layout = new ElementLayout
-                               {
-                                   Width = ElementSize.Fixed(36),
-                                   Height = ElementSize.Fixed(36)
-                               },
-                               Background = new ElementBackground(Swatches[index], 8),
-                               Border = index == state.Picked
-                                   ? new ElementBorder(Ink, 3, 8)
-                                   : hover ? new ElementBorder(new DrawColor(1, 1, 1, 0.5f), 2, 8) : null,
-                               Interaction = new ElementInteraction($"pick:{index}", 8),
-                               Cursor = UiCursor.Pointer
+                               Layout = new ElementLayout(ElementDirection.Column, Gap: 18) { Width = ElementSize.Grow }
                            }))
                     {
+                        Controls(ui, state);
                     }
+
+                    Art(ui, state, ElementDirection.Column);
                 }
             }
-
-            using (ui.OpenElement("editors", new ElementOptions
-                   {
-                       Layout = new ElementLayout(ElementDirection.Column, Gap: 10) { Width = ElementSize.Grow }
-                   }))
+            else
             {
-                EditorElement(ui, state, "name", 38);
-                EditorElement(ui, state, "notes", 120);
-            }
-
-            // The image and the shapes side by side need 332 units; stack them when the page is narrower.
-            bool sideBySide = state.ViewportWidth - 2 * PagePadding >= ImageSize + ArtGap + ShapesWidth;
-            using (ui.OpenElement("art", new ElementOptions
-                   {
-                       Layout = new ElementLayout(sideBySide ? ElementDirection.Row : ElementDirection.Column, Gap: ArtGap)
-                   }))
-            {
-                using (ui.OpenElement("image", new ElementOptions
-                       {
-                           Layout = new ElementLayout
-                           {
-                               Width = ElementSize.Fixed(ImageSize),
-                               Height = ElementSize.Fixed(ImageSize)
-                           },
-                           Image = new ElementImage(state.Gradient)
-                       }))
-                {
-                }
-
-                using (ui.OpenElement("shapes", new ElementOptions
-                       {
-                           Layout = new ElementLayout
-                           {
-                               Width = ElementSize.Fixed(ShapesWidth),
-                               Height = ElementSize.Fixed(ImageSize)
-                           },
-                           Background = new ElementBackground(Panel, 12),
-                           Border = new ElementBorder(PanelBorder, 1, 12)
-                       }))
-                {
-                }
+                // Narrow (a phone held upright): one column. The image and the shapes side by side need 332 units;
+                // they stack too when the page is narrower.
+                Controls(ui, state);
+                bool sideBySide = width - 2 * PagePadding >= ImageSize + ArtGap + ShapesWidth;
+                Art(ui, state, sideBySide ? ElementDirection.Row : ElementDirection.Column);
             }
 
             string colour = $"Colour {state.Picked + 1}";
@@ -144,6 +109,85 @@ public static class DemoScene
                 new TextRun(0, "Last input:".Length, Weight: 700, Color: Ink),
                 new TextRun(colourStart, colour.Length, Color: Swatches[state.Picked], Underline: true)
             ]));
+        }
+    }
+
+    private static void Controls(UiBuilder ui, DemoState state)
+    {
+        using (ui.OpenElement("buttons", Row(12)))
+        {
+            ButtonElement(ui, state, "increment",
+                $"Clicked {state.Clicks} {(state.Clicks == 1 ? "time" : "times")}", primary: true);
+            ButtonElement(ui, state, "reset", "Reset");
+            ButtonElement(ui, state, "animate", state.Animating ? "Stop animation" : "Start animation");
+        }
+
+        using (ui.OpenElement("swatches", Row(10)))
+        {
+            for (int index = 0; index < Swatches.Length; index++)
+            {
+                string id = $"swatch-{index}";
+                bool hover = state.Hovered?.EndsWith(id, StringComparison.Ordinal) == true;
+                using (ui.OpenElement(id, new ElementOptions
+                       {
+                           Layout = new ElementLayout
+                           {
+                               Width = ElementSize.Fixed(36),
+                               Height = ElementSize.Fixed(36)
+                           },
+                           Background = new ElementBackground(Swatches[index], 8),
+                           Border = index == state.Picked
+                               ? new ElementBorder(Ink, 3, 8)
+                               : hover ? new ElementBorder(new DrawColor(1, 1, 1, 0.5f), 2, 8) : null,
+                           Interaction = new ElementInteraction($"pick:{index}", 8),
+                           Cursor = UiCursor.Pointer
+                       }))
+                {
+                }
+            }
+        }
+
+        using (ui.OpenElement("editors", new ElementOptions
+               {
+                   Layout = new ElementLayout(ElementDirection.Column, Gap: 10) { Width = ElementSize.Grow }
+               }))
+        {
+            EditorElement(ui, state, "name", 38);
+            EditorElement(ui, state, "notes", 120);
+        }
+    }
+
+    private static void Art(UiBuilder ui, DemoState state, ElementDirection direction)
+    {
+        using (ui.OpenElement("art", new ElementOptions
+               {
+                   Layout = new ElementLayout(direction, Gap: ArtGap)
+               }))
+        {
+            using (ui.OpenElement("image", new ElementOptions
+                   {
+                       Layout = new ElementLayout
+                       {
+                           Width = ElementSize.Fixed(ImageSize),
+                           Height = ElementSize.Fixed(ImageSize)
+                       },
+                       Image = new ElementImage(state.Gradient)
+                   }))
+            {
+            }
+
+            using (ui.OpenElement("shapes", new ElementOptions
+                   {
+                       Layout = new ElementLayout
+                       {
+                           Width = ElementSize.Fixed(ShapesWidth),
+                           Height = ElementSize.Fixed(ImageSize)
+                       },
+                       Background = new ElementBackground(Panel, 12),
+                       Border = new ElementBorder(PanelBorder, 1, 12)
+                   }))
+            {
+            }
         }
     }
 
