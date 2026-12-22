@@ -35,7 +35,7 @@ Every project folder has a README.md: [ScratchGround.Ui](../ScratchGround.Ui/REA
 [ScratchGround.Ui.Mac](../ScratchGround.Ui.Mac/README.md) and [ScratchGround.Ui.Ios](../ScratchGround.Ui.Ios/README.md)
 (stubs for planned hosts),
 [ScratchGround.Ui.Analyzers](../ScratchGround.Ui.Analyzers/README.md),
-[ScratchGround.Designer](../ScratchGround.Designer/README.md), [ScratchGround.Tests](../ScratchGround.Tests/README.md),
+[ScratchGround.Designer](../ScratchGround.Designer/README.md), [ScratchGround.Designer.Core](../ScratchGround.Designer.Core/README.md), [ScratchGround.Tests](../ScratchGround.Tests/README.md),
 and each app under [Apps](../Apps/).
 
 ## Background

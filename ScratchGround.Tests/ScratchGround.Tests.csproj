@@ -27,6 +27,7 @@
     </ProjectReference>
     <ProjectReference Include="..\ScratchGround.Ui.Browser\ScratchGround.Ui.Browser.csproj" />
     <ProjectReference Include="..\ScratchGround.Ui.Analyzers\ScratchGround.Ui.Analyzers.csproj" />
+    <ProjectReference Include="..\ScratchGround.Designer.Core\ScratchGround.Designer.Core.csproj" />
     <ProjectReference Include="..\ScratchGround.Designer\ScratchGround.Designer.csproj" />
     <ProjectReference Include="..\Apps\ScratchGround.Dock\ScratchGround.Dock.csproj" />
     <ProjectReference Include="..\Apps\ScratchGround.Emoter\ScratchGround.Emoter.csproj" />

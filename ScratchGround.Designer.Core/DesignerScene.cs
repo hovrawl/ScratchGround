@@ -61,7 +61,7 @@ internal sealed class DesignerScene : IDisposable
     private static readonly TextStyle SmallStyle = new("Segoe UI", 11, 600);
     private static readonly TextStyle MonoStyle = new("Consolas", 11);
 
-    private readonly Func<int, int, bool>? moveWindowByPixels;
+    private readonly Func<float, float, bool>? moveWindowByDips;
     private readonly ITextClipboard? clipboard;
     private readonly RecentProjectsStore recentProjectsStore;
     private readonly DesignerEditing editing;
@@ -155,17 +155,17 @@ internal sealed class DesignerScene : IDisposable
     private HashSet<string>? dragOriginalCollapsedPaths;
     private bool suppressNextSelectNode;
     private bool draggingWindow;
-    private int lastDragX;
-    private int lastDragY;
+    private float lastDragX;
+    private float lastDragY;
 
     internal DesignerScene(
-        Func<int, int, bool>? moveWindowByPixels = null,
+        Func<float, float, bool>? moveWindowByDips = null,
         SceneDocument? initialDocument = null,
         ITextClipboard? clipboard = null,
         bool startOnWelcomeScreen = false,
         string? recentProjectsFilePath = null)
     {
-        this.moveWindowByPixels = moveWindowByPixels;
+        this.moveWindowByDips = moveWindowByDips;
         this.clipboard = clipboard;
         recentProjectsStore = new RecentProjectsStore(recentProjectsFilePath);
         recentProjects = recentProjectsStore.Load();
@@ -489,7 +489,7 @@ internal sealed class DesignerScene : IDisposable
         return AppendHierarchyOverlays(presented);
     }
 
-    public bool HandleInput(WindowsUiInputEvent input)
+    public bool HandleInput(UiInputEvent input)
     {
         ProcessPendingWatchReload();
         if (double.IsFinite(input.TimeSeconds) && input.TimeSeconds >= lastInputTimeSeconds)
@@ -497,14 +497,14 @@ internal sealed class DesignerScene : IDisposable
             lastInputTimeSeconds = input.TimeSeconds;
         }
 
-        if (input.Kind == WindowsUiInputKind.PointerDown)
+        if (input.Kind == UiInputKind.PointerDown)
         {
-            if (input.Button == WindowsUiPointerButton.Secondary)
+            if (input.Button == UiPointerButton.Secondary)
             {
                 if (input.ElementPath is not null &&
                     renderedDockTabPaths.TryGetValue(input.ElementPath, out DockPanelId tabPanel))
                 {
-                    OpenDockTabContextMenu(tabPanel, ToDips(input.ClientX, input.Dpi), ToDips(input.ClientY, input.Dpi));
+                    OpenDockTabContextMenu(tabPanel, input.X, input.Y);
                     return true;
                 }
 
@@ -519,8 +519,8 @@ internal sealed class DesignerScene : IDisposable
 
             if (dockContextMenu is { } openMenu)
             {
-                float mx = ToDips(input.ClientX, input.Dpi);
-                float my = ToDips(input.ClientY, input.Dpi);
+                float mx = input.X;
+                float my = input.Y;
                 dockContextMenu = null;
                 if (mx >= openMenu.MenuRect.X && mx <= openMenu.MenuRect.Right &&
                     my >= openMenu.MenuRect.Y && my <= openMenu.MenuRect.Bottom)
@@ -542,8 +542,8 @@ internal sealed class DesignerScene : IDisposable
             if (headerDragPath is not null && input.ElementPath == headerDragPath)
             {
                 draggingWindow = true;
-                lastDragX = input.ClientX;
-                lastDragY = input.ClientY;
+                lastDragX = input.X;
+                lastDragY = input.Y;
                 return blurred;
             }
 
@@ -554,8 +554,8 @@ internal sealed class DesignerScene : IDisposable
 
             if (ShowAnimationStudio)
             {
-                float xDips = ToDips(input.ClientX, input.Dpi);
-                float yDips = ToDips(input.ClientY, input.Dpi);
+                float xDips = input.X;
+                float yDips = input.Y;
                 AnimationStudioPointerResult animHit = animationStudio.BeginPointer(
                     document,
                     GetSelectedAnimationTrack(),
@@ -572,8 +572,8 @@ internal sealed class DesignerScene : IDisposable
 
             if (viewportPath is not null && input.ElementPath == viewportPath)
             {
-                float xDips = ToDips(input.ClientX, input.Dpi);
-                float yDips = ToDips(input.ClientY, input.Dpi);
+                float xDips = input.X;
+                float yDips = input.Y;
                 if (ShowShapeStudio)
                 {
                     CustomShapeSpec? activeShape = GetSelectedShape();
@@ -625,9 +625,9 @@ internal sealed class DesignerScene : IDisposable
         }
 
         if (editing.HasFocusedEditor &&
-            input.Kind is WindowsUiInputKind.Character or WindowsUiInputKind.KeyDown or
-            WindowsUiInputKind.CaretBlink or WindowsUiInputKind.PointerMoved or
-            WindowsUiInputKind.PointerUp or WindowsUiInputKind.PointerCaptureLost)
+            input.Kind is UiInputKind.Text or UiInputKind.KeyDown or
+            UiInputKind.CaretBlink or UiInputKind.PointerMoved or
+            UiInputKind.PointerUp or UiInputKind.PointerCaptureLost)
         {
             bool handled = editing.HandleFocusedInput(input, out string? committedId);
             if (committedId is not null)
@@ -640,7 +640,7 @@ internal sealed class DesignerScene : IDisposable
 
         switch (input.Kind)
         {
-            case WindowsUiInputKind.PointerMoved:
+            case UiInputKind.PointerMoved:
                 if (dragCandidatePath is not null)
                 {
                     return HandleHierarchyDragMove(input);
@@ -648,8 +648,8 @@ internal sealed class DesignerScene : IDisposable
 
                 if (ShowAnimationStudio && animationStudio.IsDragging)
                 {
-                    float xDips = ToDips(input.ClientX, input.Dpi);
-                    float yDips = ToDips(input.ClientY, input.Dpi);
+                    float xDips = input.X;
+                    float yDips = input.Y;
                     AnimationStudioPointerResult animDrag = animationStudio.DragPointer(
                         GetSelectedAnimationTrack(),
                         GetSelectedSurfaceAnimation(),
@@ -669,8 +669,8 @@ internal sealed class DesignerScene : IDisposable
                     CustomShapeSpec? activeShape = GetSelectedShape();
                     if (activeShape is not null)
                     {
-                        float xDips = ToDips(input.ClientX, input.Dpi);
-                        float yDips = ToDips(input.ClientY, input.Dpi);
+                        float xDips = input.X;
+                        float yDips = input.Y;
                         if (shapeStudio.DragPointer(activeShape, xDips, yDips, out CustomShapeSpec dragged))
                         {
                             ReplaceShapeInDocument(dragged, recordUndo: false);
@@ -682,15 +682,15 @@ internal sealed class DesignerScene : IDisposable
 
                 if (draggingWindow)
                 {
-                    int deltaX = input.ClientX - lastDragX;
-                    int deltaY = input.ClientY - lastDragY;
-                    if (moveWindowByPixels?.Invoke(deltaX, deltaY) == true)
+                    float deltaX = input.X - lastDragX;
+                    float deltaY = input.Y - lastDragY;
+                    if (moveWindowByDips?.Invoke(deltaX, deltaY) == true)
                     {
                         return false;
                     }
 
-                    lastDragX = input.ClientX;
-                    lastDragY = input.ClientY;
+                    lastDragX = input.X;
+                    lastDragY = input.Y;
                     return false;
                 }
 
@@ -699,8 +699,8 @@ internal sealed class DesignerScene : IDisposable
                     string? nextHover = null;
                     if (viewportPath is not null && input.ElementPath == viewportPath)
                     {
-                        float xDips = ToDips(input.ClientX, input.Dpi);
-                        float yDips = ToDips(input.ClientY, input.Dpi);
+                        float xDips = input.X;
+                        float yDips = input.Y;
                         nextHover = previewComposer.HitTest(xDips, yDips)?.ElementPath;
                     }
 
@@ -712,7 +712,7 @@ internal sealed class DesignerScene : IDisposable
                 }
                 break;
 
-            case WindowsUiInputKind.PointerWheel:
+            case UiInputKind.PointerWheel:
                 if (viewportPath is not null && input.ElementPath == viewportPath)
                 {
                     if (input.WheelDelta != 0)
@@ -751,13 +751,13 @@ internal sealed class DesignerScene : IDisposable
                 }
                 break;
 
-            case WindowsUiInputKind.KeyDown:
-                if (input.Key == WindowsUiKey.Escape && dockContextMenu is not null)
+            case UiInputKind.KeyDown:
+                if (input.Key == UiKey.Escape && dockContextMenu is not null)
                 {
                     dockContextMenu = null;
                     return true;
                 }
-                if (input.Key == WindowsUiKey.Escape && dragCandidatePath is not null)
+                if (input.Key == UiKey.Escape && dragCandidatePath is not null)
                 {
                     CancelHierarchyDrag("Drag cancelled.");
                     return true;
@@ -768,7 +768,7 @@ internal sealed class DesignerScene : IDisposable
                 }
                 break;
 
-            case WindowsUiInputKind.PointerUp:
+            case UiInputKind.PointerUp:
                 draggingWindow = false;
                 if (dragCandidatePath is not null)
                 {
@@ -797,8 +797,8 @@ internal sealed class DesignerScene : IDisposable
                 }
                 break;
 
-            case WindowsUiInputKind.PointerCaptureLost:
-            case WindowsUiInputKind.FocusLost:
+            case UiInputKind.PointerCaptureLost:
+            case UiInputKind.FocusLost:
                 draggingWindow = false;
                 if (dragCandidatePath is not null)
                 {
@@ -1649,44 +1649,44 @@ internal sealed class DesignerScene : IDisposable
         return true;
     }
 
-    private bool HandleShortcutKey(WindowsUiInputEvent input)
+    private bool HandleShortcutKey(UiInputEvent input)
     {
         if (input.Key is null)
         {
             return false;
         }
 
-        if (input.Control && input.Key == WindowsUiKey.Z)
+        if (input.Control && input.Key == UiKey.Z)
         {
             return input.Shift ? Redo() : Undo();
         }
 
-        if (input.Control && input.Key == WindowsUiKey.Y)
+        if (input.Control && input.Key == UiKey.Y)
         {
             return Redo();
         }
 
-        if (input.Control && input.Key == WindowsUiKey.R)
+        if (input.Control && input.Key == UiKey.R)
         {
             previewComposer.ResetView();
             statusMessage = "Canvas view reset to 100%.";
             return true;
         }
 
-        if (input.Control && input.Key == WindowsUiKey.P)
+        if (input.Control && input.Key == UiKey.P)
         {
             mode = mode == DesignerMode.Design ? DesignerMode.Preview : DesignerMode.Design;
             statusMessage = mode == DesignerMode.Preview ? "Preview mode." : "Design mode.";
             return true;
         }
 
-        if (!input.Control && !input.Alt && input.Key == WindowsUiKey.Delete && selectedNodePath is not null)
+        if (!input.Control && !input.Alt && input.Key == UiKey.Delete && selectedNodePath is not null)
         {
             ApplyMutation(SceneDocumentMutations.DeleteNode(document, selectedNodePath));
             return true;
         }
 
-        if (!input.Control && !input.Alt && input.Key == WindowsUiKey.Space)
+        if (!input.Control && !input.Alt && input.Key == UiKey.Space)
         {
             animationEngine.TogglePlayPause(document);
             return true;
@@ -4357,7 +4357,6 @@ internal sealed class DesignerScene : IDisposable
     private static string ShownSizeValue(SizeSpec size) =>
         (size.Mode == ElementSizeMode.Percent ? size.Value * 100f : size.Value).ToString("0.##", CultureInfo.InvariantCulture);
 
-    private static float ToDips(int pixels, uint dpi) => dpi == 0 ? pixels : pixels * 96f / dpi;
 
     private void EnsureSelectedShape()
     {
@@ -6107,7 +6106,7 @@ internal sealed class DesignerScene : IDisposable
         }
     }
 
-    private bool TryBeginHierarchyDrag(WindowsUiInputEvent input)
+    private bool TryBeginHierarchyDrag(UiInputEvent input)
     {
         if (input.ElementPath is null)
         {
@@ -6119,8 +6118,8 @@ internal sealed class DesignerScene : IDisposable
             RenderedHierarchyRow row = renderedHierarchyRows[i];
             if (string.Equals(row.RowElementPath, input.ElementPath, StringComparison.Ordinal))
             {
-                float xDips = ToDips(input.ClientX, input.Dpi);
-                float yDips = ToDips(input.ClientY, input.Dpi);
+                float xDips = input.X;
+                float yDips = input.Y;
                 dragCandidatePath = row.NodePath;
                 dragCurrentPath = row.NodePath;
                 dragLabel = row.Label;
@@ -6141,10 +6140,10 @@ internal sealed class DesignerScene : IDisposable
         return false;
     }
 
-    private bool HandleHierarchyDragMove(WindowsUiInputEvent input)
+    private bool HandleHierarchyDragMove(UiInputEvent input)
     {
-        float xDips = ToDips(input.ClientX, input.Dpi);
-        float yDips = ToDips(input.ClientY, input.Dpi);
+        float xDips = input.X;
+        float yDips = input.Y;
         dragPointerX = xDips;
         dragPointerY = yDips;
 
@@ -6193,7 +6192,7 @@ internal sealed class DesignerScene : IDisposable
         return true;
     }
 
-    private bool CompleteHierarchyDrag(WindowsUiInputEvent input)
+    private bool CompleteHierarchyDrag(UiInputEvent input)
     {
         if (!isDraggingHierarchyNode)
         {
@@ -6201,8 +6200,8 @@ internal sealed class DesignerScene : IDisposable
             return false;
         }
 
-        float xDips = ToDips(input.ClientX, input.Dpi);
-        float yDips = ToDips(input.ClientY, input.Dpi);
+        float xDips = input.X;
+        float yDips = input.Y;
         bool insideHierarchy = IsPointInsideHierarchyPanel(xDips, yDips);
 
         if (!insideHierarchy)

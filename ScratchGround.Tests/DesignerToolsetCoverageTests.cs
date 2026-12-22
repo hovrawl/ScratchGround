@@ -138,7 +138,7 @@ public sealed class DesignerToolsetCoverageTests
         (float ox, _, _, _) = engine.SampleTrack(track);
         Assert.Equal(120f, ox, precision: 2);
 
-        WindowsUiSurfaceAnimation builtSurface = PreviewAnimationEngine.BuildSurfaceAnimation(surface);
+        PreviewSurfaceAnimation builtSurface = PreviewAnimationEngine.BuildSurfaceAnimation(surface);
         Assert.Equal(0.4, builtSurface.DurationSeconds, precision: 4);
         Assert.Equal(0.8f, builtSurface.Evaluate(0.0).ScaleX, precision: 3);
         Assert.Equal(1.0f, builtSurface.Evaluate(0.4).ScaleX, precision: 3);

@@ -68,7 +68,7 @@ public sealed class PreviewAnimationEngine
         return new ScalarKeyframeCurve(0f, ordered);
     }
 
-    public static WindowsUiSurfaceAnimation BuildSurfaceAnimation(
+    public static PreviewSurfaceAnimation BuildSurfaceAnimation(
         SurfaceAnimationSpec spec,
         double startTimeSeconds = 0.0,
         int sampleCount = 16)
@@ -80,7 +80,7 @@ public sealed class PreviewAnimationEngine
         int steps = Math.Clamp(sampleCount, 2, 64);
         Func<float, float> easing = ResolveEasing(spec.Easing);
 
-        var startPres = new WindowsUiSurfacePresentation(
+        var startPres = new PreviewSurfacePresentation(
             spec.FromOffsetX,
             spec.FromOffsetY,
             Math.Max(0.05f, spec.FromScaleX),
@@ -89,7 +89,7 @@ public sealed class PreviewAnimationEngine
             isVisible: true,
             acceptsInput: false);
 
-        var endPres = new WindowsUiSurfacePresentation(
+        var endPres = new PreviewSurfacePresentation(
             spec.ToOffsetX,
             spec.ToOffsetY,
             Math.Max(0.05f, spec.ToScaleX),
@@ -98,43 +98,43 @@ public sealed class PreviewAnimationEngine
             isVisible: true,
             acceptsInput: true);
 
-        WindowsUiAnimationKeyframe[] ox = new WindowsUiAnimationKeyframe[steps + 1];
-        WindowsUiAnimationKeyframe[] oy = new WindowsUiAnimationKeyframe[steps + 1];
-        WindowsUiAnimationKeyframe[] sx = new WindowsUiAnimationKeyframe[steps + 1];
-        WindowsUiAnimationKeyframe[] sy = new WindowsUiAnimationKeyframe[steps + 1];
-        WindowsUiAnimationKeyframe[] op = new WindowsUiAnimationKeyframe[steps + 1];
+        PreviewAnimationKeyframe[] ox = new PreviewAnimationKeyframe[steps + 1];
+        PreviewAnimationKeyframe[] oy = new PreviewAnimationKeyframe[steps + 1];
+        PreviewAnimationKeyframe[] sx = new PreviewAnimationKeyframe[steps + 1];
+        PreviewAnimationKeyframe[] sy = new PreviewAnimationKeyframe[steps + 1];
+        PreviewAnimationKeyframe[] op = new PreviewAnimationKeyframe[steps + 1];
 
         for (int i = 0; i <= steps; i++)
         {
             float rawT = i / (float)steps;
             double time = i == steps ? duration : duration * rawT;
             float eased = i == 0 ? 0f : (i == steps ? 1f : easing(rawT));
-            ox[i] = new WindowsUiAnimationKeyframe(time, Easing.Lerp(startPres.OffsetXDips, endPres.OffsetXDips, eased));
-            oy[i] = new WindowsUiAnimationKeyframe(time, Easing.Lerp(startPres.OffsetYDips, endPres.OffsetYDips, eased));
-            sx[i] = new WindowsUiAnimationKeyframe(time, Math.Max(0.05f, Easing.Lerp(startPres.ScaleX, endPres.ScaleX, eased)));
-            sy[i] = new WindowsUiAnimationKeyframe(time, Math.Max(0.05f, Easing.Lerp(startPres.ScaleY, endPres.ScaleY, eased)));
-            op[i] = new WindowsUiAnimationKeyframe(time, Math.Clamp(Easing.Lerp(startPres.Opacity, endPres.Opacity, eased), 0f, 1f));
+            ox[i] = new PreviewAnimationKeyframe(time, Easing.Lerp(startPres.OffsetXDips, endPres.OffsetXDips, eased));
+            oy[i] = new PreviewAnimationKeyframe(time, Easing.Lerp(startPres.OffsetYDips, endPres.OffsetYDips, eased));
+            sx[i] = new PreviewAnimationKeyframe(time, Math.Max(0.05f, Easing.Lerp(startPres.ScaleX, endPres.ScaleX, eased)));
+            sy[i] = new PreviewAnimationKeyframe(time, Math.Max(0.05f, Easing.Lerp(startPres.ScaleY, endPres.ScaleY, eased)));
+            op[i] = new PreviewAnimationKeyframe(time, Math.Clamp(Easing.Lerp(startPres.Opacity, endPres.Opacity, eased), 0f, 1f));
         }
 
-        return new WindowsUiSurfaceAnimation(
+        return new PreviewSurfaceAnimation(
             Math.Max(0.0, startTimeSeconds),
             startPres,
             endPres,
-            new WindowsUiAnimationTrack(ox),
-            new WindowsUiAnimationTrack(oy),
-            new WindowsUiAnimationTrack(sx),
-            new WindowsUiAnimationTrack(sy),
-            new WindowsUiAnimationTrack(op));
+            new PreviewAnimationTrack(ox),
+            new PreviewAnimationTrack(oy),
+            new PreviewAnimationTrack(sx),
+            new PreviewAnimationTrack(sy),
+            new PreviewAnimationTrack(op));
     }
 
-    public WindowsUiSurfacePresentation? SampleSurfaceAnimation(SurfaceAnimationSpec? spec)
+    public PreviewSurfacePresentation? SampleSurfaceAnimation(SurfaceAnimationSpec? spec)
     {
         if (spec is null || !useScrubSampling)
         {
             return null;
         }
 
-        WindowsUiSurfaceAnimation animation = BuildSurfaceAnimation(spec, startTimeSeconds: 0.0);
+        PreviewSurfaceAnimation animation = BuildSurfaceAnimation(spec, startTimeSeconds: 0.0);
         return animation.Evaluate(ScrubTimeSeconds);
     }
 

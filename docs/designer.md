@@ -11,7 +11,9 @@ package and do nothing at runtime.
 
 ## Run it
 
-The Designer is a Windows app. From the root of a ScratchGround repository clone, on Windows:
+The Designer is a Windows app (`ScratchGround.Designer`) around a platform-neutral engine
+(`ScratchGround.Designer.Core`), which a browser Designer will share. From the root of a ScratchGround repository
+clone, on Windows:
 
 ```powershell
 dotnet run --project ScratchGround.Designer

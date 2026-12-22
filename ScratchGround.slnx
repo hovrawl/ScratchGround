@@ -3,6 +3,7 @@
   <Project Path="ScratchGround.Ui/ScratchGround.Ui.csproj" />
   <Project Path="ScratchGround.Ui.Browser/ScratchGround.Ui.Browser.csproj" />
   <Project Path="ScratchGround.Ui.Analyzers/ScratchGround.Ui.Analyzers.csproj" />
+  <Project Path="ScratchGround.Designer.Core/ScratchGround.Designer.Core.csproj" />
   <Project Path="ScratchGround.Designer/ScratchGround.Designer.csproj" />
   <Project Path="ScratchGround.Tests/ScratchGround.Tests.csproj" />
   <Project Path="ScratchGround.Benchmarks/ScratchGround.Benchmarks.csproj" />
