@@ -406,6 +406,26 @@ ScratchGround's own test suite compiles generated scenes with Roslyn, runs them,
 (`ScratchGround.Tests/DesignerCompileAndExecuteTests.cs`), so the code the Designer emits is checked against the
 real library on each test run.
 
+## Edit code
+
+The Source panel (left side, `Source` tab) lists the open project's C# files, skipping `bin`, `obj`, `.git`, `.vs`
+and `node_modules`; Find narrows the list. Picking a file opens it in a code editor in place of the preview:
+
+- Enter keeps the line's indent, Tab inserts four spaces, Page Up and Page Down move 20 lines, and the wheel scrolls.
+- A syntax check runs half a second after you stop typing. Errors are listed in the panel with their line and column;
+  pick one to jump to it. This is the parser only: nothing is compiled, so a misspelt name or a wrong type is not
+  reported.
+- `Save` (or Ctrl+S, Command+S on a Mac) writes the file with its own line endings and encoding, then refreshes the
+  project, so a scene or widget read from that file shows the change. `Revert` goes back to the file on disk.
+  `Preview` brings the preview back; the file stays open.
+- Another file opens only once the open one is saved or reverted. If the file changes on disk while it's open (a
+  refresh, or the agent saying it changed), the editor takes the new text when you have no unsaved edits, and keeps
+  yours (saying so in the status bar) when you have.
+- Files over 256 KB don't open.
+
+Saving a scene with `Save -> Proj` rewrites its `.Designer.cs` file. Leave that file to the Designer, or save your
+code edits to it first.
+
 ## Limits
 
 - Windows only, like the rest of ScratchGround. The Designer is run from the repository; it is not published as a
@@ -427,7 +447,8 @@ real library on each test run.
 browser's file pickers, keeps unsaved work in the browser between visits, and downloads exported C#. Open Project
 opens a project from a GitHub repository; Save keeps changes in the browser and Commit sends them to GitHub after
 showing what changed, or from the [Designer agent](../ScratchGround.Designer.Agent/README.md) running next to a
-project on your machine, where Save writes straight into its files. See
+project on your machine, where Save writes straight into its files. The code editor (see [Edit code](#edit-code))
+works there too: a saved file goes into the GitHub working copy, or straight on to the agent's machine. See
 [its README](../ScratchGround.Designer.Web/README.md).
 
 ## See also
