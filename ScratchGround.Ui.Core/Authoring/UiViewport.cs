@@ -23,6 +23,16 @@ public readonly record struct UiViewport(float Width, float Height, float Scale 
     /// </summary>
     public float BottomInset { get; init; }
 
+    /// <summary>
+    /// The size class of the viewport's width, by <paramref name="classes"/> (<see cref="UiSizeClasses.Default"/>
+    /// when null). A viewport that isn't known (<see cref="IsKnown"/> false) counts as
+    /// <see cref="UiSizeClass.Expanded"/>, the desktop layout.
+    /// </summary>
+    /// <param name="classes">The widths the classes start at; null for the defaults.</param>
+    /// <returns>The size class.</returns>
+    public UiSizeClass SizeClass(UiSizeClasses? classes = null) =>
+        IsKnown ? (classes ?? UiSizeClasses.Default).Classify(Width) : UiSizeClass.Expanded;
+
     /// <summary>Whether the viewport is taller than it is wide.</summary>
     public bool IsPortrait => Height > Width;
 

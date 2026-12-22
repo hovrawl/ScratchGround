@@ -921,6 +921,14 @@
   ScratchGround.QuadraticBezierToSegment :: Property Single EndX
   ScratchGround.QuadraticBezierToSegment :: Property Single EndY
   ScratchGround.QuadraticBezierToSegment :: Property System.Type EqualityContract
+  ScratchGround.ResponsiveScene`1 :: Constructor Void .ctor()
+  ScratchGround.ResponsiveScene`1 :: Method ScratchGround.UiSizeClass Classify(ScratchGround.UiViewport)
+  ScratchGround.ResponsiveScene`1 :: Method ScratchGround.UiSizeClasses get_SizeClasses()
+  ScratchGround.ResponsiveScene`1 :: Method Void Describe(ScratchGround.UiBuilder, TState)
+  ScratchGround.ResponsiveScene`1 :: Method Void DescribeCompact(ScratchGround.UiBuilder, TState)
+  ScratchGround.ResponsiveScene`1 :: Method Void DescribeExpanded(ScratchGround.UiBuilder, TState)
+  ScratchGround.ResponsiveScene`1 :: Method Void DescribeMedium(ScratchGround.UiBuilder, TState)
+  ScratchGround.ResponsiveScene`1 :: Property ScratchGround.UiSizeClasses SizeClasses
   ScratchGround.RoundedBorderCommand :: Constructor Void .ctor(ScratchGround.DrawRect, Single, Single, ScratchGround.DrawColor)
   ScratchGround.RoundedBorderCommand :: Method Boolean Equals(ScratchGround.DrawCommand)
   ScratchGround.RoundedBorderCommand :: Method Boolean Equals(ScratchGround.RoundedBorderCommand)
@@ -1778,6 +1786,25 @@
   ScratchGround.UiShapeAttribute :: Property System.String Category
   ScratchGround.UiShapeAttribute :: Property System.String Description
   ScratchGround.UiShapeAttribute :: Property System.String Name
+  ScratchGround.UiSizeClass :: Field Int32 value__
+  ScratchGround.UiSizeClass :: Field ScratchGround.UiSizeClass Compact
+  ScratchGround.UiSizeClass :: Field ScratchGround.UiSizeClass Expanded
+  ScratchGround.UiSizeClass :: Field ScratchGround.UiSizeClass Medium
+  ScratchGround.UiSizeClasses :: Constructor Void .ctor(Single, Single)
+  ScratchGround.UiSizeClasses :: Method Boolean Equals(ScratchGround.UiSizeClasses)
+  ScratchGround.UiSizeClasses :: Method Boolean Equals(System.Object)
+  ScratchGround.UiSizeClasses :: Method Boolean op_Equality(ScratchGround.UiSizeClasses, ScratchGround.UiSizeClasses)
+  ScratchGround.UiSizeClasses :: Method Boolean op_Inequality(ScratchGround.UiSizeClasses, ScratchGround.UiSizeClasses)
+  ScratchGround.UiSizeClasses :: Method Int32 GetHashCode()
+  ScratchGround.UiSizeClasses :: Method ScratchGround.UiSizeClass Classify(Single)
+  ScratchGround.UiSizeClasses :: Method ScratchGround.UiSizeClasses <Clone>$()
+  ScratchGround.UiSizeClasses :: Method ScratchGround.UiSizeClasses get_Default()
+  ScratchGround.UiSizeClasses :: Method Single get_ExpandedFrom()
+  ScratchGround.UiSizeClasses :: Method Single get_MediumFrom()
+  ScratchGround.UiSizeClasses :: Method System.String ToString()
+  ScratchGround.UiSizeClasses :: Property ScratchGround.UiSizeClasses Default
+  ScratchGround.UiSizeClasses :: Property Single ExpandedFrom
+  ScratchGround.UiSizeClasses :: Property Single MediumFrom
   ScratchGround.UiViewAttribute :: Constructor Void .ctor(System.String)
   ScratchGround.UiViewAttribute :: Method System.String get_Description()
   ScratchGround.UiViewAttribute :: Method System.String get_Name()
@@ -1798,6 +1825,7 @@
   ScratchGround.UiViewport :: Method Boolean op_Equality(ScratchGround.UiViewport, ScratchGround.UiViewport)
   ScratchGround.UiViewport :: Method Boolean op_Inequality(ScratchGround.UiViewport, ScratchGround.UiViewport)
   ScratchGround.UiViewport :: Method Int32 GetHashCode()
+  ScratchGround.UiViewport :: Method ScratchGround.UiSizeClass SizeClass(ScratchGround.UiSizeClasses)
   ScratchGround.UiViewport :: Method Single get_BottomInset()
   ScratchGround.UiViewport :: Method Single get_Height()
   ScratchGround.UiViewport :: Method Single get_Scale()
@@ -2361,6 +2389,7 @@
   ScratchGround.WordSelection :: Method System.ValueTuple`2[System.Int32,System.Int32] WordAt(System.String, Int32)
 type abstract class ScratchGround.DrawCommand
 type abstract class ScratchGround.PathSegment
+type abstract class ScratchGround.ResponsiveScene`1
 type abstract class ScratchGround.WindowsUiWindow
 type class ScratchGround.ElementAspectRenderer
 type enum ScratchGround.CacheTrimStage
@@ -2382,6 +2411,7 @@ type enum ScratchGround.UiInputKind
 type enum ScratchGround.UiKey
 type enum ScratchGround.UiPointerButton
 type enum ScratchGround.UiPointerKind
+type enum ScratchGround.UiSizeClass
 type enum ScratchGround.WindowsUiBorderStyle
 type enum ScratchGround.WindowsUiInputKind
 type enum ScratchGround.WindowsUiKey
@@ -2438,6 +2468,7 @@ type sealed class ScratchGround.UiLayout
 type sealed class ScratchGround.UiModelAttribute : System.Attribute
 type sealed class ScratchGround.UiSceneAttribute : System.Attribute
 type sealed class ScratchGround.UiShapeAttribute : System.Attribute
+type sealed class ScratchGround.UiSizeClasses
 type sealed class ScratchGround.UiViewAttribute : System.Attribute
 type sealed class ScratchGround.UiWidgetAttribute : System.Attribute
 type sealed class ScratchGround.Utf16Input

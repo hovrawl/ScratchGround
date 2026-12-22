@@ -1749,3 +1749,21 @@ a slow drag scrolls the page, a quick flick flings it to the end, a sideways dra
 press. The keyboard inset was not tried on a real phone.
 
 Next: opt-in size classes, a checkpoint of its own.
+
+## Responsive layout: opt-in size classes (2026-12-22, branch layout/size-classes)
+
+Names agreed with the user before building.
+
+- `UiSizeClass { Compact, Medium, Expanded }`; `UiSizeClasses(MediumFrom = 600, ExpandedFrom = 840)` (validated,
+  equal breakpoints allowed) with `Default` and `Classify(width)`; `UiViewport.SizeClass(classes = null)` (an unknown
+  viewport is Expanded).
+- `ResponsiveScene<TState>`: `Describe(ui, state)` picks a layout from the builder's viewport; abstract
+  `DescribeCompact`, virtual `DescribeMedium` (falls back to Compact) and `DescribeExpanded` (falls back to Medium);
+  virtual `SizeClasses` and `Classify(viewport)`.
+- Demo: `DemoScene` is a `ResponsiveScene` with breakpoints 720 and 1100, Compact (one column) and Medium (two panes)
+  layouts; `DemoScene.SizeClasses` exposed for tests.
+
+Checks (Linux): solution builds with 0 errors. Tests 1644 pass, 26 fail (the known Win32-only ones), 3 skipped. New
+`SizeClassTests` (24 cases). The demo renders as before (one column at 390x844, two panes at 1280x800).
+
+The responsive plan's rounds are done. Next, separately: Passenger Scratch typing speed with the debugger attached.
