@@ -2058,3 +2058,16 @@ there is room.
 Checks (Linux): tests pass (the same 26 Win32-only failures); `DesignerButtonFeedbackTests` adds the status-bar name of
 an icon-only button and the top bar's labels at 1366 and 820. Headless Chromium at 1180x820, 1600x900, 820x1180 and
 390x844. Windows check is the user's.
+
+## Designer design pass: control edges you can see (2026-12-23, branch designer/contrast)
+
+The user chose the rest of the design pass in order; this is the first: contrast.
+
+- Text already met WCAG AA (muted labels 8.6:1 on panels), but the edges of buttons and fields were 1.6 to 1.7:1
+  against their panels, under the 3:1 that WCAG 1.4.11 asks of a control's edge, so fields blurred into the panel.
+  A new `ControlBorder` (0.37, 0.43, 0.56; 3.5:1 on panels, 3.4:1 on bars) edges every button, toggle, field and
+  pickable row; panels and bars keep the quieter `PanelBorder`.
+
+Checks (Linux): tests pass (the same 26 Win32-only failures); new `DesignerContrastTests` checks every pressable
+element's edge (3:1) and every label (4.5:1) against what it sits on, landscape and portrait; it fails on the old
+colours. Headless Chromium at 1180x820.

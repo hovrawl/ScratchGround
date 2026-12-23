@@ -414,7 +414,7 @@ internal sealed partial class DesignerScene
         {
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4) { Width = ElementSize.Grow, Height = ElementSize.Fixed(24) },
             Background = new ElementBackground(fill ?? ButtonSurface, 5),
-            Border = new ElementBorder(PanelBorder, 1, 5),
+            Border = new ElementBorder(ControlBorder, 1, 5),
             Clip = new ElementClip(Horizontal: true, Vertical: false),
             Text = new ElementText(label, MonoStyle, Foreground),
             Interaction = new ElementInteraction(action, 5)
@@ -453,7 +453,7 @@ internal sealed partial class DesignerScene
         {
             Layout = new ElementLayout(ElementDirection.Column, Padding: 2) { Width = ElementSize.Grow, Height = ElementSize.Grow },
             Background = new ElementBackground(InputSurface, 8),
-            Border = new ElementBorder(editing.FocusedEditorId == SourceEditorId ? AccentBorder : PanelBorder, 1, 8)
+            Border = new ElementBorder(editing.FocusedEditorId == SourceEditorId ? AccentBorder : ControlBorder, 1, 8)
         }))
         {
             using (ui.OpenElement(SourceEditorId, new ElementOptions

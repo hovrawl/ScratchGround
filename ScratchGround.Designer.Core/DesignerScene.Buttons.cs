@@ -208,7 +208,7 @@ internal sealed partial class DesignerScene
                 AlignY = ElementAlign.Center
             },
             Background = new ElementBackground(fill ?? (active ? AccentFill : ButtonSurface), 5),
-            Border = new ElementBorder(active ? AccentBorder : PanelBorder, 1, 5),
+            Border = new ElementBorder(active ? AccentBorder : ControlBorder, 1, 5),
             Interaction = new ElementInteraction(action, 5),
             PaintAspects = [new DesignerButtonName(name)]
         }))
