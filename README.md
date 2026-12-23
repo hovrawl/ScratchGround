@@ -1,91 +1,149 @@
 # ScratchGround
 
-ScratchGround is a Windows UI library for .NET. You describe your interface from your app's state each frame;
-`ScratchGround.Ui` lays it out in its own layout pass (adapted from Clay), draws it with Direct2D, DirectWrite and DirectComposition,
-and hands input back to you. It takes care of the Win32 and rendering boilerplate and leaves state, focus, input
-meaning, widgets and window placement to your app.
+ScratchGround is a UI renderer for .NET. Your app describes its interface from its own state every frame, in plain
+C#. ScratchGround lays that description out and turns it into a list of draw commands. A platform host then draws
+the commands and hands input back. On Windows the host draws with Direct2D, DirectWrite and DirectComposition, and in
+a browser it draws on a `<canvas>` on .NET's WebAssembly runtime.
 
-This repository holds the library, the build rules that ship with it, the opt-in app kit, and the Designer tool. The
-example apps are in [ScratchGround.Apps](https://github.com/hovrawl/ScratchGround.Apps).
+ScratchGround handles the minimum it can and leaves the rest to the app. It does layout, text, drawing, animation
+maths, hit testing and the platform boilerplate: window messages, DPI, input and the clipboard. State, focus, what
+input means, widgets and window placement stay with your app. There is no retained widget tree, markup or data
+binding. A widget is just a method that describes some elements.
 
-## Use it in your app
+```csharp
+protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout)
+{
+    using (ui.OpenElement("root", new ElementOptions
+           {
+               Layout = new ElementLayout(ElementDirection.Column, Padding: 24, Gap: 16) { Width = ElementSize.Grow, Height = ElementSize.Grow },
+               Background = new ElementBackground(Panel, 12),
+           }))
+    {
+        using (ui.OpenElement("title", new ElementOptions { Text = new ElementText($"Clicked {clicks} times", Body, Ink) }))
+        {
+        }
+
+        using (ui.OpenElement("count", new ElementOptions
+               {
+                   Layout = new ElementLayout(Padding: 10),
+                   Background = new ElementBackground(Accent, 6),
+                   Text = new ElementText("Click me", Body, Ink),
+                   Interaction = new ElementInteraction("count", Radius: 6),
+               }))
+        {
+        }
+    }
+}
+```
+
+[Getting started](docs/getting-started.md) builds that window from an empty folder.
+
+## Packages
+
+| Package | What it is |
+| --- | --- |
+| `ScratchGround.Ui` | The Windows host: borderless windows that the app places, drawn with Direct2D, DirectWrite and DirectComposition. `net11.0-windows`, Native AOT safe. |
+| `ScratchGround.Ui.Browser` | The browser host: draws on a canvas in your own web page, on .NET's WebAssembly runtime. It has no page, template or server of its own. |
+| `ScratchGround.Ui.Core` | The platform-neutral core that every host builds on: describing, layout, presentation, animation, hit testing, draw commands and text editing. Each host brings it, with the SGUI build rules. |
+| `ScratchGround.Kit` | Optional pieces on top of the core: light, dark and Catppuccin themes, type scales, stroke icons, buttons, notices, a loader and a dialog card. Nothing else depends on it. |
+
+The packages are published to the hovrawl GitHub Packages feed, always together and at the same version.
 
 ```xml
 <PackageReference Include="ScratchGround.Ui" Version="0.3.0" />
 ```
 
-The package comes from the hovrawl GitHub Packages feed. It brings `ScratchGround.Ui.Core` (the shared core, with the
-SGUI build rules) and the API docs for IntelliSense. [Getting started](docs/getting-started.md) sets up the feed and a first window in about ten minutes.
+## What it does
 
-## What's here
+- **Layout:** ScratchGround's own layout pass, adapted from [Clay](https://github.com/nicbarker/clay). It covers fit,
+  grow, fixed and percent sizes, min and max, wrapping text, floating elements, clipping and scrolling, and size
+  classes for responsive layouts.
+- **Text:** measuring and drawing through the host's text engine, styled runs, line breaking, and a `TextEditor`
+  model with selection, undo and the clipboard.
+- **Drawing:** a renderer-neutral command list that every host replays: rectangles, borders, paths, ellipses,
+  images, shared GPU textures and clips. Your own paint aspects plug in through `ElementAspectRenderer`.
+- **Animation:** transitions, keyframe curves and easing that move, fade and scale elements or the whole window. They
+  apply when the frame is presented, so layout stays put.
+- **Input:** pointer, touch, wheel, keys and text arrive as one platform-neutral event, hit-tested against what is on
+  screen. The hosts report the system's light or dark setting, and the browser host reports the on-screen keyboard.
+- **Build rules:** descriptions that would throw at runtime are build errors (SGUI002 to SGUI012).
 
-| Project | What it is |
-| --- | --- |
-| [ScratchGround.Ui](ScratchGround.Ui/) | The Windows host and the package Windows apps reference: `ScratchGround.Ui`. `net11.0-windows`, Native AOT safe. |
-| [ScratchGround.Ui.Core](ScratchGround.Ui.Core/) | The platform-neutral core every host builds on: describing, layout, presentation, draw commands, text editing. `net11.0`, published as `ScratchGround.Ui.Core` and brought in by each host package. |
-| [ScratchGround.Ui.Browser](ScratchGround.Ui.Browser/) | The browser host: draws scenes on a canvas in the app's own web page, on .NET's WebAssembly runtime. `net11.0`, published as `ScratchGround.Ui.Browser`. |
-| [ScratchGround.Ui.Mac](ScratchGround.Ui.Mac/), [ScratchGround.Ui.Ios](ScratchGround.Ui.Ios/) | Stubs marking the planned macOS and iPadOS/iOS hosts. Not built yet and not in the solution. |
-| [ScratchGround.Kit](ScratchGround.Kit/) | Opt-in app habits outside the library: light, dark and Catppuccin themes, type scales and stroke icons. Platform neutral, published as `ScratchGround.Kit`. Nothing in the library uses it. |
-| [ScratchGround.Ui.Analyzers](ScratchGround.Ui.Analyzers/) | Build rules SGUI002–SGUI012: layouts that would throw at runtime become build errors. Shipped inside `ScratchGround.Ui.Core`, so every host package brings them. |
-| [ScratchGround.Designer](ScratchGround.Designer/) | A tool for making ScratchGround apps: visual scene editing with live preview, model binding, shapes, animations and C# code generation. The desktop (Windows) app. |
-| [ScratchGround.Designer.Core](ScratchGround.Designer.Core/) | The Designer's platform-neutral engine, shared by the desktop Designer and the browser Designer. |
-| [ScratchGround.Designer.Web](ScratchGround.Designer.Web/) | The Designer in a browser, on .NET's WebAssembly runtime. |
-| [ScratchGround.Designer.Agent](ScratchGround.Designer.Agent/) | Lets the browser Designer open and save a project on your machine. |
-| [ScratchGround.Tests](ScratchGround.Tests/) | Tests for the library, the rules and the Designer. |
-| [Fixtures](Fixtures/) | Frozen copies of three small examples (Dock, Consumer, the browser demo's scene) that the tests and benchmarks run against. The living apps are in ScratchGround.Apps. |
+## Platforms
 
-Every project folder has its own README.md.
+| Platform | Host | State |
+| --- | --- | --- |
+| Windows 10 and 11, x64 | `ScratchGround.Ui` | The reference platform |
+| Chrome, Edge, Firefox and Safari | `ScratchGround.Ui.Browser` | Works in current browsers |
+| macOS, iPadOS and iOS | `ScratchGround.Ui.Mac`, `ScratchGround.Ui.Ios` | Planned, stubs only ([platform backends](docs/research/platform-backends.md)) |
 
-## Documentation
-
-- [Getting started](docs/getting-started.md) and [How ScratchGround.Ui works](docs/ui/concepts.md)
-- [Describing UI](docs/ui/describing-ui.md), [Text and editing](docs/ui/text-and-editing.md),
-  [Animation and presentation](docs/ui/animation-and-presentation.md), [The Windows host](docs/ui/windows-host.md),
-  [The browser host](docs/ui/browser-host.md),
-  [Drawing and custom aspects](docs/ui/drawing-and-custom-aspects.md)
-- [What can go wrong](docs/ui/pitfalls.md) and [Build rules](docs/analyzers.md)
-- [The Designer](docs/designer.md) and [Example apps](docs/examples.md)
-- The full index is [docs/README.md](docs/README.md).
+The core runs anywhere .NET 10 or 11 does.
 
 ## Things to know
 
-- **Windows and the browser** for drawing (Windows 10/11 x64, and current browsers through WebAssembly). The core
-  (`ScratchGround.Ui.Core`: layout, descriptions, draw commands, text editing) runs anywhere .NET 11 does; Mac and
-  iPad hosts are planned ([platform backends](docs/research/platform-backends.md)).
-- **One UI thread.** Construct, run and dispose a window on the same `[STAThread]` thread; workers call
+- **One UI thread.** Construct, run and dispose a window on the same `[STAThread]` thread. Other threads call
   `Host.PostInvalidate()`.
-- **A crash closes the window.** An exception in `Describe` or any hook ends `Run`. The SGUI rules stop most layout
-  mistakes at build time; [What can go wrong](docs/ui/pitfalls.md) covers the rest, including the crashes the old
-  native Clay binding caused (fixed by the managed port, and since 0.3.0 layout is ScratchGround's own pass).
-- **Borderless, app-placed windows.** No title bar, move, resize or snap unless the app builds them.
-- **Not implemented:** IME composition, UI Automation (accessibility), following DPI changes automatically, hosting
+- **A crash closes the window.** An exception in `Describe` or any hook ends `Run`. The build rules catch most layout
+  mistakes at compile time, and [What can go wrong](docs/ui/pitfalls.md) covers the rest.
+- **The app places its windows.** Windows have no title bar, and nothing moves, resizes or snaps them unless the app
+  builds that.
+- **Not there yet:** IME composition, UI Automation (accessibility), following DPI changes automatically, and hosting
   inside another app's window.
 
-## Build from source
+## Documentation
 
-On Windows, from the repository root:
+- [Getting started](docs/getting-started.md) and [How ScratchGround works](docs/ui/concepts.md)
+- [Describing UI](docs/ui/describing-ui.md), [Responsive layout](docs/ui/responsive-layout.md),
+  [Text and editing](docs/ui/text-and-editing.md), [Animation and presentation](docs/ui/animation-and-presentation.md),
+  [Drawing and custom aspects](docs/ui/drawing-and-custom-aspects.md)
+- [The Windows host](docs/ui/windows-host.md) and [The browser host](docs/ui/browser-host.md)
+- [The app kit](docs/kit.md), [Build rules](docs/analyzers.md) and [What can go wrong](docs/ui/pitfalls.md)
+- The full index is [docs/README.md](docs/README.md).
+
+## Apps and tools
+
+Apps built on ScratchGround live in [ScratchGround.Apps](https://github.com/hovrawl/ScratchGround.Apps). There is a
+dock and layout showcase, an emoji picker, a program-flow visualiser, an e-book library that runs on Windows and in a
+browser, and a browser demo with its own server. That repository takes this one as a submodule.
+
+This repository also holds the [Designer](docs/designer.md), a visual tool for making ScratchGround scenes with live
+preview, shapes, animations and C# code generation. It runs on Windows (`ScratchGround.Designer`) and in a browser
+(`ScratchGround.Designer.Web`, with `ScratchGround.Designer.Agent` to open projects on your machine).
+
+## What's in this repository
+
+| Folder | What it is |
+| --- | --- |
+| [ScratchGround.Ui.Core](ScratchGround.Ui.Core/), [ScratchGround.Ui](ScratchGround.Ui/), [ScratchGround.Ui.Browser](ScratchGround.Ui.Browser/) | The core and the two hosts |
+| [ScratchGround.Ui.Mac](ScratchGround.Ui.Mac/), [ScratchGround.Ui.Ios](ScratchGround.Ui.Ios/) | Stubs for the planned hosts, not in the solution |
+| [ScratchGround.Kit](ScratchGround.Kit/) | The optional app kit |
+| [ScratchGround.Ui.Analyzers](ScratchGround.Ui.Analyzers/) | The SGUI build rules, shipped inside `ScratchGround.Ui.Core` |
+| [ScratchGround.Designer](ScratchGround.Designer/), [Designer.Core](ScratchGround.Designer.Core/), [Designer.Web](ScratchGround.Designer.Web/), [Designer.Agent](ScratchGround.Designer.Agent/) | The Designer |
+| [ScratchGround.Tests](ScratchGround.Tests/), [ScratchGround.Benchmarks](ScratchGround.Benchmarks/) | Tests and performance checks |
+| [Fixtures](Fixtures/) | Frozen copies of three small scenes that the tests and benchmarks run against |
+
+Every project folder has its own README.md.
+
+## Build from source
 
 ```powershell
 dotnet build ScratchGround.slnx
 dotnet test ScratchGround.slnx
-dotnet run --project ScratchGround.Designer
 ```
 
-Restoring the test project needs access to the `github-hovrawl` package feed for `Hovrawl.Clay.Net`, which the tests
-use as the reference the layout pass is checked against (see [Getting started](docs/getting-started.md#2-add-the-package-feed)).
-The library itself no longer depends on it. The Designer opens a window, so run it from a desktop session. The
-browser examples and their local server are in ScratchGround.Apps.
+The core and the browser host build on any OS. The Windows host and the Designer target Windows, and some tests call
+Windows and pass only there. The test project checks the layout pass against `Hovrawl.Clay.Net` from the hovrawl
+package feed, which [Getting started](docs/getting-started.md#2-add-the-package-feed) sets up. The library itself
+doesn't depend on it.
 
-## Publishing the package
+`.github/workflows/publish-ui.yml` packs the four packages on every push and pull request to `main`. It publishes
+them for a release, a `v*` or `ui-v*` tag, or a manual run. The version comes from `<Version>` in each project file
+unless the tag or run gives one.
 
-`.github/workflows/publish-ui.yml` builds and packs `ScratchGround.Ui.Core`, `ScratchGround.Ui`,
-`ScratchGround.Ui.Browser` and `ScratchGround.Kit` on every push and pull request to `main`, and pushes them to GitHub Packages for a release, a `v*` or `ui-v*` tag, or a manual run (with
-an optional version). Both hosts and the Kit depend on `ScratchGround.Ui.Core`, so the packages always go out together with the same
-version. The version comes from `<Version>` in each project file unless the tag or run gives one.
+## Working on ScratchGround
 
-## Working on the library
+Read [AGENTS.md](AGENTS.md) for how changes are made here, and [PLAN.md](PLAN.md) for the history of milestones.
+New behaviour goes in `ScratchGround.Ui.Core` when every platform can use it, or in a host when only that platform
+can, and either way it stays app-agnostic. App habits that aren't baseline support go in `ScratchGround.Kit` or stay
+in the apps. When a new runtime check can be seen in source, add a build rule for it too.
 
-Read [AGENTS.md](AGENTS.md) for how changes are made here and [PLAN.md](PLAN.md) for the milestone history and the
-current checkpoint. New reusable behaviour goes in `ScratchGround.Ui.Core` when every platform can use it, or in the
-platform's host (`ScratchGround.Ui` for Windows) when only that platform can; either way it stays app-agnostic and gets
-shown in an example app. When a new runtime check can be seen in source, add a build rule for it too.
+The layout pass is adapted from Clay under the zlib licence. See [its notice](ScratchGround.Ui.Core/Layout/NOTICE.md).

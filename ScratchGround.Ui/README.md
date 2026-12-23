@@ -1,8 +1,8 @@
 # ScratchGround.Ui
 
-A Windows UI library for .NET: you describe your interface from your app's state each frame, and the library lays it
-out (in its own layout pass, adapted from Clay), draws it with Direct2D, DirectWrite and DirectComposition, and hands input back to
-you. It removes the Win32 and rendering boilerplate and leaves state, focus, input meaning and widgets to your app.
+The Windows host for ScratchGround, a UI renderer for .NET: you describe your interface from your app's state each
+frame, ScratchGround lays it out (in its own layout pass, adapted from Clay), and this host draws it with Direct2D,
+DirectWrite and DirectComposition and hands input back to you. It removes the Win32 and rendering boilerplate and leaves state, focus, input meaning and widgets to your app.
 
 - Target: `net11.0-windows` (Windows 10/11, x64). Native AOT and trimming safe.
 - This package is the Windows host. It depends on `ScratchGround.Ui.Core`, the platform-neutral core (descriptions,

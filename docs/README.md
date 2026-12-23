@@ -1,7 +1,8 @@
 # ScratchGround documentation
 
-ScratchGround is a Windows UI library for .NET (`ScratchGround.Ui`), the build rules that ship with it, a Designer
-tool for making apps, and example apps. Start with Getting started, then read the page for what you are building.
+ScratchGround is a UI renderer for .NET: a platform-neutral core, a Windows host and a browser host, the build rules
+that ship with them, an optional app kit, and a Designer tool for making scenes. Start with Getting started, then
+read the page for what you are building.
 
 ## Using the library
 
