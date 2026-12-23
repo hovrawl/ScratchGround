@@ -33,6 +33,30 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 19. Managed Clay port (`Hovrawl.Clay.Net` 0.6.0) | Merged to main (`73e4e74`); ScratchGround tests pass on Linux, Windows app checks pending | `ClayLayoutAdapter` uses the C# port of Clay from the clay.net repository instead of the native binding. Fit text uses `SizingAxis.FitShrink` instead of a horizontal clip, so the 100 Fit-label limit is gone |
 | 20. Documentation and build-time guards | In review (stacked PRs: `claude/docs-1-guards`, `-2-xml-comments`, `-3-guides`, `-4-readme`) | SGUI001–SGUI007 are build errors and ship inside the `ScratchGround.Ui` package; `WindowsUiHostOptions.LayoutCapacity`; XML docs on the whole public API (shipped as `ScratchGround.Ui.xml`); guides under `docs/`; a README in every project; the root README describes the solution and checkpoint status lives here |
 
+## App kit (`kit/*`) — stacked PRs; desktop validation pending
+
+- Why: the apps across ScratchGround, ScratchGround.Browser, Passenger Scratch and HomeSpace repeat the same habits
+  (theme palettes, icons, buttons, notices, window state, tray and single-instance code). The user chose to keep them
+  out of the library as an opt-in kit (batteries not included) and to put only host-level baseline pieces in the
+  library. Plan from the app patterns research (Claude Doc "ScratchGround: shared app patterns and feature updates").
+- Checkpoint 1 (`kit/1-baseline`), library only:
+  - `UiBuilder.Appearance` (`UiAppearance`, `UiColorScheme`): the system's light or dark choice. Windows reads
+    `AppsUseLightTheme` when `Run` starts and on `WM_SETTINGCHANGE` `ImmersiveColorSet`, then describes again; the
+    browser host follows `prefers-color-scheme` (event 9). `WindowsUiSystem.ReadAppearance()` and
+    `IsColorSchemeChange` serve tray message windows. Files: `Authoring/UiAppearance.cs`, `Windows/WindowsUiSystem.cs`,
+    `WindowsUiHost.cs`, `BrowserUiHost.cs`, `scratchground.js`.
+  - `WindowsUiInputConversion`: `input.ToUiInputEvent()`, `key.ToUiKey()`, `key.TryGetEditorKey(...)`;
+    `TextEditorKeys.TryFrom(UiKey, ...)` in core. Replaces five hand-written `TryMapKey` copies and the identical
+    `LibraryInput`/`DesignerInput` converters (kept as one-line wrappers).
+  - `TextFit.Ellipsize`: cuts text to a width with the host's measurer, between whole characters, for apps that need
+    to know whether a label was cut. Element text already ellipsizes itself.
+  - `WindowsUiHostOptions.AspectRenderer` and `BrowserUiHostOptions.AspectRenderer`: hosts can draw an app's own
+    paint aspects, so icons and similar drawing no longer need a loop over the frame after layout.
+  - The Windows renderer skips a `TextBoxCommand` with no room (zero or non-finite bounds) instead of throwing.
+  - Checks: solution builds on Linux; tests as main (the 18 Windows-only failures stay); public API snapshots updated.
+    Not run on Windows: a live light/dark switch in Settings.
+- Next: checkpoint 2, `ScratchGround.Kit` with the theme (light default, dark, Catppuccin) and icons.
+
 ## Editor atoms (`feature/editor-atoms`) — draft PR, desktop validation pending
 
 - Why: the HomeSpace Dock agent chat wants pasted blocks and attached items as inline pills in its composer, which

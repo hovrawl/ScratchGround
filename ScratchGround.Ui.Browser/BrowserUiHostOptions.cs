@@ -14,4 +14,9 @@ public sealed record BrowserUiHostOptions(string CanvasId)
 
     /// <summary>How often the caret blinks while a text editor has focus, in milliseconds.</summary>
     public int CaretBlinkMilliseconds { get; init; } = 530;
+
+    /// <summary>Draws the canvas's elements' aspects, including the app's own <see cref="IElementPaintAspect"/> data;
+    /// null (the default) draws only the built-in ones. Pass a subclass of <see cref="ElementAspectRenderer"/> to draw
+    /// your own aspects in paint order and inside their ancestors' clips.</summary>
+    public ElementAspectRenderer? AspectRenderer { get; init; }
 }

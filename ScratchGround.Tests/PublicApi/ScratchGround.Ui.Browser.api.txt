@@ -22,6 +22,7 @@
   ScratchGround.BrowserUiHost :: Method ScratchGround.BrowserUiHostOptions get_Options()
   ScratchGround.BrowserUiHost :: Method ScratchGround.ITextClipboard get_Clipboard()
   ScratchGround.BrowserUiHost :: Method ScratchGround.ITextEditorLayout get_TextLayout()
+  ScratchGround.BrowserUiHost :: Method ScratchGround.UiAppearance get_Appearance()
   ScratchGround.BrowserUiHost :: Method Single get_Height()
   ScratchGround.BrowserUiHost :: Method Single get_Width()
   ScratchGround.BrowserUiHost :: Method System.Threading.Tasks.Task get_Stopped()
@@ -40,6 +41,7 @@
   ScratchGround.BrowserUiHost :: Property ScratchGround.BrowserUiHostOptions Options
   ScratchGround.BrowserUiHost :: Property ScratchGround.ITextClipboard Clipboard
   ScratchGround.BrowserUiHost :: Property ScratchGround.ITextEditorLayout TextLayout
+  ScratchGround.BrowserUiHost :: Property ScratchGround.UiAppearance Appearance
   ScratchGround.BrowserUiHost :: Property Single Height
   ScratchGround.BrowserUiHost :: Property Single Width
   ScratchGround.BrowserUiHost :: Property System.Threading.Tasks.Task Stopped
@@ -51,16 +53,19 @@
   ScratchGround.BrowserUiHostOptions :: Method Int32 GetHashCode()
   ScratchGround.BrowserUiHostOptions :: Method Int32 get_CaretBlinkMilliseconds()
   ScratchGround.BrowserUiHostOptions :: Method ScratchGround.BrowserUiHostOptions <Clone>$()
+  ScratchGround.BrowserUiHostOptions :: Method ScratchGround.ElementAspectRenderer get_AspectRenderer()
   ScratchGround.BrowserUiHostOptions :: Method ScratchGround.LayoutCapacity get_LayoutCapacity()
   ScratchGround.BrowserUiHostOptions :: Method System.Nullable`1[ScratchGround.DrawColor] get_ClearColor()
   ScratchGround.BrowserUiHostOptions :: Method System.String ToString()
   ScratchGround.BrowserUiHostOptions :: Method System.String get_CanvasId()
   ScratchGround.BrowserUiHostOptions :: Method Void Deconstruct(System.String ByRef)
+  ScratchGround.BrowserUiHostOptions :: Method Void set_AspectRenderer(ScratchGround.ElementAspectRenderer)
   ScratchGround.BrowserUiHostOptions :: Method Void set_CanvasId(System.String)
   ScratchGround.BrowserUiHostOptions :: Method Void set_CaretBlinkMilliseconds(Int32)
   ScratchGround.BrowserUiHostOptions :: Method Void set_ClearColor(System.Nullable`1[ScratchGround.DrawColor])
   ScratchGround.BrowserUiHostOptions :: Method Void set_LayoutCapacity(ScratchGround.LayoutCapacity)
   ScratchGround.BrowserUiHostOptions :: Property Int32 CaretBlinkMilliseconds
+  ScratchGround.BrowserUiHostOptions :: Property ScratchGround.ElementAspectRenderer AspectRenderer
   ScratchGround.BrowserUiHostOptions :: Property ScratchGround.LayoutCapacity LayoutCapacity
   ScratchGround.BrowserUiHostOptions :: Property System.Nullable`1[ScratchGround.DrawColor] ClearColor
   ScratchGround.BrowserUiHostOptions :: Property System.String CanvasId

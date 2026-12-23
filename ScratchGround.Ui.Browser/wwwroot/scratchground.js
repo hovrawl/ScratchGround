@@ -30,7 +30,7 @@ const OP_TEXT = 9;
 const OP_FILL_RECT = 10;
 
 const EVENT_RESIZE = 0, EVENT_POINTER = 1, EVENT_LOST_CAPTURE = 2, EVENT_WHEEL = 3, EVENT_KEY = 4, EVENT_TEXT = 5,
-    EVENT_FOCUS = 6, EVENT_CARET = 7, EVENT_PINCH = 8;
+    EVENT_FOCUS = 6, EVENT_CARET = 7, EVENT_PINCH = 8, EVENT_APPEARANCE = 9;
 
 const MOD_SHIFT = 1, MOD_CONTROL = 2, MOD_ALT = 4, MOD_META = 8;
 const POINTER_MOVE = 0, POINTER_DOWN = 1, POINTER_UP = 2, POINTER_LEAVE = 3, POINTER_CANCEL = 4;
@@ -323,6 +323,14 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
     listen(canvas, "blur", focusOut);
     listen(input, "blur", focusOut);
 
+    // The system's light or dark choice: 1 light, 2 dark, 0 when the browser doesn't say.
+    const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    const lightQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
+    const appearance = () => emit(host, EVENT_APPEARANCE, null, darkQuery?.matches ? 2 : lightQuery?.matches ? 1 : 0);
+    if (darkQuery) {
+        listen(darkQuery, "change", appearance);
+    }
+    appearance();
     resize();
 }
 

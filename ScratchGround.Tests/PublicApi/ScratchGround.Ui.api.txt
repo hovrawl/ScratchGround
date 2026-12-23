@@ -1330,6 +1330,7 @@
   ScratchGround.TextEditorKey :: Field ScratchGround.TextEditorKey X
   ScratchGround.TextEditorKey :: Field ScratchGround.TextEditorKey Y
   ScratchGround.TextEditorKey :: Field ScratchGround.TextEditorKey Z
+  ScratchGround.TextEditorKeys :: Method Boolean TryFrom(ScratchGround.UiKey, ScratchGround.TextEditorKey ByRef)
   ScratchGround.TextEditorSnapshot :: Constructor Void .ctor(System.String, ScratchGround.TextStyle, Boolean, Int32, Int32, Int32, Boolean, Boolean, Boolean, Single, Single, ScratchGround.TextEditorAppearance, ScratchGround.TextRuns)
   ScratchGround.TextEditorSnapshot :: Method Boolean Equals(ScratchGround.TextEditorSnapshot)
   ScratchGround.TextEditorSnapshot :: Method Boolean Equals(System.Object)
@@ -1378,6 +1379,8 @@
   ScratchGround.TextEditorSnapshot :: Property Single HorizontalScroll
   ScratchGround.TextEditorSnapshot :: Property Single VerticalScroll
   ScratchGround.TextEditorSnapshot :: Property System.String Text
+  ScratchGround.TextFit :: Field System.String Ellipsis
+  ScratchGround.TextFit :: Method System.String Ellipsize(ScratchGround.ITextMeasurer, System.String, ScratchGround.TextStyle, Single)
   ScratchGround.TextLineBreaking :: Field Int32 value__
   ScratchGround.TextLineBreaking :: Field ScratchGround.TextLineBreaking Native
   ScratchGround.TextLineBreaking :: Field ScratchGround.TextLineBreaking ScratchGround
@@ -1548,15 +1551,43 @@
   ScratchGround.UiAnimationAttribute :: Property System.String Category
   ScratchGround.UiAnimationAttribute :: Property System.String Description
   ScratchGround.UiAnimationAttribute :: Property System.String Name
+  ScratchGround.UiAppearance :: Constructor Void .ctor(ScratchGround.UiColorScheme)
+  ScratchGround.UiAppearance :: Method Boolean Equals(ScratchGround.UiAppearance)
+  ScratchGround.UiAppearance :: Method Boolean Equals(System.Object)
+  ScratchGround.UiAppearance :: Method Boolean get_IsDark()
+  ScratchGround.UiAppearance :: Method Boolean get_IsKnown()
+  ScratchGround.UiAppearance :: Method Boolean get_IsLight()
+  ScratchGround.UiAppearance :: Method Boolean op_Equality(ScratchGround.UiAppearance, ScratchGround.UiAppearance)
+  ScratchGround.UiAppearance :: Method Boolean op_Inequality(ScratchGround.UiAppearance, ScratchGround.UiAppearance)
+  ScratchGround.UiAppearance :: Method Int32 GetHashCode()
+  ScratchGround.UiAppearance :: Method ScratchGround.UiAppearance get_Dark()
+  ScratchGround.UiAppearance :: Method ScratchGround.UiAppearance get_Light()
+  ScratchGround.UiAppearance :: Method ScratchGround.UiColorScheme get_ColorScheme()
+  ScratchGround.UiAppearance :: Method System.String ToString()
+  ScratchGround.UiAppearance :: Method Void Deconstruct(ScratchGround.UiColorScheme ByRef)
+  ScratchGround.UiAppearance :: Method Void set_ColorScheme(ScratchGround.UiColorScheme)
+  ScratchGround.UiAppearance :: Property Boolean IsDark
+  ScratchGround.UiAppearance :: Property Boolean IsKnown
+  ScratchGround.UiAppearance :: Property Boolean IsLight
+  ScratchGround.UiAppearance :: Property ScratchGround.UiAppearance Dark
+  ScratchGround.UiAppearance :: Property ScratchGround.UiAppearance Light
+  ScratchGround.UiAppearance :: Property ScratchGround.UiColorScheme ColorScheme
   ScratchGround.UiBuilder :: Constructor Void .ctor()
   ScratchGround.UiBuilder :: Method ElementScope OpenElement(System.String, ScratchGround.ElementOptions)
+  ScratchGround.UiBuilder :: Method ScratchGround.UiAppearance get_Appearance()
   ScratchGround.UiBuilder :: Method ScratchGround.UiViewport get_Viewport()
   ScratchGround.UiBuilder :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription] Complete()
   ScratchGround.UiBuilder :: Method Void Reset()
+  ScratchGround.UiBuilder :: Method Void set_Appearance(ScratchGround.UiAppearance)
   ScratchGround.UiBuilder :: Method Void set_Viewport(ScratchGround.UiViewport)
   ScratchGround.UiBuilder :: NestedType ScratchGround.UiBuilder+ElementScope
+  ScratchGround.UiBuilder :: Property ScratchGround.UiAppearance Appearance
   ScratchGround.UiBuilder :: Property ScratchGround.UiViewport Viewport
   ScratchGround.UiBuilder+ElementScope :: Method Void Dispose()
+  ScratchGround.UiColorScheme :: Field Int32 value__
+  ScratchGround.UiColorScheme :: Field ScratchGround.UiColorScheme Dark
+  ScratchGround.UiColorScheme :: Field ScratchGround.UiColorScheme Light
+  ScratchGround.UiColorScheme :: Field ScratchGround.UiColorScheme Unknown
   ScratchGround.UiCursor :: Field Int32 value__
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor Crosshair
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor Default
@@ -1953,6 +1984,7 @@
   ScratchGround.WindowsUiHost :: Method Boolean Activate()
   ScratchGround.WindowsUiHost :: Method Int32 Run(System.Action`2[ScratchGround.UiBuilder,ScratchGround.ITextLayoutMeasurer], System.Action`1[ScratchGround.ArrangedElement], ScratchGround.WindowsUiHostCallbacks)
   ScratchGround.WindowsUiHost :: Method ScratchGround.ScreenPixelRect get_Bounds()
+  ScratchGround.WindowsUiHost :: Method ScratchGround.UiAppearance get_Appearance()
   ScratchGround.WindowsUiHost :: Method ScratchGround.WindowsMonitorInfo MonitorAt(Int32, Int32)
   ScratchGround.WindowsUiHost :: Method ScratchGround.WindowsMonitorInfo get_CursorMonitor()
   ScratchGround.WindowsUiHost :: Method ScratchGround.WindowsMonitorInfo get_PrimaryMonitor()
@@ -1976,6 +2008,7 @@
   ScratchGround.WindowsUiHost :: Method Void TrimCaches(Int32)
   ScratchGround.WindowsUiHost :: Method Void UnregisterGlobalHotKey()
   ScratchGround.WindowsUiHost :: Property ScratchGround.ScreenPixelRect Bounds
+  ScratchGround.WindowsUiHost :: Property ScratchGround.UiAppearance Appearance
   ScratchGround.WindowsUiHost :: Property ScratchGround.WindowsMonitorInfo CursorMonitor
   ScratchGround.WindowsUiHost :: Property ScratchGround.WindowsMonitorInfo PrimaryMonitor
   ScratchGround.WindowsUiHost :: Property System.Collections.Generic.IReadOnlyList`1[ScratchGround.WindowsMonitorDescriptor] AllMonitors
@@ -2034,6 +2067,7 @@
   ScratchGround.WindowsUiHostOptions :: Method Boolean op_Equality(ScratchGround.WindowsUiHostOptions, ScratchGround.WindowsUiHostOptions)
   ScratchGround.WindowsUiHostOptions :: Method Boolean op_Inequality(ScratchGround.WindowsUiHostOptions, ScratchGround.WindowsUiHostOptions)
   ScratchGround.WindowsUiHostOptions :: Method Int32 GetHashCode()
+  ScratchGround.WindowsUiHostOptions :: Method ScratchGround.ElementAspectRenderer get_AspectRenderer()
   ScratchGround.WindowsUiHostOptions :: Method ScratchGround.LayoutCapacity get_LayoutCapacity()
   ScratchGround.WindowsUiHostOptions :: Method ScratchGround.ScreenPixelRect get_Bounds()
   ScratchGround.WindowsUiHostOptions :: Method ScratchGround.TextLineBreaking get_LineBreaking()
@@ -2043,12 +2077,14 @@
   ScratchGround.WindowsUiHostOptions :: Method Single get_PresentationPaddingDips()
   ScratchGround.WindowsUiHostOptions :: Method System.String ToString()
   ScratchGround.WindowsUiHostOptions :: Method System.String get_Title()
+  ScratchGround.WindowsUiHostOptions :: Method Void set_AspectRenderer(ScratchGround.ElementAspectRenderer)
   ScratchGround.WindowsUiHostOptions :: Method Void set_LayoutCapacity(ScratchGround.LayoutCapacity)
   ScratchGround.WindowsUiHostOptions :: Method Void set_LineBreaking(ScratchGround.TextLineBreaking)
   ScratchGround.WindowsUiHostOptions :: Property Boolean AcceptsFileDrops
   ScratchGround.WindowsUiHostOptions :: Property Boolean NoActivate
   ScratchGround.WindowsUiHostOptions :: Property Boolean ShowInTaskbar
   ScratchGround.WindowsUiHostOptions :: Property Boolean Topmost
+  ScratchGround.WindowsUiHostOptions :: Property ScratchGround.ElementAspectRenderer AspectRenderer
   ScratchGround.WindowsUiHostOptions :: Property ScratchGround.LayoutCapacity LayoutCapacity
   ScratchGround.WindowsUiHostOptions :: Property ScratchGround.ScreenPixelRect Bounds
   ScratchGround.WindowsUiHostOptions :: Property ScratchGround.TextLineBreaking LineBreaking
@@ -2076,6 +2112,9 @@
   ScratchGround.WindowsUiHotKey :: Property Boolean Shift
   ScratchGround.WindowsUiHotKey :: Property Boolean Windows
   ScratchGround.WindowsUiHotKey :: Property ScratchGround.WindowsUiKey Key
+  ScratchGround.WindowsUiInputConversion :: Method Boolean TryGetEditorKey(ScratchGround.WindowsUiKey, ScratchGround.TextEditorKey ByRef)
+  ScratchGround.WindowsUiInputConversion :: Method ScratchGround.UiKey ToUiKey(ScratchGround.WindowsUiKey)
+  ScratchGround.WindowsUiInputConversion :: Method System.Nullable`1[ScratchGround.UiInputEvent] ToUiInputEvent(ScratchGround.WindowsUiInputEvent)
   ScratchGround.WindowsUiInputEvent :: Constructor Void .ctor(ScratchGround.WindowsUiInputKind, ScratchGround.ElementFrame, System.String, System.Nullable`1[ScratchGround.WindowsUiKey], Int32, Int32, UInt32, Double, Boolean, Boolean, Boolean, Boolean, Char, Int32, Boolean, ScratchGround.WindowsUiPointerButton, System.Collections.Generic.IReadOnlyList`1[System.String])
   ScratchGround.WindowsUiInputEvent :: Method Boolean Equals(ScratchGround.WindowsUiInputEvent)
   ScratchGround.WindowsUiInputEvent :: Method Boolean Equals(System.Object)
@@ -2301,6 +2340,9 @@
   ScratchGround.WindowsUiSurfacePresentation :: Property Single Scale
   ScratchGround.WindowsUiSurfacePresentation :: Property Single ScaleX
   ScratchGround.WindowsUiSurfacePresentation :: Property Single ScaleY
+  ScratchGround.WindowsUiSystem :: Field System.String ColorSchemeSettingName
+  ScratchGround.WindowsUiSystem :: Method Boolean IsColorSchemeChange(IntPtr)
+  ScratchGround.WindowsUiSystem :: Method ScratchGround.UiAppearance ReadAppearance()
   ScratchGround.WindowsUiWindow :: Constructor Void .ctor(ScratchGround.WindowsUiHostOptions)
   ScratchGround.WindowsUiWindow :: Method Boolean HasActiveAnimations()
   ScratchGround.WindowsUiWindow :: Method Boolean IsTextEditorFocused()
@@ -2410,6 +2452,7 @@ type enum ScratchGround.ScrollAxis
 type enum ScratchGround.SharedTextureFormat
 type enum ScratchGround.TextEditorKey
 type enum ScratchGround.TextLineBreaking
+type enum ScratchGround.UiColorScheme
 type enum ScratchGround.UiCursor
 type enum ScratchGround.UiInputKind
 type enum ScratchGround.UiKey
@@ -2489,10 +2532,14 @@ type sealed class ScratchGround.WindowsUiSurfacePresentation
 type static class ScratchGround.Easing
 type static class ScratchGround.ElementPresentation
 type static class ScratchGround.LineSelection
+type static class ScratchGround.TextEditorKeys
+type static class ScratchGround.TextFit
 type static class ScratchGround.TextNavigation
 type static class ScratchGround.WindowsImageDecoder
 type static class ScratchGround.WindowsUiConsole
 type static class ScratchGround.WindowsUiGeometry
+type static class ScratchGround.WindowsUiInputConversion
+type static class ScratchGround.WindowsUiSystem
 type static class ScratchGround.WordSelection
 type struct ScratchGround.CaretPosition
 type struct ScratchGround.DrawColor
@@ -2523,6 +2570,7 @@ type struct ScratchGround.TextShape
 type struct ScratchGround.TextSize
 type struct ScratchGround.TextStyle
 type struct ScratchGround.UiAction
+type struct ScratchGround.UiAppearance
 type struct ScratchGround.UiBuilder+ElementScope
 type struct ScratchGround.UiInputEvent
 type struct ScratchGround.UiViewport

@@ -1,7 +1,7 @@
 # Drawing and custom aspects
 
 This page covers what gets drawn: the drawing commands, the order elements paint in, how to add your own drawing
-(in `PresentFrame`, or with an `ElementAspectRenderer` when you run layout yourself), images, shared GPU textures,
+(in `PresentFrame`, or with an `ElementAspectRenderer` given to the host or to your own layout), images, shared GPU textures,
 vector paths, and which mistakes throw while drawing.
 
 ## How elements become drawing commands
@@ -93,8 +93,9 @@ just before the viewport's border.
 
 ## ElementAspectRenderer and paint aspects
 
-When you run layout yourself with a `UiLayout` (offscreen drawing, tests, tools), you can change how
-elements turn into commands. Subclass `ElementAspectRenderer`, override any of `CreateBackgroundCommands`,
+You can change how elements turn into commands: in a window or canvas, pass your renderer to the host as the
+options' `AspectRenderer`; when you run layout yourself with a `UiLayout` (offscreen drawing, tests, tools), pass it to
+the constructor. Subclass `ElementAspectRenderer`, override any of `CreateBackgroundCommands`,
 `CreateUnderlayCommands`, `CreateTextCommands`, `CreateBorderCommands` and `CreateOverlayCommands`, and call `base`
 to keep the built-in drawing. Carry your own data on elements with `ElementOptions.PaintAspects`, as immutable
 records that implement `IElementPaintAspect`:
@@ -127,9 +128,10 @@ Each method runs once per element on every layout, so keep it cheap. Never retur
 (layout throws `ArgumentNullException`), and pair every `PushClipCommand` with a `PopClipCommand` in the same list.
 `Apps/ScratchGround.Consumer` uses a custom renderer this way.
 
-> **Warning:** `WindowsUiWindow` and `WindowsUiHost` lay out with the default renderer, and there is no option to
-> pass your own. In a window, paint aspects are ignored. To draw them there, call your renderer's methods from
-> `PresentFrame` for the elements that carry an aspect, and add the commands as shown above.
+In a window, set it once on the host options: `new WindowsUiHostOptions("App", bounds) { AspectRenderer = new
+ProgressRenderer() }`; the browser host's `BrowserUiHostOptions` takes the same property. The host calls it during
+every layout pass, so what it draws sits in paint order and inside its ancestors' clips, which commands added after
+layout in `PresentFrame` don't.
 
 ## Images
 

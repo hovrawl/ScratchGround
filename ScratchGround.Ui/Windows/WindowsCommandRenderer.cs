@@ -132,6 +132,13 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
                         break;
 
                     case RenderCommandKind.TextBox:
+                        // A box with no room (a label shrunk to nothing, or hand-built bounds that went non-finite)
+                        // has nothing to draw; DirectWrite would reject its size.
+                        if (!HasRoom(command.Bounds))
+                        {
+                            break;
+                        }
+
                         if (!WindowsGlyphAtlas.ShouldCache(in command) || !glyphAtlas.TryDraw(context, in command, dpi))
                         {
                             text.DrawInBox(context, devices.SolidBrush, (string)command.Payload!,
@@ -427,4 +434,9 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
         b = color.B,
         a = color.A
     };
+
+    private static bool HasRoom(DrawRect bounds) =>
+        float.IsFinite(bounds.X) && float.IsFinite(bounds.Y) &&
+        float.IsFinite(bounds.Width) && float.IsFinite(bounds.Height) &&
+        bounds.Width > 0 && bounds.Height > 0;
 }

@@ -1,4 +1,4 @@
-namespace ScratchGround.Tests;
+﻿namespace ScratchGround.Tests;
 
 public sealed class FrameCoreTests
 {
@@ -131,6 +131,34 @@ public sealed class FrameCoreTests
 
     private static readonly DrawColor Blue = new(0.2f, 0.4f, 0.8f);
     private static readonly DrawColor Red = new(0.8f, 0.2f, 0.2f);
+
+    [Fact]
+    public void AHostsAspectRendererDrawsTheAppsOwnAspects()
+    {
+        var core = new FrameCore();
+        core.SetUpLayout(new Measuring(), aspectRenderer: new MarkRenderer());
+        var ui = new UiBuilder();
+        using (ui.OpenElement("root", new ElementOptions
+               {
+                   Layout = new ElementLayout { Width = ElementSize.Fixed(40), Height = ElementSize.Fixed(20) },
+                   PaintAspects = [new Mark(Blue)]
+               }))
+        {
+        }
+
+        ElementFrame frame = core.Arrange(ui.Complete(), 100, 100, Dpi, null);
+        Assert.Contains(frame.Commands, command => command is EllipseCommand { Fill: var fill } && fill == Blue);
+    }
+
+    private sealed record Mark(DrawColor Color) : IElementPaintAspect;
+
+    private sealed class MarkRenderer : ElementAspectRenderer
+    {
+        public override IReadOnlyList<DrawCommand> CreateOverlayCommands(ArrangedElement element) =>
+            element.Options.PaintAspects.OfType<Mark>().FirstOrDefault() is { } mark
+                ? [new EllipseCommand(element.Bounds, Fill: mark.Color)]
+                : base.CreateOverlayCommands(element);
+    }
 
     private static IReadOnlyList<ElementDescription> Scene(DrawColor buttonColor)
     {
