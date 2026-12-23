@@ -87,6 +87,20 @@ public sealed class KitSingleInstance : IDisposable
         }
     }
 
+    /// <summary>Stops calling back on a summon while staying the running copy, as when the app starts shutting down;
+    /// <see cref="StartListening"/> starts again.</summary>
+    public void StopListening()
+    {
+        RegisteredWaitHandle? registered;
+        lock (sync)
+        {
+            registered = wait;
+            wait = null;
+        }
+
+        registered?.Unregister(null);
+    }
+
     /// <summary>Stops listening and gives up being the running copy.</summary>
     public void Dispose()
     {

@@ -1,0 +1,56 @@
+# Publishes the web app and deploys it to Cloudflare as a Worker with static assets. Needs two repository secrets:
+# CLOUDFLARE_API_TOKEN (a token that can edit Workers) and CLOUDFLARE_ACCOUNT_ID. Restoring the ScratchGround
+# packages from GitHub Packages uses PACKAGES_TOKEN (a token with read:packages) when set, else the workflow's own
+# token.
+name: Deploy the web app
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+env:
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+  DOTNET_NOLOGO: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            11.0.x
+
+      - name: Sign in to GitHub Packages
+        run: >
+          dotnet nuget update source github-hovrawl --configfile nuget.config
+          -u "${{ github.actor }}" -p "${{ secrets.PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}" --store-password-in-clear-text
+
+      # Cloudflare compresses responses itself, so the .br and .gz copies aren't uploaded.
+      - name: Publish the web app
+        run: |
+          dotnet publish ScratchGroundApp.Web/ScratchGroundApp.Web.csproj -c Release -o artifacts/web -p:CompressionEnabled=false
+          cp deploy/web/_headers artifacts/web/wwwroot/_headers
+
+      - name: Deploy to Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.177.0"
+          workingDirectory: deploy/web
+          command: deploy

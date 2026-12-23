@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- dotnet new templates for ScratchGround apps. Pack it, then: dotnet new install ScratchGround.Templates -->
+  <PropertyGroup>
+    <PackageType>Template</PackageType>
+    <PackageId>ScratchGround.Templates</PackageId>
+    <Version>0.3.0</Version>
+    <Title>ScratchGround templates</Title>
+    <Authors>hovrawl</Authors>
+    <Description>dotnet new templates for ScratchGround apps on the Kit: a Windows window, a browser page, or both, with the UI in a scene class or inline.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>scratchground;ui;templates</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
+    <TargetFramework>net11.0</TargetFramework>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <NoDefaultExcludes>true</NoDefaultExcludes>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="content\**\*" Exclude="content\**\bin\**;content\**\obj\**" Pack="true"
+          PackagePath="content" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

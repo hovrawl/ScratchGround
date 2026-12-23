@@ -299,6 +299,35 @@ Keys the editor doesn't use, such as Tab and shortcuts, go on to the scene.
 content keeps its width. It widens from 6 to 10 DIPs while the mouse is over it or drags it. Describe it after the
 scroll area, with the frame presented last, and pass input to `Update` before the scene's pointer handling.
 
+## Command palette
+
+`KitPalette` is the box over the top of the window that quick choices go through. Each `KitPaletteMode` lists rows
+for queries that start with its prefix, as an editor has "&gt;" for commands and ":" for a line; a mode with an empty
+prefix catches the rest. What the rows are and what a choice does stay with the app.
+
+```csharp
+KitPalette palette = null!;
+palette = new KitPalette(
+    new KitPaletteMode(">", "Type a command", query => KitPalette.Filter(commands, query, palette.Recent)),
+    new KitPaletteMode("", "Type a file name", query => KitPalette.Filter(files, query)));
+
+// Ctrl+Shift+P:
+palette.Open(">", theme.Type.Body);
+// In the input handler, first:
+if (palette.Update(input))
+{
+    if (palette.Chosen is { } chosen) { Run(chosen.Item.Id); }
+    return true;
+}
+// Last in Describe:
+palette.Describe(ui, theme, pointer);
+```
+
+`KitPalette.Filter` keeps the items whose text holds every character of the query in order (case ignored), ranks runs
+and word starts higher, and puts recent ids first among equals. Rows can carry a detail, the keys that run them, an
+icon, or be a heading that the selection skips. `Recent` holds the last eight ids chosen; save it with the app's
+settings and put it back with `RestoreRecent`. For a list that fills later, such as a file search, call `Refresh`.
+
 ## Settings
 
 `KitSettingsStore<T>` reads and writes an app's settings as one JSON file, `{"version": 2, "settings": {...}}`.

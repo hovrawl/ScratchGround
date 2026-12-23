@@ -1,0 +1,11 @@
+<Solution>
+<!--#if (useScene) -->
+  <Project Path="ScratchGroundApp.Core/ScratchGroundApp.Core.csproj" />
+<!--#endif -->
+<!--#if (windows) -->
+  <Project Path="ScratchGroundApp.Windows/ScratchGroundApp.Windows.csproj" />
+<!--#endif -->
+<!--#if (web) -->
+  <Project Path="ScratchGroundApp.Web/ScratchGroundApp.Web.csproj" />
+<!--#endif -->
+</Solution>

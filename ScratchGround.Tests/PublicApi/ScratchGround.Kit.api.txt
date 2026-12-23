@@ -256,6 +256,87 @@
   ScratchGround.Kit.KitNotices :: Property ScratchGround.Kit.KitNoticePlacement Placement
   ScratchGround.Kit.KitNotices :: Property System.Collections.Generic.IReadOnlyList`1[ScratchGround.IElementPaintAspect] NoticeAspects
   ScratchGround.Kit.KitNotices :: Property System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitNotice] Showing
+  ScratchGround.Kit.KitPalette :: Constructor Void .ctor(System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitPaletteMode])
+  ScratchGround.Kit.KitPalette :: Field System.String CardId
+  ScratchGround.Kit.KitPalette :: Method Boolean Close()
+  ScratchGround.Kit.KitPalette :: Method Boolean Update(ScratchGround.UiInputEvent ByRef)
+  ScratchGround.Kit.KitPalette :: Method Boolean get_IsOpen()
+  ScratchGround.Kit.KitPalette :: Method Int32 Score(System.String, System.String)
+  ScratchGround.Kit.KitPalette :: Method Int32 get_Selected()
+  ScratchGround.Kit.KitPalette :: Method Int32 get_VisibleRows()
+  ScratchGround.Kit.KitPalette :: Method ScratchGround.ITextEditorLayout get_Layout()
+  ScratchGround.Kit.KitPalette :: Method ScratchGround.Kit.KitPaletteMode get_Mode()
+  ScratchGround.Kit.KitPalette :: Method Single get_Width()
+  ScratchGround.Kit.KitPalette :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitPaletteItem] Filter(System.Collections.Generic.IEnumerable`1[ScratchGround.Kit.KitPaletteItem], System.String, System.Collections.Generic.IReadOnlyList`1[System.String])
+  ScratchGround.Kit.KitPalette :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitPaletteItem] get_Rows()
+  ScratchGround.Kit.KitPalette :: Method System.Collections.Generic.IReadOnlyList`1[System.String] get_Recent()
+  ScratchGround.Kit.KitPalette :: Method System.Nullable`1[System.ValueTuple`2[ScratchGround.Kit.KitPaletteItem,ScratchGround.Kit.KitPaletteMode]] get_Chosen()
+  ScratchGround.Kit.KitPalette :: Method System.String get_Query()
+  ScratchGround.Kit.KitPalette :: Method Void Describe(ScratchGround.UiBuilder, ScratchGround.Kit.KitTheme, ScratchGround.Kit.KitPointer)
+  ScratchGround.Kit.KitPalette :: Method Void Open(System.String, ScratchGround.TextStyle)
+  ScratchGround.Kit.KitPalette :: Method Void Refresh()
+  ScratchGround.Kit.KitPalette :: Method Void RestoreRecent(System.Collections.Generic.IEnumerable`1[System.String])
+  ScratchGround.Kit.KitPalette :: Method Void set_Layout(ScratchGround.ITextEditorLayout)
+  ScratchGround.Kit.KitPalette :: Method Void set_VisibleRows(Int32)
+  ScratchGround.Kit.KitPalette :: Method Void set_Width(Single)
+  ScratchGround.Kit.KitPalette :: Property Boolean IsOpen
+  ScratchGround.Kit.KitPalette :: Property Int32 Selected
+  ScratchGround.Kit.KitPalette :: Property Int32 VisibleRows
+  ScratchGround.Kit.KitPalette :: Property ScratchGround.ITextEditorLayout Layout
+  ScratchGround.Kit.KitPalette :: Property ScratchGround.Kit.KitPaletteMode Mode
+  ScratchGround.Kit.KitPalette :: Property Single Width
+  ScratchGround.Kit.KitPalette :: Property System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitPaletteItem] Rows
+  ScratchGround.Kit.KitPalette :: Property System.Collections.Generic.IReadOnlyList`1[System.String] Recent
+  ScratchGround.Kit.KitPalette :: Property System.Nullable`1[System.ValueTuple`2[ScratchGround.Kit.KitPaletteItem,ScratchGround.Kit.KitPaletteMode]] Chosen
+  ScratchGround.Kit.KitPalette :: Property System.String Query
+  ScratchGround.Kit.KitPaletteItem :: Constructor Void .ctor(System.String, System.String)
+  ScratchGround.Kit.KitPaletteItem :: Method Boolean Equals(ScratchGround.Kit.KitPaletteItem)
+  ScratchGround.Kit.KitPaletteItem :: Method Boolean Equals(System.Object)
+  ScratchGround.Kit.KitPaletteItem :: Method Boolean get_Heading()
+  ScratchGround.Kit.KitPaletteItem :: Method Boolean op_Equality(ScratchGround.Kit.KitPaletteItem, ScratchGround.Kit.KitPaletteItem)
+  ScratchGround.Kit.KitPaletteItem :: Method Boolean op_Inequality(ScratchGround.Kit.KitPaletteItem, ScratchGround.Kit.KitPaletteItem)
+  ScratchGround.Kit.KitPaletteItem :: Method Int32 GetHashCode()
+  ScratchGround.Kit.KitPaletteItem :: Method ScratchGround.Kit.KitIconShape get_Icon()
+  ScratchGround.Kit.KitPaletteItem :: Method ScratchGround.Kit.KitPaletteItem <Clone>$()
+  ScratchGround.Kit.KitPaletteItem :: Method System.Object get_Tag()
+  ScratchGround.Kit.KitPaletteItem :: Method System.String ToString()
+  ScratchGround.Kit.KitPaletteItem :: Method System.String get_Detail()
+  ScratchGround.Kit.KitPaletteItem :: Method System.String get_Id()
+  ScratchGround.Kit.KitPaletteItem :: Method System.String get_Keys()
+  ScratchGround.Kit.KitPaletteItem :: Method System.String get_Text()
+  ScratchGround.Kit.KitPaletteItem :: Method Void Deconstruct(System.String ByRef, System.String ByRef)
+  ScratchGround.Kit.KitPaletteItem :: Method Void set_Detail(System.String)
+  ScratchGround.Kit.KitPaletteItem :: Method Void set_Heading(Boolean)
+  ScratchGround.Kit.KitPaletteItem :: Method Void set_Icon(ScratchGround.Kit.KitIconShape)
+  ScratchGround.Kit.KitPaletteItem :: Method Void set_Id(System.String)
+  ScratchGround.Kit.KitPaletteItem :: Method Void set_Keys(System.String)
+  ScratchGround.Kit.KitPaletteItem :: Method Void set_Tag(System.Object)
+  ScratchGround.Kit.KitPaletteItem :: Method Void set_Text(System.String)
+  ScratchGround.Kit.KitPaletteItem :: Property Boolean Heading
+  ScratchGround.Kit.KitPaletteItem :: Property ScratchGround.Kit.KitIconShape Icon
+  ScratchGround.Kit.KitPaletteItem :: Property System.Object Tag
+  ScratchGround.Kit.KitPaletteItem :: Property System.String Detail
+  ScratchGround.Kit.KitPaletteItem :: Property System.String Id
+  ScratchGround.Kit.KitPaletteItem :: Property System.String Keys
+  ScratchGround.Kit.KitPaletteItem :: Property System.String Text
+  ScratchGround.Kit.KitPaletteMode :: Constructor Void .ctor(System.String, System.String, System.Func`2[System.String,System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitPaletteItem]])
+  ScratchGround.Kit.KitPaletteMode :: Method Boolean Equals(ScratchGround.Kit.KitPaletteMode)
+  ScratchGround.Kit.KitPaletteMode :: Method Boolean Equals(System.Object)
+  ScratchGround.Kit.KitPaletteMode :: Method Boolean op_Equality(ScratchGround.Kit.KitPaletteMode, ScratchGround.Kit.KitPaletteMode)
+  ScratchGround.Kit.KitPaletteMode :: Method Boolean op_Inequality(ScratchGround.Kit.KitPaletteMode, ScratchGround.Kit.KitPaletteMode)
+  ScratchGround.Kit.KitPaletteMode :: Method Int32 GetHashCode()
+  ScratchGround.Kit.KitPaletteMode :: Method ScratchGround.Kit.KitPaletteMode <Clone>$()
+  ScratchGround.Kit.KitPaletteMode :: Method System.Func`2[System.String,System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitPaletteItem]] get_Find()
+  ScratchGround.Kit.KitPaletteMode :: Method System.String ToString()
+  ScratchGround.Kit.KitPaletteMode :: Method System.String get_Placeholder()
+  ScratchGround.Kit.KitPaletteMode :: Method System.String get_Prefix()
+  ScratchGround.Kit.KitPaletteMode :: Method Void Deconstruct(System.String ByRef, System.String ByRef, System.Func`2[System.String,System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitPaletteItem]] ByRef)
+  ScratchGround.Kit.KitPaletteMode :: Method Void set_Find(System.Func`2[System.String,System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitPaletteItem]])
+  ScratchGround.Kit.KitPaletteMode :: Method Void set_Placeholder(System.String)
+  ScratchGround.Kit.KitPaletteMode :: Method Void set_Prefix(System.String)
+  ScratchGround.Kit.KitPaletteMode :: Property System.Func`2[System.String,System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitPaletteItem]] Find
+  ScratchGround.Kit.KitPaletteMode :: Property System.String Placeholder
+  ScratchGround.Kit.KitPaletteMode :: Property System.String Prefix
   ScratchGround.Kit.KitPlacement :: Constructor Void .ctor(ScratchGround.ScreenPixelRect, UInt32)
   ScratchGround.Kit.KitPlacement :: Method Boolean Equals(ScratchGround.Kit.KitPlacement)
   ScratchGround.Kit.KitPlacement :: Method Boolean Equals(System.Object)
@@ -347,6 +428,7 @@
   ScratchGround.Kit.KitSingleInstance :: Method System.String SummonName(System.String)
   ScratchGround.Kit.KitSingleInstance :: Method Void Dispose()
   ScratchGround.Kit.KitSingleInstance :: Method Void StartListening(System.Action)
+  ScratchGround.Kit.KitSingleInstance :: Method Void StopListening()
   ScratchGround.Kit.KitSpinnerAspect :: Constructor Void .ctor(ScratchGround.DrawColor, ScratchGround.DrawColor, Single, Single)
   ScratchGround.Kit.KitSpinnerAspect :: Method Boolean Equals(ScratchGround.Kit.KitSpinnerAspect)
   ScratchGround.Kit.KitSpinnerAspect :: Method Boolean Equals(System.Object)
@@ -704,6 +786,9 @@ type sealed class ScratchGround.Kit.KitIconShape
 type sealed class ScratchGround.Kit.KitLayerAspect
 type sealed class ScratchGround.Kit.KitMenuItem
 type sealed class ScratchGround.Kit.KitNotices
+type sealed class ScratchGround.Kit.KitPalette
+type sealed class ScratchGround.Kit.KitPaletteItem
+type sealed class ScratchGround.Kit.KitPaletteMode
 type sealed class ScratchGround.Kit.KitPointer
 type sealed class ScratchGround.Kit.KitPopups
 type sealed class ScratchGround.Kit.KitScrollbar

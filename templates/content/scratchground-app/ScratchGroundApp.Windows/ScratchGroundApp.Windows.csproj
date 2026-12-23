@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>ScratchGroundApp</RootNamespace>
+    <AssemblyName>ScratchGroundApp</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ScratchGround.Ui" Version="SCRATCHGROUND_VERSION" />
+    <PackageReference Include="ScratchGround.Kit.Windows" Version="SCRATCHGROUND_VERSION" />
+  </ItemGroup>
+<!--#if (useScene) -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGroundApp.Core\ScratchGroundApp.Core.csproj" />
+  </ItemGroup>
+<!--#endif -->
+
+</Project>

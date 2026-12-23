@@ -108,7 +108,16 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
     `ScrollArea` thumb in `ScrollThumb`, 6 DIPs wide, 10 while hovered or dragged), `KitSettingsStore<T>`
     (versioned JSON in app data, atomic write, upgrade, a bad file set aside).
   - Tests: `KitOverlayTests` (9). 1277 pass, 1 Windows-only fails. Not seen on screen yet.
-- Next: checkpoint 7, the command palette and the dotnet new templates.
+- Merged to main as PR 62 after its CI passed.
+- Checkpoint 7 (`kit/7-kit-palette`): the command palette and the `dotnet new` templates.
+  - `KitPalette` with `KitPaletteMode` and `KitPaletteItem` (prefix modes, fuzzy `Filter` and `Score`, recent ids,
+    headings skipped, keys and details, arrows, Page Up and Down, Enter, Escape, a press outside closes).
+  - `templates/`: `ScratchGround.Templates` with `scratchground-app`. `--platform windows|web|both`,
+    `--structure scene|inline` (both platforms always use a scene), `--cloudflare` (Worker config and deploy
+    workflow), `--scratchGroundVersion`. Packed by the publish workflow with the libraries.
+  - Checked here: all four shapes generate and build against locally packed 0.3.0 packages, and the web app
+    publishes (5 MB). Not run on Windows yet.
+  - Tests: `KitPaletteTests` (5).
 
 ## Editor atoms (`feature/editor-atoms`) — draft PR, desktop validation pending
 
