@@ -8,6 +8,7 @@ using ScratchGround.Designer.Preview;
 using ScratchGround.Designer.Project;
 using ScratchGround.Designer.Runtime;
 using ScratchGround.Designer.Shapes;
+using ScratchGround.Designer.Shell;
 using ScratchGround.Designer.Widgets;
 
 namespace ScratchGround.Designer;
@@ -361,7 +362,8 @@ internal sealed partial class DesignerScene : IDisposable
 
     public bool HasFocusedTextEditor => editing.HasFocusedEditor;
 
-    public bool HasActiveAnimations => animationEngine.HasActiveAnimations || sourceCheckPending || SheetScrollMoving;
+    public bool HasActiveAnimations =>
+        animationEngine.HasActiveAnimations || sourceCheckPending || SheetScrollMoving || HasButtonFlash;
 
     public IReadOnlyList<ElementDescription> Describe(bool isMaximized, ITextLayoutMeasurer measurer)
     {
@@ -413,7 +415,7 @@ internal sealed partial class DesignerScene : IDisposable
     {
         ArgumentNullException.ThrowIfNull(arrangedFrame);
         MeasureSheetScroll(arrangedFrame);
-        return AppendSheetScrollThumb(PresentArrangedFrame(arrangedFrame));
+        return AppendSheetScrollThumb(PaintShellButtons(PresentArrangedFrame(arrangedFrame)));
     }
 
     private ElementFrame PresentArrangedFrame(ElementFrame arrangedFrame)
@@ -541,9 +543,21 @@ internal sealed partial class DesignerScene : IDisposable
             lastInputTimeSeconds = input.TimeSeconds;
         }
 
+        bool feedbackChanged = UpdateButtonFeedback(input);
+        return HandleShellInput(input) | feedbackChanged;
+    }
+
+    private bool HandleShellInput(UiInputEvent input)
+    {
         // The portrait sheet sees a finger first, so dragging anywhere on its panel scrolls it.
         if (HandleSheetScroll(input))
         {
+            // A drag that scrolls the sheet is not a press of the button it started on.
+            if (input.Kind == UiInputKind.PointerMoved)
+            {
+                pressedButtonPath = null;
+            }
+
             return true;
         }
 
@@ -1750,6 +1764,7 @@ internal sealed partial class DesignerScene : IDisposable
         animationEngine.Advance(document, elapsedSeconds, deltaSeconds);
         AdvanceSourceCheck(elapsedSeconds);
         AdvanceSheetScroll(elapsedSeconds);
+        AdvanceButtonFlash();
     }
 
     public void Dispose()
@@ -3230,7 +3245,8 @@ internal sealed partial class DesignerScene : IDisposable
                 Background = new ElementBackground(rowBg, 5),
                 Border = rowBorder,
                 Text = new ElementText(label, MonoStyle, Foreground),
-                Interaction = new ElementInteraction($"select-node:{path}", 5)
+                Interaction = new ElementInteraction($"select-node:{path}", 5),
+                PaintAspects = [TextButtonName]
             })) { }
 
             if (node.Widget is not null)
@@ -4622,7 +4638,7 @@ internal sealed partial class DesignerScene : IDisposable
         int nodeCount = CountNodes(document.RootNodes);
         string statusText = previewComposer.LastError is not null
             ? $"Layout error: {previewComposer.LastError}"
-            : statusMessage ?? $"Nodes: {nodeCount}  |  Artboard: {document.Artboard.Width:0}x{document.Artboard.Height:0}  |  Selected: {selectedNodePath ?? "none"}";
+            : ButtonHint ?? statusMessage ?? $"Nodes: {nodeCount}  |  Artboard: {document.Artboard.Width:0}x{document.Artboard.Height:0}  |  Selected: {selectedNodePath ?? "none"}";
 
         using (ui.OpenElement("status-bar", new ElementOptions
         {
@@ -4658,13 +4674,18 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
             {
                 Width = ButtonWidth(width),
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ButtonHeight),
+                AlignX = ElementAlign.Center,
+                AlignY = ElementAlign.Center
             },
             Background = new ElementBackground(fill ?? ButtonSurface, 5),
             Border = new ElementBorder(PanelBorder, 1, 5),
-            Text = new ElementText(label, SmallStyle, Foreground),
-            Interaction = new ElementInteraction(action, 5)
-        })) { }
+            Interaction = new ElementInteraction(action, 5),
+            PaintAspects = [TextButtonName]
+        }))
+        {
+            DescribeButtonLabel(ui, label, Foreground);
+        }
     }
 
     private static void DescribeToggleButton(
@@ -4680,13 +4701,18 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
             {
                 Width = ButtonWidth(width),
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ButtonHeight),
+                AlignX = ElementAlign.Center,
+                AlignY = ElementAlign.Center
             },
             Background = new ElementBackground(active ? AccentFill : ButtonSurface, 5),
             Border = new ElementBorder(active ? AccentBorder : PanelBorder, 1, 5),
-            Text = new ElementText(label, SmallStyle, Foreground),
-            Interaction = new ElementInteraction(action, 5)
-        })) { }
+            Interaction = new ElementInteraction(action, 5),
+            PaintAspects = [TextButtonName]
+        }))
+        {
+            DescribeButtonLabel(ui, label, Foreground);
+        }
     }
 
     // Fit, Grow, Fixed, Percent, then Fit again; limits carry across.

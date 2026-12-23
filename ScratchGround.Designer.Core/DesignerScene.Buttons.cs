@@ -1,0 +1,200 @@
+using ScratchGround;
+using ScratchGround.Designer.Shell;
+
+namespace ScratchGround.Designer;
+
+// The Designer's own buttons: centred labels, icons, and the hover and press feedback drawn over them.
+// Every shell button carries a DesignerButtonName aspect. After layout the scene draws a light layer over the button
+// under the pointer (hover, mouse and pen only) or under the finger (press, which lingers briefly after a tap so it
+// can be seen), then the icons, and the status bar shows the name of a hovered or pressed button.
+internal sealed partial class DesignerScene
+{
+    private const float IconSize = 16f;
+    private const float ButtonHeight = 26f;
+    private const double PressFlashSeconds = 0.18;
+    private static readonly DrawColor HoverLayer = new(1f, 1f, 1f, 0.07f);
+    private static readonly DrawColor PressLayer = new(1f, 1f, 1f, 0.16f);
+
+    // A button whose label is on show needs no name in the status bar; it still gets hover and press feedback.
+    private static readonly DesignerButtonName TextButtonName = new(string.Empty);
+
+    private readonly FramePresentation shellPaint = new();
+    private readonly Dictionary<string, string> buttonNamesByPath = new(StringComparer.Ordinal);
+    private string? hoveredButtonPath;
+    private string? pressedButtonPath;
+    private string? flashButtonPath;
+    private double flashUntilSeconds;
+
+    // Keeps frames coming while a tapped button's press layer fades out.
+    private bool HasButtonFlash => flashButtonPath is not null;
+
+    // The name of the button under the pointer or finger, for the status bar.
+    private string? ButtonHint
+    {
+        get
+        {
+            string? path = pressedButtonPath ?? flashButtonPath ?? hoveredButtonPath;
+            return path is not null && buttonNamesByPath.TryGetValue(path, out string? name) && name.Length > 0 ? name : null;
+        }
+    }
+
+    // Tracks hover and press from the host's hit test; true when what is drawn changes.
+    private bool UpdateButtonFeedback(UiInputEvent input)
+    {
+        string? before = hoveredButtonPath + "|" + pressedButtonPath + "|" + flashButtonPath;
+        string? hit = input.ElementPath is { } path && buttonNamesByPath.ContainsKey(path) ? path : null;
+        switch (input.Kind)
+        {
+            case UiInputKind.PointerMoved:
+                // A finger has no hover; a press that slides off its button stops showing as pressed.
+                hoveredButtonPath = input.PointerKind == UiPointerKind.Touch ? null : hit;
+                if (pressedButtonPath is not null && pressedButtonPath != hit)
+                {
+                    pressedButtonPath = null;
+                }
+
+                break;
+            case UiInputKind.PointerDown when input.Button == UiPointerButton.Primary:
+                pressedButtonPath = hit;
+                flashButtonPath = null;
+                if (input.PointerKind == UiPointerKind.Touch)
+                {
+                    hoveredButtonPath = null;
+                }
+
+                break;
+            case UiInputKind.PointerUp:
+                if (pressedButtonPath is not null)
+                {
+                    flashButtonPath = pressedButtonPath;
+                    flashUntilSeconds = lastInputTimeSeconds + PressFlashSeconds;
+                }
+
+                pressedButtonPath = null;
+                break;
+            case UiInputKind.PointerCaptureLost:
+            case UiInputKind.FocusLost:
+                pressedButtonPath = null;
+                hoveredButtonPath = null;
+                break;
+        }
+
+        return before != hoveredButtonPath + "|" + pressedButtonPath + "|" + flashButtonPath;
+    }
+
+    private void AdvanceButtonFlash()
+    {
+        if (flashButtonPath is not null && lastInputTimeSeconds >= flashUntilSeconds)
+        {
+            flashButtonPath = null;
+        }
+    }
+
+    // Draws the state layers and icons over the arranged shell, and learns which paths are buttons.
+    private ElementFrame PaintShellButtons(ElementFrame frame)
+    {
+        buttonNamesByPath.Clear();
+        shellPaint.Begin(frame);
+        string? layerPath = pressedButtonPath ?? flashButtonPath ?? hoveredButtonPath;
+        foreach (ArrangedElement element in frame.Elements)
+        {
+            IReadOnlyList<IElementPaintAspect> aspects = element.Options.PaintAspects;
+            for (int i = 0; i < aspects.Count; i++)
+            {
+                if (aspects[i] is DesignerButtonName name)
+                {
+                    buttonNamesByPath[element.Path] = name.Name;
+                    if (element.Path == layerPath)
+                    {
+                        float radius = element.Options.Background?.Radius ?? 5f;
+                        shellPaint.DrawAfterElement(element.Path, new RoundedRectangleCommand(element.Bounds, radius,
+                            layerPath == hoveredButtonPath && pressedButtonPath is null && flashButtonPath is null
+                                ? HoverLayer
+                                : PressLayer));
+                    }
+                }
+                else if (aspects[i] is DesignerIconAspect icon)
+                {
+                    // Drawn after the button that holds the slot, since an empty slot has no commands of its own.
+                    int slash = element.Path.LastIndexOf('/');
+                    string anchor = slash > 0 ? element.Path[..slash] : element.Path;
+                    foreach (DrawCommand command in DesignerIcons.Draw(icon.Icon, element.Bounds, icon.Color))
+                    {
+                        shellPaint.DrawAfterElement(anchor, command);
+                    }
+                }
+            }
+        }
+
+        // A button that is gone (a panel closed under the pointer) no longer shows as hovered or pressed.
+        if (hoveredButtonPath is not null && !buttonNamesByPath.ContainsKey(hoveredButtonPath))
+        {
+            hoveredButtonPath = null;
+        }
+
+        return shellPaint.Build();
+    }
+
+    // The label of a text button, centred; it shortens with an ellipsis when the row runs out of room.
+    private static void DescribeButtonLabel(UiBuilder ui, string label, DrawColor color)
+    {
+        using (ui.OpenElement("lbl", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Fit with { Shrink = true }, Height = ElementSize.Fit },
+            Text = new ElementText(label, SmallStyle, color)
+        })) { }
+    }
+
+    private static void DescribeIconSlot(UiBuilder ui, DesignerIcon icon, DrawColor color)
+    {
+        using (ui.OpenElement("ico", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Fixed(IconSize), Height = ElementSize.Fixed(IconSize) },
+            PaintAspects = [new DesignerIconAspect(icon, color)]
+        })) { }
+    }
+
+    /// <summary>
+    /// A button with an icon, and its label beside it when <paramref name="label"/> is given (callers pass it when
+    /// there is room). <paramref name="name"/> is always shown in the status bar while it is hovered or pressed.
+    /// </summary>
+    private static void DescribeIconButton(
+        UiBuilder ui,
+        string id,
+        DesignerIcon icon,
+        string name,
+        string action,
+        string? label = null,
+        DrawColor? fill = null,
+        bool active = false,
+        float height = ButtonHeight,
+        bool grow = false)
+    {
+        ElementSize width = label is null
+            ? ElementSize.Fixed(height)
+            : grow
+                ? ElementSize.Grow with { Min = height, Shrink = true }
+                : ElementSize.Fit with { Min = height, Shrink = true };
+        using (ui.OpenElement(id, new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Padding: label is null ? 0 : 6, Gap: 5)
+            {
+                Width = width,
+                Height = ElementSize.Fixed(height),
+                AlignX = ElementAlign.Center,
+                AlignY = ElementAlign.Center
+            },
+            Background = new ElementBackground(fill ?? (active ? AccentFill : ButtonSurface), 5),
+            Border = new ElementBorder(active ? AccentBorder : PanelBorder, 1, 5),
+            Interaction = new ElementInteraction(action, 5),
+            PaintAspects = [new DesignerButtonName(name)]
+        }))
+        {
+            DescribeIconSlot(ui, icon, Foreground);
+            if (label is not null)
+            {
+                DescribeButtonLabel(ui, label, Foreground);
+            }
+        }
+    }
+}
