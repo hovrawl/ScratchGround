@@ -2110,3 +2110,15 @@ Checks (Linux): tests pass (the same 26 Win32-only failures); new tests for the 
 element fitting a 1180x820 window at both sizes. `DesignerPortraitTests` scrolls the sheet from the first row, since
 the taller rows put "content-row" below the sheet's fold. Headless Chromium at 1180x820 (mouse and touch) and
 820x1180 (touch). Real iPad check is the user's.
+
+## Designer design pass: calmer panels (2026-12-23, branch designer/calmer-panels)
+
+- List rows (hierarchy, states, overlays, actions, shapes and layers, project scenes and models, the action picker)
+  have no box of their own: only the selected, active or dragged row is filled. They keep hover and press feedback.
+- Quiet icon buttons (`DescribeIconButton(quiet: true)`) show only their icon until active or pressed: the tree's fold
+  arrows, Expand/Collapse all, a panel's collapse button and the window controls.
+- The top bar groups its buttons with thin dividers (`DescribeDivider`): Undo and Redo, then Open, Save and the
+  shell's Commit, then Design and Preview, then the artboard presets, then the window controls.
+- The icon cache is a `ConcurrentDictionary`, since every Designer in the process shares it (tests run in parallel).
+
+Checks (Linux): tests pass (the same 26 Win32-only failures). Headless Chromium at 1180x820, mouse and touch.

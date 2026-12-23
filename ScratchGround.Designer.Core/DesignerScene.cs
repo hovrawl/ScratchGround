@@ -2484,6 +2484,7 @@ internal sealed partial class DesignerScene : IDisposable
             if (fileActions)
             {
                 DescribeTopBarFileActions(ui, grow: false);
+                DescribeDivider(ui, "div-mode");
             }
 
             DescribeIconButton(ui, "btn-design", DesignerIcon.Pencil, "Design", "mode-design", TopBarLabel("Design"),
@@ -2492,6 +2493,7 @@ internal sealed partial class DesignerScene : IDisposable
                 active: mode == DesignerMode.Preview);
             if (shellSize != UiSizeClass.Compact && !portraitShell)
             {
+                DescribeDivider(ui, "div-presets");
                 DescribeSmallButton(ui, "preset-640", "640x420", "preset:640x420", 66);
                 DescribeSmallButton(ui, "preset-800", "800x600", "preset:800x600", 66);
             }
@@ -2500,10 +2502,11 @@ internal sealed partial class DesignerScene : IDisposable
         // A shell with no window of its own to move, minimise or close (the browser) leaves these out.
         if (windowControls)
         {
-            DescribeIconButton(ui, "minimize", DesignerIcon.Minimize, "Minimise", "minimize");
+            DescribeDivider(ui, "div-window");
+            DescribeIconButton(ui, "minimize", DesignerIcon.Minimize, "Minimise", "minimize", quiet: true);
             DescribeIconButton(ui, "maximize", isMaximized ? DesignerIcon.Restore : DesignerIcon.Maximize,
-                isMaximized ? "Restore" : "Maximise", "maximize");
-            DescribeIconButton(ui, "close", DesignerIcon.Close, "Close", "close");
+                isMaximized ? "Restore" : "Maximise", "maximize", quiet: true);
+            DescribeIconButton(ui, "close", DesignerIcon.Close, "Close", "close", quiet: true);
         }
     }
 
@@ -2527,6 +2530,11 @@ internal sealed partial class DesignerScene : IDisposable
             string? Label(string label) => grow ? label : TopBarLabel(label);
             DescribeIconButton(ui, "btn-undo", DesignerIcon.Undo, "Undo", "edit-undo", Label("Undo"), grow: grow);
             DescribeIconButton(ui, "btn-redo", DesignerIcon.Redo, "Redo", "edit-redo", Label("Redo"), grow: grow);
+            if (!grow)
+            {
+                DescribeDivider(ui, "div-file");
+            }
+
             DescribeIconButton(ui, "btn-open", DesignerIcon.Folder, "Open", "file-open", Label("Open"), grow: grow);
             DescribeIconButton(ui, "btn-save", DesignerIcon.Save, "Save", "file-save", Label("Save"), grow: grow);
         }
@@ -2859,7 +2867,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         DescribeIconButton(ui, $"dock-collapse-{panel}",
             dockPanelSides[panel] == DockSide.Left ? DesignerIcon.ChevronsLeft : DesignerIcon.ChevronsRight,
-            "Collapse panel", $"dock-collapse:{dockPanelSides[panel]}");
+            "Collapse panel", $"dock-collapse:{dockPanelSides[panel]}", quiet: true);
     }
 
     private void DescribeDockRail(
@@ -3010,7 +3018,7 @@ internal sealed partial class DesignerScene : IDisposable
                 })) { }
 
                 DescribeIconButton(ui, "btn-fold-all", collapsedPaths.Count > 0 ? DesignerIcon.ExpandAll : DesignerIcon.CollapseAll,
-                    collapsedPaths.Count > 0 ? "Expand all" : "Collapse all", "tree-toggle-all");
+                    collapsedPaths.Count > 0 ? "Expand all" : "Collapse all", "tree-toggle-all", quiet: true);
                 DescribeDockCollapseButton(ui, DockPanelId.Hierarchy);
             }
 
@@ -3118,9 +3126,9 @@ internal sealed partial class DesignerScene : IDisposable
                     Width = ElementSize.Grow,
                     Height = ElementSize.Fixed(ControlHeight)
                 },
-                Background = new ElementBackground(ButtonSurface, 5),
                 Text = new ElementText($"{state.Name} = {val}", MonoStyle, Foreground),
-                Interaction = new ElementInteraction($"toggle-state:{state.Name}", 5)
+                Interaction = new ElementInteraction($"toggle-state:{state.Name}", 5),
+                PaintAspects = [TextButtonName]
             })) { }
         }
 
@@ -3154,10 +3162,11 @@ internal sealed partial class DesignerScene : IDisposable
                     Width = ElementSize.Grow,
                     Height = ElementSize.Fixed(ControlHeight)
                 },
-                Background = new ElementBackground(active ? AccentFill : ButtonSurface, 5),
+                Background = active ? new ElementBackground(AccentFill, 5) : null,
                 Border = active ? new ElementBorder(AccentBorder, 1, 5) : null,
                 Text = new ElementText($"{overlay.Id} -> {overlay.Anchor.TargetNodeId ?? "fixed"}", MonoStyle, Foreground),
-                Interaction = new ElementInteraction($"select-overlay:{overlay.Id}", 5)
+                Interaction = new ElementInteraction($"select-overlay:{overlay.Id}", 5),
+                PaintAspects = [TextButtonName]
             })) { }
         }
     }
@@ -3273,7 +3282,7 @@ internal sealed partial class DesignerScene : IDisposable
             if (hasChildren)
             {
                 DescribeIconButton(ui, "fold", isCollapsed ? DesignerIcon.ChevronRight : DesignerIcon.ChevronDown,
-                    isCollapsed ? "Expand" : "Collapse", $"toggle-collapse:{path}");
+                    isCollapsed ? "Expand" : "Collapse", $"toggle-collapse:{path}", quiet: true);
             }
 
             DrawColor rowBg = isDragged
@@ -3290,7 +3299,8 @@ internal sealed partial class DesignerScene : IDisposable
                     Width = ElementSize.Grow,
                     Height = ElementSize.Grow
                 },
-                Background = new ElementBackground(rowBg, 5),
+                // A list row has no box of its own: only the selected or dragged row is filled.
+                Background = isDragged || isSelected ? new ElementBackground(rowBg, 5) : null,
                 Border = rowBorder,
                 Text = new ElementText(label, BodyStyle, Foreground),
                 Interaction = new ElementInteraction($"select-node:{path}", 5),
@@ -3728,10 +3738,11 @@ internal sealed partial class DesignerScene : IDisposable
                             Width = ElementSize.Grow,
                             Height = ElementSize.Fixed(ControlHeight)
                         },
-                        Background = new ElementBackground(isCurrent ? AccentFill : ButtonSurface, 4),
-                        Border = new ElementBorder(isCurrent ? AccentBorder : ControlBorder, 1, 4),
+                        Background = isCurrent ? new ElementBackground(AccentFill, 4) : null,
+                        Border = isCurrent ? new ElementBorder(AccentBorder, 1, 4) : null,
                         Text = new ElementText($"{act.Name} -> {act.ActionKey}{argTag}{srcTag}", MonoStyle, Foreground),
-                        Interaction = new ElementInteraction($"assign-action:{act.ActionKey}", 4)
+                        Interaction = new ElementInteraction($"assign-action:{act.ActionKey}", 4),
+                        PaintAspects = [TextButtonName]
                     })) { }
                 }
 
@@ -4338,10 +4349,11 @@ internal sealed partial class DesignerScene : IDisposable
                         Width = ElementSize.Grow,
                         Height = ElementSize.Grow
                     },
-                    Background = new ElementBackground(isSelected ? AccentFill : ButtonSurface, 4),
-                    Border = new ElementBorder(isSelected ? AccentBorder : ControlBorder, 1, 4),
+                    Background = isSelected ? new ElementBackground(AccentFill, 4) : null,
+                    Border = isSelected ? new ElementBorder(AccentBorder, 1, 4) : null,
                     Text = new ElementText($"{act.Name}{badge}{src}", MonoStyle, Foreground),
-                    Interaction = new ElementInteraction($"action-select:{act.ActionKey}", 4)
+                    Interaction = new ElementInteraction($"action-select:{act.ActionKey}", 4),
+                    PaintAspects = [TextButtonName]
                 })) { }
 
                 if (isSceneOwned)
@@ -5122,10 +5134,11 @@ internal sealed partial class DesignerScene : IDisposable
                     Width = ElementSize.Grow,
                     Height = ElementSize.Fixed(ControlHeight)
                 },
-                Background = new ElementBackground(isSel ? AccentFill : ButtonSurface, 4),
-                Border = new ElementBorder(isSel ? AccentBorder : ControlBorder, 1, 4),
+                Background = isSel ? new ElementBackground(AccentFill, 4) : null,
+                Border = isSel ? new ElementBorder(AccentBorder, 1, 4) : null,
                 Text = new ElementText($"{s.Name} ({s.EffectiveLayers.Count}L)", SmallStyle, Foreground),
-                Interaction = new ElementInteraction($"shape-select:{s.Id}", 4)
+                Interaction = new ElementInteraction($"shape-select:{s.Id}", 4),
+                PaintAspects = [TextButtonName]
             })) { }
         }
 
@@ -5145,10 +5158,11 @@ internal sealed partial class DesignerScene : IDisposable
                         Width = ElementSize.Grow,
                         Height = ElementSize.Fixed(ControlHeight)
                     },
-                    Background = new ElementBackground(isSel ? AccentFill : InputSurface, 4),
-                    Border = new ElementBorder(isSel ? AccentBorder : ControlBorder, 1, 4),
+                    Background = isSel ? new ElementBackground(AccentFill, 4) : null,
+                    Border = isSel ? new ElementBorder(AccentBorder, 1, 4) : null,
                     Text = new ElementText(info, MonoStyle, Foreground),
-                    Interaction = new ElementInteraction($"shape-layer-select:{i}", 4)
+                    Interaction = new ElementInteraction($"shape-layer-select:{i}", 4),
+                    PaintAspects = [TextButtonName]
                 })) { }
             }
         }
@@ -6459,10 +6473,11 @@ internal sealed partial class DesignerScene : IDisposable
                     Width = ElementSize.Grow,
                     Height = ElementSize.Fixed(ControlHeight)
                 },
-                Background = new ElementBackground(isActive ? AccentFill : ButtonSurface, 4),
-                Border = new ElementBorder(isActive ? AccentBorder : ControlBorder, 1, 4),
+                Background = isActive ? new ElementBackground(AccentFill, 4) : null,
+                Border = isActive ? new ElementBorder(AccentBorder, 1, 4) : null,
                 Text = new ElementText($"{kindTag}{tag} {sc.Name}", SmallStyle, Foreground),
-                Interaction = new ElementInteraction($"project-open-scene:{sc.Name}", 4)
+                Interaction = new ElementInteraction($"project-open-scene:{sc.Name}", 4),
+                PaintAspects = [TextButtonName]
             })) { }
         }
 
@@ -6484,10 +6499,11 @@ internal sealed partial class DesignerScene : IDisposable
                     Width = ElementSize.Grow,
                     Height = ElementSize.Fixed(ControlHeight)
                 },
-                Background = new ElementBackground(isBound ? AccentFill : InputSurface, 4),
-                Border = new ElementBorder(isBound ? AccentBorder : ControlBorder, 1, 4),
+                Background = isBound ? new ElementBackground(AccentFill, 4) : null,
+                Border = isBound ? new ElementBorder(AccentBorder, 1, 4) : null,
                 Text = new ElementText($"{m.Name} ({m.Properties.Count}p)", MonoStyle, Foreground),
-                Interaction = new ElementInteraction($"project-bind-model:{m.Name}", 4)
+                Interaction = new ElementInteraction($"project-bind-model:{m.Name}", 4),
+                PaintAspects = [TextButtonName]
             })) { }
         }
 

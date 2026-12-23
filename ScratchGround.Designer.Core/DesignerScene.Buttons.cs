@@ -229,6 +229,16 @@ internal sealed partial class DesignerScene
         return shellPaint.Build();
     }
 
+    // A thin upright line between groups of buttons in a bar.
+    private void DescribeDivider(UiBuilder ui, string id)
+    {
+        using (ui.OpenElement(id, new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Fixed(1), Height = ElementSize.Fixed(ControlHeight - 10) },
+            Background = new ElementBackground(PanelBorder, 0)
+        })) { }
+    }
+
     // The label of a text button, centred; it shortens with an ellipsis when the row runs out of room.
     private static void DescribeButtonLabel(UiBuilder ui, string label, DrawColor color)
     {
@@ -262,9 +272,13 @@ internal sealed partial class DesignerScene
         DrawColor? fill = null,
         bool active = false,
         float? height = null,
-        bool grow = false)
+        bool grow = false,
+        bool quiet = false)
     {
         float h = height ?? ControlHeight;
+        // A quiet button (a fold arrow, a panel's own header buttons) shows only its icon until it is active or
+        // pressed, so a row of them doesn't add a box beside every line.
+        bool boxed = !quiet || active || fill is not null;
         // A growing button shares its row's spare width; an icon-only one is otherwise square.
         ElementSize width = grow
             ? ElementSize.Grow with { Min = h, Shrink = true }
@@ -280,8 +294,8 @@ internal sealed partial class DesignerScene
                 AlignX = ElementAlign.Center,
                 AlignY = ElementAlign.Center
             },
-            Background = new ElementBackground(fill ?? (active ? AccentFill : ButtonSurface), 5),
-            Border = new ElementBorder(active ? AccentBorder : ControlBorder, 1, 5),
+            Background = boxed ? new ElementBackground(fill ?? (active ? AccentFill : ButtonSurface), 5) : null,
+            Border = boxed ? new ElementBorder(active ? AccentBorder : ControlBorder, 1, 5) : null,
             Interaction = new ElementInteraction(action, 5),
             PaintAspects = [new DesignerButtonName(name)]
         }))
