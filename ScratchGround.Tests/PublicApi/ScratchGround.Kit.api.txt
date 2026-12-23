@@ -428,6 +428,7 @@
   ScratchGround.Kit.KitSingleInstance :: Method System.String SummonName(System.String)
   ScratchGround.Kit.KitSingleInstance :: Method Void Dispose()
   ScratchGround.Kit.KitSingleInstance :: Method Void StartListening(System.Action)
+  ScratchGround.Kit.KitSingleInstance :: Method Void StopListening()
   ScratchGround.Kit.KitSpinnerAspect :: Constructor Void .ctor(ScratchGround.DrawColor, ScratchGround.DrawColor, Single, Single)
   ScratchGround.Kit.KitSpinnerAspect :: Method Boolean Equals(ScratchGround.Kit.KitSpinnerAspect)
   ScratchGround.Kit.KitSpinnerAspect :: Method Boolean Equals(System.Object)
