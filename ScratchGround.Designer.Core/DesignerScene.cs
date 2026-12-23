@@ -211,7 +211,7 @@ internal sealed partial class DesignerScene : IDisposable
 
     /// <summary>Shows a message in the status bar, for a shell's own actions (a file picker that failed, an action
     /// the shell doesn't offer).</summary>
-    internal void ShowStatus(string message) => statusMessage = message;
+    internal void ShowStatus(string message) => Notify(message);
 
     /// <summary>Marks the open scene as having unsaved changes, for a shell that restores a working copy kept since
     /// the last save.</summary>
@@ -375,7 +375,8 @@ internal sealed partial class DesignerScene : IDisposable
     public bool HasFocusedTextEditor => editing.HasFocusedEditor;
 
     public bool HasActiveAnimations =>
-        animationEngine.HasActiveAnimations || sourceCheckPending || SheetScrollMoving || ShellNeedsFrames;
+        animationEngine.HasActiveAnimations || sourceCheckPending || SheetScrollMoving || ShellNeedsFrames ||
+        NoticesNeedFrames;
 
     public IReadOnlyList<ElementDescription> Describe(bool isMaximized, ITextLayoutMeasurer measurer)
     {
@@ -420,6 +421,7 @@ internal sealed partial class DesignerScene : IDisposable
                 DescribeWorkspace(ui);
             }
             DescribeStatusBar(ui);
+            DescribeNoticesAndLoader(ui);
         }
     }
 
@@ -554,6 +556,12 @@ internal sealed partial class DesignerScene : IDisposable
         if (double.IsFinite(input.TimeSeconds) && input.TimeSeconds >= lastInputTimeSeconds)
         {
             lastInputTimeSeconds = input.TimeSeconds;
+        }
+
+        // While blocking work runs, the loader covers the Designer and it takes no input.
+        if (IsBusy)
+        {
+            return false;
         }
 
         bool feedbackChanged = UpdateButtonFeedback(input);
@@ -992,6 +1000,11 @@ internal sealed partial class DesignerScene : IDisposable
     public void Activate(string? action)
     {
         if (string.IsNullOrWhiteSpace(action))
+        {
+            return;
+        }
+
+        if (HandleNoticeAction(action))
         {
             return;
         }
@@ -1778,6 +1791,7 @@ internal sealed partial class DesignerScene : IDisposable
         AdvanceSourceCheck(elapsedSeconds);
         AdvanceSheetScroll(elapsedSeconds);
         AdvanceButtonFlash();
+        AdvanceNotices();
     }
 
     public void Dispose()
@@ -1937,7 +1951,7 @@ internal sealed partial class DesignerScene : IDisposable
         SceneLoadResult result = SceneJsonSerializer.LoadFromFile(filePath);
         if (!result.Succeeded || result.Document is null)
         {
-            statusMessage = result.Error ?? "Failed to open scene.";
+            Notify(result.Error ?? "Failed to open scene.", isError: true);
             return;
         }
 
@@ -1952,7 +1966,7 @@ internal sealed partial class DesignerScene : IDisposable
         selectedOverlayId = null;
         runtimeState.ResetToInitial(document);
         animationEngine.Reset(document, runtimeState);
-        statusMessage = $"Opened '{Path.GetFileName(filePath)}'.";
+        Notify($"Opened '{Path.GetFileName(filePath)}'.");
     }
 
     internal void SaveToFile(string? filePath)
@@ -1967,11 +1981,11 @@ internal sealed partial class DesignerScene : IDisposable
             SceneJsonSerializer.SaveToFile(filePath, document);
             currentFilePath = filePath;
             isDirty = false;
-            statusMessage = $"Saved '{Path.GetFileName(filePath)}'.";
+            Notify($"Saved '{Path.GetFileName(filePath)}'.");
         }
         catch (Exception ex)
         {
-            statusMessage = $"Save failed: {ex.Message}";
+            Notify($"Save failed: {ex.Message}", isError: true);
         }
     }
 
@@ -2001,7 +2015,7 @@ internal sealed partial class DesignerScene : IDisposable
             if (!usePartialSplit || bundle.CompanionCode is null || bundle.CompanionFileName is null)
             {
                 File.WriteAllText(filePath, bundle.PrimaryCode);
-                statusMessage = $"Exported C# to '{Path.GetFileName(filePath)}'.";
+                Notify($"Exported C# to '{Path.GetFileName(filePath)}'.");
                 return;
             }
 
@@ -2023,13 +2037,13 @@ internal sealed partial class DesignerScene : IDisposable
                 createdCompanion = true;
             }
 
-            statusMessage = createdCompanion
+            Notify(createdCompanion
                 ? $"Exported '{Path.GetFileName(designerPath)}' and created '{Path.GetFileName(companionPath)}'."
-                : $"Updated '{Path.GetFileName(designerPath)}' (preserved existing '{Path.GetFileName(companionPath)}').";
+                : $"Updated '{Path.GetFileName(designerPath)}' (preserved existing '{Path.GetFileName(companionPath)}').");
         }
         catch (Exception ex)
         {
-            statusMessage = $"Export failed: {ex.Message}";
+            Notify($"Export failed: {ex.Message}", isError: true);
         }
     }
 

@@ -59,6 +59,11 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
                 new DesignerShellAction("Open from the Designer agent", OpenAgentAction)
             ]);
         scene.TouchSizes = WebFiles.IsTouchFirst();
+        WebDialogs.Opening = () =>
+        {
+            scene.EndBusy();
+            Host.Invalidate();
+        };
         scene.SourceFileSaved += savedPath =>
         {
             // A code file saved in an agent project goes straight on to the agent's machine, like a saved scene.
@@ -83,6 +88,19 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
     /// changes, or else an unsaved scene.</summary>
     internal async Task RestoreWorkingCopyAsync()
     {
+        try
+        {
+            await RestoreAsync();
+        }
+        finally
+        {
+            scene.EndBusy();
+            Host.Invalidate();
+        }
+    }
+
+    private async Task RestoreAsync()
+    {
         string lastSource = await WebFiles.StoreGetAsync(LastSourceKey);
         if (lastSource == "agent")
         {
@@ -92,7 +110,7 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
             }
             else
             {
-                scene.ShowStatus("The Designer agent from last time isn't answering. Open Project to connect again.");
+                scene.Notify("The Designer agent from last time isn't answering. Open Project to connect again.", isError: true);
             }
 
             Host.Invalidate();
@@ -113,7 +131,7 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
         }
         catch (Exception ex)
         {
-            scene.ShowStatus($"Couldn't reopen the GitHub project: {ex.Message}");
+            scene.Notify($"Couldn't reopen the GitHub project: {ex.Message}", isError: true);
         }
 
         try
@@ -132,7 +150,7 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
         }
         catch (Exception ex)
         {
-            scene.ShowStatus($"Couldn't restore earlier work: {ex.Message}");
+            scene.Notify($"Couldn't restore earlier work: {ex.Message}", isError: true);
         }
 
         Host.Invalidate();
@@ -284,9 +302,11 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
         }
     }
 
+    // Progress comes from blocking work (reading a repository, reopening a project), so it shows as the loader; the
+    // work's end takes it down (Run, or the restore at start).
     private void Progress(string message)
     {
-        scene.ShowStatus(message);
+        scene.ShowBusy(message);
         Host.Invalidate();
     }
 
@@ -383,11 +403,12 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
         }
         catch (Exception ex)
         {
-            scene.ShowStatus($"That didn't work: {ex.Message}");
+            scene.Notify($"That didn't work: {ex.Message}", isError: true);
         }
         finally
         {
             busy = false;
+            scene.EndBusy();
             Host.Invalidate();
         }
     }
@@ -415,7 +436,7 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
         }
         catch (Exception ex)
         {
-            scene.ShowStatus($"Saved here, but sending it to the agent didn't work: {ex.Message}");
+            scene.Notify($"Saved here, but sending it to the agent didn't work: {ex.Message}", isError: true);
             Host.Invalidate();
         }
         finally
