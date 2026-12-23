@@ -121,6 +121,7 @@ public sealed partial class LibraryScene
     {
         float width = MathF.Min(440f, viewWidth - 32f);
         bool group = dialog == DialogKind.Group;
+        bool remove = dialog == DialogKind.Remove;
         using (ui.OpenElement("dialog", new ElementOptions
                {
                    // Centred in what the on-screen keyboard leaves, so the field stays in sight while typing.
@@ -146,62 +147,76 @@ public sealed partial class LibraryScene
                        Border = new ElementBorder(ControlBorder, 1, 12)
                    }))
             {
-                WrappedText(ui, "heading",
-                    group ? $"Group for “{Shorten(book.Title, 60)}”" : "Unlock and save as EPUB", Heading, Foreground);
-                if (!group)
+                if (dialog == DialogKind.Remove)
                 {
-                    WrappedText(ui, "hint", "Hint: " + Shorten(
-                        string.IsNullOrWhiteSpace(book.PassphraseHint) ? "none given." : book.PassphraseHint, 180),
-                        Caption, Muted);
+                    bool sample = SampleBooks.IsSample(book);
+                    WrappedText(ui, "heading", $"Remove “{Shorten(book.Title, 60)}”?", Heading, Foreground);
+                    WrappedText(ui, "body", sample
+                            ? "It's a sample book, so only its place on the shelf goes."
+                            : book.Downloaded
+                                ? "This deletes its license, the downloaded EPUB and its cover from this device. Add the license again to get it back."
+                                : "This deletes its license from this device. Add the license again to get it back.",
+                        Body, Muted);
                 }
-
-                DescribeField(ui, group ? "Group name" : "Passphrase", mask: !group);
-                if (group)
+                else
                 {
-                    string[] existing = books.Select(item => item.ManualGroup)
-                        .Where(name => !string.IsNullOrWhiteSpace(name) && name != book.ManualGroup)
-                        .Select(name => name!.Trim())
-                        .Distinct(StringComparer.OrdinalIgnoreCase)
-                        .Order(StringComparer.OrdinalIgnoreCase)
-                        .Take(4)
-                        .ToArray();
-                    if (existing.Length > 0)
+                    WrappedText(ui, "heading",
+                        group ? $"Group for “{Shorten(book.Title, 60)}”" : "Unlock and save as EPUB", Heading, Foreground);
+                    if (!group)
                     {
-                        using (ui.OpenElement("picks", new ElementOptions
-                               {
-                                   Layout = new ElementLayout(ElementDirection.Row, Gap: 8)
-                                   {
-                                       Width = ElementSize.Grow,
-                                       AlignY = ElementAlign.Center
-                                   }
-                               }))
+                        WrappedText(ui, "hint", "Hint: " + Shorten(
+                            string.IsNullOrWhiteSpace(book.PassphraseHint) ? "none given." : book.PassphraseHint, 180),
+                            Caption, Muted);
+                    }
+
+                    DescribeField(ui, group ? "Group name" : "Passphrase", mask: !group);
+                    if (group)
+                    {
+                        string[] existing = books.Select(item => item.ManualGroup)
+                            .Where(name => !string.IsNullOrWhiteSpace(name) && name != book.ManualGroup)
+                            .Select(name => name!.Trim())
+                            .Distinct(StringComparer.OrdinalIgnoreCase)
+                            .Order(StringComparer.OrdinalIgnoreCase)
+                            .Take(4)
+                            .ToArray();
+                        if (existing.Length > 0)
                         {
-                            Text(ui, "or", "Or:", Caption, Muted);
-                            foreach (string name in existing)
-                            {
-                                using (ui.OpenElement("pick-" + name, new ElementOptions
+                            using (ui.OpenElement("picks", new ElementOptions
+                                   {
+                                       Layout = new ElementLayout(ElementDirection.Row, Gap: 8)
                                        {
-                                           Layout = new ElementLayout(ElementDirection.Row)
-                                           {
-                                               Width = ElementSize.Fit with { Shrink = true },
-                                               Height = ElementSize.Fixed(Control - 4),
-                                               Sides = new ElementPadding(12, 0, 12, 0),
-                                               AlignY = ElementAlign.Center
-                                           },
-                                           Background = new ElementBackground(ButtonSurface, (Control - 4) / 2),
-                                           Border = new ElementBorder(ControlBorder, 1, (Control - 4) / 2),
-                                           Interaction = new ElementInteraction("dialog-pick:" + name, (Control - 4) / 2)
-                                       }))
+                                           Width = ElementSize.Grow,
+                                           AlignY = ElementAlign.Center
+                                       }
+                                   }))
+                            {
+                                Text(ui, "or", "Or:", Caption, Muted);
+                                foreach (string name in existing)
                                 {
-                                    Text(ui, "label", Shorten(name, 18), Caption, Foreground);
+                                    using (ui.OpenElement("pick-" + name, new ElementOptions
+                                           {
+                                               Layout = new ElementLayout(ElementDirection.Row)
+                                               {
+                                                   Width = ElementSize.Fit with { Shrink = true },
+                                                   Height = ElementSize.Fixed(Control - 4),
+                                                   Sides = new ElementPadding(12, 0, 12, 0),
+                                                   AlignY = ElementAlign.Center
+                                               },
+                                               Background = new ElementBackground(ButtonSurface, (Control - 4) / 2),
+                                               Border = new ElementBorder(ControlBorder, 1, (Control - 4) / 2),
+                                               Interaction = new ElementInteraction("dialog-pick:" + name, (Control - 4) / 2)
+                                           }))
+                                    {
+                                        Text(ui, "label", Shorten(name, 18), Caption, Foreground);
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                else
-                {
-                    WrappedText(ui, "note", "The passphrase isn't saved. You choose where the EPUB goes.", Caption, Muted);
+                    else
+                    {
+                        WrappedText(ui, "note", "The passphrase isn't saved. You choose where the EPUB goes.", Caption, Muted);
+                    }
                 }
 
                 using (ui.OpenElement("buttons", new ElementOptions
@@ -225,8 +240,15 @@ public sealed partial class LibraryScene
                     }
 
                     IconButton(ui, "cancel", LibraryIcon.Close, "Cancel", "dialog-cancel", ButtonKind.Normal);
-                    IconButton(ui, "save", LibraryIcon.Check, group ? "Save" : "Unlock and save", "dialog-save",
-                        ButtonKind.Accent);
+                    if (remove)
+                    {
+                        IconButton(ui, "save", LibraryIcon.Trash, "Remove", "dialog-save", ButtonKind.Danger);
+                    }
+                    else
+                    {
+                        IconButton(ui, "save", LibraryIcon.Check, group ? "Save" : "Unlock and save", "dialog-save",
+                            ButtonKind.Accent);
+                    }
                 }
             }
         }

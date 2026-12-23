@@ -146,6 +146,40 @@ public sealed class LibrarySceneTests : IDisposable
     }
 
     [Fact]
+    public async Task RemovingABookDeletesItsLicensePublicationAndCover()
+    {
+        var platform = new FakePlatform();
+        using var workflow = new BookWorkflow(directory);
+        Book book = await workflow.ImportAsync("fixture.lcpl", License("https://example.com/book.epub"), []);
+        await File.WriteAllBytesAsync(workflow.PublicationPath(book), MinimalEpub());
+        Directory.CreateDirectory(Path.Combine(directory, "covers"));
+        book = book with { Downloaded = true, CoverFileName = book.Key + ".cover.png" };
+        await File.WriteAllBytesAsync(workflow.CoverPath(book)!, [1, 2, 3]);
+        Book sample = SampleBooks.Create()[0];
+        await new BookLibraryStore(directory).SaveBooksAsync([book, sample]);
+
+        using var scene = new LibraryScene(platform, directory);
+        scene.Started();
+        Drain(scene);
+        Assert.Contains(Arrange(scene, 390, 844).Elements, element => element.Id == "remove");
+
+        scene.Activate("remove:" + book.Key);
+        Assert.False(scene.IsTextEditorFocused);
+        ElementFrame confirm = Arrange(scene, 390, 844);
+        Assert.Contains(confirm.Elements, element => element.Options.Text?.Content.Contains("downloaded EPUB", StringComparison.Ordinal) == true);
+        scene.HandleInput(new UiInputEvent(UiInputKind.Text, null, null, null, 0, 0, 1, Text: "x"));
+        scene.Activate("dialog-save");
+        Drain(scene);
+
+        Assert.Equal([sample.Key], scene.Books.Select(item => item.Key));
+        Assert.False(File.Exists(workflow.LicensePath(book)));
+        Assert.False(File.Exists(workflow.PublicationPath(book)));
+        Assert.False(File.Exists(workflow.CoverPath(book)!));
+        Assert.Equal([sample.Key], (await new BookLibraryStore(directory).LoadBooksAsync()).Select(item => item.Key));
+        Assert.True(platform.Saves > 0);
+    }
+
+    [Fact]
     public void ManagedCryptoGivesTheSameBytesAsThePlatform()
     {
         byte[] key = RandomNumberGenerator.GetBytes(32);

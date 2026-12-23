@@ -79,7 +79,7 @@ public sealed partial class LibraryScene : IDisposable
 
     /// <summary>True while a dialog with a text field is open, so the host keeps the caret blinking and (in a browser)
     /// the on-screen keyboard up.</summary>
-    public bool IsTextEditorFocused => dialog != DialogKind.None;
+    public bool IsTextEditorFocused => dialog is DialogKind.Group or DialogKind.Passphrase;
 
     /// <summary>True while work or cover loading is still running, for tests.</summary>
     internal bool IsWorkPending => pending is not null || pendingCovers is not null;
@@ -197,6 +197,13 @@ public sealed partial class LibraryScene : IDisposable
                 if (failedDownloads.TryGetValue(argument, out Uri? link) && link is not null)
                 {
                     platform.OpenLink(link);
+                }
+
+                break;
+            case "remove":
+                if (!IsWorking)
+                {
+                    OpenDialog(DialogKind.Remove, argument);
                 }
 
                 break;
@@ -560,6 +567,32 @@ public sealed partial class LibraryScene : IDisposable
             await platform.SaveChangesAsync();
             return new WorkResult(Books: updated, SelectedKey: key,
                 Message: normalized is null ? "Removed from its group." : $"Added to {normalized}.");
+        });
+    }
+
+    private void RemoveBook(string? key)
+    {
+        Book? book = books.FirstOrDefault(item => item.Key == key);
+        if (book is null || IsWorking)
+        {
+            return;
+        }
+
+        IReadOnlyList<Book> updated = books.Where(item => item.Key != book.Key).ToArray();
+        coverCache.Remove(book.Key);
+        failedDownloads.Remove(book.Key);
+        StartOperation(async token =>
+        {
+            // The catalog is saved first, so a failure part way through never leaves a book listed without its files.
+            await store.SaveBooksAsync(updated, token);
+            if (!SampleBooks.IsSample(book))
+            {
+                workflow.Remove(book);
+            }
+
+            await platform.SaveChangesAsync();
+            return new WorkResult(Books: updated, SelectedKey: updated.FirstOrDefault()?.Key,
+                Message: $"Removed “{Shorten(book.Title, 60)}”.");
         });
     }
 
