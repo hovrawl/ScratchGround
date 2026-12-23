@@ -11,6 +11,12 @@ an app can take any piece on its own or none at all.
 - **Icons:** `KitIconShape` draws stroke icons on a 16 by 16 grid at any size; `KitIcons` has the ones apps repeat
   (window buttons, add, remove, chevrons, search, the three notice icons). Mark an element with `KitIconAspect` and
   give the host a `KitAspectRenderer`.
+- **Controls:** `KitPointer` (hover and press), `KitButtons`, `KitNotices`, `KitLoader`, `KitDialog` and `KitText`.
+- **Overlays and fields:** `KitTooltips` (after a short rest, kept inside the window), `KitPopups` (menus and small
+  panels that close on an outside press, Escape or focus loss), `KitFields` (text fields by id, with the caret's
+  blink and Enter and Escape handled) and `KitScrollbar` (a scroll area's thumb in the theme's colours).
+- **Settings:** `KitSettingsStore<T>` keeps an app's settings as one versioned JSON file in its app data folder,
+  written atomically.
 
 It is platform neutral (`net10.0` and `net11.0`, on `ScratchGround.Ui.Core`), so the same code runs on the Windows
 and browser hosts.
