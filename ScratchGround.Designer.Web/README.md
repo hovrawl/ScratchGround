@@ -35,7 +35,7 @@ owns the browser window.
 
 ## Projects from GitHub
 
-Open Project asks for a GitHub token the first time, then a repository, a branch (when there is more than one) and a
+The welcome screen's Open from GitHub (or Open… in the project panel, then From GitHub) asks for a GitHub token the first time, then a repository, a branch (when there is more than one) and a
 project (`.csproj`, when there is more than one). The project's folder is copied in: its `.cs`, `.csproj`, `.json`,
 `.props` and `.targets` files up to 1 MB, skipping `bin`, `obj`, `.git`, `.vs` and `node_modules`. Everything the
 desktop Designer does with a project works from there, except live preview from a built DLL (nothing is built).
@@ -54,7 +54,7 @@ this browser's storage only if you tick Remember on this device.
 
 ## Projects through the agent
 
-Open Project, From the Designer agent, connects to [ScratchGround.Designer.Agent](../ScratchGround.Designer.Agent/)
+Open from the Designer agent (on the welcome screen, or Open… in the project panel) connects to [ScratchGround.Designer.Agent](../ScratchGround.Designer.Agent/)
 running next to a project. The project's Designer files are copied in, Save writes the changed ones straight back
 (refusing any that also changed over there, and asking which version to keep), and files changed over there come in
 as they change. The connection pings every 25 seconds and reconnects by itself, catching up on what changed. Commit

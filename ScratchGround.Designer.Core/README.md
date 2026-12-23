@@ -26,6 +26,8 @@ What a shell supplies:
 - **A clipboard** as an `ITextClipboard`, or none.
 - **What to do after a code file is saved**, if anything, through `DesignerScene.SourceFileSaved` (the browser sends
   it to the agent).
+- **Its own ways to open a project**, if any, as `openProjectActions`: the welcome screen shows them in place of
+  Open Project (.csproj) (the browser's Open from GitHub and Open from the Designer agent).
 - **Its own buttons**, if any, as `DesignerShellAction`s on the top bar (the browser's Commit), handled in its own
   activation hook.
 
