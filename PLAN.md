@@ -2081,3 +2081,14 @@ The user chose the rest of the design pass in order; this is the first: contrast
 Checks (Linux): tests pass (the same 26 Win32-only failures); new `DesignerContrastTests` checks every pressable
 element's edge (3:1) and every label (4.5:1) against what it sits on, landscape and portrait; it fails on the old
 colours. Headless Chromium at 1180x820.
+
+## Designer design pass: one interface font (2026-12-23, branch designer/type)
+
+- Type scale in `DesignerScene.cs`: Title 14/600, section Heading 11/700 (capitals), Body 12, button labels 11/600, a
+  new Caption 11 for secondary lines, and monospace 11 only for code, values and names as written in code (state
+  expressions, action keys, type and member names, paths, the code view).
+- Moved to the sans family: the inspector's field names (now level with the middle of their field), hierarchy rows,
+  the tree's "Showing" line, the Animation Studio and Actions summaries, the Sizes artboard line, the Find label and the
+  drag pill.
+
+Checks (Linux): tests pass (the same 26 Win32-only failures), contrast tests included. Headless Chromium at 1180x820.
