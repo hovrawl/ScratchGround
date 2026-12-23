@@ -21,11 +21,11 @@ public sealed class DesignerButtonFeedbackTests
     {
         using var scene = new DesignerScene();
         ElementFrame frame = Present(scene);
-        ArrangedElement save = Element(frame, "btn-save");
-        ArrangedElement label = Assert.Single(frame.Elements, e => e.Id == "lbl" && e.Path.StartsWith(save.Path + "/", StringComparison.Ordinal));
+        ArrangedElement card = Element(frame, "tpl-card");
+        ArrangedElement label = Assert.Single(frame.Elements, e => e.Id == "lbl" && e.Path.StartsWith(card.Path + "/", StringComparison.Ordinal));
 
-        Assert.Equal(Centre(save.Bounds).X, Centre(label.Bounds).X, 0.5f);
-        Assert.Equal(Centre(save.Bounds).Y, Centre(label.Bounds).Y, 0.5f);
+        Assert.Equal(Centre(card.Bounds).X, Centre(label.Bounds).X, 0.5f);
+        Assert.Equal(Centre(card.Bounds).Y, Centre(label.Bounds).Y, 0.5f);
     }
 
     [Fact]
@@ -64,6 +64,32 @@ public sealed class DesignerButtonFeedbackTests
         Assert.False(scene.HasActiveAnimations);
     }
 
+    [Fact]
+    public void AnIconOnlyButtonNamesItselfInTheStatusBar()
+    {
+        using var scene = new DesignerScene();
+        ElementFrame frame = Present(scene);
+        ArrangedElement moveDown = Element(frame, "btn-dn");
+        Assert.DoesNotContain(frame.Elements, e => e.Id == "lbl" && e.Path.StartsWith(moveDown.Path + "/", StringComparison.Ordinal));
+        Assert.Contains(frame.Commands, c => c is PathCommand);
+
+        Pointer(scene, frame, UiInputKind.PointerMoved, moveDown.Path, UiPointerKind.Mouse);
+        Assert.Equal("Move down", Element(Present(scene), "status-bar").Options.Text?.Content);
+    }
+
+    [Theory]
+    [InlineData(1366f, true)]
+    [InlineData(820f, false)]
+    public void TheTopBarNamesItsButtonsWhenThereIsRoom(float width, bool named)
+    {
+        using var scene = new DesignerScene();
+        ElementFrame frame = Present(scene, width, 1000);
+        ArrangedElement save = Element(frame, "btn-save");
+        bool hasLabel = frame.Elements.Any(e => e.Id == "lbl" && e.Path.StartsWith(save.Path + "/", StringComparison.Ordinal));
+        Assert.Equal(named, hasLabel);
+        Assert.True(Element(frame, "top-bar").Bounds.Right <= width);
+    }
+
     private static (float X, float Y) Centre(DrawRect r) => (r.X + r.Width / 2, r.Y + r.Height / 2);
 
     // Light rounded fills over exactly a button's bounds: the hover and press layers.
@@ -73,13 +99,13 @@ public sealed class DesignerButtonFeedbackTests
             .Select(c => c.Color)
             .ToList();
 
-    private ElementFrame Present(DesignerScene scene)
+    private static ElementFrame Present(DesignerScene scene, float width = Width, float height = Height)
     {
         var measurer = new Measurer();
         using var layout = new UiLayout(measurer);
-        var ui = new UiBuilder { Viewport = new UiViewport(Width, Height) };
+        var ui = new UiBuilder { Viewport = new UiViewport(width, height) };
         scene.Describe(ui, true, measurer);
-        return scene.PresentFrame(layout.Arrange(ui.Complete(), Width, Height));
+        return scene.PresentFrame(layout.Arrange(ui.Complete(), width, height));
     }
 
     private static ArrangedElement Element(ElementFrame frame, string id) =>

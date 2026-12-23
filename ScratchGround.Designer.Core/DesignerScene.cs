@@ -2426,7 +2426,7 @@ internal sealed partial class DesignerScene : IDisposable
     {
         if (!showWelcomeScreen)
         {
-            DescribeSmallButton(ui, "btn-home", "Home", "welcome-show", 48);
+            DescribeIconButton(ui, "btn-home", DesignerIcon.Home, "Home", "welcome-show", TopBarLabel("Home"));
         }
 
         using (ui.OpenElement("header-drag", new ElementOptions
@@ -2472,8 +2472,10 @@ internal sealed partial class DesignerScene : IDisposable
                 DescribeTopBarFileActions(ui, grow: false);
             }
 
-            DescribeToggleButton(ui, "btn-design", "Design", "mode-design", mode == DesignerMode.Design, 62);
-            DescribeToggleButton(ui, "btn-preview", "Preview", "mode-preview", mode == DesignerMode.Preview, 66);
+            DescribeIconButton(ui, "btn-design", DesignerIcon.Pencil, "Design", "mode-design", TopBarLabel("Design"),
+                active: mode == DesignerMode.Design);
+            DescribeIconButton(ui, "btn-preview", DesignerIcon.Eye, "Preview", "mode-preview", TopBarLabel("Preview"),
+                active: mode == DesignerMode.Preview);
             if (shellSize != UiSizeClass.Compact && !portraitShell)
             {
                 DescribeSmallButton(ui, "preset-640", "640x420", "preset:640x420", 66);
@@ -2484,9 +2486,10 @@ internal sealed partial class DesignerScene : IDisposable
         // A shell with no window of its own to move, minimise or close (the browser) leaves these out.
         if (windowControls)
         {
-            DescribeChromeButton(ui, "minimize", "_", "minimize");
-            DescribeChromeButton(ui, "maximize", isMaximized ? "[]" : "[ ]", "maximize");
-            DescribeChromeButton(ui, "close", "X", "close");
+            DescribeIconButton(ui, "minimize", DesignerIcon.Minimize, "Minimise", "minimize");
+            DescribeIconButton(ui, "maximize", isMaximized ? DesignerIcon.Restore : DesignerIcon.Maximize,
+                isMaximized ? "Restore" : "Maximise", "maximize");
+            DescribeIconButton(ui, "close", DesignerIcon.Close, "Close", "close");
         }
     }
 
@@ -2506,17 +2509,27 @@ internal sealed partial class DesignerScene : IDisposable
         }
         else
         {
-            DescribeSmallButton(ui, "btn-undo", "Undo", "edit-undo", Width(46));
-            DescribeSmallButton(ui, "btn-redo", "Redo", "edit-redo", Width(46));
-            DescribeSmallButton(ui, "btn-open", "Open", "file-open", Width(46));
-            DescribeSmallButton(ui, "btn-save", "Save", "file-save", Width(46));
+            // On a row of their own (a phone) the buttons share it evenly, which leaves room for their names.
+            string? Label(string label) => grow ? label : TopBarLabel(label);
+            DescribeIconButton(ui, "btn-undo", DesignerIcon.Undo, "Undo", "edit-undo", Label("Undo"), grow: grow);
+            DescribeIconButton(ui, "btn-redo", DesignerIcon.Redo, "Redo", "edit-redo", Label("Redo"), grow: grow);
+            DescribeIconButton(ui, "btn-open", DesignerIcon.Folder, "Open", "file-open", Label("Open"), grow: grow);
+            DescribeIconButton(ui, "btn-save", DesignerIcon.Save, "Save", "file-save", Label("Save"), grow: grow);
         }
 
         // The shell's own actions (the browser's Commit, for one); the shell handles them in its OnActivate.
         foreach (DesignerShellAction shellAction in shellActions)
         {
-            DescribeSmallButton(ui, "shell-" + shellAction.Action, shellAction.Label, shellAction.Action,
-                Width(Math.Max(46, shellAction.Label.Length * 7 + 18)));
+            if (shellAction.Icon is { } shellIcon)
+            {
+                DescribeIconButton(ui, "shell-" + shellAction.Action, shellIcon, shellAction.Label, shellAction.Action,
+                    grow ? shellAction.Label : TopBarLabel(shellAction.Label), grow: grow);
+            }
+            else
+            {
+                DescribeSmallButton(ui, "shell-" + shellAction.Action, shellAction.Label, shellAction.Action,
+                    Width(Math.Max(46, shellAction.Label.Length * 7 + 18)));
+            }
         }
     }
 
@@ -2665,7 +2678,7 @@ internal sealed partial class DesignerScene : IDisposable
                                     })) { }
                                 }
 
-                                DescribeSmallButton(ui, $"welcome-recent-rm-{i}", "x", $"recent-remove:{i}", 28, DangerSurface);
+                                DescribeIconButton(ui, $"welcome-recent-rm-{i}", DesignerIcon.Close, "Remove from recent projects", $"recent-remove:{i}");
                             }
                         }
                     }
@@ -2793,12 +2806,12 @@ internal sealed partial class DesignerScene : IDisposable
             Border = new ElementBorder(PanelBorder, 1, 8)
         }))
         {
-            DescribeSmallButton(ui, $"{panelId}-expand", side == DockSide.Left ? ">>" : "<<", $"dock-expand:{side}", 46);
+            DescribeIconButton(ui, $"{panelId}-expand", side == DockSide.Left ? DesignerIcon.ChevronsRight : DesignerIcon.ChevronsLeft,
+                "Expand panel", $"dock-expand:{side}", height: 46);
             foreach (DockPanelId tab in tabs)
             {
-                string label = GetDockTabLabel(tab);
-                DescribeSmallButton(ui, $"dock-tab-btn-{tab}", label.Length > 4 ? label[..4] : label, $"dock-tab:{tab}", 46,
-                    active == tab ? AccentFill : null);
+                DescribeIconButton(ui, $"dock-tab-btn-{tab}", GetDockTabIcon(tab), GetDockTabLabel(tab), $"dock-tab:{tab}",
+                    active: active == tab, height: 46);
             }
         }
     }
@@ -2812,8 +2825,9 @@ internal sealed partial class DesignerScene : IDisposable
             return;
         }
 
-        DescribeSmallButton(ui, $"dock-collapse-{panel}", dockPanelSides[panel] == DockSide.Left ? "<<" : ">>",
-            $"dock-collapse:{dockPanelSides[panel]}", 30);
+        DescribeIconButton(ui, $"dock-collapse-{panel}",
+            dockPanelSides[panel] == DockSide.Left ? DesignerIcon.ChevronsLeft : DesignerIcon.ChevronsRight,
+            "Collapse panel", $"dock-collapse:{dockPanelSides[panel]}", height: 24);
     }
 
     private void DescribeDockRail(
@@ -2844,7 +2858,9 @@ internal sealed partial class DesignerScene : IDisposable
                 return;
             }
 
-            const int maxPerRow = 5;
+            // Tabs are icons, with the open tab's name beside its icon; a wide panel names every tab, five a row.
+            bool wide = DockWidth(side) >= WideDockWidth;
+            int maxPerRow = wide ? 5 : tabs.Count;
             for (int rowStart = 0; rowStart < tabs.Count; rowStart += maxPerRow)
             {
                 int rowEnd = Math.Min(tabs.Count, rowStart + maxPerRow);
@@ -2853,7 +2869,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(24)
+                        Height = ElementSize.Fixed(26)
                     }
                 }))
                 {
@@ -2861,18 +2877,9 @@ internal sealed partial class DesignerScene : IDisposable
                     {
                         DockPanelId tab = tabs[i];
                         bool isActive = active == tab;
-                        using (ui.OpenElement($"dock-tab-btn-{tab}", new ElementOptions
-                        {
-                            Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
-                            {
-                                Width = ElementSize.Grow,
-                                Height = ElementSize.Grow
-                            },
-                            Background = new ElementBackground(isActive ? AccentFill : ButtonSurface, 4),
-                            Border = new ElementBorder(isActive ? AccentBorder : PanelBorder, 1, 4),
-                            Text = new ElementText(GetDockTabLabel(tab), SmallStyle, Foreground),
-                            Interaction = new ElementInteraction($"dock-tab:{tab}", 4)
-                        })) { }
+                        DescribeIconButton(ui, $"dock-tab-btn-{tab}", GetDockTabIcon(tab), GetDockTabLabel(tab), $"dock-tab:{tab}",
+                            wide || isActive ? GetDockTabLabel(tab) : null, active: isActive, height: 26,
+                            grow: wide || isActive);
                     }
                 }
             }
@@ -2967,7 +2974,8 @@ internal sealed partial class DesignerScene : IDisposable
                     Text = new ElementText("HIERARCHY", HeadingStyle, Muted)
                 })) { }
 
-                DescribeSmallButton(ui, "btn-fold-all", collapsedPaths.Count > 0 ? "+All" : "-All", "tree-toggle-all", 40);
+                DescribeIconButton(ui, "btn-fold-all", collapsedPaths.Count > 0 ? DesignerIcon.ExpandAll : DesignerIcon.CollapseAll,
+                    collapsedPaths.Count > 0 ? "Expand all" : "Collapse all", "tree-toggle-all", height: 24);
                 DescribeDockCollapseButton(ui, DockPanelId.Hierarchy);
             }
 
@@ -2980,12 +2988,16 @@ internal sealed partial class DesignerScene : IDisposable
                 }
             }))
             {
-                DescribeSmallButton(ui, "btn-add-child", "+Ch", "node-add-child", 36);
-                DescribeSmallButton(ui, "btn-add-sib", "+Sb", "node-add-sibling", 36);
-                DescribeSmallButton(ui, "btn-dup", "Dup", "node-duplicate", 36);
-                DescribeSmallButton(ui, "btn-up", "Up", "node-move-up", 30);
-                DescribeSmallButton(ui, "btn-dn", "Dn", "node-move-down", 30);
-                DescribeSmallButton(ui, "btn-del", "Del", "node-delete", 36, DangerSurface);
+                // Icons first; names beside them as the panel widens.
+                float room = portraitShell ? SheetWidth : DockWidth(dockPanelSides[DockPanelId.Hierarchy]);
+                string? Name(string name, float from) => room >= from ? name : null;
+                DescribeIconButton(ui, "btn-add-child", DesignerIcon.AddChild, "Add child", "node-add-child", Name("Child", 300), grow: true);
+                DescribeIconButton(ui, "btn-add-sib", DesignerIcon.AddSibling, "Add sibling", "node-add-sibling", Name("Sibling", 300), grow: true);
+                DescribeIconButton(ui, "btn-dup", DesignerIcon.Copy, "Duplicate", "node-duplicate", Name("Duplicate", WideDockWidth), grow: true);
+                DescribeIconButton(ui, "btn-up", DesignerIcon.ArrowUp, "Move up", "node-move-up", Name("Up", WideDockWidth), grow: true);
+                DescribeIconButton(ui, "btn-dn", DesignerIcon.ArrowDown, "Move down", "node-move-down", Name("Down", WideDockWidth), grow: true);
+                DescribeIconButton(ui, "btn-del", DesignerIcon.Trash, "Delete", "node-delete", Name("Delete", WideDockWidth),
+                    fill: DangerSurface, grow: true);
             }
 
             using (ui.OpenElement("template-actions", new ElementOptions
@@ -2993,15 +3005,15 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(24)
+                    Height = ElementSize.Fixed(26)
                 }
             }))
             {
-                DescribeSmallButton(ui, "tpl-btn", "+Btn", "tpl:Button", 42);
-                DescribeSmallButton(ui, "tpl-card", "+Card", "tpl:Card", 46);
-                DescribeSmallButton(ui, "tpl-bar", "+Bar", "tpl:Toolbar", 42);
-                DescribeSmallButton(ui, "tpl-dd", "+Drop", "tpl:DropdownOverlay", 46);
-                DescribeSmallButton(ui, "tpl-mod", "+Mod", "tpl:ModalOverlay", 44);
+                DescribeSmallButton(ui, "tpl-btn", "Button", "tpl:Button", 64, name: "Add a button");
+                DescribeSmallButton(ui, "tpl-card", "Card", "tpl:Card", 52, name: "Add a card");
+                DescribeSmallButton(ui, "tpl-bar", "Toolbar", "tpl:Toolbar", 68, name: "Add a toolbar");
+                DescribeSmallButton(ui, "tpl-dd", "Menu", "tpl:DropdownOverlay", 56, name: "Add a dropdown menu");
+                DescribeSmallButton(ui, "tpl-mod", "Modal", "tpl:ModalOverlay", 60, name: "Add a modal");
             }
 
             List<HierarchyTreeEntry> visibleRows = [];
@@ -3056,8 +3068,8 @@ internal sealed partial class DesignerScene : IDisposable
                 Text = new ElementText("STATES", HeadingStyle, Muted)
             })) { }
 
-            DescribeSmallButton(ui, "btn-add-state", "+Bool", "state-add-bool", 44);
-            DescribeSmallButton(ui, "btn-reset-state", "Rst", "state-reset", 34);
+            DescribeIconButton(ui, "btn-add-state", DesignerIcon.Plus, "Add a true/false state", "state-add-bool", "Bool");
+            DescribeIconButton(ui, "btn-reset-state", DesignerIcon.Restart, "Reset states", "state-reset");
         }
 
         for (int i = 0; i < document.States.Count; i++)
@@ -3092,7 +3104,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Text = new ElementText("OVERLAYS", HeadingStyle, Muted)
             })) { }
 
-            DescribeSmallButton(ui, "btn-add-overlay", "+Pop", "overlay-add", 44);
+            DescribeIconButton(ui, "btn-add-overlay", DesignerIcon.Plus, "Add a popup", "overlay-add", "Popup");
         }
 
         for (int i = 0; i < document.Overlays.Count; i++)
@@ -3225,7 +3237,8 @@ internal sealed partial class DesignerScene : IDisposable
 
             if (hasChildren)
             {
-                DescribeSmallButton(ui, "fold", isCollapsed ? ">" : "v", $"toggle-collapse:{path}", 22);
+                DescribeIconButton(ui, "fold", isCollapsed ? DesignerIcon.ChevronRight : DesignerIcon.ChevronDown,
+                    isCollapsed ? "Expand" : "Collapse", $"toggle-collapse:{path}");
             }
 
             DrawColor rowBg = isDragged
@@ -3251,7 +3264,8 @@ internal sealed partial class DesignerScene : IDisposable
 
             if (node.Widget is not null)
             {
-                DescribeSmallButton(ui, "edit-into", "->", $"widget-edit-node:{path}", 26, AccentFill);
+                DescribeIconButton(ui, "edit-into", DesignerIcon.ArrowRight, "Edit inside this widget", $"widget-edit-node:{path}",
+                    fill: AccentFill);
             }
         }
     }
@@ -3403,13 +3417,16 @@ internal sealed partial class DesignerScene : IDisposable
             Clip = new ElementClip(Horizontal: true, Vertical: false)
         }))
         {
-            DescribeToggleButton(ui, "anim-play", animationEngine.IsPlaying ? "Pause" : "Play", "anim-play-pause", animationEngine.IsPlaying, 56);
-            DescribeSmallButton(ui, "anim-rst", "Reset", "anim-reset", 50);
-            DescribeToggleButton(ui, "anim-lp", "Loop", "anim-loop", animationEngine.Loop, 48);
+            string? Transport(string label) => shellSize == UiSizeClass.Expanded ? label : null;
+            string playName = animationEngine.IsPlaying ? "Pause" : "Play";
+            DescribeIconButton(ui, "anim-play", animationEngine.IsPlaying ? DesignerIcon.Pause : DesignerIcon.Play, playName,
+                "anim-play-pause", Transport(playName), active: animationEngine.IsPlaying);
+            DescribeIconButton(ui, "anim-rst", DesignerIcon.Restart, "Back to the start", "anim-reset", Transport("Reset"));
+            DescribeIconButton(ui, "anim-lp", DesignerIcon.Loop, "Loop", "anim-loop", Transport("Loop"), active: animationEngine.Loop);
             // The fine scrub steps go first when the preview is narrow; the Animation Studio has them too.
             if (shellSize == UiSizeClass.Expanded)
             {
-                DescribeSmallButton(ui, "anim-b", "-50ms", "anim-scrub-back", 50);
+                DescribeIconButton(ui, "anim-b", DesignerIcon.StepBack, "Back 50 ms", "anim-scrub-back");
                 DescribeSmallButton(ui, "anim-0", "0%", "anim-scrub-0", 36);
                 DescribeSmallButton(ui, "anim-50", "50%", "anim-scrub-50", 40);
             }
@@ -3423,18 +3440,18 @@ internal sealed partial class DesignerScene : IDisposable
 
             if (shellSize == UiSizeClass.Expanded)
             {
-                DescribeSmallButton(ui, "anim-f", "+50ms", "anim-scrub-fwd", 52);
+                DescribeIconButton(ui, "anim-f", DesignerIcon.StepForward, "Forward 50 ms", "anim-scrub-fwd");
             }
 
             if (!narrow)
             {
-                DescribeSmallButton(ui, "anim-new", "+Anim", "anim-add", 50);
+                DescribeIconButton(ui, "anim-new", DesignerIcon.Plus, "Add an animation track", "anim-add", "Track");
             }
 
-            DescribeSmallButton(ui, "zoom-out", "-", "zoom-out", 26);
+            DescribeIconButton(ui, "zoom-out", DesignerIcon.Minus, "Zoom out", "zoom-out");
             // On a phone the zoom button fits the whole artboard instead of going back to 100%.
             DescribeSmallButton(ui, "zoom-rst", $"{(int)MathF.Round(previewComposer.Zoom * 100f)}%", narrow ? "zoom-fit" : "zoom-reset", 48);
-            DescribeSmallButton(ui, "zoom-in", "+", "zoom-in", 26);
+            DescribeIconButton(ui, "zoom-in", DesignerIcon.Plus, "Zoom in", "zoom-in");
 
             using (ui.OpenElement("anim-readout", new ElementOptions
             {
@@ -3657,7 +3674,7 @@ internal sealed partial class DesignerScene : IDisposable
                         Interaction = new ElementInteraction($"{DesignerEditing.ActionPrefix}action-search", 4)
                     })) { }
 
-                    DescribeSmallButton(ui, "btn-act-quick", "+New", "action-quick-create", 44, AccentFill);
+                    DescribeIconButton(ui, "btn-act-quick", DesignerIcon.Plus, "New action", "action-quick-create", "New", fill: AccentFill);
                 }
 
                 IReadOnlyList<ActionDefinitionSpec> filteredActions = SearchAvailableActions(actionSearchQuery);
@@ -3711,8 +3728,8 @@ internal sealed partial class DesignerScene : IDisposable
             {
                 DescribeToggleButton(ui, "tog-ed", "Input", "prop-toggle-editable", selected.EditableText is not null, 58);
                 DescribeToggleButton(ui, "tog-img", "Image", "prop-toggle-image", selected.Image is not null, 58);
-                DescribeSmallButton(ui, "btn-hov", "+Hover", "prop-add-hover", 62);
-                DescribeSmallButton(ui, "btn-prs", "+Press", "prop-add-press", 62);
+                DescribeIconButton(ui, "btn-hov", DesignerIcon.Plus, "Add a hover style", "prop-add-hover", "Hover", grow: true);
+                DescribeIconButton(ui, "btn-prs", DesignerIcon.Plus, "Add a pressed style", "prop-add-press", "Press", grow: true);
             }
     }
 
@@ -3987,10 +4004,11 @@ internal sealed partial class DesignerScene : IDisposable
             }
         }))
         {
-            DescribeSmallButton(ui, "st-add", "+Track", "anim-add", 56);
+            DescribeIconButton(ui, "st-add", DesignerIcon.Plus, "Add an animation track", "anim-add", "Track", grow: true);
             DescribeSmallButton(ui, "st-ease", "Easing", "studio-cycle-easing", 54);
             DescribeToggleButton(ui, "st-kf", "Curve", "studio-toggle-keyframes", track?.Keyframes is { Count: > 0 }, 52);
-            DescribeSmallButton(ui, "st-surf", "+Surf", "studio-add-surface", 52, AccentFill);
+            DescribeIconButton(ui, "st-surf", DesignerIcon.Plus, "Add a surface animation", "studio-add-surface", "Surface",
+                    fill: AccentFill, grow: true);
         }
 
         using (ui.OpenElement("studio-kf-actions", new ElementOptions
@@ -4002,8 +4020,8 @@ internal sealed partial class DesignerScene : IDisposable
             }
         }))
         {
-            DescribeSmallButton(ui, "st-kf-add", "+Key", "studio-kf-add", 52);
-            DescribeSmallButton(ui, "st-kf-del", "-Key", "studio-kf-del", 52);
+            DescribeIconButton(ui, "st-kf-add", DesignerIcon.Plus, "Add a keyframe", "studio-kf-add", "Key", grow: true);
+            DescribeIconButton(ui, "st-kf-del", DesignerIcon.Minus, "Remove the keyframe", "studio-kf-del", "Key", grow: true);
             DescribeSmallButton(ui, "st-kf-ease", "Key Ease", "studio-kf-ease", 72);
         }
 
@@ -4051,7 +4069,7 @@ internal sealed partial class DesignerScene : IDisposable
                         Text = new ElementText($"{custom.DeclaringType}.{custom.MemberName} -> {custom.TargetPath}", MonoStyle, Foreground)
                     })) { }
 
-                    DescribeSmallButton(ui, "rm", "x", $"studio-detach-custom:{custom.Id}", 24);
+                    DescribeIconButton(ui, "rm", DesignerIcon.Close, "Detach", $"studio-detach-custom:{custom.Id}", height: 22);
                 }
             }
         }
@@ -4252,7 +4270,7 @@ internal sealed partial class DesignerScene : IDisposable
             }
         }))
         {
-            DescribeSmallButton(ui, "btn-act-add", "+ Add Action", "action-create", 104, AccentFill);
+            DescribeIconButton(ui, "btn-act-add", DesignerIcon.Plus, "Add action", "action-create", "Add action", fill: AccentFill);
             using (ui.OpenElement("act-count", new ElementOptions
             {
                 Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
@@ -4293,7 +4311,8 @@ internal sealed partial class DesignerScene : IDisposable
 
                 if (isSceneOwned)
                 {
-                    DescribeSmallButton(ui, "del", "X", $"action-delete:{act.ActionKey}", 26, DangerSurface);
+                    DescribeIconButton(ui, "del", DesignerIcon.Trash, "Delete action", $"action-delete:{act.ActionKey}", fill: DangerSurface,
+                    height: 22);
                 }
             }
         }
@@ -4342,7 +4361,7 @@ internal sealed partial class DesignerScene : IDisposable
             {
                 DescribeSmallButton(ui, "at-mod", activeProjectModel.Name, $"action-arg-type:{activeProjectModel.Name}", 78);
             }
-            DescribeSmallButton(ui, "at-add", "+Arg", "action-add-arg", 44, AccentFill);
+            DescribeIconButton(ui, "at-add", DesignerIcon.Plus, "Add argument", "action-add-arg", "Arg", fill: AccentFill, height: 22);
         }
 
         for (int i = 0; i < selectedAct.EffectiveArguments.Count; i++)
@@ -4363,7 +4382,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Text = new ElementText($"{arg.TypeName} {arg.Name}", MonoStyle, Foreground)
                 })) { }
 
-                DescribeSmallButton(ui, "rm", "-", $"action-remove-arg:{i}", 24, DangerSurface);
+                DescribeIconButton(ui, "rm", DesignerIcon.Close, "Remove argument", $"action-remove-arg:{i}", fill: DangerSurface, height: 22);
             }
         }
     }
@@ -4658,16 +4677,14 @@ internal sealed partial class DesignerScene : IDisposable
     private static ElementSize ButtonWidth(float width) =>
         ElementSize.Grow with { Min = Math.Min(width, 24), Max = width, Shrink = true };
 
-    private static void DescribeChromeButton(UiBuilder ui, string id, string label, string action) =>
-        DescribeSmallButton(ui, id, label, action, 32);
-
     private static void DescribeSmallButton(
         UiBuilder ui,
         string id,
         string label,
         string action,
         float width,
-        DrawColor? fill = null)
+        DrawColor? fill = null,
+        string? name = null)
     {
         using (ui.OpenElement(id, new ElementOptions
         {
@@ -4681,7 +4698,7 @@ internal sealed partial class DesignerScene : IDisposable
             Background = new ElementBackground(fill ?? ButtonSurface, 5),
             Border = new ElementBorder(PanelBorder, 1, 5),
             Interaction = new ElementInteraction(action, 5),
-            PaintAspects = [TextButtonName]
+            PaintAspects = [name is null ? TextButtonName : new DesignerButtonName(name)]
         }))
         {
             DescribeButtonLabel(ui, label, Foreground);
@@ -4694,7 +4711,8 @@ internal sealed partial class DesignerScene : IDisposable
         string label,
         string action,
         bool active,
-        float width)
+        float width,
+        string? name = null)
     {
         using (ui.OpenElement(id, new ElementOptions
         {
@@ -4708,7 +4726,7 @@ internal sealed partial class DesignerScene : IDisposable
             Background = new ElementBackground(active ? AccentFill : ButtonSurface, 5),
             Border = new ElementBorder(active ? AccentBorder : PanelBorder, 1, 5),
             Interaction = new ElementInteraction(action, 5),
-            PaintAspects = [TextButtonName]
+            PaintAspects = [name is null ? TextButtonName : new DesignerButtonName(name)]
         }))
         {
             DescribeButtonLabel(ui, label, Foreground);
@@ -5003,9 +5021,9 @@ internal sealed partial class DesignerScene : IDisposable
             }
         }))
         {
-            DescribeSmallButton(ui, "sh-add-star", "+Star", "shape-add-star", 88);
-            DescribeSmallButton(ui, "sh-add-wave", "+Wave", "shape-add-wave", 88);
-            DescribeSmallButton(ui, "sh-add-circle", "+Circle", "shape-add-circle", 88);
+            DescribeIconButton(ui, "sh-add-star", DesignerIcon.Plus, "Add a star", "shape-add-star", "Star", grow: true);
+            DescribeIconButton(ui, "sh-add-wave", DesignerIcon.Plus, "Add a wave", "shape-add-wave", "Wave", grow: true);
+            DescribeIconButton(ui, "sh-add-circle", DesignerIcon.Plus, "Add a circle", "shape-add-circle", "Circle", grow: true);
         }
 
         using (ui.OpenElement("shape-tools-row", new ElementOptions
@@ -5018,9 +5036,12 @@ internal sealed partial class DesignerScene : IDisposable
         }))
         {
             DescribeToggleButton(ui, "sh-t-move", "Move", "shape-tool-move", shapeStudio.ActiveTool == ShapeToolKind.SelectMove, 56);
-            DescribeToggleButton(ui, "sh-t-pt", "+Pt", "shape-tool-point", shapeStudio.ActiveTool == ShapeToolKind.AddPoint, 48);
-            DescribeToggleButton(ui, "sh-t-crv", "+Curve", "shape-tool-curve", shapeStudio.ActiveTool == ShapeToolKind.AddCurve, 62);
-            DescribeToggleButton(ui, "sh-t-ov", "+Oval", "shape-tool-ellipse", shapeStudio.ActiveTool == ShapeToolKind.AddEllipse, 54);
+            DescribeToggleButton(ui, "sh-t-pt", "Point", "shape-tool-point", shapeStudio.ActiveTool == ShapeToolKind.AddPoint, 54,
+                name: "Add points");
+            DescribeToggleButton(ui, "sh-t-crv", "Curve", "shape-tool-curve", shapeStudio.ActiveTool == ShapeToolKind.AddCurve, 54,
+                name: "Add curves");
+            DescribeToggleButton(ui, "sh-t-ov", "Oval", "shape-tool-ellipse", shapeStudio.ActiveTool == ShapeToolKind.AddEllipse, 50,
+                name: "Add ovals");
             DescribeToggleButton(ui, "sh-t-sn", "Snap", "shape-toggle-snap", shapeStudio.SnapToGrid, 44);
         }
 
@@ -5207,9 +5228,9 @@ internal sealed partial class DesignerScene : IDisposable
             }
         }))
         {
-            DescribeSmallButton(ui, "tb-btn", "+Button", "tpl:Button", 88);
-            DescribeSmallButton(ui, "tb-card", "+Card", "tpl:Card", 88);
-            DescribeSmallButton(ui, "tb-bar", "+Toolbar", "tpl:Toolbar", 88);
+            DescribeIconButton(ui, "tb-btn", DesignerIcon.Plus, "Add a button", "tpl:Button", "Button", grow: true);
+            DescribeIconButton(ui, "tb-card", DesignerIcon.Plus, "Add a card", "tpl:Card", "Card", grow: true);
+            DescribeIconButton(ui, "tb-bar", DesignerIcon.Plus, "Add a toolbar", "tpl:Toolbar", "Toolbar", grow: true);
         }
 
         using (ui.OpenElement("tb-tpl-row2", new ElementOptions
@@ -5221,9 +5242,9 @@ internal sealed partial class DesignerScene : IDisposable
             }
         }))
         {
-            DescribeSmallButton(ui, "tb-inp", "+Input", "tpl:InputField", 88);
-            DescribeSmallButton(ui, "tb-dd", "+Drop", "tpl:DropdownOverlay", 88);
-            DescribeSmallButton(ui, "tb-mod", "+Modal", "tpl:ModalOverlay", 88);
+            DescribeIconButton(ui, "tb-inp", DesignerIcon.Plus, "Add an input", "tpl:InputField", "Input", grow: true);
+            DescribeIconButton(ui, "tb-dd", DesignerIcon.Plus, "Add a dropdown menu", "tpl:DropdownOverlay", "Menu", grow: true);
+            DescribeIconButton(ui, "tb-mod", DesignerIcon.Plus, "Add a modal", "tpl:ModalOverlay", "Modal", grow: true);
         }
 
         string appHeader = lastScannedWidgetSource is null
@@ -6377,10 +6398,10 @@ internal sealed partial class DesignerScene : IDisposable
             }
         }))
         {
-            DescribeSmallButton(ui, "proj-new-sc", "+Scene", "project-new-scene", 66);
-            DescribeSmallButton(ui, "proj-new-wn", "+Win", "project-new-window", 66);
-            DescribeSmallButton(ui, "proj-new-sh", "+Shape", "project-new-shape", 66);
-            DescribeSmallButton(ui, "proj-new-an", "+Anim", "project-new-anim", 66);
+            DescribeIconButton(ui, "proj-new-sc", DesignerIcon.Plus, "New scene", "project-new-scene", "Scene");
+            DescribeIconButton(ui, "proj-new-wn", DesignerIcon.Plus, "New window", "project-new-window", "Window");
+            DescribeIconButton(ui, "proj-new-sh", DesignerIcon.Plus, "New shape", "project-new-shape", "Shape");
+            DescribeIconButton(ui, "proj-new-an", DesignerIcon.Plus, "New animation", "project-new-anim", "Animation");
         }
 
         using (ui.OpenElement("proj-scenes-hdr", new ElementOptions

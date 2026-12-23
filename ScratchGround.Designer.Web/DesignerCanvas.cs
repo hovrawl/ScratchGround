@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ScratchGround.Designer.CodeGen;
 using ScratchGround.Designer.Persistence;
+using ScratchGround.Designer.Shell;
 using ScratchGround.Designer.Web.Agent;
 using ScratchGround.Designer.Web.GitHub;
 
@@ -49,7 +50,7 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
             startOnWelcomeScreen: true,
             recentProjectsFilePath: Path.Combine(WorkFolder, ".designer", "recent-projects.json"),
             windowControls: false,
-            shellActions: [new DesignerShellAction("Commit…", CommitAction)]);
+            shellActions: [new DesignerShellAction("Commit…", CommitAction, DesignerIcon.Commit)]);
         scene.SourceFileSaved += savedPath =>
         {
             // A code file saved in an agent project goes straight on to the agent's machine, like a saved scene.
