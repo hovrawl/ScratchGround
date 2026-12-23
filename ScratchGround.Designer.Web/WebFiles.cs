@@ -45,4 +45,8 @@ internal static partial class WebFiles
     /// <summary>Whether the page runs on an Apple platform, where shortcuts use Command.</summary>
     [JSImport("isApple", ModuleName)]
     internal static partial bool IsApple();
+
+    /// <summary>True when the page's main pointer is a finger, so the Designer starts with touch-sized controls.</summary>
+    [JSImport("isTouchFirst", ModuleName)]
+    internal static partial bool IsTouchFirst();
 }

@@ -329,7 +329,7 @@ internal sealed partial class DesignerScene
 
             using (ui.OpenElement("source-open-actions", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(26) }
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight) }
             }))
             {
                 DescribeSmallButton(ui, "btn-source-save", "Save", "source-save", 52, IsSourceDirty ? AccentFill : null);
@@ -344,7 +344,7 @@ internal sealed partial class DesignerScene
 
         using (ui.OpenElement("source-files-hdr", new ElementOptions
         {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(22) }
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight) }
         }))
         {
             using (ui.OpenElement("lbl", new ElementOptions
@@ -408,11 +408,11 @@ internal sealed partial class DesignerScene
         }
     }
 
-    private static void DescribeSourceRow(UiBuilder ui, string id, string label, string action, DrawColor? fill)
+    private void DescribeSourceRow(UiBuilder ui, string id, string label, string action, DrawColor? fill)
     {
         using (ui.OpenElement(id, new ElementOptions
         {
-            Layout = new ElementLayout(ElementDirection.Row, Padding: 4) { Width = ElementSize.Grow, Height = ElementSize.Fixed(24) },
+            Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight) },
             Background = new ElementBackground(fill ?? ButtonSurface, 5),
             Border = new ElementBorder(ControlBorder, 1, 5),
             Clip = new ElementClip(Horizontal: true, Vertical: false),
@@ -430,7 +430,7 @@ internal sealed partial class DesignerScene
         string problems = sourceProblems.Count == 0 ? "no errors" : $"{sourceProblems.Count} error(s)";
         using (ui.OpenElement("source-bar", new ElementOptions
         {
-            Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(34) },
+            Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight + 8) },
             Background = new ElementBackground(ChromeSurface, 8),
             Border = new ElementBorder(PanelBorder, 1, 8),
             Clip = new ElementClip(Horizontal: true, Vertical: false)

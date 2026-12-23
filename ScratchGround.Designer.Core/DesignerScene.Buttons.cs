@@ -10,7 +10,24 @@ namespace ScratchGround.Designer;
 internal sealed partial class DesignerScene
 {
     private const float IconSize = 16f;
-    private const float ButtonHeight = 26f;
+    // Controls are taller when the Designer is used with a finger: 28 for a mouse or pen, 36 for touch. The shell
+    // starts from what the page says about its pointer and follows the last press after that.
+    private const float MouseControlHeight = 28f;
+    private const float TouchControlHeight = 36f;
+    private bool touchSizes;
+
+    /// <summary>The height of buttons, fields and rows of them, for the pointer in use.</summary>
+    internal float ControlHeight => touchSizes ? TouchControlHeight : MouseControlHeight;
+
+    // The inset that puts a line of 11 to 12 DIP text in the middle of a control-height row.
+    private float RowTextInset => MathF.Floor((ControlHeight - 16) / 2);
+
+    /// <summary>True for controls sized for a finger.</summary>
+    internal bool TouchSizes
+    {
+        get => touchSizes;
+        set => touchSizes = value;
+    }
     private const double PressFlashSeconds = 0.18;
     private static readonly DrawColor HoverLayer = new(1f, 1f, 1f, 0.07f);
     private static readonly DrawColor PressLayer = new(1f, 1f, 1f, 0.16f);
@@ -47,8 +64,57 @@ internal sealed partial class DesignerScene
         _ => DesignerIcon.Widgets
     };
 
+    private const int MinHierarchyRows = 3;
+    private const int MaxHierarchyRows = 10;
+    private int hierarchyRowsFit = MaxHierarchyRows;
+    private bool hierarchyRowsSettling;
+
+    // Beside the preview the hierarchy draws a set number of rows and scrolls by row. Taller (touch) rows or a short
+    // window can push the side panel past the bottom of the page, so after layout this counts the rows that fit and,
+    // if that differs, describes the frame once more. It settles in one extra frame.
+    private void FitHierarchyRows(ElementFrame frame)
+    {
+        hierarchyRowsSettling = false;
+        if (portraitShell || shellViewportHeight <= 0 ||
+            frame.Elements.FirstOrDefault(e => e.Id == "hierarchy-panel") is not { } panel)
+        {
+            return;
+        }
+
+        float step = ControlHeight + 6;
+        float pageBottom = 0;
+        float panelContentBottom = panel.Bounds.Y;
+        foreach (ArrangedElement element in frame.Elements)
+        {
+            pageBottom = MathF.Max(pageBottom, element.Bounds.Bottom);
+            if (element.Path.StartsWith(panel.Path + "/", StringComparison.Ordinal))
+            {
+                panelContentBottom = MathF.Max(panelContentBottom, element.Bounds.Bottom);
+            }
+        }
+
+        int shown = HierarchyRowsShown;
+        int fit = shown;
+        float overflow = pageBottom - shellViewportHeight;
+        if (overflow > 0.5f)
+        {
+            fit = shown - (int)MathF.Ceiling(overflow / step);
+        }
+        else if (shown < MaxHierarchyRows && lastVisibleTreeRowCount > shown)
+        {
+            fit = shown + (int)MathF.Floor((panel.Bounds.Bottom - panelContentBottom) / step);
+        }
+
+        fit = Math.Clamp(fit, MinHierarchyRows, MaxHierarchyRows);
+        if (fit != Math.Clamp(hierarchyRowsFit, MinHierarchyRows, MaxHierarchyRows))
+        {
+            hierarchyRowsFit = fit;
+            hierarchyRowsSettling = true;
+        }
+    }
+
     // Keeps frames coming while a tapped button's press layer fades out.
-    private bool HasButtonFlash => flashButtonPath is not null;
+    private bool ShellNeedsFrames => flashButtonPath is not null || hierarchyRowsSettling;
 
     // The name of the button under the pointer or finger, for the status bar.
     private string? ButtonHint
@@ -77,6 +143,12 @@ internal sealed partial class DesignerScene
 
                 break;
             case UiInputKind.PointerDown when input.Button == UiPointerButton.Primary:
+                // A finger makes the controls bigger and a mouse makes them smaller again; a pen leaves them.
+                if (input.PointerKind != UiPointerKind.Pen)
+                {
+                    touchSizes = input.PointerKind == UiPointerKind.Touch;
+                }
+
                 pressedButtonPath = hit;
                 flashButtonPath = null;
                 if (input.PointerKind == UiPointerKind.Touch)
@@ -180,7 +252,7 @@ internal sealed partial class DesignerScene
     /// A button with an icon, and its label beside it when <paramref name="label"/> is given (callers pass it when
     /// there is room). <paramref name="name"/> is always shown in the status bar while it is hovered or pressed.
     /// </summary>
-    private static void DescribeIconButton(
+    private void DescribeIconButton(
         UiBuilder ui,
         string id,
         DesignerIcon icon,
@@ -189,21 +261,22 @@ internal sealed partial class DesignerScene
         string? label = null,
         DrawColor? fill = null,
         bool active = false,
-        float height = ButtonHeight,
+        float? height = null,
         bool grow = false)
     {
+        float h = height ?? ControlHeight;
         // A growing button shares its row's spare width; an icon-only one is otherwise square.
         ElementSize width = grow
-            ? ElementSize.Grow with { Min = height, Shrink = true }
+            ? ElementSize.Grow with { Min = h, Shrink = true }
             : label is null
-                ? ElementSize.Fixed(height)
-                : ElementSize.Fit with { Min = height, Shrink = true };
+                ? ElementSize.Fixed(h)
+                : ElementSize.Fit with { Min = h, Shrink = true };
         using (ui.OpenElement(id, new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Row, Padding: label is null ? 0 : 6, Gap: 5)
             {
                 Width = width,
-                Height = ElementSize.Fixed(height),
+                Height = ElementSize.Fixed(h),
                 AlignX = ElementAlign.Center,
                 AlignY = ElementAlign.Center
             },

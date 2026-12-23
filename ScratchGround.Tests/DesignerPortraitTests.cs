@@ -128,7 +128,7 @@ public sealed class DesignerPortraitTests
 
         ArrangedElement row = Assert.Single(frame.Elements, e =>
             e.Options.Interaction?.Action?.StartsWith("select-node:", StringComparison.Ordinal) == true &&
-            e.Options.Text?.Content.Trim() == "content-row");
+            e.Options.Text?.Content.Trim() == "toolbar");
         float x = row.Bounds.X + 20;
         float y = row.Bounds.Y + row.Bounds.Height / 2;
 

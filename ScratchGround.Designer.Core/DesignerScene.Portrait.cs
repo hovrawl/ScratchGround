@@ -80,14 +80,15 @@ internal sealed partial class DesignerScene
 
     internal void SetSheetHeight(float? height) => sheetHeight = height;
 
-    /// <summary>How many hierarchy rows are drawn at once: ten beside the preview, and all of them in the portrait
-    /// sheet, which scrolls.</summary>
+    /// <summary>How many hierarchy rows are drawn at once: up to ten beside the preview, as many as the side panel has
+    /// room for, and all of them in the portrait sheet, which scrolls.</summary>
     internal int HierarchyRowsShown
     {
         get
         {
             // In the portrait sheet every row is drawn and the sheet scrolls them.
-            return portraitShell ? int.MaxValue / 2 : 10;
+            // Beside the preview, up to ten rows, fewer when the side panel has no room for them (FitHierarchyRows).
+            return portraitShell ? int.MaxValue / 2 : Math.Clamp(hierarchyRowsFit, MinHierarchyRows, MaxHierarchyRows);
         }
     }
 
@@ -375,7 +376,7 @@ internal sealed partial class DesignerScene
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(30)
+                        Height = ElementSize.Fixed(ControlHeight + 2)
                     }
                 }))
                 {
@@ -386,7 +387,7 @@ internal sealed partial class DesignerScene
                         // Icons, with the open tab named; every tab is named when each has room for it.
                         DescribeIconButton(ui, $"dock-tab-btn-{tab}", GetDockTabIcon(tab), GetDockTabLabel(tab),
                             $"dock-tab:{tab}", namedTabs || isActive ? GetDockTabLabel(tab) : null, active: isActive,
-                            height: 30, grow: true);
+                            height: ControlHeight + 2, grow: true);
                     }
                 }
             }

@@ -58,6 +58,7 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
                 new DesignerShellAction("Open from GitHub", OpenGitHubAction),
                 new DesignerShellAction("Open from the Designer agent", OpenAgentAction)
             ]);
+        scene.TouchSizes = WebFiles.IsTouchFirst();
         scene.SourceFileSaved += savedPath =>
         {
             // A code file saved in an agent project goes straight on to the agent's machine, like a saved scene.
