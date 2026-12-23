@@ -145,6 +145,8 @@ public sealed class DesignerUxTests
             WindowsUiInputKind.PointerWheel, presented, viewportPath, null, 0, 0, 96, 1.0, Control: true, WheelDelta: 120));
         Assert.True(zoomed);
         Assert.True(scene.PreviewComposer.Zoom > 1.0f);
+        // The zoom keeps the point under the pointer still, which pans; start the pan checks from here.
+        scene.PreviewComposer.ResetView();
 
         // Wheel over hierarchy panel scrolls rows
         Assert.Equal(0, scene.HierarchyScrollRow);

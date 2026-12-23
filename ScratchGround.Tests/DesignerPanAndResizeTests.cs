@@ -129,6 +129,94 @@ public sealed class DesignerPanAndResizeTests
         Assert.True(right.Bounds.Right <= width + 0.5f, $"The right panel ends at {right.Bounds.Right}.");
     }
 
+    [Fact]
+    public void APinchOnThePreviewZoomsAboutTheMidpointAndPansWithIt()
+    {
+        using var scene = new DesignerScene();
+        ElementFrame frame = Present(scene);
+        ArrangedElement viewport = Element(frame, PreviewComposer.ViewportElementId);
+        DrawRect before = scene.PreviewArtboardRect;
+        float x = before.X + before.Width * 0.25f;
+        float y = before.Y + before.Height * 0.75f;
+
+        Assert.True(Pinch(scene, frame, viewport.Path, x, y, 1f, repeat: false));
+        Assert.True(Pinch(scene, frame, viewport.Path, x, y, 1.5f, repeat: true));
+        Assert.Equal(1.5f, scene.PreviewZoom, 0.001f);
+        DrawRect zoomed = ArtboardAfter(scene);
+        Assert.Equal(0.25f, (x - zoomed.X) / zoomed.Width, 0.001f);
+        Assert.Equal(0.75f, (y - zoomed.Y) / zoomed.Height, 0.001f);
+
+        // Moving both fingers together pans by as much.
+        Assert.True(Pinch(scene, frame, viewport.Path, x + 30, y - 20, 1f, repeat: true));
+        DrawRect moved = ArtboardAfter(scene);
+        Assert.Equal(zoomed.X + 30, moved.X, 0.01f);
+        Assert.Equal(zoomed.Y - 20, moved.Y, 0.01f);
+    }
+
+    [Fact]
+    public void AFingerSelectsWhenItLiftsAndADragLeavesTheSelectionAlone()
+    {
+        using var scene = new DesignerScene();
+        ElementFrame frame = Present(scene);
+        ArrangedElement viewport = Element(frame, PreviewComposer.ViewportElementId);
+        DrawRect artboard = scene.PreviewArtboardRect;
+        float x = artboard.X + artboard.Width / 2;
+        float y = artboard.Y + artboard.Height / 2;
+        string? before = scene.SelectedNodePath;
+
+        Pointer(scene, frame, UiInputKind.PointerDown, viewport.Path, x, y, UiPointerKind.Touch);
+        Pointer(scene, frame, UiInputKind.PointerMoved, viewport.Path, x + 60, y, UiPointerKind.Touch);
+        Pointer(scene, frame, UiInputKind.PointerUp, viewport.Path, x + 60, y, UiPointerKind.Touch);
+        Assert.Equal(before, scene.SelectedNodePath);
+
+        frame = Present(scene);
+        artboard = scene.PreviewArtboardRect;
+        x = artboard.X + artboard.Width / 2;
+        y = artboard.Y + artboard.Height / 2;
+        Pointer(scene, frame, UiInputKind.PointerDown, viewport.Path, x, y, UiPointerKind.Touch);
+        Assert.Equal(before, scene.SelectedNodePath);
+        Pointer(scene, frame, UiInputKind.PointerUp, viewport.Path, x, y, UiPointerKind.Touch);
+        Assert.NotNull(scene.SelectedNodePath);
+        Assert.NotEqual(before, scene.SelectedNodePath);
+    }
+
+    [Fact]
+    public void APinchOverASidePanelLeavesThePreviewAlone()
+    {
+        using var scene = new DesignerScene();
+        ElementFrame frame = Present(scene);
+        ArrangedElement handle = Element(frame, "dock-resize-Left");
+
+        Assert.False(Pinch(scene, frame, handle.Path, handle.Bounds.X, handle.Bounds.Y + 50, 1f, repeat: false));
+        Assert.False(Pinch(scene, frame, handle.Path, handle.Bounds.X, handle.Bounds.Y + 50, 2f, repeat: true));
+        Assert.Equal(1f, scene.PreviewZoom);
+    }
+
+    [Fact]
+    public void CtrlWheelZoomsInProportionToTheTurn()
+    {
+        using var scene = new DesignerScene();
+        ElementFrame frame = Present(scene);
+        ArrangedElement viewport = Element(frame, PreviewComposer.ViewportElementId);
+        clock += 1;
+        scene.HandleInput(new UiInputEvent(UiInputKind.PointerWheel, frame, viewport.Path, null,
+            viewport.Bounds.X + 50, viewport.Bounds.Y + 50, clock, Control: true, WheelDelta: 60));
+        Assert.Equal(MathF.Sqrt(1.12f), scene.PreviewZoom, 0.001f);
+    }
+
+    private DrawRect ArtboardAfter(DesignerScene scene)
+    {
+        Present(scene);
+        return scene.PreviewArtboardRect;
+    }
+
+    private bool Pinch(DesignerScene scene, ElementFrame frame, string path, float x, float y, float scale, bool repeat)
+    {
+        clock += 0.05;
+        return scene.HandleInput(new UiInputEvent(UiInputKind.Pinch, frame, path, null, x, y, clock,
+            IsRepeat: repeat, PointerKind: UiPointerKind.Touch, Scale: scale));
+    }
+
     private void Drag(DesignerScene scene, ElementFrame frame, string handleId, float dx, UiPointerKind kind)
     {
         ArrangedElement handle = Element(frame, handleId);

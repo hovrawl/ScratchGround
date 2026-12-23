@@ -31,6 +31,11 @@ internal sealed partial class DesignerScene
     private float gestureLastX;
     private float gestureLastY;
     private float gestureStartWidth;
+    private bool pinching;
+    // What a finger pressed on in Design mode, selected only if it lifts without panning or pinching.
+    private PreviewHitResult? pendingTouchSelection;
+    private float pinchLastX;
+    private float pinchLastY;
     private float? leftDockWidth;
     private float? rightDockWidth;
     private float shellViewportWidth;
@@ -41,6 +46,10 @@ internal sealed partial class DesignerScene
     internal bool IsPanningPreview => gesture == PointerGesture.Panning;
 
     internal (float X, float Y) PreviewPan => (previewComposer.PanX, previewComposer.PanY);
+
+    internal float PreviewZoom => previewComposer.Zoom;
+
+    internal DrawRect PreviewArtboardRect => previewComposer.LastArtboardRect;
 
     internal bool IsResizingDock => gesture == PointerGesture.Resizing;
 
@@ -147,7 +156,38 @@ internal sealed partial class DesignerScene
         }
 
         gesture = PointerGesture.None;
+        pendingTouchSelection = null;
         return drew;
+    }
+
+    // Two fingers on the preview zoom it about their midpoint and pan it as the midpoint moves. A pinch that started
+    // anywhere else is left alone.
+    private bool HandlePinch(UiInputEvent input)
+    {
+        if (!input.IsRepeat)
+        {
+            gesture = PointerGesture.None;
+            pendingTouchSelection = null;
+            runtimeState.PressedElementPath = null;
+            pinching = input.ElementPath is { } path && previewComposer.LastViewportBounds.Width > 0 &&
+                input.PresentedFrame?.Elements.FirstOrDefault(element => element.Path == path)?.Id ==
+                PreviewComposer.ViewportElementId && !ShowShapeStudio && !ShowSourceEditor;
+            pinchLastX = input.X;
+            pinchLastY = input.Y;
+            return pinching;
+        }
+
+        if (!pinching)
+        {
+            return false;
+        }
+
+        previewComposer.PanBy(input.X - pinchLastX, input.Y - pinchLastY);
+        previewComposer.ZoomAt(input.Scale, input.X, input.Y);
+        pinchLastX = input.X;
+        pinchLastY = input.Y;
+        statusMessage = $"Zoom: {(int)MathF.Round(previewComposer.Zoom * 100f)}%";
+        return true;
     }
 
     private static string? ActionAt(UiInputEvent input) =>

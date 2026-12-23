@@ -60,7 +60,22 @@ public enum UiInputKind
 
     /// <summary>The surface lost keyboard focus. Pointer capture and any pending press are already cancelled; clear
     /// held-key and drag state.</summary>
-    FocusLost
+    FocusLost,
+
+    /// <summary>
+    /// Two fingers pinched or spread on a touch screen, or a trackpad pinched where the platform reports it as a
+    /// gesture. <see cref="UiInputEvent.Scale"/> is how much the distance between them changed since the last pinch
+    /// event (above 1 spreading, below 1 pinching), and the position is the point midway between them, so the app can
+    /// zoom about it and pan as the midpoint moves. The first event of a pinch has a scale of 1 and
+    /// <see cref="UiInputEvent.IsRepeat"/> false; the rest have <see cref="UiInputEvent.IsRepeat"/> true. The element
+    /// path is the interactive element under the midpoint when the pinch began, for every event of it.
+    /// </summary>
+    /// <remarks>
+    /// When the second finger lands, the first finger's press is cancelled (<see cref="PointerCaptureLost"/>), and
+    /// neither finger sends pointer events again until both have lifted. What a pinch does is the app's choice.
+    /// Hosts that report a trackpad pinch as Ctrl+wheel (Windows, Chrome) send <see cref="PointerWheel"/> instead.
+    /// </remarks>
+    Pinch
 }
 
 /// <summary>
@@ -324,7 +339,8 @@ public enum UiPointerKind
 /// the pointer is captured.</param>
 /// <param name="Y">Pointer y in DIPs; -1 for kinds with no position.</param>
 /// <param name="TimeSeconds">Seconds since the host started, on the same clock as its animation hooks.</param>
-/// <param name="IsRepeat">True for a <see cref="UiInputKind.KeyDown"/> that repeats while the key is held.</param>
+/// <param name="IsRepeat">True for a <see cref="UiInputKind.KeyDown"/> that repeats while the key is held, and for
+/// every <see cref="UiInputKind.Pinch"/> of a gesture after its first.</param>
 /// <param name="Shift">Whether Shift was held.</param>
 /// <param name="Control">Whether Ctrl was held.</param>
 /// <param name="Alt">Whether Alt (Option) was held. Ctrl and Alt together may be AltGr typing text, not a
@@ -339,6 +355,8 @@ public enum UiPointerKind
 /// <param name="Button">Which button a <see cref="UiInputKind.PointerDown"/> or <see cref="UiInputKind.PointerUp"/>
 /// is for.</param>
 /// <param name="PointerKind">What kind of device the pointer input came from.</param>
+/// <param name="Scale">For <see cref="UiInputKind.Pinch"/>, how much the distance between the fingers changed since
+/// the last pinch event; 1 otherwise.</param>
 public readonly record struct UiInputEvent(
     UiInputKind Kind,
     ElementFrame? PresentedFrame,
@@ -356,4 +374,5 @@ public readonly record struct UiInputEvent(
     int WheelDelta = 0,
     bool HorizontalWheel = false,
     UiPointerButton Button = UiPointerButton.Primary,
-    UiPointerKind PointerKind = UiPointerKind.Mouse);
+    UiPointerKind PointerKind = UiPointerKind.Mouse,
+    float Scale = 1f);

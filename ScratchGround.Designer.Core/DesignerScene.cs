@@ -663,14 +663,18 @@ internal sealed partial class DesignerScene : IDisposable
                             return true;
                         }
                     }
+                    else if (input.PointerKind == UiPointerKind.Touch)
+                    {
+                        // A finger selects when it lifts without having panned, so a drag or a pinch doesn't
+                        // change the selection on the way.
+                        BeginPreviewPan(input, immediately: false);
+                        pendingTouchSelection = hit;
+                        return blurred;
+                    }
                     else
                     {
                         // The press selects; dragging on from it pans the preview.
-                        selectedNodePath = hit.IsOverlay ? selectedNodePath : hit.ElementPath;
-                        selectedOverlayId = hit.IsOverlay ? hit.OverlayId : null;
-                        statusMessage = hit.IsOverlay
-                            ? $"Selected overlay '{hit.OverlayId}'."
-                            : $"Selected '{hit.ElementPath}'.";
+                        SelectPreviewHit(hit);
                         BeginPreviewPan(input, immediately: false);
                         return true;
                     }
@@ -690,6 +694,11 @@ internal sealed partial class DesignerScene : IDisposable
         {
             SaveSourceFile();
             return true;
+        }
+
+        if (input.Kind == UiInputKind.Pinch)
+        {
+            return HandlePinch(input);
         }
 
         if (input.Kind == UiInputKind.PointerWheel && editing.TryScroll(input))
@@ -801,8 +810,10 @@ internal sealed partial class DesignerScene : IDisposable
                     {
                         if (input.Control)
                         {
-                            int steps = Math.Sign(input.WheelDelta);
-                            previewComposer.ZoomBy(steps > 0 ? 1.12f : 1f / 1.12f);
+                            // 12% a wheel notch, in proportion for the small steps of a trackpad pinch (which
+                            // browsers and Windows send as Ctrl+wheel), about the point under the pointer.
+                            float factor = MathF.Pow(1.12f, Math.Clamp(input.WheelDelta / 120f, -4f, 4f));
+                            previewComposer.ZoomAt(factor, input.X, input.Y);
                             statusMessage = $"Zoom: {(int)MathF.Round(previewComposer.Zoom * 100f)}%";
                         }
                         else if (input.Shift || input.HorizontalWheel)
@@ -854,7 +865,15 @@ internal sealed partial class DesignerScene : IDisposable
                 draggingWindow = false;
                 if (gesture != PointerGesture.None)
                 {
+                    bool tapped = gesture == PointerGesture.PanCandidate && pendingTouchSelection is not null;
+                    PreviewHitResult? tappedHit = pendingTouchSelection;
                     bool gestureDrew = EndGesture();
+                    if (tapped)
+                    {
+                        SelectPreviewHit(tappedHit!);
+                        gestureDrew = true;
+                    }
+
                     bool released = runtimeState.PressedElementPath is not null;
                     runtimeState.PressedElementPath = null;
                     return gestureDrew || released;
@@ -1768,6 +1787,15 @@ internal sealed partial class DesignerScene : IDisposable
         runtimeState.SyncWithDocument(document);
         statusMessage = "Redid change.";
         return true;
+    }
+
+    private void SelectPreviewHit(PreviewHitResult hit)
+    {
+        selectedNodePath = hit.IsOverlay ? selectedNodePath : hit.ElementPath;
+        selectedOverlayId = hit.IsOverlay ? hit.OverlayId : null;
+        statusMessage = hit.IsOverlay
+            ? $"Selected overlay '{hit.OverlayId}'."
+            : $"Selected '{hit.ElementPath}'.";
     }
 
     private bool HandleShortcutKey(UiInputEvent input)
