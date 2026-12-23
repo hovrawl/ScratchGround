@@ -25,6 +25,28 @@ internal sealed partial class DesignerScene
     private string? flashButtonPath;
     private double flashUntilSeconds;
 
+    // A side panel at least this wide names its icon buttons; narrower ones show icons, with names in the status bar.
+    private const float WideDockWidth = 360f;
+
+    // The top bar names its buttons unless the window is compact (an iPad held upright, a phone).
+    private string? TopBarLabel(string label) => shellSize == UiSizeClass.Compact ? null : label;
+
+    private static DesignerIcon GetDockTabIcon(DockPanelId panel) => panel switch
+    {
+        DockPanelId.Hierarchy => DesignerIcon.Tree,
+        DockPanelId.Project => DesignerIcon.Folder,
+        DockPanelId.Widgets => DesignerIcon.Widgets,
+        DockPanelId.Actions => DesignerIcon.Bolt,
+        DockPanelId.Inspector => DesignerIcon.Sliders,
+        DockPanelId.WidgetData => DesignerIcon.Pencil,
+        DockPanelId.Animation => DesignerIcon.Curve,
+        DockPanelId.Shape => DesignerIcon.Shapes,
+        DockPanelId.Code => DesignerIcon.Code,
+        DockPanelId.Sizes => DesignerIcon.Devices,
+        DockPanelId.Source => DesignerIcon.Source,
+        _ => DesignerIcon.Widgets
+    };
+
     // Keeps frames coming while a tapped button's press layer fades out.
     private bool HasButtonFlash => flashButtonPath is not null;
 
@@ -170,10 +192,11 @@ internal sealed partial class DesignerScene
         float height = ButtonHeight,
         bool grow = false)
     {
-        ElementSize width = label is null
-            ? ElementSize.Fixed(height)
-            : grow
-                ? ElementSize.Grow with { Min = height, Shrink = true }
+        // A growing button shares its row's spare width; an icon-only one is otherwise square.
+        ElementSize width = grow
+            ? ElementSize.Grow with { Min = height, Shrink = true }
+            : label is null
+                ? ElementSize.Fixed(height)
                 : ElementSize.Fit with { Min = height, Shrink = true };
         using (ui.OpenElement(id, new ElementOptions
         {

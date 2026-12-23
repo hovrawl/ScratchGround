@@ -2033,3 +2033,28 @@ feedback first.
 Checks (Linux): tests pass (the same 26 Win32-only failures); new `DesignerButtonFeedbackTests` (label centred, mouse
 hover then press, a finger doesn't hover and a tap's layer fades). Headless Chromium at 1180x820: labels centred, Save
 lightens under the mouse. Windows check is the user's.
+
+## Designer design pass: icons on the buttons (2026-12-23, branch designer/button-icons)
+
+The user found the all-word buttons the worst part of the UI and asked for icons as the main sign, with labels where
+there is room.
+
+- Icons replace the shorthand (+Ch, +Sb, Dup, Up, Dn, Del, -All, <<, >>, v, Rst, ->, x, X, -, +): add child and
+  sibling, duplicate, move up and down, delete, expand and collapse all, collapse and expand a panel, fold, reset,
+  edit into, remove, zoom, play and pause, back to the start, loop, step 50 ms, the window controls, and a plus beside
+  every "add" word (Bool, Popup, Track, Hover, Press, Key, Star, Wave, Circle, Button, Card, Toolbar, Input, Menu,
+  Modal, Scene, Window, Arg, New, Add action).
+- Labels when there is room: the top bar names its buttons unless the window is compact (under 1000 wide); the
+  transport bar names Play, Reset, Loop and Track when expanded (1280 and up); side panels name their icon buttons from
+  360 wide (`WideDockWidth`), Child and Sibling from 300. Panel tabs are icons, with the open tab named; a wide panel
+  names them all. The collapsed rail shows a panel's icon instead of its first four letters.
+- Shell actions can carry an icon (`DesignerShellAction.Icon`); the browser's Commit has one.
+- Template words lose their plus and abbreviation (Button, Card, Toolbar, Menu, Modal) and say "Add a ..." in the
+  status bar.
+- Portrait (rebased on the portrait layout): the sheet's tabs are icons, with the open tab named and every tab named
+  when each has 88 wide; the hierarchy's buttons go by the sheet's width; a phone's own row of file actions names
+  them. Track keeps its name beside the zoom's plus, so the two pluses aren't confused.
+
+Checks (Linux): tests pass (the same 26 Win32-only failures); `DesignerButtonFeedbackTests` adds the status-bar name of
+an icon-only button and the top bar's labels at 1366 and 820. Headless Chromium at 1180x820, 1600x900, 820x1180 and
+390x844. Windows check is the user's.

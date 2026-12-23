@@ -27,6 +27,12 @@ internal sealed partial class DesignerScene
     private const float SheetGripHeight = 22;
     private const float SheetTabWidth = 54;
 
+    // A sheet tab this wide shows its name beside its icon.
+    private const float NamedSheetTabWidth = 88;
+
+    // The width the sheet's panels get: the page less the shell's margins.
+    private float SheetWidth => (shellViewportWidth > 0 ? shellViewportWidth : 800) - 40;
+
     private bool portraitShell;
     private float shellViewportHeight;
     // Which side's active panel the sheet shows: the side of the panel picked last.
@@ -350,6 +356,7 @@ internal sealed partial class DesignerScene
         // Spread the tabs evenly over the rows they need, so a last row doesn't hold a single tab.
         int rows = (tabs.Count + perRow - 1) / perRow;
         perRow = rows > 0 ? (tabs.Count + rows - 1) / rows : perRow;
+        bool namedTabs = SheetWidth / Math.Max(1, perRow) >= NamedSheetTabWidth;
 
         using (ui.OpenElement("sheet-tabs", new ElementOptions
         {
@@ -376,20 +383,10 @@ internal sealed partial class DesignerScene
                     {
                         DockPanelId tab = tabs[i];
                         bool isActive = active == tab && !sheetCollapsed;
-                        using (ui.OpenElement($"dock-tab-btn-{tab}", new ElementOptions
-                        {
-                            Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
-                            {
-                                Width = ElementSize.Grow,
-                                Height = ElementSize.Grow,
-                                AlignX = ElementAlign.Center,
-                                AlignY = ElementAlign.Center
-                            },
-                            Background = new ElementBackground(isActive ? AccentFill : ButtonSurface, 6),
-                            Border = new ElementBorder(isActive ? AccentBorder : PanelBorder, 1, 6),
-                            Text = new ElementText(GetDockTabLabel(tab), SmallStyle, Foreground),
-                            Interaction = new ElementInteraction($"dock-tab:{tab}", 6)
-                        })) { }
+                        // Icons, with the open tab named; every tab is named when each has room for it.
+                        DescribeIconButton(ui, $"dock-tab-btn-{tab}", GetDockTabIcon(tab), GetDockTabLabel(tab),
+                            $"dock-tab:{tab}", namedTabs || isActive ? GetDockTabLabel(tab) : null, active: isActive,
+                            height: 30, grow: true);
                     }
                 }
             }
