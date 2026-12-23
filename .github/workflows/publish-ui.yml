@@ -84,6 +84,8 @@ jobs:
           dotnet pack ScratchGround.Ui.Browser/ScratchGround.Ui.Browser.csproj --configuration Release --no-build --output "${{ env.NuGetDirectory }}" @versionArg
           dotnet pack ScratchGround.Kit/ScratchGround.Kit.csproj --configuration Release --no-build --output "${{ env.NuGetDirectory }}" @versionArg
           dotnet pack ScratchGround.Kit.Windows/ScratchGround.Kit.Windows.csproj --configuration Release --no-build --output "${{ env.NuGetDirectory }}" @versionArg
+          # The dotnet new templates are content only, so they pack without a build.
+          dotnet pack templates/ScratchGround.Templates.csproj --configuration Release --output "${{ env.NuGetDirectory }}" @versionArg
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v4

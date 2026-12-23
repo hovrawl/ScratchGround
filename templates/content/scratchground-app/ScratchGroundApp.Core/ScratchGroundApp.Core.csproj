@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The app's UI, on no host: the Windows window and the browser page both run this scene. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>ScratchGroundApp</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ScratchGround.Ui.Core" Version="SCRATCHGROUND_VERSION" />
+    <PackageReference Include="ScratchGround.Kit" Version="SCRATCHGROUND_VERSION" />
+  </ItemGroup>
+
+</Project>

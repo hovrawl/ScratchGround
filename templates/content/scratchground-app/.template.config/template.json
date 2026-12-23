@@ -1,0 +1,77 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "hovrawl",
+  "classifications": ["ScratchGround", "Desktop", "Web", "UI"],
+  "identity": "ScratchGround.Templates.App",
+  "name": "ScratchGround app",
+  "description": "A ScratchGround app on the Kit: a Windows window, a browser page, or both, with its UI in a scene class or inline in the window.",
+  "shortName": "scratchground-app",
+  "sourceName": "ScratchGroundApp",
+  "preferNameDirectory": true,
+  "tags": { "language": "C#", "type": "solution" },
+  "symbols": {
+    "platform": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "windows",
+      "description": "Where the app runs.",
+      "choices": [
+        { "choice": "windows", "description": "A Windows window." },
+        { "choice": "web", "description": "A browser page, on .NET's WebAssembly runtime." },
+        { "choice": "both", "description": "Both, sharing one scene." }
+      ]
+    },
+    "structure": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "scene",
+      "description": "Where the UI is written. With --platform both, the UI is always a scene.",
+      "choices": [
+        { "choice": "scene", "description": "A scene class in a Core project; the window or page forwards its hooks to it." },
+        { "choice": "inline", "description": "Described in the window (or page) class itself." }
+      ]
+    },
+    "cloudflare": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Add a Cloudflare Worker config and a GitHub Actions workflow that deploys the web app."
+    },
+    "scratchGroundVersion": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "0.3.0",
+      "replaces": "SCRATCHGROUND_VERSION",
+      "description": "The ScratchGround package version to reference."
+    },
+    "windows": { "type": "computed", "value": "(platform == \"windows\" || platform == \"both\")" },
+    "web": { "type": "computed", "value": "(platform == \"web\" || platform == \"both\")" },
+    "useScene": { "type": "computed", "value": "(structure == \"scene\" || platform == \"both\")" },
+    "deploy": { "type": "computed", "value": "(cloudflare && (platform == \"web\" || platform == \"both\"))" },
+    "workerName": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "lowerKebab",
+      "replaces": "scratchgroundapp-worker"
+    }
+  },
+  "forms": {
+    "lowerKebab": { "identifier": "chain", "steps": ["lowerCase", "kebab"] },
+    "lowerCase": { "identifier": "lowerCase" },
+    "kebab": { "identifier": "replace", "pattern": "[^a-z0-9]+", "replacement": "-" }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        { "condition": "(!useScene)", "exclude": ["ScratchGroundApp.Core/**"] },
+        { "condition": "(!windows)", "exclude": ["ScratchGroundApp.Windows/**"] },
+        { "condition": "(!web)", "exclude": ["ScratchGroundApp.Web/**"] },
+        { "condition": "(!deploy)", "exclude": ["deploy/**", ".github/**"] }
+      ]
+    }
+  ],
+  "primaryOutputs": [
+    { "condition": "(windows)", "path": "ScratchGroundApp.Windows/ScratchGroundApp.Windows.csproj" },
+    { "condition": "(web)", "path": "ScratchGroundApp.Web/ScratchGroundApp.Web.csproj" }
+  ]
+}

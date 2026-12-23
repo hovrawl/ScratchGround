@@ -15,6 +15,8 @@ an app can take any piece on its own or none at all.
 - **Overlays and fields:** `KitTooltips` (after a short rest, kept inside the window), `KitPopups` (menus and small
   panels that close on an outside press, Escape or focus loss), `KitFields` (text fields by id, with the caret's
   blink and Enter and Escape handled) and `KitScrollbar` (a scroll area's thumb in the theme's colours).
+- **Command palette:** `KitPalette` with `KitPaletteMode` (prefix modes such as "&gt;" for commands) and
+  `KitPaletteItem` rows: fuzzy ranking, recent items first, keys shown, arrows, Enter and Escape.
 - **Settings:** `KitSettingsStore<T>` keeps an app's settings as one versioned JSON file in its app data folder,
   written atomically.
 
