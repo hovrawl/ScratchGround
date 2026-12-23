@@ -25,7 +25,7 @@ tool for making apps, and example apps. Start with Getting started, then read th
 | Page | What it covers |
 | --- | --- |
 | [The Designer](designer.md) | `ScratchGround.Designer`, the visual tool for making ScratchGround apps |
-| [Example apps](examples.md) | Dock, Emoter, Visualiser, Library and Consumer, and which files show each library feature |
+| [Example apps](examples.md) | Where the example apps are now (the ScratchGround.Apps repository) and the fixtures kept here |
 
 ## Each project's own notes
 
@@ -36,7 +36,7 @@ Every project folder has a README.md: [ScratchGround.Ui](../ScratchGround.Ui/REA
 (stubs for planned hosts),
 [ScratchGround.Ui.Analyzers](../ScratchGround.Ui.Analyzers/README.md),
 [ScratchGround.Designer](../ScratchGround.Designer/README.md), [ScratchGround.Designer.Core](../ScratchGround.Designer.Core/README.md), [ScratchGround.Designer.Web](../ScratchGround.Designer.Web/README.md), [ScratchGround.Designer.Agent](../ScratchGround.Designer.Agent/README.md), [ScratchGround.Tests](../ScratchGround.Tests/README.md),
-and each app under [Apps](../Apps/).
+and each fixture under [Fixtures](../Fixtures/). The example apps have their own repository, [ScratchGround.Apps](https://github.com/hovrawl/ScratchGround.Apps).
 
 ## Background
 

@@ -87,24 +87,6 @@ public class ClayLayoutTests
     }
 
     [Fact]
-    public void CompactDemoFitsTheMinimumSupportedWorkArea()
-    {
-        using var adapter = new UiLayout(new Measuring());
-        var commands = adapter.Layout(LayoutExperiment.BuildDescription(true, true, false), 240, 300);
-        foreach (var command in commands)
-        {
-            DrawRect bounds = command switch
-            {
-                TextBoxCommand label => label.Bounds,
-                RoundedBorderCommand border => border.Bounds,
-                _ => Rect(command)
-            };
-            Assert.InRange(bounds.Right, 0, 240.01f);
-            Assert.InRange(bounds.Bottom, 0, 300.01f);
-        }
-    }
-
-    [Fact]
     public void MultipleContextsCanBeInterleavedAndDisposedIndependently()
     {
         using var first = new UiLayout(new Measuring());
@@ -180,34 +162,6 @@ public class ClayLayoutTests
         using (ui.OpenElement("text", new() { Text = new("wrapped", Style, Blue, Wrap: true) })) { }
         Assert.Throws<NotSupportedException>(() => adapter.Layout(ui.Complete(), 100, 100));
         Assert.Equal(3, adapter.Layout(Row(), 300, 100).Count);
-    }
-
-    [Fact]
-    public void DemoVariantsKeepCommandCountsAndLayoutWithinPanelAtNormalSizes()
-    {
-        using var adapter = new UiLayout(new Measuring());
-        foreach (bool longer in new[] { false, true })
-        foreach (bool reverse in new[] { false, true })
-        foreach (bool spacious in new[] { false, true })
-        foreach (int width in new[] { 680, 1000 })
-        {
-            var commands = adapter.Layout(LayoutExperiment.BuildDescription(longer, reverse, spacious), width, 420);
-            Assert.Equal(29, commands.Count);
-            foreach (DrawCommand command in commands)
-            {
-                DrawRect bounds = command switch
-                {
-                    RoundedRectangleCommand rect => rect.Bounds,
-                    RoundedBorderCommand border => border.Bounds,
-                    TextBoxCommand text => text.Bounds,
-                    _ => throw new InvalidOperationException()
-                };
-                Assert.InRange(bounds.X, 0, width);
-                Assert.InRange(bounds.Y, 0, 420);
-                Assert.InRange(bounds.Right, 0, width + .01f);
-                Assert.InRange(bounds.Bottom, 0, 420.01f);
-            }
-        }
     }
 
     [Fact]

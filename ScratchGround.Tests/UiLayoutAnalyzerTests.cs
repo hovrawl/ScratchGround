@@ -208,7 +208,7 @@ public sealed class UiLayoutAnalyzerTests
         AssertArranges(adapter, scene, measurer, "ProjectPanel/Empty");
 
         // 4. Project panel (loaded with real ScratchGround.Dock.csproj)
-        string dockProj = FindRepoFile("Apps", "ScratchGround.Dock", "ScratchGround.Dock.csproj");
+        string dockProj = FindRepoFile("Fixtures", "ScratchGround.Dock", "ScratchGround.Dock.csproj");
         Assert.True(scene.OpenProject(dockProj));
         AssertArranges(adapter, scene, measurer, "ProjectPanel/Loaded");
 
@@ -284,19 +284,6 @@ public sealed class UiLayoutAnalyzerTests
         ImmutableArray<Diagnostic> diagnostics = await RunAnalyzerAsync(source);
         // SGUI001 is retired in 0.3.0, so even the label under a row is not reported.
         Assert.DoesNotContain(diagnostics, d => d.Id == UiLayoutRulesAnalyzer.WrappedTextAncestorId);
-    }
-
-    [Fact]
-    public void VisualiserScene_With_RuntimePanel_Open_Arranges_Without_Layout_Exceptions()
-    {
-        var measurer = new StubShapedTextMeasurer();
-        using var adapter = new UiLayout(measurer);
-        using var scene = new ScratchGround.Visualiser.VisualiserScene(textMeasurer: measurer);
-
-        scene.Activate("toggle-real-panel");
-        IReadOnlyList<ElementDescription> roots = scene.Describe(maximized: false);
-        ElementFrame frame = adapter.Arrange(roots, 1280f, 820f);
-        Assert.True(frame.Elements.Count > 0);
     }
 
     private static void AssertArranges(UiLayout adapter, DesignerScene scene, ITextLayoutMeasurer measurer, string label)

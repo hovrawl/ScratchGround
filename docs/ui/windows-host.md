@@ -17,7 +17,7 @@ An app is a `WinExe` targeting `net11.0-windows` with a PerMonitorV2 DPI manifes
 </PropertyGroup>
 ```
 
-Copy `Apps/ScratchGround.Dock/app.manifest` into your project and change the `assemblyIdentity` name. The part that
+Copy `Fixtures/ScratchGround.Dock/app.manifest` into your project and change the `assemblyIdentity` name. The part that
 matters is:
 
 ```xml
@@ -188,7 +188,7 @@ protected override bool OnInput(WindowsUiInputEvent input)
 ```
 
 The title bar's click also reaches `OnActivate` when the press and release land on it; ignore its action there.
-`Apps/ScratchGround.Visualiser` moves and maximises its window this way.
+ScratchGround.Apps' `ScratchGround.Visualiser` moves and maximises its window this way.
 
 Cursors come from `ElementOptions.Cursor` on the element under the pointer. `Host.SetCursorOverride(cursor)` beats
 every element until you pass `null`.

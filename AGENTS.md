@@ -2,9 +2,9 @@
 
 ## Purpose
 
-ScratchGround is a Windows .NET UI library the user builds and uses in their own apps, published as the `ScratchGround.Ui` package. It is past the experimental stage; the user still wants to understand each layer rather than receive a large, opaque framework implementation. The library handles the minimum it can and lets apps decide from there: it removes repeated platform/UI boilerplate (including unwanted Windows behaviour) while application state, composition choices, and interaction policy stay bespoke. The apps under `Apps/` are example apps; `ScratchGround.Designer` is a tool for making apps.
+ScratchGround is a Windows .NET UI library the user builds and uses in their own apps, published as the `ScratchGround.Ui` package. It is past the experimental stage; the user still wants to understand each layer rather than receive a large, opaque framework implementation. The library handles the minimum it can and lets apps decide from there: it removes repeated platform/UI boilerplate (including unwanted Windows behaviour) while application state, composition choices, and interaction policy stay bespoke. The example apps live in the ScratchGround.Apps repository, which takes this repository as a submodule; `ScratchGround.Designer` is a tool for making apps and stays here, and `ScratchGround.Kit` holds opt-in app habits (themes, icons, controls) outside the library. `Fixtures/` holds frozen copies of three small examples that the tests and benchmarks run against.
 
-Read `README.md`, `ScratchGround.Ui/README.md`, `docs/` (start at `docs/README.md`), `PLAN.md`, and `scratch.md` before proposing significant changes. Inspect the actual source and Git status: documentation describes intent, but must not override newer user work. `archive/ScratchGround` is the original comparison experiment; new reusable behavior belongs in `ScratchGround.Ui` and is demonstrated by consumers such as `ScratchGround.Dock`.
+Read `README.md`, `ScratchGround.Ui/README.md`, `docs/` (start at `docs/README.md`), `PLAN.md`, and `scratch.md` before proposing significant changes. Inspect the actual source and Git status: documentation describes intent, but must not override newer user work. New reusable behavior belongs in `ScratchGround.Ui` (or, when it is an app habit rather than baseline support, in `ScratchGround.Kit`) and is demonstrated by the apps in ScratchGround.Apps.
 
 ## Collaboration
 
@@ -18,7 +18,7 @@ Read `README.md`, `ScratchGround.Ui/README.md`, `docs/` (start at `docs/README.m
 ## Current technology constraints
 
 - Split into a platform-neutral core and platform hosts. `ScratchGround.Ui.Core` (`net11.0`) holds describing, layout, presentation, animation maths, draw commands, text editing and the internal `FrameCore`; it has no platform calls and must not reference a host. `ScratchGround.Ui` (`net11.0-windows`) is the Windows host and the package Windows apps reference; Windows remains the reference platform and must not get slower or lose behaviour for other hosts' sake (see `docs/research/platform-backends.md` and `docs/performance/`). `ScratchGround.Ui.Mac` and `ScratchGround.Ui.Ios` are stubs outside the solution.
-- CsWin32 is the chosen Win32 binding generator, used only in the Windows host. Library-host requests belong in `ScratchGround.Ui/NativeMethods.txt`; the archived original retains its own requests in `archive/ScratchGround/NativeMethods.txt`. Avoid handwritten extern declarations when generation supports the API.
+- CsWin32 is the chosen Win32 binding generator, used only in the Windows host. Library-host requests belong in `ScratchGround.Ui/NativeMethods.txt`. Avoid handwritten extern declarations when generation supports the API.
 - No Silk.NET. Do not introduce WPF, WinForms, WinUI, Avalonia, or another conventional UI framework without discussing a change of direction.
 - Direct2D, DirectWrite, and DirectComposition through the Windows bindings are integrated in `ScratchGround.Ui/Windows`; preserve the Windows-only direction. Clay is integrated for layout. Do not introduce Skia or another renderer without discussing a change of direction.
 - Platform warning `CA1416` is intentionally suppressed through `NoWarn`. Preserve that decision unless asked to revisit it; suppression does not remove runtime OS requirements.
@@ -29,7 +29,7 @@ Read `README.md`, `ScratchGround.Ui/README.md`, `docs/` (start at `docs/README.m
 - Window placement, moving, and resizing are application-controlled by design: no `WS_THICKFRAME`, maximize, or snap behavior. Compute placement from monitor geometry; implement any drag or resize explicitly (pointer capture, own hit regions) and only where a window role needs it.
 - Keep physical pixels, logical units, client coordinates, and screen coordinates explicit. Support signed coordinates on multi-monitor desktops.
 - Keep resting layout separate from animated presentation. Hit-testing uses the presented frame so it follows supported presentation transforms; hierarchy-aware clipping remains a documented limitation.
-- Keep `ScratchGround.Ui` reusable and app-agnostic: no application-specific widgets, domain state, focus policy, or bespoke dock composition in the library. Keep the archived experiment intact unless a request explicitly targets it.
+- Keep `ScratchGround.Ui` reusable and app-agnostic: no application-specific widgets, domain state, focus policy, or bespoke dock composition in the library.
 - Keep native window creation, message pumping, and thread-affine rendering work on the owning UI thread.
 - A window procedure can be called during window creation. Do not depend on the returned HWND already being stored.
 - Root managed delegates passed as retained native callbacks. Prevent managed exceptions from escaping native callbacks; report failures through a controlled path.

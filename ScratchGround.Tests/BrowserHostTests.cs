@@ -3,7 +3,7 @@ namespace ScratchGround.Tests;
 /// <summary>
 /// The browser host's pure parts: CSS fonts, key mapping, the draw op buffer and image conversion. Its line breaking
 /// is Core's (see <see cref="TextLineLayoutTests"/>). Drawing and input in a real browser are checked by hand (see
-/// Apps/ScratchGround.Web.Client/README.md).
+/// the browser example in ScratchGround.Apps).
 /// </summary>
 public sealed class BrowserHostTests
 {

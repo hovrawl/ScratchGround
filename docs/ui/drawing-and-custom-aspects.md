@@ -80,7 +80,7 @@ protected override ElementFrame PresentFrame(ElementFrame arranged)
 ```
 
 Appended commands are drawn on top of everything, floating popups included. To draw under something, insert the
-commands at the right index instead: `Apps/ScratchGround.Visualiser/Canvas/GraphPresenter.cs` inserts its graph
+commands at the right index instead: ScratchGround.Apps' `ScratchGround.Visualiser/Canvas/GraphPresenter.cs` inserts its graph
 just before the viewport's border.
 
 > **Warning:** Commands added here are not checked until they are drawn. A `NaN` or infinity from a division by
@@ -126,7 +126,7 @@ ElementFrame frame = layout.Arrange(ui.Complete(), width: 400, height: 300);
 
 Each method runs once per element on every layout, so keep it cheap. Never return null or a list with a null item
 (layout throws `ArgumentNullException`), and pair every `PushClipCommand` with a `PopClipCommand` in the same list.
-`Apps/ScratchGround.Consumer` uses a custom renderer this way.
+`Fixtures/ScratchGround.Consumer` uses a custom renderer this way.
 
 In a window, set it once on the host options: `new WindowsUiHostOptions("App", bounds) { AspectRenderer = new
 ProgressRenderer() }`; the browser host's `BrowserUiHostOptions` takes the same property. The host calls it during

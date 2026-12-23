@@ -1,7 +1,0 @@
-<Solution>
-  <Configurations>
-    <BuildType Name="Debug" />
-    <BuildType Name="Release" />
-  </Configurations>
-  <Project Path="AnalysisSpike.csproj" />
-</Solution>
