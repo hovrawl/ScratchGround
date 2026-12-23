@@ -42,7 +42,11 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
     private bool sendToAgentAgain;
 
     internal DesignerCanvas(string canvasId)
-        : base(new BrowserUiHostOptions(canvasId) { ClearColor = new DrawColor(0.055f, 0.070f, 0.105f) })
+        : base(new BrowserUiHostOptions(canvasId)
+        {
+            ClearColor = new DrawColor(0.055f, 0.070f, 0.105f),
+            AspectRenderer = DesignerScene.AspectRenderer,
+        })
     {
         Directory.CreateDirectory(WorkFolder);
         apple = WebFiles.IsApple();

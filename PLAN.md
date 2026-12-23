@@ -76,7 +76,19 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
   - Files: `ScratchGround.Kit/`, `docs/kit.md`, `ScratchGround.Tests/Kit/` (40 tests), Kit public API snapshot.
   - Checks: solution builds on Linux; 1236 tests pass, 1 Windows-only fails (`WicDecodesBmp`). Not seen on screen
     yet: the themes and icons drawn on Windows or in a browser.
-- Next: checkpoint 4, Kit buttons, notices, loader and dialog, with the Library and Designer moved onto the Kit.
+- Checkpoint 4 (`kit/4-kit-controls`): Kit controls, and the Designer's notices and loader on them.
+  - `KitPointer` (hover and press by action; no hover for a finger; a tap flashes for 0.18 s), `KitButtons`
+    (`Describe` with `KitButton`: Normal, Accent, Danger, Quiet, icon-only squares; `Pill`; `Segmented`),
+    `KitNotices` (4 s, 8 s for errors, 0.3 s fade, three at most, top or bottom right, tap to dismiss),
+    `KitLoader` (scrim, card, `KitSpinnerAspect`), `KitDialog` (scrim and card scope centred above the keyboard,
+    button row), `KitText` helpers. `KitAspectRenderer` also draws `KitLayerAspect` (overlay) and spinners.
+  - `KitTheme.ControlHeight` (30) and `TouchControlHeight` (36), so the Designer keeps its 28 with a copy.
+  - Designer: notices and loader are the Kit's (`DesignerScene.KitTheme` is Kit Dark at the compact scale);
+    both hosts pass `DesignerScene.AspectRenderer`. Its own buttons stay as they are (they feed the status bar).
+  - Tests: `KitControlTests` (11); Designer notice tests follow the Kit's element ids. 1248 pass, 1 Windows-only
+    fails. Not seen on screen yet.
+  - The Library (in ScratchGround.Apps) moves onto the Kit in a ScratchGround.Apps PR on this branch.
+- Next: checkpoint 5, `ScratchGround.Kit.Windows` (window state, card windows, shell services).
 
 ## Editor atoms (`feature/editor-atoms`) — draft PR, desktop validation pending
 
