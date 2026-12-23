@@ -2082,3 +2082,21 @@ colours. Headless Chromium at 1180x820.
   drag pill.
 
 Checks (Linux): tests pass (the same 26 Win32-only failures), contrast tests included. Headless Chromium at 1180x820.
+
+## Designer design pass: controls sized for the pointer (2026-12-23, branch designer/touch-sizes)
+
+- `ControlHeight` (`DesignerScene.Buttons.cs`) is 28 with a mouse or pen and 36 with touch, up from a fixed 26 (rows
+  of 22 to 26). Buttons, fields, tabs and the rows that hold them use it, and the top bar, transport bar, breadcrumbs
+  and source bar grow with it. 36 rather than the 40 first proposed, so a landscape iPad still shows six hierarchy rows,
+  both states and the overlay beside the preview.
+- The browser shell starts at touch size when the page's pointer is coarse (`isTouchFirst`, `(pointer: coarse)`);
+  after that a finger's press switches to touch size and a mouse press back (a pen leaves it).
+- Text in a control-height row sits in its middle (`RowTextInset`), as do the top bar's title and scene name.
+- Beside the preview the hierarchy shows up to ten rows, as many as fit (`FitHierarchyRows` counts them after layout
+  and describes one more frame when that changes), so taller rows never push the panel past the page.
+- The side panel tabs name the open tab only when its name fits beside the other icons.
+
+Checks (Linux): tests pass (the same 26 Win32-only failures); new tests for the switch between sizes and for every
+element fitting a 1180x820 window at both sizes. `DesignerPortraitTests` scrolls the sheet from the first row, since
+the taller rows put "content-row" below the sheet's fold. Headless Chromium at 1180x820 (mouse and touch) and
+820x1180 (touch). Real iPad check is the user's.

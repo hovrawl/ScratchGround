@@ -47,7 +47,8 @@ public sealed class DesignerButtonFeedbackTests
     [Fact]
     public void AFingerDoesNotHoverButATapShowsBriefly()
     {
-        using var scene = new DesignerScene();
+        using var scene = new DesignerScene { TouchSizes = true };
+        Present(scene);
         ElementFrame frame = Present(scene);
         ArrangedElement save = Element(frame, "btn-save");
 
@@ -61,6 +62,7 @@ public sealed class DesignerButtonFeedbackTests
 
         scene.AdvanceAnimations(clock + 1);
         Assert.Empty(StateLayers(Present(scene), save.Bounds));
+        Present(scene);
         Assert.False(scene.HasActiveAnimations);
     }
 
@@ -88,6 +90,36 @@ public sealed class DesignerButtonFeedbackTests
         bool hasLabel = frame.Elements.Any(e => e.Id == "lbl" && e.Path.StartsWith(save.Path + "/", StringComparison.Ordinal));
         Assert.Equal(named, hasLabel);
         Assert.True(Element(frame, "top-bar").Bounds.Right <= width);
+    }
+
+    [Fact]
+    public void AFingerMakesTheControlsBiggerAndAMouseSmallerAgain()
+    {
+        using var scene = new DesignerScene();
+        ElementFrame frame = Present(scene);
+        float mouse = Element(frame, "btn-save").Bounds.Height;
+
+        Pointer(scene, frame, UiInputKind.PointerDown, Element(frame, "btn-save").Path, UiPointerKind.Touch);
+        Pointer(scene, frame, UiInputKind.PointerUp, Element(frame, "btn-save").Path, UiPointerKind.Touch);
+        frame = Present(scene);
+        float touch = Element(frame, "btn-save").Bounds.Height;
+        Assert.True(touch >= 36 && mouse >= 28 && touch > mouse);
+
+        Pointer(scene, frame, UiInputKind.PointerDown, Element(frame, "btn-save").Path, UiPointerKind.Mouse);
+        Assert.Equal(mouse, Element(Present(scene), "btn-save").Bounds.Height);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheSidePanelsFitTheWindowAtEitherSize(bool touch)
+    {
+        using var scene = new DesignerScene { TouchSizes = true };
+        scene.TouchSizes = touch;
+        Present(scene, 1180, 820);
+        ElementFrame frame = Present(scene, 1180, 820);
+        Assert.False(scene.HasActiveAnimations);
+        Assert.All(frame.Elements, e => Assert.True(e.Bounds.Bottom <= 820.5f, $"{e.Id} ends at {e.Bounds.Bottom}"));
     }
 
     private static (float X, float Y) Centre(DrawRect r) => (r.X + r.Width / 2, r.Y + r.Height / 2);

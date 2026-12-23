@@ -82,6 +82,11 @@ export function isApple() {
     return /mac|iphone|ipad|ipod/i.test(platform) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 }
 
+// True when the page's main pointer is a finger (an iPad or phone), so the Designer starts with touch-sized controls.
+export function isTouchFirst() {
+    return window.matchMedia?.("(pointer: coarse)").matches ?? false;
+}
+
 // Browser storage: one IndexedDB store of string values.
 let database;
 function db() {

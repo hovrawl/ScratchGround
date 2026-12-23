@@ -369,7 +369,7 @@ internal sealed partial class DesignerScene : IDisposable
     public bool HasFocusedTextEditor => editing.HasFocusedEditor;
 
     public bool HasActiveAnimations =>
-        animationEngine.HasActiveAnimations || sourceCheckPending || SheetScrollMoving || HasButtonFlash;
+        animationEngine.HasActiveAnimations || sourceCheckPending || SheetScrollMoving || ShellNeedsFrames;
 
     public IReadOnlyList<ElementDescription> Describe(bool isMaximized, ITextLayoutMeasurer measurer)
     {
@@ -421,6 +421,7 @@ internal sealed partial class DesignerScene : IDisposable
     {
         ArgumentNullException.ThrowIfNull(arrangedFrame);
         MeasureSheetScroll(arrangedFrame);
+        FitHierarchyRows(arrangedFrame);
         return AppendSheetScrollThumb(PaintShellButtons(PresentArrangedFrame(arrangedFrame)));
     }
 
@@ -2397,7 +2398,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Gap: twoRows ? 6 : 8)
             {
                 Width = ElementSize.Grow,
-                Height = twoRows ? ElementSize.Fit : ElementSize.Fixed(42)
+                Height = twoRows ? ElementSize.Fit : ElementSize.Fixed(ControlHeight + 16)
             },
             Background = new ElementBackground(ChromeSurface, 8),
             Border = new ElementBorder(PanelBorder, 1, 8),
@@ -2412,7 +2413,7 @@ internal sealed partial class DesignerScene : IDisposable
 
             using (ui.OpenElement("top-bar-row-scene", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(28) }
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight + 2) }
             }))
             {
                 DescribeTopBarRow(ui, isMaximized, fileActions: false);
@@ -2420,7 +2421,7 @@ internal sealed partial class DesignerScene : IDisposable
 
             using (ui.OpenElement("top-bar-row-actions", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(28) }
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight + 2) }
             }))
             {
                 DescribeTopBarFileActions(ui, grow: true);
@@ -2440,7 +2441,8 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 10)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Grow
+                Height = ElementSize.Grow,
+                AlignY = ElementAlign.Center
             },
             Interaction = new ElementInteraction("header-drag")
         }))
@@ -2450,7 +2452,7 @@ internal sealed partial class DesignerScene : IDisposable
                 using (ui.OpenElement("app-name", new ElementOptions
                 {
                     // Names shorten with an ellipsis before the buttons run out of room.
-                    Layout = new ElementLayout { Width = ElementSize.Fit with { Shrink = true }, Height = ElementSize.Grow },
+                    Layout = new ElementLayout { Width = ElementSize.Fit with { Shrink = true }, Height = ElementSize.Fit },
                     Text = new ElementText("ScratchGround Designer", TitleStyle, Foreground)
                 })) { }
             }
@@ -2464,7 +2466,7 @@ internal sealed partial class DesignerScene : IDisposable
                         : $"{document.Name}{(isDirty ? "*" : string.Empty)} ({document.Artboard.Width:0}x{document.Artboard.Height:0})";
                 using (ui.OpenElement("scene-badge", new ElementOptions
                 {
-                    Layout = new ElementLayout { Width = ElementSize.Fit with { Shrink = true }, Height = ElementSize.Grow },
+                    Layout = new ElementLayout { Width = ElementSize.Fit with { Shrink = true }, Height = ElementSize.Fit },
                     Text = new ElementText(badgeText, portraitShell ? TitleStyle : BodyStyle,
                         IsEditingWidget ? AccentBorder : portraitShell ? Foreground : Muted)
                 })) { }
@@ -2693,7 +2695,7 @@ internal sealed partial class DesignerScene : IDisposable
         }
     }
 
-    private static void DescribeWelcomeActionButton(
+    private void DescribeWelcomeActionButton(
         UiBuilder ui,
         string id,
         string label,
@@ -2833,7 +2835,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         DescribeIconButton(ui, $"dock-collapse-{panel}",
             dockPanelSides[panel] == DockSide.Left ? DesignerIcon.ChevronsLeft : DesignerIcon.ChevronsRight,
-            "Collapse panel", $"dock-collapse:{dockPanelSides[panel]}", height: 24);
+            "Collapse panel", $"dock-collapse:{dockPanelSides[panel]}");
     }
 
     private void DescribeDockRail(
@@ -2867,6 +2869,9 @@ internal sealed partial class DesignerScene : IDisposable
             // Tabs are icons, with the open tab's name beside its icon; a wide panel names every tab, five a row.
             bool wide = DockWidth(side) >= WideDockWidth;
             int maxPerRow = wide ? 5 : tabs.Count;
+            // The open tab is named only if its name fits beside the other tabs' icons.
+            float railRoom = DockWidth(side) - 28 - (tabs.Count - 1) * (ControlHeight + 4);
+            bool nameOpenTab = railRoom >= ControlHeight + 44;
             for (int rowStart = 0; rowStart < tabs.Count; rowStart += maxPerRow)
             {
                 int rowEnd = Math.Min(tabs.Count, rowStart + maxPerRow);
@@ -2875,7 +2880,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(26)
+                        Height = ElementSize.Fixed(ControlHeight)
                     }
                 }))
                 {
@@ -2884,8 +2889,8 @@ internal sealed partial class DesignerScene : IDisposable
                         DockPanelId tab = tabs[i];
                         bool isActive = active == tab;
                         DescribeIconButton(ui, $"dock-tab-btn-{tab}", GetDockTabIcon(tab), GetDockTabLabel(tab), $"dock-tab:{tab}",
-                            wide || isActive ? GetDockTabLabel(tab) : null, active: isActive, height: 26,
-                            grow: wide || isActive);
+                            wide || (isActive && nameOpenTab) ? GetDockTabLabel(tab) : null, active: isActive,
+                            grow: wide || (isActive && nameOpenTab));
                     }
                 }
             }
@@ -2905,7 +2910,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(22)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -2970,7 +2975,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(22)
+                    Height = ElementSize.Fixed(ControlHeight)
                 }
             }))
             {
@@ -2981,7 +2986,7 @@ internal sealed partial class DesignerScene : IDisposable
                 })) { }
 
                 DescribeIconButton(ui, "btn-fold-all", collapsedPaths.Count > 0 ? DesignerIcon.ExpandAll : DesignerIcon.CollapseAll,
-                    collapsedPaths.Count > 0 ? "Expand all" : "Collapse all", "tree-toggle-all", height: 24);
+                    collapsedPaths.Count > 0 ? "Expand all" : "Collapse all", "tree-toggle-all");
                 DescribeDockCollapseButton(ui, DockPanelId.Hierarchy);
             }
 
@@ -2990,7 +2995,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(26)
+                    Height = ElementSize.Fixed(ControlHeight)
                 }
             }))
             {
@@ -3011,7 +3016,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(26)
+                    Height = ElementSize.Fixed(ControlHeight)
                 }
             }))
             {
@@ -3064,7 +3069,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -3084,10 +3089,10 @@ internal sealed partial class DesignerScene : IDisposable
             string val = runtimeState.GetValue(state.Name) ?? state.InitialValue;
             using (ui.OpenElement($"state-row-{i}", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: 5)
+                Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(24)
+                    Height = ElementSize.Fixed(ControlHeight)
                 },
                 Background = new ElementBackground(ButtonSurface, 5),
                 Text = new ElementText($"{state.Name} = {val}", MonoStyle, Foreground),
@@ -3100,7 +3105,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -3120,10 +3125,10 @@ internal sealed partial class DesignerScene : IDisposable
                           runtimeState.IsOverlayVisible(overlay);
             using (ui.OpenElement($"overlay-row-{i}", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: 5)
+                Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(24)
+                    Height = ElementSize.Fixed(ControlHeight)
                 },
                 Background = new ElementBackground(active ? AccentFill : ButtonSurface, 5),
                 Border = active ? new ElementBorder(AccentBorder, 1, 5) : null,
@@ -3225,7 +3230,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -3256,7 +3261,7 @@ internal sealed partial class DesignerScene : IDisposable
 
             using (ui.OpenElement("row-btn", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: 5)
+                Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                 {
                     Width = ElementSize.Grow,
                     Height = ElementSize.Grow
@@ -3347,7 +3352,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Padding: 5, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(34)
+                Height = ElementSize.Fixed(ControlHeight + 8)
             },
             Background = new ElementBackground(ChromeSurface, 8),
             Border = new ElementBorder(AccentBorder, 1, 8)
@@ -3372,7 +3377,7 @@ internal sealed partial class DesignerScene : IDisposable
                 string label = crumb.IsDirty ? $"{crumb.Label}*" : crumb.Label;
                 using (ui.OpenElement($"wb-crumb-{i}", new ElementOptions
                 {
-                    Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                    Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                     {
                         Width = ElementSize.Fit,
                         Height = ElementSize.Grow
@@ -3416,7 +3421,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Padding: 6, Gap: 6)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(38)
+                Height = ElementSize.Fixed(ControlHeight + 12)
             },
             Background = new ElementBackground(ChromeSurface, 8),
             Border = new ElementBorder(PanelBorder, 1, 8),
@@ -3461,7 +3466,7 @@ internal sealed partial class DesignerScene : IDisposable
 
             using (ui.OpenElement("anim-readout", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                 {
                     Width = ElementSize.Grow with { Shrink = true },
                     Height = ElementSize.Grow
@@ -3537,7 +3542,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(26)
+                    Height = ElementSize.Fixed(ControlHeight)
                 }
             }))
             {
@@ -3575,7 +3580,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(26)
+                    Height = ElementSize.Fixed(ControlHeight)
                 }
             }))
             {
@@ -3591,7 +3596,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(26)
+                    Height = ElementSize.Fixed(ControlHeight)
                 }
             }))
             {
@@ -3613,7 +3618,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(26)
+                    Height = ElementSize.Fixed(ControlHeight)
                 }
             }))
             {
@@ -3657,7 +3662,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(24)
+                        Height = ElementSize.Fixed(ControlHeight)
                     }
                 }))
                 {
@@ -3694,10 +3699,10 @@ internal sealed partial class DesignerScene : IDisposable
                     string srcTag = string.IsNullOrWhiteSpace(act.DeclaringType) ? string.Empty : $" [{act.DeclaringType}]";
                     using (ui.OpenElement($"act-pick-{i}", new ElementOptions
                     {
-                        Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                        Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                         {
                             Width = ElementSize.Grow,
-                            Height = ElementSize.Fixed(22)
+                            Height = ElementSize.Fixed(ControlHeight)
                         },
                         Background = new ElementBackground(isCurrent ? AccentFill : ButtonSurface, 4),
                         Border = new ElementBorder(isCurrent ? AccentBorder : ControlBorder, 1, 4),
@@ -3728,7 +3733,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(26)
+                    Height = ElementSize.Fixed(ControlHeight)
                 }
             }))
             {
@@ -4006,7 +4011,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -4022,7 +4027,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(24)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -4065,7 +4070,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(22)
+                        Height = ElementSize.Fixed(ControlHeight)
                     }
                 }))
                 {
@@ -4075,7 +4080,7 @@ internal sealed partial class DesignerScene : IDisposable
                         Text = new ElementText($"{custom.DeclaringType}.{custom.MemberName} -> {custom.TargetPath}", MonoStyle, Foreground)
                     })) { }
 
-                    DescribeIconButton(ui, "rm", DesignerIcon.Close, "Detach", $"studio-detach-custom:{custom.Id}", height: 22);
+                    DescribeIconButton(ui, "rm", DesignerIcon.Close, "Detach", $"studio-detach-custom:{custom.Id}");
                 }
             }
         }
@@ -4095,7 +4100,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(22)
+                        Height = ElementSize.Fixed(ControlHeight)
                     }
                 }))
                 {
@@ -4145,7 +4150,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -4207,7 +4212,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         using (ui.OpenElement("sizes-actions", new ElementOptions
         {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(26) }
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight) }
         }))
         {
             DescribeSmallButton(ui, "btn-artboard-swap", "Turn", "artboard-swap", 52);
@@ -4272,7 +4277,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -4298,13 +4303,13 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(24)
+                    Height = ElementSize.Fixed(ControlHeight)
                 }
             }))
             {
                 using (ui.OpenElement("sel", new ElementOptions
                 {
-                    Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                    Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                     {
                         Width = ElementSize.Grow,
                         Height = ElementSize.Grow
@@ -4317,8 +4322,7 @@ internal sealed partial class DesignerScene : IDisposable
 
                 if (isSceneOwned)
                 {
-                    DescribeIconButton(ui, "del", DesignerIcon.Trash, "Delete action", $"action-delete:{act.ActionKey}", fill: DangerSurface,
-                    height: 22);
+                    DescribeIconButton(ui, "del", DesignerIcon.Trash, "Delete action", $"action-delete:{act.ActionKey}", fill: DangerSurface);
                 }
             }
         }
@@ -4356,7 +4360,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(24)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -4367,7 +4371,7 @@ internal sealed partial class DesignerScene : IDisposable
             {
                 DescribeSmallButton(ui, "at-mod", activeProjectModel.Name, $"action-arg-type:{activeProjectModel.Name}", 78);
             }
-            DescribeIconButton(ui, "at-add", DesignerIcon.Plus, "Add argument", "action-add-arg", "Arg", fill: AccentFill, height: 22);
+            DescribeIconButton(ui, "at-add", DesignerIcon.Plus, "Add argument", "action-add-arg", "Arg", fill: AccentFill);
         }
 
         for (int i = 0; i < selectedAct.EffectiveArguments.Count; i++)
@@ -4378,7 +4382,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(22)
+                    Height = ElementSize.Fixed(ControlHeight)
                 }
             }))
             {
@@ -4388,7 +4392,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Text = new ElementText($"{arg.TypeName} {arg.Name}", MonoStyle, Foreground)
                 })) { }
 
-                DescribeIconButton(ui, "rm", DesignerIcon.Close, "Remove argument", $"action-remove-arg:{i}", fill: DangerSurface, height: 22);
+                DescribeIconButton(ui, "rm", DesignerIcon.Close, "Remove argument", $"action-remove-arg:{i}", fill: DangerSurface);
             }
         }
     }
@@ -4633,7 +4637,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(24),
+                Height = ElementSize.Fixed(ControlHeight),
                 AlignY = ElementAlign.Center
             }
         }))
@@ -4685,7 +4689,7 @@ internal sealed partial class DesignerScene : IDisposable
     private static ElementSize ButtonWidth(float width) =>
         ElementSize.Grow with { Min = Math.Min(width, 24), Max = width, Shrink = true };
 
-    private static void DescribeSmallButton(
+    private void DescribeSmallButton(
         UiBuilder ui,
         string id,
         string label,
@@ -4699,7 +4703,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
             {
                 Width = ButtonWidth(width),
-                Height = ElementSize.Fixed(ButtonHeight),
+                Height = ElementSize.Fixed(ControlHeight),
                 AlignX = ElementAlign.Center,
                 AlignY = ElementAlign.Center
             },
@@ -4713,7 +4717,7 @@ internal sealed partial class DesignerScene : IDisposable
         }
     }
 
-    private static void DescribeToggleButton(
+    private void DescribeToggleButton(
         UiBuilder ui,
         string id,
         string label,
@@ -4727,7 +4731,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
             {
                 Width = ButtonWidth(width),
-                Height = ElementSize.Fixed(ButtonHeight),
+                Height = ElementSize.Fixed(ControlHeight),
                 AlignX = ElementAlign.Center,
                 AlignY = ElementAlign.Center
             },
@@ -5025,7 +5029,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -5039,7 +5043,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -5058,7 +5062,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -5074,7 +5078,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -5089,10 +5093,10 @@ internal sealed partial class DesignerScene : IDisposable
             bool isSel = active is not null && string.Equals(s.Id, active.Id, StringComparison.Ordinal);
             using (ui.OpenElement($"sh-item-{i}", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(24)
+                    Height = ElementSize.Fixed(ControlHeight)
                 },
                 Background = new ElementBackground(isSel ? AccentFill : ButtonSurface, 4),
                 Border = new ElementBorder(isSel ? AccentBorder : ControlBorder, 1, 4),
@@ -5112,10 +5116,10 @@ internal sealed partial class DesignerScene : IDisposable
                     : $"Layer {i}: Path {layer.EffectiveSegments.Count}seg ({(layer.IsClosed ? "Closed" : "Open")})";
                 using (ui.OpenElement($"sh-layer-{i}", new ElementOptions
                 {
-                    Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                    Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(22)
+                        Height = ElementSize.Fixed(ControlHeight)
                     },
                     Background = new ElementBackground(isSel ? AccentFill : InputSurface, 4),
                     Border = new ElementBorder(isSel ? AccentBorder : ControlBorder, 1, 4),
@@ -5141,13 +5145,13 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(22)
+                        Height = ElementSize.Fixed(ControlHeight)
                     }
                 }))
                 {
                     using (ui.OpenElement($"sh-proj-lbl-{i}", new ElementOptions
                     {
-                        Layout = new ElementLayout(ElementDirection.Row, Padding: 3)
+                        Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                         {
                             Width = ElementSize.Grow,
                             Height = ElementSize.Grow
@@ -5214,7 +5218,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -5232,7 +5236,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -5246,7 +5250,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -5285,13 +5289,13 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(26)
+                    Height = ElementSize.Fixed(ControlHeight)
                 }
             }))
             {
                 using (ui.OpenElement($"tb-w-{i}", new ElementOptions
                 {
-                    Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                    Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                     {
                         Width = ElementSize.Grow,
                         Height = ElementSize.Grow
@@ -5782,7 +5786,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(26)
+                    Height = ElementSize.Fixed(ControlHeight)
                 }
             }))
             {
@@ -5797,7 +5801,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(26)
+                        Height = ElementSize.Fixed(ControlHeight)
                     }
                 }))
                 {
@@ -5840,7 +5844,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(22)
+                        Height = ElementSize.Fixed(ControlHeight)
                     }
                 }))
                 {
@@ -6338,7 +6342,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(26)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -6371,7 +6375,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(24)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -6386,7 +6390,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(24)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -6402,7 +6406,7 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(24)
+                Height = ElementSize.Fixed(ControlHeight)
             }
         }))
         {
@@ -6426,10 +6430,10 @@ internal sealed partial class DesignerScene : IDisposable
             string tag = sc.SidecarJsonPath is not null ? "[JSON]" : "[AST]";
             using (ui.OpenElement($"proj-sc-{i}", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(24)
+                    Height = ElementSize.Fixed(ControlHeight)
                 },
                 Background = new ElementBackground(isActive ? AccentFill : ButtonSurface, 4),
                 Border = new ElementBorder(isActive ? AccentBorder : ControlBorder, 1, 4),
@@ -6451,10 +6455,10 @@ internal sealed partial class DesignerScene : IDisposable
             bool isBound = activeProjectModel is not null && string.Equals(activeProjectModel.FullName, m.FullName, StringComparison.Ordinal);
             using (ui.OpenElement($"proj-mod-{i}", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
+                Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(22)
+                    Height = ElementSize.Fixed(ControlHeight)
                 },
                 Background = new ElementBackground(isBound ? AccentFill : InputSurface, 4),
                 Border = new ElementBorder(isBound ? AccentBorder : ControlBorder, 1, 4),
@@ -6470,7 +6474,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(22)
+                    Height = ElementSize.Fixed(ControlHeight)
                 }
             }))
             {
@@ -6492,13 +6496,13 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(22)
+                        Height = ElementSize.Fixed(ControlHeight)
                     }
                 }))
                 {
                     using (ui.OpenElement($"proj-prop-val-{i}", new ElementOptions
                     {
-                        Layout = new ElementLayout(ElementDirection.Row, Padding: 3)
+                        Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
                         {
                             Width = ElementSize.Grow,
                             Height = ElementSize.Grow

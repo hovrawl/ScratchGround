@@ -51,6 +51,7 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
             recentProjectsFilePath: Path.Combine(WorkFolder, ".designer", "recent-projects.json"),
             windowControls: false,
             shellActions: [new DesignerShellAction("Commit…", CommitAction, DesignerIcon.Commit)]);
+        scene.TouchSizes = WebFiles.IsTouchFirst();
         scene.SourceFileSaved += savedPath =>
         {
             // A code file saved in an agent project goes straight on to the agent's machine, like a saved scene.
