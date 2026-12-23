@@ -33,6 +33,16 @@ public sealed record KitTheme
     /// <summary>The corner radius of buttons and fields, in DIPs.</summary>
     public float ControlRadius { get; init; } = 6;
 
+    /// <summary>The height of buttons, fields and rows of them with a mouse or pen, in DIPs.</summary>
+    public float ControlHeight { get; init; } = 30;
+
+    /// <summary>The height of buttons, fields and rows of them with a finger, in DIPs.</summary>
+    public float TouchControlHeight { get; init; } = 36;
+
+    /// <summary>The control height for the pointer in use: <see cref="TouchControlHeight"/> when
+    /// <paramref name="touch"/> is true, else <see cref="ControlHeight"/>.</summary>
+    public float ControlHeightFor(bool touch) => touch ? TouchControlHeight : ControlHeight;
+
     /// <summary>The window's own background, under everything else.</summary>
     public required DrawColor Window { get; init; }
 

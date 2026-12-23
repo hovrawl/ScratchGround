@@ -143,3 +143,91 @@ The pen has `Line`, `Poly` (open), `Closed`, `Circle`, `Dot` (filled) and `Figur
 curves. Each icon keeps the commands it built for each size and colour, so an unchanged icon builds nothing on later
 frames. If your app has paint aspects of its own, derive your renderer from `KitAspectRenderer` and call the base
 methods, or call `KitAspectRenderer.IconCommands(element)` from your own.
+
+## Hover and press
+
+The library leaves hover and press feedback to the app. `KitPointer` keeps it in one place: pass it every input
+event, and describe again when `Update` returns true.
+
+```csharp
+public bool HandleInput(UiInputEvent input)
+{
+    bool changed = pointer.Update(input);
+    // ... the app's own handling ...
+    return changed;
+}
+
+public void Advance(double now)
+{
+    if (pointer.Advance(now)) Invalidate();   // ends a tap's short flash
+}
+```
+
+It tracks controls by their interaction's action, so a button keeps its feedback when the layout moves it. A mouse or
+pen shows the theme's `Hover` layer; a finger shows none, and a tap keeps the `Press` layer for 0.18 seconds after it
+lifts so it can be seen. `pointer.IsTouch` tells the controls to use `TouchControlHeight` (36) in place of
+`ControlHeight` (30). `pointer.Clear()` forgets both when a dialog or loader opens.
+
+## Buttons
+
+```csharp
+KitButtons.Describe(ui, "add", new KitButton("add-book") { Label = "Add license", Icon = KitIcons.Plus, Kind = KitButtonKind.Accent }, theme, pointer);
+KitButtons.Describe(ui, "close", new KitButton("close") { Icon = KitIcons.Close, Kind = KitButtonKind.Quiet }, theme, pointer);
+KitButtons.Segmented(ui, "theme", [new("Light", "theme:light"), new("Dark", "theme:dark"), new("System", "theme:system")],
+    "theme:" + current, theme, pointer);
+```
+
+- `KitButton` has a label, an icon or both. With no label it is a square, which suits toolbars and narrow rows:
+  leave the label out when there isn't room and name the button another way.
+- `Normal` is filled with an edge, `Accent` is the main action, `Danger` is for deleting, and `Quiet` has no fill
+  until it is hovered or pressed. Text on the accent and danger fills uses `OnAccent` and `OnDanger`.
+- `Enabled = false` draws it dimmed with no interaction. `Grow = true` fills the row.
+- `KitButtons.Pill` is a rounded on/off choice, and `Segmented` is a row of pills with one chosen.
+
+The hover and press layers are `KitLayerAspect`s, drawn by `KitAspectRenderer` over the control.
+
+## Notices
+
+`KitNotices` shows the results of work that isn't part of what the person is doing, such as a save, in a corner. They
+go by themselves after 4 seconds (8 for an error), fade in and out over 0.3 seconds, never move the layout and let
+the pointer through except on a notice itself. At most three show; posting the same text again restarts it.
+
+```csharp
+notices.Notify("Saved.");
+notices.Notify("Couldn't reach GitHub.", KitNoticeKind.Error);
+
+// Each frame:        notices.Advance(now);   (keep frames coming while notices.NeedsFrames)
+// Each action:       if (notices.TryHandle(action)) return;   (a tap dismisses one)
+// Last in Describe:  notices.Describe(ui, theme, viewport.Width, inset: topBarHeight + 8);
+```
+
+`Placement = KitNoticePlacement.BottomRight` puts them above the on-screen keyboard instead. `NoticeAspects` adds
+aspects of the app's own to each notice, such as one that names it in a status bar.
+
+## Loader
+
+`KitLoader.Describe(ui, theme, "Opening the project…", now, viewport.Width)` covers the window with the theme's
+scrim and a card with a spinner and the message. It takes the pointer, so nothing under it can be pressed. Describe
+it last while the work runs and keep frames coming so the spinner turns.
+
+## Dialogs
+
+`KitDialog.Open` returns a scope for a card in the middle of a scrim. It is centred in what the on-screen keyboard
+leaves, so a field in it stays in sight:
+
+```csharp
+using (KitDialog.Open(ui, theme, width: 440, viewWidth: ui.Viewport.Width, bottomInset: ui.Viewport.BottomInset))
+{
+    KitText.Paragraph(ui, "heading", "Remove the book?", theme.Type.Heading, theme.Foreground);
+    KitText.Paragraph(ui, "body", "This deletes its license from this device.", theme.Type.Body, theme.Muted);
+    using (KitDialog.OpenButtons(ui))
+    {
+        KitText.Spacer(ui);
+        KitButtons.Describe(ui, "cancel", new KitButton("cancel") { Label = "Cancel" }, theme, pointer);
+        KitButtons.Describe(ui, "remove", new KitButton("remove") { Label = "Remove", Kind = KitButtonKind.Danger }, theme, pointer);
+    }
+}
+```
+
+What the buttons do, and closing the dialog, stay with the app. `KitText` has the small helpers the controls use:
+`Label`, `Paragraph`, `Spacer` and `Icon`.

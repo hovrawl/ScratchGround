@@ -1,0 +1,169 @@
+namespace ScratchGround.Kit;
+
+/// <summary>How a button looks, from the main action down to a quiet one.</summary>
+public enum KitButtonKind
+{
+    /// <summary>A filled button with an edge, for most actions.</summary>
+    Normal,
+
+    /// <summary>The accent fill, for the main action of a screen or dialog.</summary>
+    Accent,
+
+    /// <summary>The danger fill, for an action that deletes or can't be undone.</summary>
+    Danger,
+
+    /// <summary>No fill or edge until it is hovered or pressed, for toolbars and window buttons.</summary>
+    Quiet,
+}
+
+/// <summary>A button to describe with <see cref="KitButtons.Describe"/>: an icon, a label or both.</summary>
+/// <param name="Action">The action it sends; also how <see cref="KitPointer"/> finds it.</param>
+public sealed record KitButton(string Action)
+{
+    /// <summary>The label, or null for an icon-only square button. Leave it out when the row is narrow, and show
+    /// the name some other way (a tooltip, the status bar).</summary>
+    public string? Label { get; init; }
+
+    /// <summary>The icon before the label, or null for none.</summary>
+    public KitIconShape? Icon { get; init; }
+
+    /// <summary>How it looks.</summary>
+    public KitButtonKind Kind { get; init; }
+
+    /// <summary>False to draw it dimmed and send nothing.</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>True to fill the row's width instead of fitting its content.</summary>
+    public bool Grow { get; init; }
+}
+
+/// <summary>A choice to describe with <see cref="KitButtons.Segmented"/>.</summary>
+/// <param name="Label">What it says.</param>
+/// <param name="Action">The action it sends when picked.</param>
+public readonly record struct KitSegment(string Label, string Action);
+
+/// <summary>
+/// Buttons, pills and segmented choices in a <see cref="KitTheme"/>, with hover and press layers from a
+/// <see cref="KitPointer"/>. Icons and layers need <see cref="KitAspectRenderer"/> on the host.
+/// </summary>
+public static class KitButtons
+{
+    /// <summary>A button: square when it has no label, as wide as its content otherwise.</summary>
+    /// <param name="ui">The builder to describe into.</param>
+    /// <param name="id">The element's id.</param>
+    /// <param name="button">What the button shows and sends.</param>
+    /// <param name="theme">The theme to draw it in.</param>
+    /// <param name="pointer">The hover and press state; null for none.</param>
+    public static void Describe(UiBuilder ui, string id, KitButton button, KitTheme theme, KitPointer? pointer = null)
+    {
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentNullException.ThrowIfNull(button);
+        ArgumentNullException.ThrowIfNull(theme);
+        float height = theme.ControlHeightFor(pointer?.IsTouch == true);
+        float radius = theme.ControlRadius;
+        (DrawColor fill, DrawColor? edge, DrawColor ink) = button.Kind switch
+        {
+            KitButtonKind.Accent => (theme.Accent, (DrawColor?)theme.AccentBorder, theme.OnAccent),
+            KitButtonKind.Danger => (theme.Danger, theme.DangerBorder, theme.OnDanger),
+            KitButtonKind.Quiet => (new DrawColor(0, 0, 0, 0), null, theme.Foreground),
+            _ => (theme.Button, theme.ControlBorder, theme.Foreground),
+        };
+
+        if (!button.Enabled)
+        {
+            fill = fill with { A = fill.A * 0.5f };
+            edge = edge is { } line ? line with { A = 0.4f } : null;
+            ink = theme.Muted with { A = 0.6f };
+        }
+
+        DrawColor? layer = button.Enabled ? pointer?.LayerFor(button.Action, theme) : null;
+        bool labelled = button.Label is not null;
+        using (ui.OpenElement(id, new ElementOptions
+               {
+                   Layout = new ElementLayout(ElementDirection.Row, Gap: 7)
+                   {
+                       Width = button.Grow ? ElementSize.Grow : labelled ? ElementSize.Fit : ElementSize.Fixed(height),
+                       Height = ElementSize.Fixed(height),
+                       Sides = labelled ? new ElementPadding(button.Icon is null ? 13 : 11, 0, 13, 0) : null,
+                       AlignX = ElementAlign.Center,
+                       AlignY = ElementAlign.Center,
+                   },
+                   Background = new ElementBackground(fill, radius),
+                   Border = edge is { } border ? new ElementBorder(border, 1, radius) : null,
+                   Interaction = button.Enabled ? new ElementInteraction(button.Action, radius) : null,
+                   PaintAspects = layer is { } color ? [new KitLayerAspect(color)] : [],
+               }))
+        {
+            if (button.Icon is { } icon)
+            {
+                KitText.Icon(ui, "icon", icon, ink);
+            }
+
+            if (button.Label is { } label)
+            {
+                KitText.Label(ui, "label", label, theme.Type.Button, ink);
+            }
+        }
+    }
+
+    /// <summary>A rounded pill: a choice that is on or off, such as a filter or one of a segmented set.</summary>
+    /// <param name="ui">The builder to describe into.</param>
+    /// <param name="id">The element's id.</param>
+    /// <param name="label">What it says.</param>
+    /// <param name="action">The action it sends.</param>
+    /// <param name="selected">True to draw it chosen, in the accent.</param>
+    /// <param name="theme">The theme to draw it in.</param>
+    /// <param name="pointer">The hover and press state; null for none.</param>
+    public static void Pill(UiBuilder ui, string id, string label, string action, bool selected, KitTheme theme,
+        KitPointer? pointer = null)
+    {
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentNullException.ThrowIfNull(theme);
+        float height = theme.ControlHeightFor(pointer?.IsTouch == true) - 4;
+        float radius = height / 2;
+        DrawColor? layer = pointer?.LayerFor(action, theme);
+        using (ui.OpenElement(id, new ElementOptions
+               {
+                   Layout = new ElementLayout(ElementDirection.Row)
+                   {
+                       Width = ElementSize.Fit with { Shrink = true },
+                       Height = ElementSize.Fixed(height),
+                       Sides = new ElementPadding(12, 0, 12, 0),
+                       AlignX = ElementAlign.Center,
+                       AlignY = ElementAlign.Center,
+                   },
+                   Background = new ElementBackground(selected ? theme.Accent : theme.Button, radius),
+                   Border = new ElementBorder(selected ? theme.AccentBorder : theme.ControlBorder, 1, radius),
+                   Interaction = new ElementInteraction(action, radius),
+                   PaintAspects = layer is { } color ? [new KitLayerAspect(color)] : [],
+               }))
+        {
+            KitText.Label(ui, "label", label, theme.Type.Caption with { Weight = 600 }, selected ? theme.OnAccent : theme.Foreground);
+        }
+    }
+
+    /// <summary>A row of pills where one is chosen, such as Light, Dark and System.</summary>
+    /// <param name="ui">The builder to describe into.</param>
+    /// <param name="id">The row's id; each pill is <c>option-</c> and its index.</param>
+    /// <param name="segments">The choices, in order.</param>
+    /// <param name="selectedAction">The action of the chosen one, or null for none.</param>
+    /// <param name="theme">The theme to draw it in.</param>
+    /// <param name="pointer">The hover and press state; null for none.</param>
+    public static void Segmented(UiBuilder ui, string id, IReadOnlyList<KitSegment> segments, string? selectedAction,
+        KitTheme theme, KitPointer? pointer = null)
+    {
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentNullException.ThrowIfNull(segments);
+        using (ui.OpenElement(id, new ElementOptions
+               {
+                   Layout = new ElementLayout(ElementDirection.Row, Gap: 4) { AlignY = ElementAlign.Center },
+               }))
+        {
+            for (int index = 0; index < segments.Count; index++)
+            {
+                KitSegment segment = segments[index];
+                Pill(ui, "option-" + index, segment.Label, segment.Action, segment.Action == selectedAction, theme, pointer);
+            }
+        }
+    }
+}

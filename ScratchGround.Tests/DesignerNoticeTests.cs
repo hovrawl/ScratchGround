@@ -1,4 +1,5 @@
 using ScratchGround.Designer;
+using ScratchGround.Kit;
 
 namespace ScratchGround.Tests;
 
@@ -24,10 +25,10 @@ public sealed class DesignerNoticeTests
         scene.Notify("Saved 'card.sgscene.json'.");
         ElementFrame frame = Present(scene);
 
-        ArrangedElement notice = Assert.Single(frame.Elements, e => e.Id.StartsWith("notice-", StringComparison.Ordinal) && e.Id != "notice-text");
+        ArrangedElement notice = Assert.Single(frame.Elements, e => e.Id.StartsWith("notice-", StringComparison.Ordinal));
         Assert.True(notice.Bounds.Right > Width - 20);
         Assert.True(notice.Bounds.Y > Element(frame, "top-bar").Bounds.Bottom);
-        Assert.Equal("Saved 'card.sgscene.json'.", Element(frame, "notice-text").Options.Text?.Content);
+        Assert.Equal("Saved 'card.sgscene.json'.", Inside(frame, notice, "text").Options.Text?.Content);
         Assert.NotEqual("Saved 'card.sgscene.json'.", Element(frame, "status-bar").Options.Text?.Content);
         Assert.True(scene.HasActiveAnimations);
 
@@ -37,7 +38,7 @@ public sealed class DesignerNoticeTests
         Assert.Single(scene.NoticeTexts);
         scene.AdvanceAnimations(15.5);
         Assert.Empty(scene.NoticeTexts);
-        Assert.DoesNotContain(Present(scene).Elements, e => e.Id == "notices");
+        Assert.DoesNotContain(Present(scene).Elements, e => e.Id == "kit-notices");
         Assert.False(scene.HasActiveAnimations);
     }
 
@@ -47,7 +48,7 @@ public sealed class DesignerNoticeTests
         using var scene = new DesignerScene();
         scene.Notify("Opened hovrawl/example@main.");
         ElementFrame frame = Present(scene);
-        ArrangedElement notice = Assert.Single(frame.Elements, e => e.Options.Interaction?.Action?.StartsWith("notice-dismiss:", StringComparison.Ordinal) == true);
+        ArrangedElement notice = Assert.Single(frame.Elements, e => e.Options.Interaction?.Action?.StartsWith(KitNotices.DismissAction, StringComparison.Ordinal) == true);
 
         scene.Activate(notice.Options.Interaction!.Value.Action);
         Assert.Empty(scene.NoticeTexts);
@@ -76,11 +77,11 @@ public sealed class DesignerNoticeTests
 
         scene.ShowBusy("Copied 30 of 50 files from hovrawl/passenger-scratch…");
         ElementFrame frame = Present(scene);
-        ArrangedElement loader = Element(frame, "loader");
+        ArrangedElement loader = Element(frame, "kit-loader");
         Assert.Equal(0, loader.Bounds.X, 0.5f);
         Assert.Equal(Width, loader.Bounds.Width, 0.5f);
         Assert.Equal(Height, loader.Bounds.Height, 0.5f);
-        Assert.Equal("Copied 30 of 50 files from hovrawl/passenger-scratch…", Element(frame, "loader-text").Options.Text?.Content);
+        Assert.Equal("Copied 30 of 50 files from hovrawl/passenger-scratch…", Inside(frame, loader, "text").Options.Text?.Content);
         Assert.Contains(frame.Commands, c => c is PathCommand { Stroke: not null, Figures: [{ Segments: [ArcToSegment] }] });
         Assert.True(scene.HasActiveAnimations);
 
@@ -89,7 +90,7 @@ public sealed class DesignerNoticeTests
         Assert.False(scene.HandleInput(new UiInputEvent(UiInputKind.PointerMoved, frame, open.Path, null, x, y, 1, PointerKind: UiPointerKind.Mouse)));
 
         scene.EndBusy();
-        Assert.DoesNotContain(Present(scene).Elements, e => e.Id == "loader");
+        Assert.DoesNotContain(Present(scene).Elements, e => e.Id == "kit-loader");
         Assert.True(scene.HandleInput(new UiInputEvent(UiInputKind.PointerMoved, frame, open.Path, null, x, y, 2, PointerKind: UiPointerKind.Mouse)));
     }
 
@@ -101,18 +102,21 @@ public sealed class DesignerNoticeTests
         scene.ShowBusy("Reading hovrawl/passenger-scratch@main…");
         ElementFrame frame = Present(scene, 390, 844);
 
-        ArrangedElement notice = Assert.Single(frame.Elements, e => e.Id.StartsWith("notice-", StringComparison.Ordinal) && e.Id != "notice-text");
+        ArrangedElement notice = Assert.Single(frame.Elements, e => e.Id.StartsWith("notice-", StringComparison.Ordinal));
         Assert.True(notice.Bounds.X >= 0 && notice.Bounds.Right <= 390);
-        ArrangedElement card = Element(frame, "loader-card");
+        ArrangedElement card = Inside(frame, Element(frame, "kit-loader"), "card");
         Assert.True(card.Bounds.X >= 0 && card.Bounds.Right <= 390);
         Assert.DoesNotContain(frame.FindOverflow(), o => o.Elements.Any(e =>
             e.Path.Contains("notice", StringComparison.Ordinal) || e.Path.Contains("loader", StringComparison.Ordinal)));
     }
 
+    private static ArrangedElement Inside(ElementFrame frame, ArrangedElement parent, string id) =>
+        frame.Elements.First(e => e.Id == id && e.Path.StartsWith(parent.Path + "/", StringComparison.Ordinal));
+
     private static ElementFrame Present(DesignerScene scene, float width = Width, float height = Height)
     {
         var measurer = new Measurer();
-        using var layout = new UiLayout(measurer);
+        using var layout = new UiLayout(measurer, DesignerScene.AspectRenderer);
         var ui = new UiBuilder { Viewport = new UiViewport(width, height) };
         scene.Describe(ui, true, measurer);
         return scene.PresentFrame(layout.Arrange(ui.Complete(), width, height));

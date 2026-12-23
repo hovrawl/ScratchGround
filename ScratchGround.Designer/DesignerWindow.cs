@@ -160,7 +160,10 @@ internal sealed class DesignerWindow : WindowsUiWindow
             InitialWindowWidthDips, InitialWindowHeightDips, monitor.Dpi);
         ScreenPixelRect initialBounds = WindowsUiGeometry.CenteredWithin(monitor.WorkArea, initialSize);
         return new InitialConfiguration(
-            new WindowsUiHostOptions("ScratchGround Designer", initialBounds, topmost: false, showInTaskbar: true),
+            new WindowsUiHostOptions("ScratchGround Designer", initialBounds, topmost: false, showInTaskbar: true)
+            {
+                AspectRenderer = DesignerScene.AspectRenderer,
+            },
             initialBounds,
             monitor.Dpi);
     }
