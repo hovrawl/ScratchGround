@@ -231,3 +231,62 @@ using (KitDialog.Open(ui, theme, width: 440, viewWidth: ui.Viewport.Width, botto
 
 What the buttons do, and closing the dialog, stay with the app. `KitText` has the small helpers the controls use:
 `Label`, `Paragraph`, `Spacer` and `Icon`.
+
+## Windows
+
+`ScratchGround.Kit.Windows` holds the pieces only Windows apps need. It builds on `ScratchGround.Ui` and the Kit.
+
+```xml
+<PackageReference Include="ScratchGround.Kit.Windows" Version="0.3.0" />
+```
+
+### Window state and resize edges
+
+ScratchGround leaves moving, maximising and resizing to the app. `KitWindowState` keeps that state in one place:
+
+```csharp
+var state = new KitWindowState(bounds, dpi);
+state.MoveByPixels(dx, dy, Host.SetBounds);                  // a title-bar drag
+state.ToggleMaximize(WindowsUiHost.CursorMonitor, Host.SetBounds);   // a double-click on the title bar
+
+KitResizeEdge edge = KitWindowState.HitTestResizeEdge(x, y, clientWidth, clientHeight, borderPixels: 6);
+UiCursor? cursor = KitWindowState.CursorFor(edge);
+ScreenPixelRect resized = KitWindowState.ResizedBounds(startBounds, edge, dx, dy, minWidth, minHeight);
+state.SetRestoredBounds(resized, 0, Host.SetBounds);
+```
+
+The state changes only after `setBounds` returns, so a call that throws leaves it as it was.
+
+### Card windows on their own thread
+
+`KitCardWindow` is a small window such as settings. It opens centred on the monitor under the cursor, draws the
+card chrome of its theme (light or dark) and has the Kit's aspect renderer on. `RequestFocus()` brings it back to
+the cursor's monitor, and `Refresh()` and `RequestClose()` are safe from any thread. What it edits, and whether
+closing saves, stay with the app.
+
+`KitWindowThread<TWindow>` runs a window on an STA thread of its own, so a tray app can open it without blocking:
+
+```csharp
+settings.Start(() => new SettingsWindow(current), onClosed: () => coordinator.SettingsClosed());
+settings.With(window => window.RequestFocus());
+settings.RequestClose(window => window.RequestClose(), wait: TimeSpan.FromMilliseconds(500));
+```
+
+`KitWindows.CenteredOnCursorMonitor` and `KitWindows.CardChrome(theme)` are the two helpers underneath, for
+windows that aren't cards.
+
+### Shell services
+
+- `KitSingleInstance.TryAcquire("My.App")` returns null when another copy runs, after signalling it.
+  `StartListening(onSummon)` calls back each time a later launch signals this copy.
+- `KitStartupRegistration("My.App")` starts the app with Windows through the current user's Run key. It refuses
+  anything but a full path to an existing `.exe` that isn't `dotnet.exe`, so a debug run can't register itself.
+- `KitTrayIcon` puts an icon in the notification area with a menu of `KitTrayMenuItem`s. A left click calls
+  `OnActivate`, and the icon's hidden window also reports `OnDisplayChanged` and `OnAppearanceChanged`. Run its
+  message loop on the thread that created it; `PostQuit()` ends it from anywhere.
+
+### Summon animations
+
+`KitSurfaceAnimations.Summon(now)`, `Dismiss(now)` and `Recover(now, current)` are the drop-in, lift-out and
+settle-back animations for a window's surface, for `WindowsUiWindow.RequestSurfaceAnimation`. `Sample` builds your
+own from a `KitSurfacePose` for each moment.

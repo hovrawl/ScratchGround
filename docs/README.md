@@ -36,7 +36,7 @@ Every project folder has a README.md: [ScratchGround.Ui](../ScratchGround.Ui/REA
 [ScratchGround.Ui.Browser](../ScratchGround.Ui.Browser/README.md) (the browser host),
 [ScratchGround.Ui.Mac](../ScratchGround.Ui.Mac/README.md) and [ScratchGround.Ui.Ios](../ScratchGround.Ui.Ios/README.md)
 (stubs for planned hosts),
-[ScratchGround.Kit](../ScratchGround.Kit/README.md),
+[ScratchGround.Kit](../ScratchGround.Kit/README.md), [ScratchGround.Kit.Windows](../ScratchGround.Kit.Windows/README.md),
 [ScratchGround.Ui.Analyzers](../ScratchGround.Ui.Analyzers/README.md),
 [ScratchGround.Designer](../ScratchGround.Designer/README.md), [ScratchGround.Designer.Core](../ScratchGround.Designer.Core/README.md), [ScratchGround.Designer.Web](../ScratchGround.Designer.Web/README.md), [ScratchGround.Designer.Agent](../ScratchGround.Designer.Agent/README.md), [ScratchGround.Tests](../ScratchGround.Tests/README.md),
 and each fixture under [Fixtures](../Fixtures/). The example apps have their own repository, [ScratchGround.Apps](https://github.com/hovrawl/ScratchGround.Apps).

@@ -88,7 +88,18 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
   - Tests: `KitControlTests` (11); Designer notice tests follow the Kit's element ids. 1248 pass, 1 Windows-only
     fails. Not seen on screen yet.
   - The Library (in ScratchGround.Apps) moves onto the Kit in a ScratchGround.Apps PR on this branch.
-- Next: checkpoint 5, `ScratchGround.Kit.Windows` (window state, card windows, shell services).
+- Merged to main at the user's word (PRs 55 to 59, then the MIT licence as PR 60).
+- Checkpoint 5 (`kit/5-kit-windows`): new `ScratchGround.Kit.Windows` (`net11.0-windows`, CsWin32, packed with the
+  rest).
+  - `KitWindowState` and `KitResizeEdge` (from Ladybird's window state: move, maximise, restore, resize edges,
+    cursors, resized bounds with a minimum). The Designer now uses it in place of its own copy.
+  - `KitWindows` (placement on the cursor's monitor, card chrome by theme), `KitCardWindow` (re-centres on
+    `RequestFocus`, theme chrome, Kit aspect renderer), `KitWindowThread<TWindow>` (the Dock's STA window handle).
+  - `KitSingleInstance` and `KitStartupRegistration` (the Bar's and Dock's code, named by app id), `KitTrayIcon`
+    (the Bar's tray icon with a menu given as data), `KitSurfaceAnimations` (the Dock's summon and dismiss).
+  - Tests: `KitWindowsTests` (20). The second-copy single-instance check runs on Windows only. 1268 pass, 1
+    Windows-only fails. Not run on Windows yet: the tray icon, card windows and summon animations.
+- Next: checkpoint 6, tooltips, popups, fields, the scrollbar thumb and the settings store.
 
 ## Editor atoms (`feature/editor-atoms`) — draft PR, desktop validation pending
 

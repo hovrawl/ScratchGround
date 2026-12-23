@@ -1,4 +1,5 @@
 using ScratchGround;
+using ScratchGround.Kit;
 
 namespace ScratchGround.Designer;
 
@@ -24,7 +25,7 @@ internal sealed class DesignerWindow : WindowsUiWindow
         new("All files (*.*)", "*.*")
     ];
 
-    private readonly WindowState windowState;
+    private readonly KitWindowState windowState;
     private readonly DesignerScene scene;
     private uint inputDpi = 96;
 
@@ -34,7 +35,7 @@ internal sealed class DesignerWindow : WindowsUiWindow
 
     private DesignerWindow(InitialConfiguration configuration) : base(configuration.Options)
     {
-        windowState = new WindowState(configuration.Bounds, configuration.Dpi);
+        windowState = new KitWindowState(configuration.Bounds, configuration.Dpi);
         scene = new DesignerScene(MoveWindowByDips, clipboard: new WindowsTextClipboard(), startOnWelcomeScreen: true);
     }
 
