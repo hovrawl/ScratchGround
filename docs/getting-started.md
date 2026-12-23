@@ -1,11 +1,11 @@
 # Getting started with ScratchGround.Ui
 
-This page takes you from an empty folder to a running window built on the `ScratchGround.Ui` package. It takes about
-ten minutes. Read [How ScratchGround.Ui works](ui/concepts.md) next.
+This page takes you from an empty folder to a running Windows window built on the `ScratchGround.Ui` package. It
+takes about ten minutes. To draw in a browser instead, see [The browser host](ui/browser-host.md). Read [How ScratchGround.Ui works](ui/concepts.md) next.
 
 ## What you need
 
-- Windows 10 or 11, x64. The library draws with Direct2D, DirectWrite and DirectComposition and only runs on Windows.
+- Windows 10 or 11, x64. The Windows host draws with Direct2D, DirectWrite and DirectComposition.
 - The .NET 11 SDK.
 - A GitHub personal access token with the `read:packages` scope. The packages are published to the hovrawl GitHub
   Packages feed, and GitHub Packages asks for a token even to read.
