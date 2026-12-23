@@ -361,7 +361,7 @@ internal sealed partial class DesignerScene : IDisposable
 
     public bool HasFocusedTextEditor => editing.HasFocusedEditor;
 
-    public bool HasActiveAnimations => animationEngine.HasActiveAnimations || sourceCheckPending;
+    public bool HasActiveAnimations => animationEngine.HasActiveAnimations || sourceCheckPending || SheetScrollMoving;
 
     public IReadOnlyList<ElementDescription> Describe(bool isMaximized, ITextLayoutMeasurer measurer)
     {
@@ -412,6 +412,12 @@ internal sealed partial class DesignerScene : IDisposable
     public ElementFrame PresentFrame(ElementFrame arrangedFrame)
     {
         ArgumentNullException.ThrowIfNull(arrangedFrame);
+        MeasureSheetScroll(arrangedFrame);
+        return AppendSheetScrollThumb(PresentArrangedFrame(arrangedFrame));
+    }
+
+    private ElementFrame PresentArrangedFrame(ElementFrame arrangedFrame)
+    {
         if (arrangedFrame.Elements.Count > 0)
         {
             shellFrameBounds = arrangedFrame.Elements[0].Bounds;
@@ -533,6 +539,12 @@ internal sealed partial class DesignerScene : IDisposable
         if (double.IsFinite(input.TimeSeconds) && input.TimeSeconds >= lastInputTimeSeconds)
         {
             lastInputTimeSeconds = input.TimeSeconds;
+        }
+
+        // The portrait sheet sees a finger first, so dragging anywhere on its panel scrolls it.
+        if (HandleSheetScroll(input))
+        {
+            return true;
         }
 
         if (input.Kind == UiInputKind.PointerDown)
@@ -1554,6 +1566,11 @@ internal sealed partial class DesignerScene : IDisposable
                 previewComposer.ResetView();
                 statusMessage = "Canvas view reset to 100%.";
                 break;
+            case "zoom-fit":
+                previewComposer.ResetView();
+                previewComposer.FitIfLarger(previewComposer.LastViewportBounds, document.Artboard);
+                statusMessage = $"Zoom: {(int)MathF.Round(previewComposer.Zoom * 100f)}%, the whole artboard in view.";
+                break;
             case "tree-toggle-all":
                 ToggleCollapseAll();
                 break;
@@ -1732,6 +1749,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         animationEngine.Advance(document, elapsedSeconds, deltaSeconds);
         AdvanceSourceCheck(elapsedSeconds);
+        AdvanceSheetScroll(elapsedSeconds);
     }
 
     public void Dispose()
@@ -2491,7 +2509,7 @@ internal sealed partial class DesignerScene : IDisposable
     {
         using (ui.OpenElement("welcome-screen", new ElementOptions
         {
-            Layout = new ElementLayout(ElementDirection.Column, Padding: 24, Gap: 16)
+            Layout = new ElementLayout(ElementDirection.Column, Padding: IsNarrowShell ? 14 : 24, Gap: IsNarrowShell ? 12 : 16)
             {
                 Width = ElementSize.Grow,
                 Height = ElementSize.Grow
@@ -2505,7 +2523,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Column, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(54)
+                    Height = portraitShell ? ElementSize.Fit : ElementSize.Fixed(54)
                 }
             }))
             {
@@ -2517,14 +2535,16 @@ internal sealed partial class DesignerScene : IDisposable
 
                 using (ui.OpenElement("welcome-subtitle", new ElementOptions
                 {
-                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
-                    Text = new ElementText("Open a ScratchGround .csproj project, load a saved scene, or start from a clean blank canvas.", BodyStyle, Muted)
+                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = portraitShell ? ElementSize.Fit : ElementSize.Fixed(20) },
+                    Text = new ElementText("Open a ScratchGround .csproj project, load a saved scene, or start from a clean blank canvas.", BodyStyle, Muted,
+                        Wrap: portraitShell)
                 })) { }
             }
 
+            // In portrait the two cards stack: getting started on top, recent projects below.
             using (ui.OpenElement("welcome-columns", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 16)
+                Layout = new ElementLayout(portraitShell ? ElementDirection.Column : ElementDirection.Row, Gap: IsNarrowShell ? 12 : 16)
                 {
                     Width = ElementSize.Grow,
                     Height = ElementSize.Grow
@@ -2535,8 +2555,8 @@ internal sealed partial class DesignerScene : IDisposable
                 {
                     Layout = new ElementLayout(ElementDirection.Column, Padding: 16, Gap: 10)
                     {
-                        Width = ElementSize.Fixed(320),
-                        Height = ElementSize.Grow
+                        Width = portraitShell ? ElementSize.Grow : ElementSize.Fixed(320),
+                        Height = portraitShell ? ElementSize.Fit : ElementSize.Grow
                     },
                     Background = new ElementBackground(PanelSurface, 8),
                     Border = new ElementBorder(PanelBorder, 1, 8)
@@ -2555,8 +2575,12 @@ internal sealed partial class DesignerScene : IDisposable
 
                     using (ui.OpenElement("welcome-tip", new ElementOptions
                     {
-                        Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(44) },
-                        Text = new ElementText("Tip: Right-click any bottom rail tab in the workspace to move panels between Left and Right docks.", BodyStyle, Muted, Wrap: true)
+                        Layout = portraitShell
+                            ? new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit }
+                            : new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(44) },
+                        Text = new ElementText(portraitShell
+                            ? "Tip: the panels share a sheet below the preview. Drag its grip to resize it, or tap the grip to hide it."
+                            : "Tip: Right-click any bottom rail tab in the workspace to move panels between Left and Right docks.", BodyStyle, Muted, Wrap: true)
                     })) { }
                 }
 
@@ -2581,7 +2605,9 @@ internal sealed partial class DesignerScene : IDisposable
                     {
                         using (ui.OpenElement("welcome-recent-empty", new ElementOptions
                         {
-                            Layout = new ElementLayout { Width = ElementSize.Fixed(360), Height = ElementSize.Fixed(40) },
+                            Layout = portraitShell
+                                ? new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit }
+                                : new ElementLayout { Width = ElementSize.Fixed(360), Height = ElementSize.Fixed(40) },
                             Text = new ElementText("No recent projects yet. Click 'Open Project (.csproj)' to load a ScratchGround application.", BodyStyle, Muted, Wrap: true)
                         })) { }
                     }
@@ -2906,7 +2932,8 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Column, Gap: 6)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Grow
+                // In the portrait sheet the whole panel scrolls, so it takes its own height.
+                Height = portraitShell ? ElementSize.Fit : ElementSize.Grow
             }
         }))
         {
@@ -3371,15 +3398,26 @@ internal sealed partial class DesignerScene : IDisposable
                 DescribeSmallButton(ui, "anim-50", "50%", "anim-scrub-50", 40);
             }
 
-            DescribeSmallButton(ui, "anim-100", "100%", "anim-scrub-100", 46);
+            // On a phone the bar keeps play, reset, loop and zoom; the Animation Studio has the scrub steps and +Anim.
+            bool narrow = IsNarrowShell;
+            if (!narrow)
+            {
+                DescribeSmallButton(ui, "anim-100", "100%", "anim-scrub-100", 46);
+            }
+
             if (shellSize == UiSizeClass.Expanded)
             {
                 DescribeSmallButton(ui, "anim-f", "+50ms", "anim-scrub-fwd", 52);
             }
 
-            DescribeSmallButton(ui, "anim-new", "+Anim", "anim-add", 50);
+            if (!narrow)
+            {
+                DescribeSmallButton(ui, "anim-new", "+Anim", "anim-add", 50);
+            }
+
             DescribeSmallButton(ui, "zoom-out", "-", "zoom-out", 26);
-            DescribeSmallButton(ui, "zoom-rst", $"{(int)MathF.Round(previewComposer.Zoom * 100f)}%", "zoom-reset", 48);
+            // On a phone the zoom button fits the whole artboard instead of going back to 100%.
+            DescribeSmallButton(ui, "zoom-rst", $"{(int)MathF.Round(previewComposer.Zoom * 100f)}%", narrow ? "zoom-fit" : "zoom-reset", 48);
             DescribeSmallButton(ui, "zoom-in", "+", "zoom-in", 26);
 
             using (ui.OpenElement("anim-readout", new ElementOptions
@@ -3390,7 +3428,9 @@ internal sealed partial class DesignerScene : IDisposable
                     Height = ElementSize.Grow
                 },
                 Text = new ElementText(
-                    $"t = {animationEngine.ScrubTimeSeconds:0.00}s / {maxDur:0.00}s  ({document.Animations.Count} tracks)",
+                    IsNarrowShell
+                        ? $"{animationEngine.ScrubTimeSeconds:0.00}/{maxDur:0.00}s"
+                        : $"t = {animationEngine.ScrubTimeSeconds:0.00}s / {maxDur:0.00}s  ({document.Animations.Count} tracks)",
                     MonoStyle,
                     Muted)
             })) { }
@@ -6976,6 +7016,13 @@ internal sealed partial class DesignerScene : IDisposable
         if (extra.Count == 0)
         {
             return frame;
+        }
+
+        // In the portrait sheet the tree scrolls, so its guide lines are cut at the sheet's edges like the rows.
+        if (portraitShell && frame.Elements.FirstOrDefault(element => element.Id == SheetBodyId) is { } sheetBody)
+        {
+            extra.Insert(0, new PushClipCommand(sheetBody.Bounds));
+            extra.Add(new PopClipCommand());
         }
 
         List<DrawCommand> commands = new(frame.Commands.Count + extra.Count);

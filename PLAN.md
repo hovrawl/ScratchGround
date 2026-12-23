@@ -1989,3 +1989,28 @@ The user tried drag-to-pan on the iPad ("That works better") and asked for pinch
 Checks (Linux): tests pass (the same 26 Win32-only failures); new pinch, touch-selection and Ctrl+wheel tests in
 `DesignerPanAndResizeTests`. Headless Chromium at 1180x820 with two-finger CDP touch events: pinching 120 to 60 apart
 zoomed to 50%, spreading 60 to 240 while moving zoomed to 200% and panned.
+
+## Web Designer: portrait layout (2026-12-23, branch designer/portrait)
+
+The user asked for a vertical layout for the iPad held upright and phones; they approved a first version from
+screenshots and asked for the rest.
+
+- `DesignerScene.Portrait.cs` owns it. `UiViewport.IsPortrait` picks the portrait shell; `IsNarrowShell` is portrait
+  under 600 wide. The workspace becomes a column: the centre column (canvas or code editor, animation bar), then the
+  bottom sheet: a grip (drag for height, min 160, the canvas keeps 180; tap hides/shows; a drag well down hides), the
+  tabs of both sides wrapped into even rows, then the active panel in a `ScrollArea` body (touch drag and fling, wheel,
+  a thin thumb). The sheet shows the active panel of the side picked last (`SheetPanel`); in portrait
+  `IsDockPanelActive` is true only for it. Panel headers' `<<`/`>>` become `Hide` (`sheet-toggle`).
+- Top bar: portrait drops the app name, the artboard size and the presets; narrow takes two rows
+  (`top-bar-row-scene`, `top-bar-row-actions`). Narrow animation bar drops `100%` and `+Anim`; its zoom button is
+  `zoom-fit`. `PreviewComposer.FitIfLarger` zooms a phone's canvas out to fit once per scene and artboard size.
+- Hierarchy: all rows in portrait (`HierarchyRowsShown`), the panel sizes to fit, its guide lines are clipped to the
+  sheet. A touch drag that becomes a scroll drops a pending row drag and blurs a field it pressed.
+- Welcome screen: the cards stack, texts wrap.
+- Landscape is unchanged.
+
+Checks (Linux): tests pass (the same 26 Win32-only failures); `DesignerPortraitTests` (7). Headless Chromium at
+820x1180 and 390x844: tabs, grip drag and tap, touch scroll of the tree, the phone fit, the stacked welcome screen;
+1180x820 landscape unchanged. Awaiting the user: a real iPad turned both ways, a phone, and the desktop Designer on
+Windows (a window taller than wide gets the portrait layout there too).
+

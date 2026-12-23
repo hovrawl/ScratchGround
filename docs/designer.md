@@ -64,6 +64,25 @@ Drag the edge between a side panel and the canvas (the short line halfway down) 
 from 200 wide up to 40% of the window. Pressing that edge twice in quick succession puts the panel back to its usual
 width. Both work with a mouse, a pen or a finger.
 
+### Portrait
+
+When the window or page is taller than it is wide (an iPad held upright, a phone), the Designer switches to a portrait
+layout, and back again when it's turned. The canvas fills the top, and every side panel shares one sheet below it, with
+a tab for each panel from both sides.
+
+- Drag the grip along the sheet's top edge to make the sheet taller or shorter; the canvas always keeps some room.
+  Tap the grip, or a panel's `Hide`, to hide the sheet down to its tabs; tap a tab or the grip to bring it back.
+  Dragging the grip well down hides it too.
+- Only the panel in the sheet is open, so what the canvas area shows (the Shape Studio, the code editor) follows the
+  tab that's picked. Turned back to landscape, each side's panel is open again.
+- A finger dragging the sheet scrolls it, and flings; the wheel scrolls it too. In portrait the hierarchy shows every
+  row and scrolls with the sheet, so to move an element by touch use `Up` and `Dn` (a mouse can still drag rows).
+- The top bar leaves out the app's name and the artboard presets. Under 600 wide (a phone) it takes two rows, the
+  sheet's tabs wrap, the animation bar keeps play, reset, loop and zoom (the Animation Studio has the scrub steps and
+  `+Track`), and the canvas zooms out to fit a scene's artboard the first time it's shown; the percentage button then
+  fits the artboard instead of going back to 100%.
+- The welcome screen stacks its two cards.
+
 ## Mouse and keyboard
 
 | Input | Effect |
