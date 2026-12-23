@@ -9,6 +9,18 @@ function element(tag, className, text) {
     return node;
 }
 
+// iOS zooms the page in when a field with text under 16px gets focus. The fields are 16px (app.css) so it shouldn't,
+// but if the page is left zoomed when a dialog closes, snap it back: the canvas takes every touch for itself, so a
+// pinch can't zoom the page out again. Capping the scale for a moment is what makes Safari let go of the zoom.
+function resetZoom() {
+    const viewport = window.visualViewport;
+    const meta = document.querySelector('meta[name="viewport"]');
+    if (!viewport || !meta || viewport.scale <= 1.01) return;
+    const original = meta.content;
+    meta.content = `${original}, maximum-scale=1`;
+    setTimeout(() => { meta.content = original; }, 400);
+}
+
 function open(build) {
     return new Promise(resolve => {
         const dialog = element("dialog", "sg-dialog");
@@ -18,7 +30,7 @@ function open(build) {
         let result = "";
         const finish = value => { result = value; dialog.close(); };
         build(form, finish);
-        dialog.addEventListener("close", () => { dialog.remove(); resolve(result); });
+        dialog.addEventListener("close", () => { dialog.remove(); resetZoom(); resolve(result); });
         dialog.addEventListener("cancel", () => { result = ""; });
         document.body.append(dialog);
         dialog.showModal();

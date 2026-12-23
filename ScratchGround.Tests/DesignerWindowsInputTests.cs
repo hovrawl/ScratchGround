@@ -96,7 +96,8 @@ public sealed class DesignerShellOptionsTests
         scene.MarkUnsaved();
         scene.ShowStatus("Restored.");
         Assert.True(scene.IsDirty);
-        Assert.Equal("Restored.", scene.StatusMessage);
+        // A shell's own messages are results of file work, so they show as a notice at the top right.
+        Assert.Equal(["Restored."], scene.NoticeTexts);
     }
 
     private sealed class StubMeasurer : ITextLayoutMeasurer

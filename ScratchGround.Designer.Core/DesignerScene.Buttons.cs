@@ -207,6 +207,15 @@ internal sealed partial class DesignerScene
                                 : PressLayer));
                     }
                 }
+                else if (aspects[i] is BusySpinnerAspect)
+                {
+                    int slash = element.Path.LastIndexOf('/');
+                    string anchor = slash > 0 ? element.Path[..slash] : element.Path;
+                    foreach (DrawCommand command in DrawBusySpinner(element.Bounds))
+                    {
+                        shellPaint.DrawAfterElement(anchor, command);
+                    }
+                }
                 else if (aspects[i] is DesignerIconAspect icon)
                 {
                     // Drawn after the button that holds the slot, since an empty slot has no commands of its own.

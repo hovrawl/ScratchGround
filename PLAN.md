@@ -2134,3 +2134,8 @@ Checks (Linux): tests pass (the same 26 Win32-only failures). Headless Chromium 
 
 Checks (Linux): tests pass (the same 26 Win32-only failures); new test that opening the Shape Studio leaves the scene
 saved. Headless Chromium at 1180x820 with touch: the starter artboard opens at 89%, whole.
+
+### Designer: loader and notices (design pass)
+- Blocking file and network work (reading a repository, reopening a project at start) shows a loader over the whole Designer with what it is doing; input waits until it ends. A dialog opening takes it down.
+- Results of that work (opened, saved, committed, exported, failed) show as notices at the top right that go after 4 seconds (errors 8), or when tapped. The status bar keeps editing hints.
+- Web dialog fields are 16px, so iOS no longer zooms the page in when one gets focus; if the page is left zoomed when a dialog closes, it snaps back, since the canvas takes every touch and a pinch can't zoom the page out.
