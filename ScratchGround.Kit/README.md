@@ -1,0 +1,32 @@
+# ScratchGround.Kit
+
+Opt-in pieces for ScratchGround apps: the habits that apps kept writing for themselves, gathered so the next app
+can take them instead. The library stays small and leaves these choices to apps; the Kit is one set of answers, and
+an app can take any piece on its own or none at all.
+
+- **Themes:** `KitThemes.Light` (the default), `KitThemes.Dark` and the four Catppuccin flavours, each with 27
+  colour slots, a type scale and corner radii. `KitThemes.Resolve` picks light or dark from a preference and the
+  host's `ui.Appearance`. `KitThemeJson` reads and writes JSON palettes, so people can add their own.
+- **Type scales:** `KitTypeScale.Comfortable()` and `KitTypeScale.Compact()`, with `ForTouch()` for 16 px fields.
+- **Icons:** `KitIconShape` draws stroke icons on a 16 by 16 grid at any size; `KitIcons` has the ones apps repeat
+  (window buttons, add, remove, chevrons, search, the three notice icons). Mark an element with `KitIconAspect` and
+  give the host a `KitAspectRenderer`.
+
+It is platform neutral (`net10.0` and `net11.0`, on `ScratchGround.Ui.Core`), so the same code runs on the Windows
+and browser hosts.
+
+```csharp
+KitTheme theme = KitThemes.Resolve(settings.Theme, ui.Appearance);
+
+using (ui.OpenElement("close", new ElementOptions
+{
+    Layout = new ElementLayout { Width = ElementSize.Fixed(32), Height = ElementSize.Fixed(32), Padding = 8 },
+    Background = new ElementBackground(theme.Button, theme.ControlRadius),
+    PaintAspects = [new KitIconAspect(KitIcons.Close, theme.Foreground)],
+    Interaction = new ElementInteraction("close", theme.ControlRadius),
+}))
+{
+}
+```
+
+See [The app kit](../docs/kit.md) for the guide.

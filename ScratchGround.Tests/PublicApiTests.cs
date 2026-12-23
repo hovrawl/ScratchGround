@@ -50,6 +50,23 @@ public sealed class PublicApiTests
     }
 
     [Fact]
+    public void KitSurfaceMatchesSnapshot()
+    {
+        // The opt-in kit is versioned with the library, so its surface is guarded the same way.
+        string actual = Describe(typeof(ScratchGround.Kit.KitTheme).Assembly);
+        string snapshotPath = Path.Combine(SourceDirectory(), "PublicApi", "ScratchGround.Kit.api.txt");
+
+        if (Environment.GetEnvironmentVariable("SCRATCHGROUND_UPDATE_API") == "1")
+        {
+            File.WriteAllText(snapshotPath, actual);
+        }
+
+        Assert.True(File.Exists(snapshotPath), $"Missing {snapshotPath}; run with SCRATCHGROUND_UPDATE_API=1.");
+        string expected = File.ReadAllText(snapshotPath).ReplaceLineEndings("\n");
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
     public void CoreHasNoWindowsTypes()
     {
         // The shared core is what every platform host builds on; Windows-named types belong in the Windows host.

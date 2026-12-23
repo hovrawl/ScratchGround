@@ -61,7 +61,22 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
   tests and benchmarks. Tests of the archived experiment went with it; tests of the moved apps went to
   ScratchGround.Apps. `ElementPresentationTests` uses a small `DemoPanelScene` in place of the archive's demo. The
   library web deploy workflow and `publish.ps1` moved too.
-- Next: checkpoint 3, `ScratchGround.Kit` with the theme (light default, dark, Catppuccin) and icons.
+- Checkpoint 3 (`kit/3-kit-theme`): new `ScratchGround.Kit` project (`net10.0;net11.0` on `ScratchGround.Ui.Core`,
+  packed with the library by `publish-ui.yml`).
+  - Themes: `KitTheme` (27 colour slots, a type scale, two radii; `KitTheme.Slots` reads and writes slots by name;
+    `EditorAppearance()`). `KitThemes.Light` (default), `Dark` (the Designer's and Library's navy), Catppuccin
+    `Latte`, `Frappe`, `Macchiato`, `Mocha`; `Resolve(preference, ui.Appearance)`, light when unknown.
+    `KitThemeJson` reads Passenger Scratch's palette shape (`base`, `light`/`dark`, `colors`) plus `type` and
+    `family`, writes palettes and loads a folder. `KitColors`: hex, alpha, mix, WCAG contrast.
+  - Type: `KitTypeScale.Comfortable()` (the Library's sizes) and `Compact()`; `ForTouch()` keeps fields at 16.
+  - Icons: `KitIconShape` (16-unit grid, 1.5 strokes, cached per size and colour) with `KitIconPen`;
+    23 stock `KitIcons`; `KitIconAspect` drawn by `KitAspectRenderer` inside the element's padding (underlay).
+  - Contrast rules tested on every built-in theme: text 4.5:1, control edges, focus and progress 3:1; status colours
+    3:1 on cards except Catppuccin Latte's green and yellow (Catppuccin's own palette).
+  - Files: `ScratchGround.Kit/`, `docs/kit.md`, `ScratchGround.Tests/Kit/` (40 tests), Kit public API snapshot.
+  - Checks: solution builds on Linux; 1236 tests pass, 1 Windows-only fails (`WicDecodesBmp`). Not seen on screen
+    yet: the themes and icons drawn on Windows or in a browser.
+- Next: checkpoint 4, Kit buttons, notices, loader and dialog, with the Library and Designer moved onto the Kit.
 
 ## Editor atoms (`feature/editor-atoms`) — draft PR, desktop validation pending
 

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Opt-in app habits on top of ScratchGround.Ui.Core: themes, type scales and icons, and later buttons, notices and
+       other small controls. Nothing in the library references it, and each piece works without the others.
+       Platform neutral, so it runs on every host the core does. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <RootNamespace>ScratchGround.Kit</RootNamespace>
+    <PackageId>ScratchGround.Kit</PackageId>
+    <Version>0.3.0</Version>
+    <Authors>hovrawl</Authors>
+    <Description>Opt-in app pieces for ScratchGround: light, dark and Catppuccin themes, type scales, stroke icons and the aspect renderer that draws them. Take any piece on its own.</Description>
+    <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Ui.Core\ScratchGround.Ui.Core.csproj" />
+  </ItemGroup>
+
+</Project>
