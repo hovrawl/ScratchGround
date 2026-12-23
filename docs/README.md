@@ -17,6 +17,7 @@ tool for making apps, and example apps. Start with Getting started, then read th
 | [The Windows host](ui/windows-host.md) | Window options, input, hotkeys, placement, dialogs, images, file drops, threading, DPI and Native AOT |
 | [Drawing and custom aspects](ui/drawing-and-custom-aspects.md) | Drawing commands, custom painting, images and shared GPU textures |
 | [What can go wrong](ui/pitfalls.md) | A window closes unexpectedly, or before a large layout |
+| [The app kit](kit.md) | You want ready-made themes (light, dark, Catppuccin), type scales or icons, without writing your own |
 | [Build rules](analyzers.md) | You see an SGUI error, or want to change a rule's severity |
 | [Performance checks](performance/README.md) | Measuring speed and memory before and after a change to the library or a host |
 
@@ -34,6 +35,7 @@ Every project folder has a README.md: [ScratchGround.Ui](../ScratchGround.Ui/REA
 [ScratchGround.Ui.Browser](../ScratchGround.Ui.Browser/README.md) (the browser host),
 [ScratchGround.Ui.Mac](../ScratchGround.Ui.Mac/README.md) and [ScratchGround.Ui.Ios](../ScratchGround.Ui.Ios/README.md)
 (stubs for planned hosts),
+[ScratchGround.Kit](../ScratchGround.Kit/README.md),
 [ScratchGround.Ui.Analyzers](../ScratchGround.Ui.Analyzers/README.md),
 [ScratchGround.Designer](../ScratchGround.Designer/README.md), [ScratchGround.Designer.Core](../ScratchGround.Designer.Core/README.md), [ScratchGround.Designer.Web](../ScratchGround.Designer.Web/README.md), [ScratchGround.Designer.Agent](../ScratchGround.Designer.Agent/README.md), [ScratchGround.Tests](../ScratchGround.Tests/README.md),
 and each fixture under [Fixtures](../Fixtures/). The example apps have their own repository, [ScratchGround.Apps](https://github.com/hovrawl/ScratchGround.Apps).

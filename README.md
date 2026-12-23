@@ -25,6 +25,7 @@ SGUI build rules) and the API docs for IntelliSense. [Getting started](docs/gett
 | [ScratchGround.Ui.Core](ScratchGround.Ui.Core/) | The platform-neutral core every host builds on: describing, layout, presentation, draw commands, text editing. `net11.0`, published as `ScratchGround.Ui.Core` and brought in by each host package. |
 | [ScratchGround.Ui.Browser](ScratchGround.Ui.Browser/) | The browser host: draws scenes on a canvas in the app's own web page, on .NET's WebAssembly runtime. `net11.0`, published as `ScratchGround.Ui.Browser`. |
 | [ScratchGround.Ui.Mac](ScratchGround.Ui.Mac/), [ScratchGround.Ui.Ios](ScratchGround.Ui.Ios/) | Stubs marking the planned macOS and iPadOS/iOS hosts. Not built yet and not in the solution. |
+| [ScratchGround.Kit](ScratchGround.Kit/) | Opt-in app habits outside the library: light, dark and Catppuccin themes, type scales and stroke icons. Platform neutral, published as `ScratchGround.Kit`. Nothing in the library uses it. |
 | [ScratchGround.Ui.Analyzers](ScratchGround.Ui.Analyzers/) | Build rules SGUI002–SGUI012: layouts that would throw at runtime become build errors. Shipped inside `ScratchGround.Ui.Core`, so every host package brings them. |
 | [ScratchGround.Designer](ScratchGround.Designer/) | A tool for making ScratchGround apps: visual scene editing with live preview, model binding, shapes, animations and C# code generation. The desktop (Windows) app. |
 | [ScratchGround.Designer.Core](ScratchGround.Designer.Core/) | The Designer's platform-neutral engine, shared by the desktop Designer and the browser Designer. |
@@ -77,9 +78,9 @@ browser examples and their local server are in ScratchGround.Apps.
 
 ## Publishing the package
 
-`.github/workflows/publish-ui.yml` builds and packs `ScratchGround.Ui.Core`, `ScratchGround.Ui` and
-`ScratchGround.Ui.Browser` on every push and pull request to `main`, and pushes them to GitHub Packages for a release, a `v*` or `ui-v*` tag, or a manual run (with
-an optional version). Both hosts depend on `ScratchGround.Ui.Core`, so the packages always go out together with the same
+`.github/workflows/publish-ui.yml` builds and packs `ScratchGround.Ui.Core`, `ScratchGround.Ui`,
+`ScratchGround.Ui.Browser` and `ScratchGround.Kit` on every push and pull request to `main`, and pushes them to GitHub Packages for a release, a `v*` or `ui-v*` tag, or a manual run (with
+an optional version). Both hosts and the Kit depend on `ScratchGround.Ui.Core`, so the packages always go out together with the same
 version. The version comes from `<Version>` in each project file unless the tag or run gives one.
 
 ## Working on the library
