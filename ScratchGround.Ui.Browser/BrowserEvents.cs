@@ -33,5 +33,9 @@ internal static class BrowserEvents
     /// <summary>A caret blink tick; no numbers.</summary>
     internal const int CaretTick = 7;
 
+    /// <summary>Pinch: phase (0 start, 1 change), midpoint x, midpoint y, scale since the last pinch event,
+    /// modifiers.</summary>
+    internal const int Pinch = 8;
+
     internal static bool HasArguments(int kind) => kind is not (Text or CaretTick);
 }

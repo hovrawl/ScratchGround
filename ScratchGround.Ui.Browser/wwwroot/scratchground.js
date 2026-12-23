@@ -30,7 +30,7 @@ const OP_TEXT = 9;
 const OP_FILL_RECT = 10;
 
 const EVENT_RESIZE = 0, EVENT_POINTER = 1, EVENT_LOST_CAPTURE = 2, EVENT_WHEEL = 3, EVENT_KEY = 4, EVENT_TEXT = 5,
-    EVENT_FOCUS = 6, EVENT_CARET = 7;
+    EVENT_FOCUS = 6, EVENT_CARET = 7, EVENT_PINCH = 8;
 
 const MOD_SHIFT = 1, MOD_CONTROL = 2, MOD_ALT = 4, MOD_META = 8;
 const POINTER_MOVE = 0, POINTER_DOWN = 1, POINTER_UP = 2, POINTER_LEAVE = 3, POINTER_CANCEL = 4;
@@ -150,8 +150,32 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
     };
     watchScale();
 
+    // Fingers on the canvas, by pointer id. A second finger turns the touch into a pinch: the first finger's press is
+    // cancelled, the pair sends pinch events, and neither sends pointer events again until both have lifted.
+    const touches = new Map();
+    let pinch = null;
+    const pinchState = () => {
+        const [a, b] = [...touches.values()];
+        return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+    };
+    const inPinch = e => pinch !== null && touches.has(e.pointerId);
     listen(canvas, "pointerdown", e => {
         const [x, y] = offset(canvas, e);
+        if (e.pointerType === "touch") {
+            if (pinch !== null || touches.size >= 2) {
+                e.preventDefault();
+                return;
+            }
+            touches.set(e.pointerId, { x, y });
+            if (touches.size === 2) {
+                emit(host, EVENT_POINTER, null, POINTER_CANCEL, -1, -1, 0, pointerKind(e), e.pointerId, modifiers(e));
+                const state = pinchState();
+                pinch = { distance: state.distance };
+                emit(host, EVENT_PINCH, null, 0, state.x, state.y, 1, modifiers(e));
+                e.preventDefault();
+                return;
+            }
+        }
         host.inputX = x;
         host.inputY = y;
         focusTarget(host);
@@ -160,15 +184,63 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
     });
     listen(canvas, "pointermove", e => {
         const [x, y] = offset(canvas, e);
+        if (touches.has(e.pointerId)) {
+            touches.set(e.pointerId, { x, y });
+        }
+        if (inPinch(e)) {
+            if (touches.size === 2) {
+                const state = pinchState();
+                const scale = state.distance / pinch.distance;
+                pinch.distance = state.distance;
+                emit(host, EVENT_PINCH, null, 1, state.x, state.y, scale, modifiers(e));
+            }
+            return;
+        }
         emit(host, EVENT_POINTER, null, POINTER_MOVE, x, y, -1, pointerKind(e), e.pointerId, modifiers(e));
     });
+    const endTouch = e => {
+        const pinched = inPinch(e) || (pinch !== null && e.pointerType === "touch");
+        touches.delete(e.pointerId);
+        if (pinch !== null && touches.size === 0) {
+            pinch = null;
+        }
+        return pinched;
+    };
     listen(canvas, "pointerup", e => {
+        if (endTouch(e)) {
+            return;
+        }
         const [x, y] = offset(canvas, e);
         emit(host, EVENT_POINTER, null, POINTER_UP, x, y, e.button, pointerKind(e), e.pointerId, modifiers(e));
     });
     listen(canvas, "pointercancel", e => {
+        if (endTouch(e)) {
+            return;
+        }
         emit(host, EVENT_POINTER, null, POINTER_CANCEL, -1, -1, e.button, pointerKind(e), e.pointerId, modifiers(e));
     });
+    // Safari reports a trackpad pinch as gesture events (other browsers send Ctrl+wheel). On a touch screen it sends
+    // them alongside the pointer events above, which already cover the pinch.
+    let gestureScale = 1;
+    listen(canvas, "gesturestart", e => {
+        e.preventDefault();
+        if (touches.size > 0) {
+            return;
+        }
+        const [x, y] = offset(canvas, e);
+        gestureScale = 1;
+        emit(host, EVENT_PINCH, null, 0, x, y, 1, modifiers(e));
+    });
+    listen(canvas, "gesturechange", e => {
+        e.preventDefault();
+        if (touches.size > 0 || !(e.scale > 0)) {
+            return;
+        }
+        const [x, y] = offset(canvas, e);
+        emit(host, EVENT_PINCH, null, 1, x, y, e.scale / gestureScale, modifiers(e));
+        gestureScale = e.scale;
+    });
+    listen(canvas, "gestureend", e => e.preventDefault());
     listen(canvas, "pointerleave", e => {
         if (!canvas.hasPointerCapture(e.pointerId)) {
             emit(host, EVENT_POINTER, null, POINTER_LEAVE, -1, -1, -1, pointerKind(e), e.pointerId, modifiers(e));

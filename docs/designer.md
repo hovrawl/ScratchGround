@@ -72,9 +72,11 @@ width. Both work with a mouse, a pen or a finger.
 | Click an element on the canvas (Preview mode) | Runs its action against the scene's states and rules. |
 | Drag on the canvas, with a mouse or a finger | Pans the canvas once the press has moved a few pixels, so a tap still selects or clicks. In Design mode the press selects what's under it first; in Preview mode a press on something with an action runs the action instead of panning. |
 | Middle-button drag on the canvas | Pans straight away, even over an element. |
+| Two fingers on the canvas | Pinch or spread to zoom about the point between them; move them together to pan. A trackpad pinch zooms too. |
+| A finger on the canvas (Design mode) | Selects when it lifts without having moved, so a pan or a pinch doesn't change the selection. |
 | Mouse wheel over the canvas | Pans up and down. |
 | Shift + wheel, or horizontal wheel | Pans left and right. |
-| Ctrl + wheel over the canvas | Zooms in and out. The `+` and `-` buttons do the same; the percentage button resets to 100%. |
+| Ctrl + wheel over the canvas | Zooms in and out about the pointer, 12% a notch (less for a trackpad's small steps). The `+` and `-` buttons zoom too; the percentage button resets to 100%. |
 | Mouse wheel over the hierarchy | Scrolls the tree. |
 | Drag a hierarchy row | Moves the element to a new parent or position. Esc cancels the drag. |
 | Drag the title bar | Moves the window. |

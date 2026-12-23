@@ -51,6 +51,7 @@ public sealed class BrowserUiHost : IDisposable
     private bool pointerInside;
     private bool appCapture;
     private int capturedPointerId = -1;
+    private string? pinchPath;
     private int lastPointerId = -1;
     private int releasedPointerId = -1;
     private int cssWidth;
@@ -270,6 +271,9 @@ public sealed class BrowserUiHost : IDisposable
             case BrowserEvents.CaretTick:
                 HandleCaretTick();
                 return false;
+            case BrowserEvents.Pinch:
+                HandlePinch((int)a[0], (float)a[1], (float)a[2], (float)a[3], (int)a[4]);
+                return false;
             default:
                 return false;
         }
@@ -415,6 +419,22 @@ public sealed class BrowserUiHost : IDisposable
                 CancelPointer();
                 break;
         }
+    });
+
+    // A pinch's first event names the element under the midpoint; the rest of the gesture keeps that path.
+    internal void HandlePinch(int phase, float x, float y, float scale, int modifiers) => Guard(() =>
+    {
+        if (phase == 0)
+        {
+            pinchPath = core.HitTestDips(x, y)?.Path;
+        }
+
+        Dispatch(Input(UiInputKind.Pinch, x, y, pinchPath, modifiers) with
+        {
+            PointerKind = UiPointerKind.Touch,
+            IsRepeat = phase != 0,
+            Scale = phase == 0 || !float.IsFinite(scale) || scale <= 0 ? 1f : scale
+        });
     });
 
     internal void HandleLostPointerCapture(int pointerId) => Guard(() =>

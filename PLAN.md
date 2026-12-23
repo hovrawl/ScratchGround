@@ -1968,3 +1968,24 @@ Checks (Linux): tests pass (the same 26 Win32-only failures); new `DesignerPanAn
 tap doesn't pan, middle-button pan, resize both sides with the 40% limit and the double press, the shell still fits
 at 1366, 1180 and 1024). Headless Chromium at 1180x820 with real touch events: a mouse drag and a touch drag panned
 the starter scene, a mouse drag widened the left panel by 80 and a touch drag narrowed the right one to its 200 limit.
+
+## Web Designer: pinch to zoom the preview (2026-12-23, branch designer/pinch-zoom)
+
+The user tried drag-to-pan on the iPad ("That works better") and asked for pinch / two-finger zoom.
+
+- Library (`ScratchGround.Ui.Core`): `UiInputKind.Pinch` and `UiInputEvent.Scale` (the change in finger distance since
+  the last pinch event; the position is the midpoint; `IsRepeat` false on a pinch's first event). Public API snapshot
+  updated. Hosts report pinches; what they do is the app's.
+- Browser host: `scratchground.js` keeps the fingers by pointer id. A second finger cancels the first finger's press and
+  the pair sends `EVENT_PINCH` (8); neither finger sends pointer events until both lift; a third is ignored. Safari's
+  `gesturestart`/`gesturechange` (trackpad pinch) arrive as pinches too, unless fingers are down. `BrowserUiHost`
+  dispatches them with the path under the midpoint at the start.
+- Designer: a pinch that starts on the preview zooms about the midpoint (`PreviewComposer.ZoomAt`, which keeps the
+  artboard point under it still) and pans as the midpoint moves. Ctrl+wheel now zooms about the pointer, in
+  proportion to the turn (a notch is still 12%), so Chrome's trackpad pinch isn't 12% per tiny step. In Design mode a
+  finger selects on lift when it didn't pan, so a pan or pinch doesn't change the selection (the mouse still selects
+  on press). `DesignerUxTests` resets the view after its zoom step, since zooming at a point pans.
+
+Checks (Linux): tests pass (the same 26 Win32-only failures); new pinch, touch-selection and Ctrl+wheel tests in
+`DesignerPanAndResizeTests`. Headless Chromium at 1180x820 with two-finger CDP touch events: pinching 120 to 60 apart
+zoomed to 50%, spreading 60 to 240 while moving zoomed to 200% and panned.

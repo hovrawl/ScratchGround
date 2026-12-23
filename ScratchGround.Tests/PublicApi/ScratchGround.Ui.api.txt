@@ -1572,7 +1572,7 @@
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor ResizeVertical
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor Text
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor Wait
-  ScratchGround.UiInputEvent :: Constructor Void .ctor(ScratchGround.UiInputKind, ScratchGround.ElementFrame, System.String, System.Nullable`1[ScratchGround.UiKey], Single, Single, Double, Boolean, Boolean, Boolean, Boolean, Boolean, System.String, Int32, Boolean, ScratchGround.UiPointerButton, ScratchGround.UiPointerKind)
+  ScratchGround.UiInputEvent :: Constructor Void .ctor(ScratchGround.UiInputKind, ScratchGround.ElementFrame, System.String, System.Nullable`1[ScratchGround.UiKey], Single, Single, Double, Boolean, Boolean, Boolean, Boolean, Boolean, System.String, Int32, Boolean, ScratchGround.UiPointerButton, ScratchGround.UiPointerKind, Single)
   ScratchGround.UiInputEvent :: Method Boolean Equals(ScratchGround.UiInputEvent)
   ScratchGround.UiInputEvent :: Method Boolean Equals(System.Object)
   ScratchGround.UiInputEvent :: Method Boolean get_Alt()
@@ -1590,13 +1590,14 @@
   ScratchGround.UiInputEvent :: Method ScratchGround.UiInputKind get_Kind()
   ScratchGround.UiInputEvent :: Method ScratchGround.UiPointerButton get_Button()
   ScratchGround.UiInputEvent :: Method ScratchGround.UiPointerKind get_PointerKind()
+  ScratchGround.UiInputEvent :: Method Single get_Scale()
   ScratchGround.UiInputEvent :: Method Single get_X()
   ScratchGround.UiInputEvent :: Method Single get_Y()
   ScratchGround.UiInputEvent :: Method System.Nullable`1[ScratchGround.UiKey] get_Key()
   ScratchGround.UiInputEvent :: Method System.String ToString()
   ScratchGround.UiInputEvent :: Method System.String get_ElementPath()
   ScratchGround.UiInputEvent :: Method System.String get_Text()
-  ScratchGround.UiInputEvent :: Method Void Deconstruct(ScratchGround.UiInputKind ByRef, ScratchGround.ElementFrame ByRef, System.String ByRef, System.Nullable`1[ScratchGround.UiKey] ByRef, Single ByRef, Single ByRef, Double ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, System.String ByRef, Int32 ByRef, Boolean ByRef, ScratchGround.UiPointerButton ByRef, ScratchGround.UiPointerKind ByRef)
+  ScratchGround.UiInputEvent :: Method Void Deconstruct(ScratchGround.UiInputKind ByRef, ScratchGround.ElementFrame ByRef, System.String ByRef, System.Nullable`1[ScratchGround.UiKey] ByRef, Single ByRef, Single ByRef, Double ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, System.String ByRef, Int32 ByRef, Boolean ByRef, ScratchGround.UiPointerButton ByRef, ScratchGround.UiPointerKind ByRef, Single ByRef)
   ScratchGround.UiInputEvent :: Method Void set_Alt(Boolean)
   ScratchGround.UiInputEvent :: Method Void set_Button(ScratchGround.UiPointerButton)
   ScratchGround.UiInputEvent :: Method Void set_Control(Boolean)
@@ -1608,6 +1609,7 @@
   ScratchGround.UiInputEvent :: Method Void set_Meta(Boolean)
   ScratchGround.UiInputEvent :: Method Void set_PointerKind(ScratchGround.UiPointerKind)
   ScratchGround.UiInputEvent :: Method Void set_PresentedFrame(ScratchGround.ElementFrame)
+  ScratchGround.UiInputEvent :: Method Void set_Scale(Single)
   ScratchGround.UiInputEvent :: Method Void set_Shift(Boolean)
   ScratchGround.UiInputEvent :: Method Void set_Text(System.String)
   ScratchGround.UiInputEvent :: Method Void set_TimeSeconds(Double)
@@ -1626,6 +1628,7 @@
   ScratchGround.UiInputEvent :: Property ScratchGround.UiInputKind Kind
   ScratchGround.UiInputEvent :: Property ScratchGround.UiPointerButton Button
   ScratchGround.UiInputEvent :: Property ScratchGround.UiPointerKind PointerKind
+  ScratchGround.UiInputEvent :: Property Single Scale
   ScratchGround.UiInputEvent :: Property Single X
   ScratchGround.UiInputEvent :: Property Single Y
   ScratchGround.UiInputEvent :: Property System.Nullable`1[ScratchGround.UiKey] Key
@@ -1636,6 +1639,7 @@
   ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind FocusLost
   ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind KeyDown
   ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind KeyUp
+  ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind Pinch
   ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind PointerCaptureLost
   ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind PointerDown
   ScratchGround.UiInputKind :: Field ScratchGround.UiInputKind PointerLeft

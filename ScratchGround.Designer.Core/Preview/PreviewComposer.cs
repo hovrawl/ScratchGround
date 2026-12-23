@@ -80,6 +80,35 @@ internal sealed class PreviewComposer : IDisposable
         if (float.IsFinite(deltaY)) PanY += deltaY;
     }
 
+    /// <summary>The preview's bounds and artboard when it was last drawn, for zooming about a point.</summary>
+    public DrawRect LastViewportBounds { get; private set; }
+
+    public ArtboardSpec? LastArtboard { get; private set; }
+
+    /// <summary>Zooms by <paramref name="factor"/> keeping the artboard point under (<paramref name="x"/>,
+    /// <paramref name="y"/>) where it is, as a pinch or a zoom at the pointer should. Before the preview has been
+    /// drawn it zooms about the centre.</summary>
+    public void ZoomAt(float factor, float x, float y)
+    {
+        if (!float.IsFinite(factor) || factor <= 0f)
+        {
+            return;
+        }
+
+        if (LastArtboard is not { } artboard || LastViewportBounds.Width <= 0 || !float.IsFinite(x) || !float.IsFinite(y))
+        {
+            ZoomBy(factor);
+            return;
+        }
+
+        DrawRect before = ComputeArtboardRect(LastViewportBounds, artboard, Zoom, PanX, PanY);
+        float u = (x - before.X) / before.Width;
+        float v = (y - before.Y) / before.Height;
+        SetZoom(Zoom * factor);
+        DrawRect after = ComputeArtboardRect(LastViewportBounds, artboard, Zoom, PanX, PanY);
+        PanBy(x - u * after.Width - after.X, y - v * after.Height - after.Y);
+    }
+
     public void ResetView()
     {
         Zoom = 1f;
@@ -255,6 +284,8 @@ internal sealed class PreviewComposer : IDisposable
         ArrangedElement viewport = shellFrame.Elements.SingleOrDefault(element => element.Id == ViewportElementId)
             ?? throw new InvalidOperationException($"The preview viewport '{ViewportElementId}' is missing from the frame.");
 
+        LastViewportBounds = viewport.Bounds;
+        LastArtboard = document.Artboard;
         DrawRect artboardRect = ComputeArtboardRect(viewport.Bounds, document.Artboard, Zoom, PanX, PanY);
         float effectiveScaleX = Zoom;
         float effectiveScaleY = Zoom;

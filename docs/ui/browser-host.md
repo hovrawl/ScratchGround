@@ -102,6 +102,11 @@ Input arrives as the platform-neutral `UiInputEvent` from `ScratchGround.Ui.Core
   sets `touch-action: none`, so the page itself doesn't scroll under a finger; `ScrollArea.HandleTouch` drags and
   flings the scene's own scroll areas instead. A finger or pen that moves more than 10 DIPs drops its press, so a
   drag never clicks.
+- **Pinch:** a second finger on the canvas cancels the first finger's press and turns the pair into
+  `UiInputKind.Pinch` events: `Scale` is the change in the distance between the fingers since the last one, the position
+  is the midpoint, and `IsRepeat` is false on the first event of a pinch. Neither finger sends pointer events again
+  until both lift. Safari's trackpad pinch (its gesture events) arrives the same way; Chrome and Edge send a trackpad
+  pinch as Ctrl+wheel. What a pinch does is the app's choice.
 - **On-screen keyboard:** the host follows `window.visualViewport` and gives `Describe` how much of the canvas the
   keyboard covers as `ui.Viewport.BottomInset`.
 - **Wheel** deltas are converted to Windows units (120 per notch, positive up), so `TextEditor.Scroll` works as is.
