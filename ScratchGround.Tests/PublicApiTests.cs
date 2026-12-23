@@ -52,8 +52,8 @@ public sealed class PublicApiTests
     [Fact]
     public void KitSurfaceMatchesSnapshot()
     {
-        // The opt-in kit is versioned with the library, so its surface is guarded the same way.
-        string actual = Describe(typeof(ScratchGround.Kit.KitTheme).Assembly);
+        // The opt-in kit (both halves) is versioned with the library, so its surface is guarded the same way.
+        string actual = Describe(typeof(ScratchGround.Kit.KitTheme).Assembly, typeof(ScratchGround.Kit.KitWindowState).Assembly);
         string snapshotPath = Path.Combine(SourceDirectory(), "PublicApi", "ScratchGround.Kit.api.txt");
 
         if (Environment.GetEnvironmentVariable("SCRATCHGROUND_UPDATE_API") == "1")

@@ -26,6 +26,7 @@
     </ProjectReference>
     <ProjectReference Include="..\ScratchGround.Ui.Browser\ScratchGround.Ui.Browser.csproj" />
     <ProjectReference Include="..\ScratchGround.Kit\ScratchGround.Kit.csproj" />
+    <ProjectReference Include="..\ScratchGround.Kit.Windows\ScratchGround.Kit.Windows.csproj" />
     <ProjectReference Include="..\ScratchGround.Ui.Analyzers\ScratchGround.Ui.Analyzers.csproj" />
     <ProjectReference Include="..\ScratchGround.Designer.Core\ScratchGround.Designer.Core.csproj" />
     <ProjectReference Include="..\ScratchGround.Designer\ScratchGround.Designer.csproj" />

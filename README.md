@@ -46,6 +46,7 @@ protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout)
 | `ScratchGround.Ui.Browser` | The browser host: draws on a canvas in your own web page, on .NET's WebAssembly runtime. It has no page, template or server of its own. |
 | `ScratchGround.Ui.Core` | The platform-neutral core that every host builds on: describing, layout, presentation, animation, hit testing, draw commands and text editing. Each host brings it, with the SGUI build rules. |
 | `ScratchGround.Kit` | Optional pieces on top of the core: light, dark and Catppuccin themes, type scales, stroke icons, buttons, notices, a loader and a dialog card. Nothing else depends on it. |
+| `ScratchGround.Kit.Windows` | The Kit's Windows half: window state and resize edges, card windows on their own thread, single instance, start with Windows, a tray icon and summon animations. |
 
 The packages are published to the hovrawl GitHub Packages feed, always together and at the same version.
 
@@ -115,7 +116,7 @@ preview, shapes, animations and C# code generation. It runs on Windows (`Scratch
 | --- | --- |
 | [ScratchGround.Ui.Core](ScratchGround.Ui.Core/), [ScratchGround.Ui](ScratchGround.Ui/), [ScratchGround.Ui.Browser](ScratchGround.Ui.Browser/) | The core and the two hosts |
 | [ScratchGround.Ui.Mac](ScratchGround.Ui.Mac/), [ScratchGround.Ui.Ios](ScratchGround.Ui.Ios/) | Stubs for the planned hosts, not in the solution |
-| [ScratchGround.Kit](ScratchGround.Kit/) | The optional app kit |
+| [ScratchGround.Kit](ScratchGround.Kit/), [ScratchGround.Kit.Windows](ScratchGround.Kit.Windows/) | The optional app kit and its Windows half |
 | [ScratchGround.Ui.Analyzers](ScratchGround.Ui.Analyzers/) | The SGUI build rules, shipped inside `ScratchGround.Ui.Core` |
 | [ScratchGround.Designer](ScratchGround.Designer/), [Designer.Core](ScratchGround.Designer.Core/), [Designer.Web](ScratchGround.Designer.Web/), [Designer.Agent](ScratchGround.Designer.Agent/) | The Designer |
 | [ScratchGround.Tests](ScratchGround.Tests/), [ScratchGround.Benchmarks](ScratchGround.Benchmarks/) | Tests and performance checks |
@@ -135,7 +136,7 @@ Windows and pass only there. The test project checks the layout pass against `Ho
 package feed, which [Getting started](docs/getting-started.md#2-add-the-package-feed) sets up. The library itself
 doesn't depend on it.
 
-`.github/workflows/publish-ui.yml` packs the four packages on every push and pull request to `main`. It publishes
+`.github/workflows/publish-ui.yml` packs the five packages on every push and pull request to `main`. It publishes
 them for a release, a `v*` or `ui-v*` tag, or a manual run. The version comes from `<Version>` in each project file
 unless the tag or run gives one.
 

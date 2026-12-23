@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ScratchGround.Designer.Core\ScratchGround.Designer.Core.csproj" />
     <ProjectReference Include="..\ScratchGround.Ui\ScratchGround.Ui.csproj" />
+    <ProjectReference Include="..\ScratchGround.Kit.Windows\ScratchGround.Kit.Windows.csproj" />
   </ItemGroup>
 
   <ItemGroup>
