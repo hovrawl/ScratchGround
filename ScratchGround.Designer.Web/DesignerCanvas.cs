@@ -27,6 +27,8 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
     private static readonly TimeSpan AutosaveDelay = TimeSpan.FromSeconds(1.5);
 
     private const string CommitAction = "web-commit";
+    private const string OpenGitHubAction = "web-open-github";
+    private const string OpenAgentAction = "web-open-agent";
 
     private readonly DesignerScene scene;
     private const string LastSourceKey = "last-project-source";
@@ -50,7 +52,12 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
             startOnWelcomeScreen: true,
             recentProjectsFilePath: Path.Combine(WorkFolder, ".designer", "recent-projects.json"),
             windowControls: false,
-            shellActions: [new DesignerShellAction("Commit…", CommitAction, DesignerIcon.Commit)]);
+            shellActions: [new DesignerShellAction("Commit…", CommitAction, DesignerIcon.Commit)],
+            openProjectActions:
+            [
+                new DesignerShellAction("Open from GitHub", OpenGitHubAction),
+                new DesignerShellAction("Open from the Designer agent", OpenAgentAction)
+            ]);
         scene.TouchSizes = WebFiles.IsTouchFirst();
         scene.SourceFileSaved += savedPath =>
         {
@@ -172,8 +179,16 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
                 ExportCSharp();
                 break;
 
+            case OpenGitHubAction:
+                Run(() => OpenProjectAsync("github"));
+                break;
+
+            case OpenAgentAction:
+                Run(() => OpenProjectAsync("agent"));
+                break;
+
             case "project-open":
-                Run(OpenProjectAsync);
+                Run(() => OpenProjectAsync());
                 break;
 
             case "widgets-scan-project":
@@ -245,9 +260,10 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
         }
     }
 
-    private async Task OpenProjectAsync()
+    // From the project panel this asks where the project is; the welcome screen's buttons say already.
+    private async Task OpenProjectAsync(string? knownSource = null)
     {
-        string source = await WebDialogs.ChooseAsync("Open a project", "Where is the project?",
+        string source = knownSource ?? await WebDialogs.ChooseAsync("Open a project", "Where is the project?",
             JsonSerializer.Serialize(new[]
             {
                 new PickItem("github", "From GitHub", "Pick a repository, branch and project. Save keeps changes here; Commit sends them."),
