@@ -512,7 +512,7 @@ internal sealed partial class DesignerScene : IDisposable
         }
 
         runtimeState.SyncWithDocument(document);
-        FitPreviewOnPhone(withEditors);
+        FitPreviewOnOpen(withEditors);
 
         ElementFrame presented = previewComposer.PresentFrame(
             withEditors,
@@ -2615,7 +2615,7 @@ internal sealed partial class DesignerScene : IDisposable
                     DescribeWelcomeActionButton(ui, "w-open-proj", "Open Project (.csproj)", "project-open", AccentFill, AccentBorder);
                     DescribeWelcomeActionButton(ui, "w-open-scene", "Open Scene (.sgscene.json)", "file-open", ButtonSurface, ControlBorder);
                     DescribeWelcomeActionButton(ui, "w-new-blank", "New Blank Scene", "welcome-new-blank", ButtonSurface, ControlBorder);
-                    DescribeWelcomeActionButton(ui, "w-open-sample", "Open Starter Sample", "welcome-open-sample", InputSurface, ControlBorder);
+                    DescribeWelcomeActionButton(ui, "w-open-sample", "Open Starter Sample", "welcome-open-sample", ButtonSurface, ControlBorder);
 
                     using (ui.OpenElement("welcome-tip", new ElementOptions
                     {
@@ -2624,7 +2624,7 @@ internal sealed partial class DesignerScene : IDisposable
                             : new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(44) },
                         Text = new ElementText(portraitShell
                             ? "Tip: the panels share a sheet below the preview. Drag its grip to resize it, or tap the grip to hide it."
-                            : "Tip: Right-click any bottom rail tab in the workspace to move panels between Left and Right docks.", BodyStyle, Muted, Wrap: true)
+                            : "Tip: drag a side panel's edge to resize it, or collapse it for more preview room.", BodyStyle, Muted, Wrap: true)
                     })) { }
                 }
 
@@ -4681,7 +4681,7 @@ internal sealed partial class DesignerScene : IDisposable
         int nodeCount = CountNodes(document.RootNodes);
         string statusText = previewComposer.LastError is not null
             ? $"Layout error: {previewComposer.LastError}"
-            : ButtonHint ?? statusMessage ?? $"Nodes: {nodeCount}  |  Artboard: {document.Artboard.Width:0}x{document.Artboard.Height:0}  |  Selected: {selectedNodePath ?? "none"}";
+            : ButtonHint ?? statusMessage ?? (showWelcomeScreen ? "Ready" : null) ?? $"Nodes: {nodeCount}  |  Artboard: {document.Artboard.Width:0}x{document.Artboard.Height:0}  |  Selected: {selectedNodePath ?? "none"}";
 
         using (ui.OpenElement("status-bar", new ElementOptions
         {
@@ -4784,15 +4784,11 @@ internal sealed partial class DesignerScene : IDisposable
 
     private void EnsureSelectedShape()
     {
+        // Opening the Shape Studio changes nothing: with no shapes yet it waits for Star, Wave or Circle, rather than
+        // adding one and marking the scene unsaved.
         if (document.Shapes.Count == 0)
         {
-            CustomShapeSpec starter = ShapePresets.CreateStarBadge();
-            document = document with { Shapes = [starter] };
-            selectedShapeId = starter.Id;
-            shapeStudio.SelectedLayerIndex = 0;
-            shapeStudio.SelectedSegmentIndex = -1;
-            isDirty = true;
-            history.Record(document, selectedNodePath);
+            selectedShapeId = null;
             return;
         }
 

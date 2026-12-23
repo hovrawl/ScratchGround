@@ -116,10 +116,26 @@ public sealed class DesignerButtonFeedbackTests
     {
         using var scene = new DesignerScene { TouchSizes = true };
         scene.TouchSizes = touch;
+        // The first frames settle the hierarchy's row count and fit the artboard; then nothing more is due.
         Present(scene, 1180, 820);
+        scene.AdvanceAnimations(1);
+        Present(scene, 1180, 820);
+        scene.AdvanceAnimations(2);
         ElementFrame frame = Present(scene, 1180, 820);
         Assert.False(scene.HasActiveAnimations);
         Assert.All(frame.Elements, e => Assert.True(e.Bounds.Bottom <= 820.5f, $"{e.Id} ends at {e.Bounds.Bottom}"));
+    }
+
+    [Fact]
+    public void OpeningTheShapeStudioLeavesTheSceneSaved()
+    {
+        using var scene = new DesignerScene();
+        Present(scene);
+        Assert.False(scene.IsDirty);
+
+        scene.Activate("dock-tab:Shape");
+        Present(scene);
+        Assert.False(scene.IsDirty);
     }
 
     private static (float X, float Y) Centre(DrawRect r) => (r.X + r.Width / 2, r.Y + r.Height / 2);

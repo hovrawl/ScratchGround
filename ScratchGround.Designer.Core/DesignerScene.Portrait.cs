@@ -245,12 +245,13 @@ internal sealed partial class DesignerScene
         };
     }
 
-    // On a narrow page a scene's artboard is usually wider than the preview, so the first time a scene (or a new
-    // artboard size) is shown there, the preview zooms out to fit it. After that the zoom is the user's.
-    private void FitPreviewOnPhone(ElementFrame frame)
+    // On a tablet or phone (any window short of the expanded size class) the first time a scene, or a new artboard
+    // size, is shown, the preview zooms out if the artboard is larger than it, so the whole artboard is in view. After
+    // that the zoom is the user's. It never zooms in, and a wide desktop window starts at 100%.
+    private void FitPreviewOnOpen(ElementFrame frame)
     {
         string key = $"{document.Name}|{document.Artboard.Width:0}x{document.Artboard.Height:0}";
-        if (!IsNarrowShell || key == fittedPreviewKey ||
+        if (shellSize == UiSizeClass.Expanded || key == fittedPreviewKey ||
             frame.Elements.FirstOrDefault(element => element.Id == PreviewComposer.ViewportElementId) is not { } viewport)
         {
             return;
