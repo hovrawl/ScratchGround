@@ -2059,6 +2059,16 @@ Checks (Linux): tests pass (the same 26 Win32-only failures); `DesignerButtonFee
 an icon-only button and the top bar's labels at 1366 and 820. Headless Chromium at 1180x820, 1600x900, 820x1180 and
 390x844. Windows check is the user's.
 
+## Web Designer: open a GitHub project from the welcome screen (2026-12-23, branch designer/welcome-github)
+
+The user, on the iPad: "Does it already have the git support? At the least we cant open a git repo from the home". The
+GitHub path was there, behind the welcome screen's "Open Project (.csproj)", which reads like a local file and never
+mentions GitHub. A shell can now pass `openProjectActions` to `DesignerScene`; the welcome screen shows them in place of
+the .csproj button, and the wording around them stops naming .csproj. The web client passes "Open from GitHub" and
+"Open from the Designer agent", which go straight to that source; the project panel's button reads "Open…" and still
+asks which. The desktop is unchanged. Checked in headless Chromium at 1180x820 and 820x1180: the buttons show, and
+Open from GitHub opens the token dialog.
+
 ## Designer design pass: control edges you can see (2026-12-23, branch designer/contrast)
 
 The user chose the rest of the design pass in order; this is the first: contrast.

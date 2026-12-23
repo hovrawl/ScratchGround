@@ -175,6 +175,10 @@ internal sealed partial class DesignerScene : IDisposable
     private float lastDragX;
     private float lastDragY;
 
+    // A shell's own ways to open a project (the browser's GitHub and agent), shown on the welcome screen in place of
+    // opening a .csproj from disk. Empty on the desktop.
+    private readonly IReadOnlyList<DesignerShellAction> openProjectActions;
+
     internal DesignerScene(
         Func<float, float, bool>? moveWindowByDips = null,
         SceneDocument? initialDocument = null,
@@ -182,9 +186,11 @@ internal sealed partial class DesignerScene : IDisposable
         bool startOnWelcomeScreen = false,
         string? recentProjectsFilePath = null,
         bool windowControls = true,
-        IReadOnlyList<DesignerShellAction>? shellActions = null)
+        IReadOnlyList<DesignerShellAction>? shellActions = null,
+        IReadOnlyList<DesignerShellAction>? openProjectActions = null)
     {
         this.shellActions = shellActions ?? [];
+        this.openProjectActions = openProjectActions ?? [];
         this.moveWindowByDips = moveWindowByDips;
         this.windowControls = windowControls;
         this.clipboard = clipboard;
@@ -2570,7 +2576,9 @@ internal sealed partial class DesignerScene : IDisposable
                 using (ui.OpenElement("welcome-subtitle", new ElementOptions
                 {
                     Layout = new ElementLayout { Width = ElementSize.Grow, Height = portraitShell ? ElementSize.Fit : ElementSize.Fixed(20) },
-                    Text = new ElementText("Open a ScratchGround .csproj project, load a saved scene, or start from a clean blank canvas.", BodyStyle, Muted,
+                    Text = new ElementText(openProjectActions.Count == 0
+                        ? "Open a ScratchGround .csproj project, load a saved scene, or start from a clean blank canvas."
+                        : "Open a ScratchGround project, load a saved scene, or start from a clean blank canvas.", BodyStyle, Muted,
                         Wrap: portraitShell)
                 })) { }
             }
@@ -2602,7 +2610,20 @@ internal sealed partial class DesignerScene : IDisposable
                         Text = new ElementText("GET STARTED", HeadingStyle, Muted)
                     })) { }
 
-                    DescribeWelcomeActionButton(ui, "w-open-proj", "Open Project (.csproj)", "project-open", AccentFill, AccentBorder);
+                    if (openProjectActions.Count == 0)
+                    {
+                        DescribeWelcomeActionButton(ui, "w-open-proj", "Open Project (.csproj)", "project-open", AccentFill, AccentBorder);
+                    }
+                    else
+                    {
+                        for (int i = 0; i < openProjectActions.Count; i++)
+                        {
+                            DesignerShellAction open = openProjectActions[i];
+                            DescribeWelcomeActionButton(ui, $"w-open-proj-{i}", open.Label, open.Action,
+                                i == 0 ? AccentFill : ButtonSurface, i == 0 ? AccentBorder : ControlBorder);
+                        }
+                    }
+
                     DescribeWelcomeActionButton(ui, "w-open-scene", "Open Scene (.sgscene.json)", "file-open", ButtonSurface, ControlBorder);
                     DescribeWelcomeActionButton(ui, "w-new-blank", "New Blank Scene", "welcome-new-blank", ButtonSurface, ControlBorder);
                     DescribeWelcomeActionButton(ui, "w-open-sample", "Open Starter Sample", "welcome-open-sample", InputSurface, ControlBorder);
@@ -2642,7 +2663,10 @@ internal sealed partial class DesignerScene : IDisposable
                             Layout = portraitShell
                                 ? new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit }
                                 : new ElementLayout { Width = ElementSize.Fixed(360), Height = ElementSize.Fixed(40) },
-                            Text = new ElementText("No recent projects yet. Click 'Open Project (.csproj)' to load a ScratchGround application.", BodyStyle, Muted, Wrap: true)
+                            Text = new ElementText(openProjectActions.Count == 0
+                                ? "No recent projects yet. Click 'Open Project (.csproj)' to load a ScratchGround application."
+                                : $"No recent projects yet. Use '{openProjectActions[0].Label}' to load a ScratchGround application.",
+                                BodyStyle, Muted, Wrap: true)
                         })) { }
                     }
                     else
@@ -6342,7 +6366,7 @@ internal sealed partial class DesignerScene : IDisposable
             }
         }))
         {
-            DescribeSmallButton(ui, "proj-open", "Open .csproj", "project-open", 92, AccentFill);
+            DescribeSmallButton(ui, "proj-open", openProjectActions.Count == 0 ? "Open .csproj" : "Open…", "project-open", 92, AccentFill);
             DescribeSmallButton(ui, "proj-refresh", "Refresh", "project-refresh", 66);
             DescribeSmallButton(ui, "proj-save", "Save -> Proj", "project-save", 110, AccentFill);
         }
