@@ -2014,3 +2014,22 @@ Checks (Linux): tests pass (the same 26 Win32-only failures); `DesignerPortraitT
 1180x820 landscape unchanged. Awaiting the user: a real iPad turned both ways, a phone, and the desktop Designer on
 Windows (a window taller than wide gets the portrait layout there too).
 
+## Designer design pass: centred labels and button feedback (2026-12-23, branch designer/button-feedback)
+
+The user asked for a professional design pass over the Designer UI. A review (screenshots at 1180x820) found seven
+groups of fixes; the user picked icons for the buttons, with labels where there is room, and centred labels with tap
+feedback first.
+
+- Labels: `DescribeSmallButton` and `DescribeToggleButton` put the label in a centred child (`lbl`, Fit and Shrink,
+  so it still shortens with an ellipsis) instead of drawing it from the top-left corner.
+- Feedback (`DesignerScene.Buttons.cs`): every shell button carries a `DesignerButtonName` paint aspect. After layout,
+  `PaintShellButtons` draws a light layer over the button under the mouse or pen (hover) or the finger (press); a
+  tap's press layer stays 0.18 s after the finger lifts so it can be seen (`HasActiveAnimations` covers it). A finger
+  never hovers. Tree rows get the same feedback.
+- Icons (`Shell/DesignerIcons.cs`): the icon set and `DescribeIconButton` (an icon, plus its label when the caller has
+  room for it), drawn as vector strokes on a 16 grid over an `ico` slot. An icon-only button's name shows in the status
+  bar while hovered or pressed. Used by the next step.
+
+Checks (Linux): tests pass (the same 26 Win32-only failures); new `DesignerButtonFeedbackTests` (label centred, mouse
+hover then press, a finger doesn't hover and a tap's layer fades). Headless Chromium at 1180x820: labels centred, Save
+lightens under the mouse. Windows check is the user's.
