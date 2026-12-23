@@ -43,7 +43,8 @@ public sealed partial class LibraryScene
     {
         None,
         Group,
-        Passphrase
+        Passphrase,
+        Remove
     }
 
     private sealed class Notice(int id, string text, bool isError)
@@ -429,6 +430,11 @@ public sealed partial class LibraryScene
             CloseDialog();
             SaveManualGroup(key, name);
         }
+        else if (dialog == DialogKind.Remove)
+        {
+            CloseDialog();
+            RemoveBook(key);
+        }
         else if (dialog == DialogKind.Passphrase && key is not null)
         {
             string secret = field.ToString();
@@ -439,6 +445,22 @@ public sealed partial class LibraryScene
 
     private bool HandleDialogInput(UiInputEvent input)
     {
+        if (dialog == DialogKind.Remove)
+        {
+            // A confirmation has no field: Enter confirms, Escape cancels, and typing does nothing.
+            switch (input.Kind)
+            {
+                case UiInputKind.KeyDown when input.Key == UiKey.Escape:
+                    CloseDialog();
+                    return true;
+                case UiInputKind.KeyDown when input.Key == UiKey.Enter:
+                    SubmitDialog();
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         int limit = dialog == DialogKind.Passphrase ? 1024 : 64;
         if (input.Kind is UiInputKind.Text or UiInputKind.KeyDown)
         {

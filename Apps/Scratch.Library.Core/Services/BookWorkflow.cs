@@ -193,6 +193,23 @@ public sealed class BookWorkflow : IDisposable
         }
     }
 
+    /// <summary>
+    /// Deletes what the library keeps for a book: its license, its downloaded publication, its cover, and any half-written
+    /// copy. The catalog entry is the caller's to remove.
+    /// </summary>
+    public void Remove(Book book)
+    {
+        foreach (string path in new[] { LicensePath(book), PublicationPath(book) })
+        {
+            foreach (string candidate in new[] { path, path + ".partial" })
+            {
+                if (File.Exists(candidate)) File.Delete(candidate);
+            }
+        }
+
+        if (CoverPath(book) is { } cover && File.Exists(cover)) File.Delete(cover);
+    }
+
     /// <summary>The publication's download address from the license, or null when it has none.</summary>
     public async Task<Uri?> PublicationLinkAsync(Book book, CancellationToken cancellationToken = default)
     {

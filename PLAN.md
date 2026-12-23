@@ -2168,3 +2168,11 @@ well as the horizontal one, and notices that don't move the layout.
   `LibraryWindowLayoutTests`. The Designer tests that imported the old inline `LibraryWindow` now open a copy of it in
   `ScratchGround.Tests/DesignerFixtures/Scratch.Library` (not compiled).
 - **Awaiting Nathan:** the Windows app on Windows (it now runs the shared scene); a real phone and iPad.
+
+## Library: remove a book (2026-12-23, branch library/remove-book)
+
+Nathan noticed there was no way to remove a book. Each card now has **Remove** (a quiet button, last). It asks first in
+a dialog that says what goes (license, and the downloaded EPUB and cover when there are some), then saves the catalog
+without the book and deletes its files (`BookWorkflow.Remove`). In a browser the next store copy drops them from
+IndexedDB too (checked headless: the license key is gone after removing, and the library stays empty after a reload).
+Sample books only leave the shelf. Test: `LibrarySceneTests.RemovingABookDeletesItsLicensePublicationAndCover`.

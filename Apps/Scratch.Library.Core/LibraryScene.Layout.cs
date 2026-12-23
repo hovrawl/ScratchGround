@@ -485,6 +485,8 @@ public sealed partial class LibraryScene
             actions.Add(("decrypt", LibraryIcon.Unlock, "Unlock", "decrypt:" + book.Key, ButtonKind.Normal));
         }
 
+        actions.Add(("remove", LibraryIcon.Trash, "Remove", "remove:" + book.Key, ButtonKind.Quiet));
+
         // Labels where they fit on one row; else two rows with labels; else one row of icons.
         static float RowWidth(int count) => 104 * count + 8 * (count - 1);
         int perRow = RowWidth(actions.Count) <= infoWidth ? actions.Count
@@ -742,7 +744,8 @@ public sealed partial class LibraryScene
     {
         Normal,
         Accent,
-        Quiet
+        Quiet,
+        Danger
     }
 
     private void IconButton(UiBuilder ui, string id, LibraryIcon icon, string? label, string action, ButtonKind kind,
@@ -752,10 +755,16 @@ public sealed partial class LibraryScene
         DrawColor fill = kind switch
         {
             ButtonKind.Accent => AccentFill,
+            ButtonKind.Danger => DangerSurface,
             ButtonKind.Quiet => new DrawColor(0, 0, 0, 0),
             _ => ButtonSurface
         };
-        DrawColor edge = kind == ButtonKind.Accent ? AccentBorder : ControlBorder;
+        DrawColor edge = kind switch
+        {
+            ButtonKind.Accent => AccentBorder,
+            ButtonKind.Danger => DangerBorder,
+            _ => ControlBorder
+        };
         DrawColor ink = enabled ? Foreground : Muted with { A = 0.6f };
         using (ui.OpenElement(id, new ElementOptions
                {
