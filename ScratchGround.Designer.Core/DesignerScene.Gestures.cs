@@ -21,7 +21,8 @@ internal sealed partial class DesignerScene
         None,
         PanCandidate,
         Panning,
-        Resizing
+        Resizing,
+        ResizingSheet
     }
 
     private PointerGesture gesture;
@@ -139,6 +140,9 @@ internal sealed partial class DesignerScene
                 SetDockWidth(resizingSide, Math.Clamp(width, MinDockWidth, MaxDockWidth));
                 gestureLastX = input.X;
                 return true;
+            case PointerGesture.ResizingSheet:
+                MoveSheetResize(input);
+                return true;
             default:
                 return null;
         }
@@ -147,8 +151,12 @@ internal sealed partial class DesignerScene
     // Ends a gesture on release or a lost capture. True when the end changes what is drawn.
     private bool EndGesture()
     {
-        bool drew = gesture is PointerGesture.Panning or PointerGesture.Resizing;
-        if (gesture == PointerGesture.Resizing)
+        bool drew = gesture is PointerGesture.Panning or PointerGesture.Resizing or PointerGesture.ResizingSheet;
+        if (gesture == PointerGesture.ResizingSheet)
+        {
+            EndSheetResize();
+        }
+        else if (gesture == PointerGesture.Resizing)
         {
             // Keep the width the panel is drawn at, so a drag past the limit doesn't leave an unreachable width.
             SetDockWidth(resizingSide, DockWidth(resizingSide));

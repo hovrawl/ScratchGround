@@ -283,7 +283,7 @@ internal sealed partial class DesignerScene : IDisposable
 
     internal bool IsDockPanelActive(DockPanelId panel) =>
         (panel != DockPanelId.WidgetData || IsWidgetDataPanelAvailable) &&
-        (activeLeftPanel == panel || activeRightPanel == panel);
+        (portraitShell ? IsSheetPanel(panel) : activeLeftPanel == panel || activeRightPanel == panel);
 
     internal bool ShowCodePanel => IsDockPanelActive(DockPanelId.Code);
 
@@ -361,7 +361,7 @@ internal sealed partial class DesignerScene : IDisposable
 
     public bool HasFocusedTextEditor => editing.HasFocusedEditor;
 
-    public bool HasActiveAnimations => animationEngine.HasActiveAnimations || sourceCheckPending;
+    public bool HasActiveAnimations => animationEngine.HasActiveAnimations || sourceCheckPending || SheetScrollMoving;
 
     public IReadOnlyList<ElementDescription> Describe(bool isMaximized, ITextLayoutMeasurer measurer)
     {
@@ -383,10 +383,12 @@ internal sealed partial class DesignerScene : IDisposable
         SyncInspectorFields();
         shellSize = ui.Viewport.SizeClass(ShellSizes);
         shellViewportWidth = ui.Viewport.Width;
+        shellViewportHeight = ui.Viewport.Height;
+        portraitShell = ui.Viewport.IsKnown && ui.Viewport.IsPortrait;
 
         using (ui.OpenElement("designer-shell", new ElementOptions
         {
-            Layout = new ElementLayout(ElementDirection.Column, Padding: 8, Gap: 8)
+            Layout = new ElementLayout(ElementDirection.Column, Padding: IsNarrowShell ? 6 : 8, Gap: IsNarrowShell ? 6 : 8)
             {
                 Width = ElementSize.Grow,
                 Height = ElementSize.Grow
@@ -410,6 +412,12 @@ internal sealed partial class DesignerScene : IDisposable
     public ElementFrame PresentFrame(ElementFrame arrangedFrame)
     {
         ArgumentNullException.ThrowIfNull(arrangedFrame);
+        MeasureSheetScroll(arrangedFrame);
+        return AppendSheetScrollThumb(PresentArrangedFrame(arrangedFrame));
+    }
+
+    private ElementFrame PresentArrangedFrame(ElementFrame arrangedFrame)
+    {
         if (arrangedFrame.Elements.Count > 0)
         {
             shellFrameBounds = arrangedFrame.Elements[0].Bounds;
@@ -495,6 +503,7 @@ internal sealed partial class DesignerScene : IDisposable
         }
 
         runtimeState.SyncWithDocument(document);
+        FitPreviewOnPhone(withEditors);
 
         ElementFrame presented = previewComposer.PresentFrame(
             withEditors,
@@ -530,6 +539,12 @@ internal sealed partial class DesignerScene : IDisposable
         if (double.IsFinite(input.TimeSeconds) && input.TimeSeconds >= lastInputTimeSeconds)
         {
             lastInputTimeSeconds = input.TimeSeconds;
+        }
+
+        // The portrait sheet sees a finger first, so dragging anywhere on its panel scrolls it.
+        if (HandleSheetScroll(input))
+        {
+            return true;
         }
 
         if (input.Kind == UiInputKind.PointerDown)
@@ -586,7 +601,7 @@ internal sealed partial class DesignerScene : IDisposable
 
             bool blurred = editing.Blur();
 
-            if (TryBeginDockResize(input))
+            if (TryBeginDockResize(input) || TryBeginSheetResize(input))
             {
                 return true;
             }
@@ -834,7 +849,7 @@ internal sealed partial class DesignerScene : IDisposable
                          input.ElementPath.StartsWith(hierarchyPanelPath, StringComparison.Ordinal))
                 {
                     int delta = input.WheelDelta > 0 ? -1 : (input.WheelDelta < 0 ? 1 : 0);
-                    int maxScroll = Math.Max(0, lastVisibleTreeRowCount - 10);
+                    int maxScroll = Math.Max(0, lastVisibleTreeRowCount - HierarchyRowsShown);
                     int nextScroll = Math.Clamp(hierarchyScrollRow + delta, 0, maxScroll);
                     if (nextScroll != hierarchyScrollRow)
                     {
@@ -964,8 +979,14 @@ internal sealed partial class DesignerScene : IDisposable
         }
 
         // A resize handle works by dragging; its click does nothing more.
-        if (action.StartsWith(DockResizeAction, StringComparison.Ordinal))
+        if (action.StartsWith(DockResizeAction, StringComparison.Ordinal) || action == SheetResizeAction)
         {
+            return;
+        }
+
+        if (action == SheetToggleAction)
+        {
+            sheetCollapsed = !sheetCollapsed;
             return;
         }
 
@@ -1545,6 +1566,11 @@ internal sealed partial class DesignerScene : IDisposable
                 previewComposer.ResetView();
                 statusMessage = "Canvas view reset to 100%.";
                 break;
+            case "zoom-fit":
+                previewComposer.ResetView();
+                previewComposer.FitIfLarger(previewComposer.LastViewportBounds, document.Artboard);
+                statusMessage = $"Zoom: {(int)MathF.Round(previewComposer.Zoom * 100f)}%, the whole artboard in view.";
+                break;
             case "tree-toggle-all":
                 ToggleCollapseAll();
                 break;
@@ -1723,6 +1749,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         animationEngine.Advance(document, elapsedSeconds, deltaSeconds);
         AdvanceSourceCheck(elapsedSeconds);
+        AdvanceSheetScroll(elapsedSeconds);
     }
 
     public void Dispose()
@@ -2340,32 +2367,64 @@ internal sealed partial class DesignerScene : IDisposable
 
     private void DescribeTopBar(UiBuilder ui, bool isMaximized)
     {
+        // On a narrow portrait page (a phone) the bar takes two rows: the scene and the mode on top, the file actions
+        // below. Portrait leaves out the app's name and the artboard presets to make room.
+        bool twoRows = IsNarrowShell && !showWelcomeScreen;
         using (ui.OpenElement("top-bar", new ElementOptions
         {
-            Layout = new ElementLayout(ElementDirection.Row, Padding: 8, Gap: 8)
+            Layout = new ElementLayout(twoRows ? ElementDirection.Column : ElementDirection.Row, Padding: twoRows ? 6 : 8,
+                Gap: twoRows ? 6 : 8)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(42)
+                Height = twoRows ? ElementSize.Fit : ElementSize.Fixed(42)
             },
             Background = new ElementBackground(ChromeSurface, 8),
             Border = new ElementBorder(PanelBorder, 1, 8),
             Clip = new ElementClip(Horizontal: true, Vertical: false)
         }))
         {
-            if (!showWelcomeScreen)
+            if (!twoRows)
             {
-                DescribeSmallButton(ui, "btn-home", "Home", "welcome-show", 48);
+                DescribeTopBarRow(ui, isMaximized, fileActions: true);
+                return;
             }
 
-            using (ui.OpenElement("header-drag", new ElementOptions
+            using (ui.OpenElement("top-bar-row-scene", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 10)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Grow
-                },
-                Interaction = new ElementInteraction("header-drag")
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(28) }
             }))
+            {
+                DescribeTopBarRow(ui, isMaximized, fileActions: false);
+            }
+
+            using (ui.OpenElement("top-bar-row-actions", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(28) }
+            }))
+            {
+                DescribeTopBarFileActions(ui, grow: true);
+            }
+        }
+    }
+
+    private void DescribeTopBarRow(UiBuilder ui, bool isMaximized, bool fileActions)
+    {
+        if (!showWelcomeScreen)
+        {
+            DescribeSmallButton(ui, "btn-home", "Home", "welcome-show", 48);
+        }
+
+        using (ui.OpenElement("header-drag", new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 10)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Grow
+            },
+            Interaction = new ElementInteraction("header-drag")
+        }))
+        {
+            if (!portraitShell || showWelcomeScreen)
             {
                 using (ui.OpenElement("app-name", new ElementOptions
                 {
@@ -2373,62 +2432,76 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout { Width = ElementSize.Fit with { Shrink = true }, Height = ElementSize.Grow },
                     Text = new ElementText("ScratchGround Designer", TitleStyle, Foreground)
                 })) { }
-
-                if (!showWelcomeScreen)
-                {
-                    string badgeText = IsEditingWidget && ActiveEditedWidget is { } editedWidget
-                        ? $"[Widget] {editedWidget.MethodName}({FormatWidgetParams(editedWidget)}){(isDirty ? "*" : string.Empty)}"
-                        : $"{document.Name}{(isDirty ? "*" : string.Empty)} ({document.Artboard.Width:0}x{document.Artboard.Height:0})";
-                    using (ui.OpenElement("scene-badge", new ElementOptions
-                    {
-                        Layout = new ElementLayout { Width = ElementSize.Fit with { Shrink = true }, Height = ElementSize.Grow },
-                        Text = new ElementText(badgeText, BodyStyle, IsEditingWidget ? AccentBorder : Muted)
-                    })) { }
-                }
             }
 
             if (!showWelcomeScreen)
             {
-                if (IsEditingWidget)
+                string badgeText = IsEditingWidget && ActiveEditedWidget is { } editedWidget
+                    ? $"[Widget] {editedWidget.MethodName}({FormatWidgetParams(editedWidget)}){(isDirty ? "*" : string.Empty)}"
+                    : portraitShell
+                        ? $"{document.Name}{(isDirty ? "*" : string.Empty)}"
+                        : $"{document.Name}{(isDirty ? "*" : string.Empty)} ({document.Artboard.Width:0}x{document.Artboard.Height:0})";
+                using (ui.OpenElement("scene-badge", new ElementOptions
                 {
-                    DescribeSmallButton(ui, "btn-widget-save", "Save & Back", "widget-save-close", 86, AccentFill);
-                    DescribeSmallButton(ui, "btn-widget-back", "Back", "widget-close", 44);
-                    if (widgetEditStack.Count > 1)
-                    {
-                        DescribeSmallButton(ui, "btn-widget-root", "Root", "widget-root", 44);
-                    }
-                }
-                else
-                {
-                    DescribeSmallButton(ui, "btn-undo", "Undo", "edit-undo", 46);
-                    DescribeSmallButton(ui, "btn-redo", "Redo", "edit-redo", 46);
-                    DescribeSmallButton(ui, "btn-open", "Open", "file-open", 46);
-                    DescribeSmallButton(ui, "btn-save", "Save", "file-save", 46);
-                }
-
-                // The shell's own actions (the browser's Commit, for one); the shell handles them in its OnActivate.
-                foreach (DesignerShellAction shellAction in shellActions)
-                {
-                    DescribeSmallButton(ui, "shell-" + shellAction.Action, shellAction.Label, shellAction.Action,
-                        Math.Max(46, shellAction.Label.Length * 7 + 18));
-                }
-
-                DescribeToggleButton(ui, "btn-design", "Design", "mode-design", mode == DesignerMode.Design, 62);
-                DescribeToggleButton(ui, "btn-preview", "Preview", "mode-preview", mode == DesignerMode.Preview, 66);
-                if (shellSize != UiSizeClass.Compact)
-                {
-                    DescribeSmallButton(ui, "preset-640", "640x420", "preset:640x420", 66);
-                    DescribeSmallButton(ui, "preset-800", "800x600", "preset:800x600", 66);
-                }
+                    Layout = new ElementLayout { Width = ElementSize.Fit with { Shrink = true }, Height = ElementSize.Grow },
+                    Text = new ElementText(badgeText, portraitShell ? TitleStyle : BodyStyle,
+                        IsEditingWidget ? AccentBorder : portraitShell ? Foreground : Muted)
+                })) { }
             }
+        }
 
-            // A shell with no window of its own to move, minimise or close (the browser) leaves these out.
-            if (windowControls)
+        if (!showWelcomeScreen)
+        {
+            if (fileActions)
             {
-                DescribeChromeButton(ui, "minimize", "_", "minimize");
-                DescribeChromeButton(ui, "maximize", isMaximized ? "[]" : "[ ]", "maximize");
-                DescribeChromeButton(ui, "close", "X", "close");
+                DescribeTopBarFileActions(ui, grow: false);
             }
+
+            DescribeToggleButton(ui, "btn-design", "Design", "mode-design", mode == DesignerMode.Design, 62);
+            DescribeToggleButton(ui, "btn-preview", "Preview", "mode-preview", mode == DesignerMode.Preview, 66);
+            if (shellSize != UiSizeClass.Compact && !portraitShell)
+            {
+                DescribeSmallButton(ui, "preset-640", "640x420", "preset:640x420", 66);
+                DescribeSmallButton(ui, "preset-800", "800x600", "preset:800x600", 66);
+            }
+        }
+
+        // A shell with no window of its own to move, minimise or close (the browser) leaves these out.
+        if (windowControls)
+        {
+            DescribeChromeButton(ui, "minimize", "_", "minimize");
+            DescribeChromeButton(ui, "maximize", isMaximized ? "[]" : "[ ]", "maximize");
+            DescribeChromeButton(ui, "close", "X", "close");
+        }
+    }
+
+    // Undo, Redo, Open and Save (or the widget editor's own buttons), then the shell's own actions. With grow, the
+    // buttons share a row of their own evenly.
+    private void DescribeTopBarFileActions(UiBuilder ui, bool grow)
+    {
+        float Width(float natural) => grow ? 400 : natural;
+        if (IsEditingWidget)
+        {
+            DescribeSmallButton(ui, "btn-widget-save", "Save & Back", "widget-save-close", Width(86), AccentFill);
+            DescribeSmallButton(ui, "btn-widget-back", "Back", "widget-close", Width(44));
+            if (widgetEditStack.Count > 1)
+            {
+                DescribeSmallButton(ui, "btn-widget-root", "Root", "widget-root", Width(44));
+            }
+        }
+        else
+        {
+            DescribeSmallButton(ui, "btn-undo", "Undo", "edit-undo", Width(46));
+            DescribeSmallButton(ui, "btn-redo", "Redo", "edit-redo", Width(46));
+            DescribeSmallButton(ui, "btn-open", "Open", "file-open", Width(46));
+            DescribeSmallButton(ui, "btn-save", "Save", "file-save", Width(46));
+        }
+
+        // The shell's own actions (the browser's Commit, for one); the shell handles them in its OnActivate.
+        foreach (DesignerShellAction shellAction in shellActions)
+        {
+            DescribeSmallButton(ui, "shell-" + shellAction.Action, shellAction.Label, shellAction.Action,
+                Width(Math.Max(46, shellAction.Label.Length * 7 + 18)));
         }
     }
 
@@ -2436,7 +2509,7 @@ internal sealed partial class DesignerScene : IDisposable
     {
         using (ui.OpenElement("welcome-screen", new ElementOptions
         {
-            Layout = new ElementLayout(ElementDirection.Column, Padding: 24, Gap: 16)
+            Layout = new ElementLayout(ElementDirection.Column, Padding: IsNarrowShell ? 14 : 24, Gap: IsNarrowShell ? 12 : 16)
             {
                 Width = ElementSize.Grow,
                 Height = ElementSize.Grow
@@ -2450,7 +2523,7 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Column, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(54)
+                    Height = portraitShell ? ElementSize.Fit : ElementSize.Fixed(54)
                 }
             }))
             {
@@ -2462,14 +2535,16 @@ internal sealed partial class DesignerScene : IDisposable
 
                 using (ui.OpenElement("welcome-subtitle", new ElementOptions
                 {
-                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
-                    Text = new ElementText("Open a ScratchGround .csproj project, load a saved scene, or start from a clean blank canvas.", BodyStyle, Muted)
+                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = portraitShell ? ElementSize.Fit : ElementSize.Fixed(20) },
+                    Text = new ElementText("Open a ScratchGround .csproj project, load a saved scene, or start from a clean blank canvas.", BodyStyle, Muted,
+                        Wrap: portraitShell)
                 })) { }
             }
 
+            // In portrait the two cards stack: getting started on top, recent projects below.
             using (ui.OpenElement("welcome-columns", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 16)
+                Layout = new ElementLayout(portraitShell ? ElementDirection.Column : ElementDirection.Row, Gap: IsNarrowShell ? 12 : 16)
                 {
                     Width = ElementSize.Grow,
                     Height = ElementSize.Grow
@@ -2480,8 +2555,8 @@ internal sealed partial class DesignerScene : IDisposable
                 {
                     Layout = new ElementLayout(ElementDirection.Column, Padding: 16, Gap: 10)
                     {
-                        Width = ElementSize.Fixed(320),
-                        Height = ElementSize.Grow
+                        Width = portraitShell ? ElementSize.Grow : ElementSize.Fixed(320),
+                        Height = portraitShell ? ElementSize.Fit : ElementSize.Grow
                     },
                     Background = new ElementBackground(PanelSurface, 8),
                     Border = new ElementBorder(PanelBorder, 1, 8)
@@ -2500,8 +2575,12 @@ internal sealed partial class DesignerScene : IDisposable
 
                     using (ui.OpenElement("welcome-tip", new ElementOptions
                     {
-                        Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(44) },
-                        Text = new ElementText("Tip: Right-click any bottom rail tab in the workspace to move panels between Left and Right docks.", BodyStyle, Muted, Wrap: true)
+                        Layout = portraitShell
+                            ? new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit }
+                            : new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(44) },
+                        Text = new ElementText(portraitShell
+                            ? "Tip: the panels share a sheet below the preview. Drag its grip to resize it, or tap the grip to hide it."
+                            : "Tip: Right-click any bottom rail tab in the workspace to move panels between Left and Right docks.", BodyStyle, Muted, Wrap: true)
                     })) { }
                 }
 
@@ -2526,7 +2605,9 @@ internal sealed partial class DesignerScene : IDisposable
                     {
                         using (ui.OpenElement("welcome-recent-empty", new ElementOptions
                         {
-                            Layout = new ElementLayout { Width = ElementSize.Fixed(360), Height = ElementSize.Fixed(40) },
+                            Layout = portraitShell
+                                ? new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit }
+                                : new ElementLayout { Width = ElementSize.Fixed(360), Height = ElementSize.Fixed(40) },
                             Text = new ElementText("No recent projects yet. Click 'Open Project (.csproj)' to load a ScratchGround application.", BodyStyle, Muted, Wrap: true)
                         })) { }
                     }
@@ -2602,6 +2683,12 @@ internal sealed partial class DesignerScene : IDisposable
 
     private void DescribeWorkspace(UiBuilder ui)
     {
+        if (portraitShell)
+        {
+            DescribePortraitWorkspace(ui);
+            return;
+        }
+
         using (ui.OpenElement("workspace", new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Row)
@@ -2701,9 +2788,18 @@ internal sealed partial class DesignerScene : IDisposable
         }
     }
 
-    private void DescribeDockCollapseButton(UiBuilder ui, DockPanelId panel) =>
+    // In portrait the button hides the whole sheet rather than one side.
+    private void DescribeDockCollapseButton(UiBuilder ui, DockPanelId panel)
+    {
+        if (portraitShell)
+        {
+            DescribeSmallButton(ui, $"dock-collapse-{panel}", "Hide", SheetToggleAction, 44);
+            return;
+        }
+
         DescribeSmallButton(ui, $"dock-collapse-{panel}", dockPanelSides[panel] == DockSide.Left ? "<<" : ">>",
             $"dock-collapse:{dockPanelSides[panel]}", 30);
+    }
 
     private void DescribeDockRail(
         UiBuilder ui,
@@ -2836,7 +2932,8 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Column, Gap: 6)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Grow
+                // In the portrait sheet the whole panel scrolls, so it takes its own height.
+                Height = portraitShell ? ElementSize.Fit : ElementSize.Grow
             }
         }))
         {
@@ -2895,7 +2992,7 @@ internal sealed partial class DesignerScene : IDisposable
             List<HierarchyTreeEntry> visibleRows = [];
             CollectVisibleHierarchyRows(document.RootNodes, string.Empty, 0, [], visibleRows);
             lastVisibleTreeRowCount = visibleRows.Count;
-            const int maxVisibleRows = 10;
+            int maxVisibleRows = HierarchyRowsShown;
             hierarchyScrollRow = Math.Clamp(hierarchyScrollRow, 0, Math.Max(0, visibleRows.Count - maxVisibleRows));
 
             int endRow = Math.Min(visibleRows.Count, hierarchyScrollRow + maxVisibleRows);
@@ -3301,15 +3398,26 @@ internal sealed partial class DesignerScene : IDisposable
                 DescribeSmallButton(ui, "anim-50", "50%", "anim-scrub-50", 40);
             }
 
-            DescribeSmallButton(ui, "anim-100", "100%", "anim-scrub-100", 46);
+            // On a phone the bar keeps play, reset, loop and zoom; the Animation Studio has the scrub steps and +Anim.
+            bool narrow = IsNarrowShell;
+            if (!narrow)
+            {
+                DescribeSmallButton(ui, "anim-100", "100%", "anim-scrub-100", 46);
+            }
+
             if (shellSize == UiSizeClass.Expanded)
             {
                 DescribeSmallButton(ui, "anim-f", "+50ms", "anim-scrub-fwd", 52);
             }
 
-            DescribeSmallButton(ui, "anim-new", "+Anim", "anim-add", 50);
+            if (!narrow)
+            {
+                DescribeSmallButton(ui, "anim-new", "+Anim", "anim-add", 50);
+            }
+
             DescribeSmallButton(ui, "zoom-out", "-", "zoom-out", 26);
-            DescribeSmallButton(ui, "zoom-rst", $"{(int)MathF.Round(previewComposer.Zoom * 100f)}%", "zoom-reset", 48);
+            // On a phone the zoom button fits the whole artboard instead of going back to 100%.
+            DescribeSmallButton(ui, "zoom-rst", $"{(int)MathF.Round(previewComposer.Zoom * 100f)}%", narrow ? "zoom-fit" : "zoom-reset", 48);
             DescribeSmallButton(ui, "zoom-in", "+", "zoom-in", 26);
 
             using (ui.OpenElement("anim-readout", new ElementOptions
@@ -3320,7 +3428,9 @@ internal sealed partial class DesignerScene : IDisposable
                     Height = ElementSize.Grow
                 },
                 Text = new ElementText(
-                    $"t = {animationEngine.ScrubTimeSeconds:0.00}s / {maxDur:0.00}s  ({document.Animations.Count} tracks)",
+                    IsNarrowShell
+                        ? $"{animationEngine.ScrubTimeSeconds:0.00}/{maxDur:0.00}s"
+                        : $"t = {animationEngine.ScrubTimeSeconds:0.00}s / {maxDur:0.00}s  ({document.Animations.Count} tracks)",
                     MonoStyle,
                     Muted)
             })) { }
@@ -6594,8 +6704,11 @@ internal sealed partial class DesignerScene : IDisposable
             activeRightPanel = panel;
         }
 
-        // Picking a panel shows it, so a tab on a collapsed strip expands that side.
+        // Picking a panel shows it, so a tab on a collapsed strip expands that side, and in portrait the sheet shows
+        // it.
         SetDockCollapsed(dockPanelSides[panel], false);
+        sheetSide = dockPanelSides[panel];
+        sheetCollapsed = false;
 
         if (panel == DockPanelId.Shape)
         {
@@ -6903,6 +7016,13 @@ internal sealed partial class DesignerScene : IDisposable
         if (extra.Count == 0)
         {
             return frame;
+        }
+
+        // In the portrait sheet the tree scrolls, so its guide lines are cut at the sheet's edges like the rows.
+        if (portraitShell && frame.Elements.FirstOrDefault(element => element.Id == SheetBodyId) is { } sheetBody)
+        {
+            extra.Insert(0, new PushClipCommand(sheetBody.Bounds));
+            extra.Add(new PopClipCommand());
         }
 
         List<DrawCommand> commands = new(frame.Commands.Count + extra.Count);

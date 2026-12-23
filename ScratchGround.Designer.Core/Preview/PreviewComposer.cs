@@ -109,6 +109,28 @@ internal sealed class PreviewComposer : IDisposable
         PanBy(x - u * after.Width - after.X, y - v * after.Height - after.Y);
     }
 
+    /// <summary>Zooms out, never in, until the whole artboard fits the viewport with a small margin, and centres it.
+    /// Returns false when it already fits at the current zoom.</summary>
+    public bool FitIfLarger(DrawRect viewport, ArtboardSpec artboard)
+    {
+        if (viewport.Width <= 0 || viewport.Height <= 0 || artboard.Width <= 0 || artboard.Height <= 0)
+        {
+            return false;
+        }
+
+        const float margin = 16f;
+        float fit = MathF.Min((viewport.Width - 2 * margin) / artboard.Width, (viewport.Height - 2 * margin) / artboard.Height);
+        if (fit >= Zoom)
+        {
+            return false;
+        }
+
+        SetZoom(fit);
+        PanX = 0f;
+        PanY = 0f;
+        return true;
+    }
+
     public void ResetView()
     {
         Zoom = 1f;
