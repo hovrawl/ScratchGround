@@ -1,0 +1,13 @@
+// The library app in a browser (Apps/Scratch.Library.Web) as a Cloudflare Worker with static assets only: no Worker
+// code runs, Cloudflare serves the published files. Deployed by .github/workflows/deploy-library-web.yml to
+// https://scratch-library.<account subdomain>.workers.dev.
+{
+  "name": "scratch-library",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../../artifacts/library-web/wwwroot",
+    "not_found_handling": "404-page"
+  }
+}

@@ -1,0 +1,6 @@
+# Copied into the published wwwroot before deploying. connect-src allows any https address because the library
+# downloads publications and looks up their details at the addresses in each license, which can be any publisher's.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer

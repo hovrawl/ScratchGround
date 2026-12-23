@@ -39,6 +39,7 @@
 
   <ItemGroup>
     <Compile Remove="AnalysisFixtures\**\*.cs" />
+    <Compile Remove="DesignerFixtures\**\*.cs" />
   </ItemGroup>
 
   <ItemGroup>

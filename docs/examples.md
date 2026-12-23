@@ -22,7 +22,7 @@ one.
 | [ScratchGround.Dock](#scratchgrounddock) | Window summoned by a global hotkey; layout, text editing and animation showcase | Yes |
 | [ScratchGround.Emoter](#scratchgroundemoter) | Background emoji picker with a tray icon | Yes |
 | [ScratchGround.Visualiser](#scratchgroundvisualiser) | Program-flow visualiser for C# projects | No |
-| [Scratch.Library](#scratchlibrary) | E-book library for LCP-protected publications | No |
+| [Scratch.Library](#scratchlibrary) | E-book library for LCP-protected publications, on Windows and in a browser | No |
 | [ScratchGround.Consumer](#scratchgroundconsumer) | Console check of the library with no window | Yes |
 | [ScratchGround.Web](#scratchgroundweb) | A scene in the browser, with the page and server the app owns | No (WebAssembly) |
 
@@ -128,29 +128,36 @@ The Visualiser is not set up for Native AOT publishing; it loads projects with R
 
 ## Scratch.Library
 
-A small e-book library for LCP-protected publications. Add an `.lcpl` license file and the app shows the title at
-once, looks up typed metadata links in the background, downloads the publication with progress and Cancel, reads the
-cover, author and publisher from the EPUB, and groups books by All, author, publisher and your own groups. To export,
-you type the passphrase and choose where to save a decrypted EPUB.
+A small e-book library for LCP-protected publications, on Windows and in a browser. Add an `.lcpl` license file and the
+app shows the title at once, looks up typed metadata links in the background, downloads the publication with progress
+and Cancel, reads the cover, author and publisher from the EPUB, and groups books by All, your own groups, author and
+publisher. On Windows you can unlock a book: type its passphrase and choose where to save a decrypted EPUB. "Try sample
+books" fills the shelf with made-up books, to see the layouts without a license.
+
+The app is three projects: [Scratch.Library.Core](../Apps/Scratch.Library.Core/) holds the scene and the services, and
+[Scratch.Library](../Apps/Scratch.Library/) (Windows) and [Scratch.Library.Web](../Apps/Scratch.Library.Web/) (browser)
+are thin hosts around it.
 
 ```powershell
 dotnet run --project Apps\Scratch.Library
 ```
 
-Licenses and encrypted publications are kept under `%LOCALAPPDATA%\ScratchGround\Library`. The passphrase is never
-saved, and temporary decrypted files are deleted after export, cancel, failure or shutdown. The LCP support covers a
-subset of license profiles, not all of them.
+On Windows, licenses and encrypted publications are kept under `%LOCALAPPDATA%\ScratchGround\Library`; in a browser,
+in the page's own storage. The passphrase is never saved, and temporary decrypted files are deleted after export,
+cancel, failure or shutdown. The LCP support covers a subset of license profiles, not all of them.
 
 | Feature | Where to look |
 | --- | --- |
-| A whole app in one `WindowsUiWindow` subclass with an inline `Describe` (the Designer can open it as a view) | `LibraryWindow.cs` |
-| Loading data in `OnStarted` | `LibraryWindow.OnStarted` |
-| Running work on `Task.Run` and picking up results on the UI thread: `HasActiveAnimations` returns true while work is pending, so the host keeps calling `AdvanceAnimations`, which checks the task | `LibraryWindow.HasActiveAnimations`, `LibraryWindow.AdvanceAnimations` |
-| Download progress written by a worker and read with `Volatile.Read` on the UI thread | `LibraryWindow.AdvanceAnimations` |
-| Decoding cover images with `WindowsImageDecoder` into `PixelImage` | `LibraryWindow.ReadCover` |
-| Open and save file dialogs | `LibraryWindow.cs` (`Host.ShowOpenFileDialog`, `Host.ShowSaveFileDialog`) |
-| A masked passphrase field built from raw `Character` and `KeyDown` input instead of `TextEditor` | `LibraryWindow.OnInput`, `LibraryWindow.DescribePassphrasePrompt` |
-| Grouping and paging app data before describing it | `Services/BookGrouping.cs` |
+| One scene shared by a Windows window and a browser canvas, with the platform behind a small interface | `Scratch.Library.Core/LibraryScene.cs`, `ILibraryPlatform.cs` |
+| Two layouts chosen from `ui.Viewport`: a sidebar and a grid when wide, chips and one or two columns when upright or narrow | `LibraryScene.Layout.cs` |
+| Three `ScrollArea`s (page, sidebar, sideways chips) with wheel, touch drag and fling | `LibraryScene.Interaction.cs` |
+| Icons and hover and press layers painted after layout with `FramePresentation` | `LibraryScene.PresentFrame`, `LibraryIcons.cs` |
+| Notices at the top right and a loader, as floating elements that never move the layout | `LibraryScene.Overlays.cs` |
+| A dialog that stays above the on-screen keyboard (`ui.Viewport.BottomInset`) | `LibraryScene.DescribeDialog` |
+| Running work on `Task.Run` and picking up results in `AdvanceAnimations` | `LibraryScene.StartOperation`, `LibraryScene.Advance` |
+| Cover images decoded by each platform (`WindowsImageDecoder`, the browser's `createImageBitmap`) into `PixelImage` | `WindowsLibraryPlatform.cs`, `Scratch.Library.Web/WebLibraryPlatform.cs` |
+| Files kept in .NET's in-memory file system and copied to IndexedDB after each change | `Scratch.Library.Web/WebLibraryPlatform.cs` |
+| Crypto that .NET's browser build lacks (AES, MD5) from BouncyCastle | `Scratch.Library.Core/Services/LcpCrypto.cs` |
 
 > **Warning:** Never touch the UI or call `Host.Invalidate` from a worker thread. The Library only reads results on
 > the UI thread, as shown above. See [The Windows host](ui/windows-host.md).

@@ -2139,3 +2139,32 @@ saved. Headless Chromium at 1180x820 with touch: the starter artboard opens at 8
 - Blocking file and network work (reading a repository, reopening a project at start) shows a loader over the whole Designer with what it is doing; input waits until it ends. A dialog opening takes it down.
 - Results of that work (opened, saved, committed, exported, failed) show as notices at the top right that go after 4 seconds (errors 8), or when tapped. The status bar keeps editing hints.
 - Web dialog fields are 16px, so iOS no longer zooms the page in when one gets focus; if the page is left zoomed when a dialog closes, it snaps back, since the canvas takes every touch and a pinch can't zoom the page out.
+
+## Library app in the browser (2026-12-23, branch library/web-port)
+
+Nathan asked to port the library app (Apps/Scratch.Library) to wasm and deploy it, with UX work, a vertical layout as
+well as the horizontal one, and notices that don't move the layout.
+
+- **Split:** the app is now `Apps/Scratch.Library.Core` (the scene `LibraryScene`, models, services, theme, icons,
+  sample books, `ILibraryPlatform`), `Apps/Scratch.Library` (Windows host: `LibraryWindow`, `WindowsLibraryPlatform`,
+  `LibraryInput`) and `Apps/Scratch.Library.Web` (browser host: `LibraryCanvas`, `WebLibraryPlatform`, `wwwroot`).
+- **Layouts:** vertical when upright or under 720 wide (group chips that scroll sideways, then one column on a phone,
+  two from 600); horizontal otherwise (248-wide sidebar of All, your groups, authors, publishers, and a grid of cards
+  300 or wider, up to four columns). Both scroll instead of paging (`ScrollArea`, touch drag and fling). Cards: a cover
+  (the EPUB's, or one drawn from the title in a cloth colour), title, authors, publisher, badges, and icon buttons with
+  labels where they fit (two rows before dropping labels). Notices top right, a loader for opening and adding, a group
+  dialog with picks of existing groups that sits above the on-screen keyboard. Controls 36 for touch, 30 for a mouse.
+- **Web:** files under `/library` in MEMFS, copied to IndexedDB (`scratch-library`) after each change and back at start.
+  A refused download (usually CORS) shows **Open link** and **Add file** (`BookWorkflow.AttachPublicationAsync`).
+- **Crypto:** .NET's browser build has no AES or MD5 (checked: MD5, HMAC-MD5, PBKDF2-MD5 throw, AES is not supported;
+  SHA-1/256, HMAC-SHA256, PBKDF2-SHA work). `Services/LcpCrypto.cs` uses the platform on Windows and BouncyCastle 2.7.0
+  in a browser. PBKDF2-MD5 is BouncyCastle's everywhere: .NET's PBKDF2 refuses MD5 on every platform, so the profiles
+  that use it threw on Windows before too.
+- **Unlocking** is built into the web app only with `-p:LibraryUnlock=true` (repository variable `LIBRARY_UNLOCK`),
+  for a copy behind Cloudflare Access; the public build leaves it out (Nathan agreed 2026-12-23).
+- **Deploy:** `deploy/library-web` + `.github/workflows/deploy-library-web.yml`, Worker `scratch-library` on workers.dev.
+- **Tests:** `LibrarySceneTests` (both layouts at seven sizes with no overflow, columns, samples, the group dialog and
+  keyboard inset, unlock only where allowed, refused download, managed crypto equals the platform's) replace
+  `LibraryWindowLayoutTests`. The Designer tests that imported the old inline `LibraryWindow` now open a copy of it in
+  `ScratchGround.Tests/DesignerFixtures/Scratch.Library` (not compiled).
+- **Awaiting Nathan:** the Windows app on Windows (it now runs the shared scene); a real phone and iPad.
