@@ -146,4 +146,9 @@ New behaviour goes in `ScratchGround.Ui.Core` when every platform can use it, or
 can, and either way it stays app-agnostic. App habits that aren't baseline support go in `ScratchGround.Kit` or stay
 in the apps. When a new runtime check can be seen in source, add a build rule for it too.
 
+## Licence and contributions
+
+ScratchGround is under the [MIT licence](LICENSE), so you can build apps on it. It isn't taking contributions yet:
+issues are welcome, but please don't open pull requests for now.
+
 The layout pass is adapted from Clay under the zlib licence. See [its notice](ScratchGround.Ui.Core/Layout/NOTICE.md).

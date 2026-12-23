@@ -13,6 +13,7 @@
     <PackageId>ScratchGround.Kit</PackageId>
     <Version>0.3.0</Version>
     <Authors>hovrawl</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Description>Opt-in app pieces for ScratchGround: light, dark and Catppuccin themes, type scales, stroke icons and the aspect renderer that draws them. Take any piece on its own.</Description>
     <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
