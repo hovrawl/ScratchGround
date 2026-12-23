@@ -55,7 +55,13 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
   - The Windows renderer skips a `TextBoxCommand` with no room (zero or non-finite bounds) instead of throwing.
   - Checks: solution builds on Linux; tests as main (the 18 Windows-only failures stay); public API snapshots updated.
     Not run on Windows: a live light/dark switch in Settings.
-- Next: checkpoint 2, `ScratchGround.Kit` with the theme (light default, dark, Catppuccin) and icons.
+- Checkpoint 2 (`kit/2-move-apps`), at the user's word: the example apps moved to the ScratchGround.Apps
+  repository (which takes this one as a submodule), the e-book app is renamed ScratchGround.Library there, and
+  `archive/` is deleted. `Fixtures/` keeps frozen copies of the Dock, Consumer and the browser demo's scene for the
+  tests and benchmarks. Tests of the archived experiment went with it; tests of the moved apps went to
+  ScratchGround.Apps. `ElementPresentationTests` uses a small `DemoPanelScene` in place of the archive's demo. The
+  library web deploy workflow and `publish.ps1` moved too.
+- Next: checkpoint 3, `ScratchGround.Kit` with the theme (light default, dark, Catppuccin) and icons.
 
 ## Editor atoms (`feature/editor-atoms`) — draft PR, desktop validation pending
 

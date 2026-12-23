@@ -2,7 +2,7 @@
 
 This page covers how to animate: the host's animation loop, the transition and easing types, moving elements with
 `ElementPresentation`, and animating the whole window surface with DirectComposition. The Dock example app
-(`Apps/ScratchGround.Dock`, mainly `DockMotion.cs` and `DockVisibility.cs`) uses all of it.
+(`Fixtures/ScratchGround.Dock`, mainly `DockMotion.cs` and `DockVisibility.cs`) uses all of it.
 
 The library gives you the maths and the frame clock. What moves, when, and for how long is your app's choice.
 
@@ -181,7 +181,7 @@ protected override ElementFrame PresentFrame(ElementFrame arranged)
 }
 ```
 
-When nothing is queued, `Build()` returns `arranged` unchanged without allocating. `Apps/ScratchGround.Dock/DockMotion.cs`
+When nothing is queued, `Build()` returns `arranged` unchanged without allocating. `Fixtures/ScratchGround.Dock/DockMotion.cs`
 uses `FramePresentation` to batch tile reflow, add/remove collapse, and press/selection scaling in a single pass.
 
 > **Warning:** `ElementPresentation` needs a frame whose `CommandSources` line up with its `Commands`, as layout

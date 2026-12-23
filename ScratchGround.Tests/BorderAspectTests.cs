@@ -208,64 +208,6 @@ public class BorderAspectTests
         AssertRejectedBeforeMeasurementAndRecovers(new(Ink, width, radius), "border radius");
     }
 
-    [Theory]
-    [InlineData(ButtonVisual.Normal, 1000, true)]
-    [InlineData(ButtonVisual.Hover, 680, false)]
-    [InlineData(ButtonVisual.Pressed, 1000, false)]
-    public void DemoOutlineRemovesOnlyButtonFillAndKeepsLabelBorderLayoutAndHits(ButtonVisual visual, int width, bool spacious)
-    {
-        using var adapter = new UiLayout(new Measuring());
-        ElementFrame filled = adapter.Arrange(
-            LayoutExperiment.BuildDescription(spacious: spacious, buttonVisual: visual), width, 420);
-        ElementFrame outline = adapter.Arrange(
-            LayoutExperiment.BuildDescription(spacious: spacious, buttonVisual: visual, outlineButton: true), width, 420);
-        ArrangedElement filledButton = Button(filled);
-        ArrangedElement outlineButton = Button(outline);
-        ArrangedElement filledResetButton = ResetButton(filled);
-        RoundedRectangleCommand fill = Assert.Single(filled.Commands.OfType<RoundedRectangleCommand>(),
-            command => command.Bounds == filledButton.Bounds);
-        RoundedRectangleCommand resetFill = Assert.Single(filled.Commands.OfType<RoundedRectangleCommand>(),
-            command => command.Bounds == filledResetButton.Bounds);
-
-        Assert.NotNull(filledButton.Options.Background);
-        Assert.Equal(filledButton.Options with { Background = null }, outlineButton.Options);
-        Assert.Equal(filled.Commands.Where(command => command != fill && command != resetFill).ToArray(), outline.Commands.ToArray());
-        Assert.DoesNotContain(outline.Commands.OfType<RoundedRectangleCommand>(), command =>
-            command.Bounds == outlineButton.Bounds || command.Bounds == ResetButton(outline).Bounds);
-        AssertSameLayoutAndHits(filled, outline);
-        AssertButtonLabelHit(outline);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DemoStatesChangeBorderWidthWithoutChangingGeometryIdentityOrHitRegion(bool outline)
-    {
-        using var adapter = new UiLayout(new Measuring());
-        ElementFrame normal = adapter.Arrange(LayoutExperiment.BuildDescription(outlineButton: outline), 1000, 420);
-
-        foreach ((ButtonVisual visual, float width) in new[]
-        {
-            (ButtonVisual.Normal, 1f), (ButtonVisual.Hover, 2f), (ButtonVisual.Pressed, 3f)
-        })
-        {
-            ElementFrame frame = adapter.Arrange(
-                LayoutExperiment.BuildDescription(buttonVisual: visual, outlineButton: outline), 1000, 420);
-            RoundedBorderCommand border = Assert.Single(frame.Commands.OfType<RoundedBorderCommand>(),
-                command => command.Bounds == Button(frame).Bounds);
-
-            Assert.Equal(width, border.Width);
-            Assert.Equal(8f, border.Radius);
-            Assert.Equal(new DrawColor(.80f, .90f, 1, .85f), border.Color);
-            Assert.Equal(Button(frame).Bounds, border.Bounds);
-            Assert.Equal(new ElementInteraction("increment", 8), Button(frame).Options.Interaction);
-            AssertSameLayoutAndHits(normal, frame);
-            AssertButtonLabelHit(frame);
-            TextBoxCommand label = Assert.Single(frame.Commands.OfType<TextBoxCommand>(), command => command.Text == "Add");
-            Assert.True(frame.Commands.ToList().IndexOf(border) > frame.Commands.ToList().IndexOf(label));
-        }
-    }
-
     [Fact]
     public void LayoutConvenienceReturnsTheSameBorderCommandsAsArrange()
     {

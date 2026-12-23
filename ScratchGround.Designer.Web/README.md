@@ -12,7 +12,7 @@ Publish it, then serve the output folder as static files:
 dotnet publish ScratchGround.Designer.Web -c Release -o artifacts/designer-web -p:CompressionEnabled=false
 ```
 
-[ScratchGround.Web.AppHost](../Apps/ScratchGround.Web.AppHost/README.md) does this for you and serves it at
+ScratchGround.Web.AppHost in [ScratchGround.Apps](https://github.com/hovrawl/ScratchGround.Apps) does this for you and serves it at
 `/designer/` on the example server, next to the browser demos (the dashboard links it as "Designer").
 
 ## What it does

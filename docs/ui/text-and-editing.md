@@ -138,7 +138,7 @@ The measurer passed to `Describe` implements all three; cast it to `ITextEditorL
 selection, and scrolling. It draws through `ElementOptions.EditableText`. It does not take focus or read input by
 itself: your app decides which editor has focus and passes it events. Keep one instance per field across frames.
 
-The full pattern has four parts. `Apps/ScratchGround.Dock/DockEditing.cs` does the same for several editors.
+The full pattern has four parts. `Fixtures/ScratchGround.Dock/DockEditing.cs` does the same for several editors.
 
 **1. Create the editor and its helpers once.**
 

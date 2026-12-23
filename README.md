@@ -5,7 +5,8 @@ ScratchGround is a Windows UI library for .NET. You describe your interface from
 and hands input back to you. It takes care of the Win32 and rendering boilerplate and leaves state, focus, input
 meaning, widgets and window placement to your app.
 
-This repository holds the library, the build rules that ship with it, the Designer tool, and example apps.
+This repository holds the library, the build rules that ship with it, the opt-in app kit, and the Designer tool. The
+example apps are in [ScratchGround.Apps](https://github.com/hovrawl/ScratchGround.Apps).
 
 ## Use it in your app
 
@@ -29,16 +30,8 @@ SGUI build rules) and the API docs for IntelliSense. [Getting started](docs/gett
 | [ScratchGround.Designer.Core](ScratchGround.Designer.Core/) | The Designer's platform-neutral engine, shared by the desktop Designer and the browser Designer. |
 | [ScratchGround.Designer.Web](ScratchGround.Designer.Web/) | The Designer in a browser, on .NET's WebAssembly runtime. |
 | [ScratchGround.Designer.Agent](ScratchGround.Designer.Agent/) | Lets the browser Designer open and save a project on your machine. |
-| [ScratchGround.Tests](ScratchGround.Tests/) | Tests for the library, the rules, the Designer and the apps. |
-| [Apps/ScratchGround.Dock](Apps/ScratchGround.Dock/) | Example: a hotkey-summoned panel showing layout, text editing and animation. Start here. |
-| [Apps/ScratchGround.Emoter](Apps/ScratchGround.Emoter/) | Example: a background emoji picker with a tray icon, keyboard hook and virtualised grid. |
-| [Apps/ScratchGround.Visualiser](Apps/ScratchGround.Visualiser/) | Example: a program-flow visualiser for C# projects with a pan/zoom canvas. |
-| [Apps/Scratch.Library](Apps/Scratch.Library/), [Apps/Scratch.Library.Core](Apps/Scratch.Library.Core/), [Apps/Scratch.Library.Web](Apps/Scratch.Library.Web/) | Example: an e-book library with background downloads, images and file dialogs, on Windows and in a browser from one shared scene. |
-| [Apps/ScratchGround.Web.Client](Apps/ScratchGround.Web.Client/), [Apps/ScratchGround.Web.Server](Apps/ScratchGround.Web.Server/), [Apps/ScratchGround.Web.Scenes](Apps/ScratchGround.Web.Scenes/) | Example: a scene in the browser, with the page and the ASP.NET Core server the app owns. |
-| [Apps/ScratchGround.Web.NetWasm](Apps/ScratchGround.Web.NetWasm/) | Example: the same browser scene compiled by NetWasm. Outside the main solution, since it downloads NetWasm's tools. |
-| [Apps/ScratchGround.Web.AppHost](Apps/ScratchGround.Web.AppHost/) | Example: an Aspire AppHost that publishes both browser builds and starts the server, for local runs. |
-| [Apps/ScratchGround.Consumer](Apps/ScratchGround.Consumer/) | Example: using layout without a window; a quick Native AOT check. |
-| `archive/` | The original app the library came from, kept for history. Not maintained. |
+| [ScratchGround.Tests](ScratchGround.Tests/) | Tests for the library, the rules and the Designer. |
+| [Fixtures](Fixtures/) | Frozen copies of three small examples (Dock, Consumer, the browser demo's scene) that the tests and benchmarks run against. The living apps are in ScratchGround.Apps. |
 
 Every project folder has its own README.md.
 
@@ -74,18 +67,13 @@ On Windows, from the repository root:
 ```powershell
 dotnet build ScratchGround.slnx
 dotnet test ScratchGround.slnx
-dotnet run --project Apps\ScratchGround.Dock
 dotnet run --project ScratchGround.Designer
-.\publish.ps1                     # Native AOT publish of Consumer, Dock and Emoter into .\Publish
-
-# The browser examples (any OS): publish both builds and start the server, with the Aspire dashboard
-dotnet run --project Apps/ScratchGround.Web.AppHost
 ```
 
 Restoring the test project needs access to the `github-hovrawl` package feed for `Hovrawl.Clay.Net`, which the tests
 use as the reference the layout pass is checked against (see [Getting started](docs/getting-started.md#2-add-the-package-feed)).
-The library itself no longer depends on it. The interactive apps open windows, so run them from a
-desktop session.
+The library itself no longer depends on it. The Designer opens a window, so run it from a desktop session. The
+browser examples and their local server are in ScratchGround.Apps.
 
 ## Publishing the package
 

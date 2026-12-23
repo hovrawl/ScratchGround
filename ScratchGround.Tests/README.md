@@ -1,6 +1,7 @@
 # ScratchGround.Tests
 
-xUnit tests for `ScratchGround.Ui`, its build rules, the Designer and the example apps' scene and model logic.
+xUnit tests for `ScratchGround.Ui`, its build rules and the Designer. The example apps' tests moved with the apps to
+ScratchGround.Apps.
 
 ```powershell
 dotnet test ScratchGround.slnx
@@ -13,13 +14,12 @@ dotnet test ScratchGround.slnx
 | Text and editing | `TextRunsTests.cs`, `TextEditorTests.cs`, `TextBufferTests.cs`, `WordSelectionTests.cs`, `WordDeletionTests.cs` |
 | Build rules SGUI002–SGUI012 | `UiLayoutAnalyzerTests.cs`, `UiValueAnalyzerTests.cs` |
 | Designer code generation and compile-and-run checks | `DesignerCompileAndExecuteTests.cs`, `RoslynCompileHarness.cs` |
-| Example apps | `Emoter/`, Dock, Visualiser and Library tests |
+| The Dock fixture (`Fixtures/ScratchGround.Dock`) | `DockInteractionTests.cs`, `DockLayoutTests.cs`, `DockVisibilityTests.cs` |
 
 Layout tests run anywhere .NET 11 runs, since layout has no native code. `LayoutPassReferenceTests` checks the
 layout pass against the managed Clay port (`Reference/ClayReferenceLayout.cs`, the adapter the pass replaced) over
 thousands of generated descriptions. Tests that create a window or
-call WIC, DirectWrite or named Windows events only pass on Windows. Two tests are opt-in: set
-`SCRATCH_LIBRARY_SAMPLE` (an `.lcpl` file) or `SCRATCHGROUND_NETCOREDBG` (the `netcoredbg` path) to run them.
+call WIC, DirectWrite or named Windows events only pass on Windows.
 
-`AnalysisFixtures/` holds small projects that the Visualiser's analysis tests load. The analyzer is not attached to
-this project by `Directory.Build.targets`, because some tests build deliberately broken layouts.
+`DesignerFixtures/` holds a copy of the e-book app's Windows project that the Designer's project tests open. The
+analyzer is not attached to this project by `Directory.Build.targets`, because some tests build deliberately broken layouts.

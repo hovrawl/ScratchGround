@@ -28,4 +28,4 @@ await canvas.MountAsync();
 | `wwwroot/scratchground.js` | Canvas, input and hidden text field listeners, frame scheduling, measuring, replaying the op buffer |
 
 Read [The browser host](../docs/ui/browser-host.md) for setup and behaviour, and
-[ScratchGround.Web](../Apps/ScratchGround.Web.Client/README.md) for a running example.
+ScratchGround.Web in [ScratchGround.Apps](https://github.com/hovrawl/ScratchGround.Apps) for a running example.

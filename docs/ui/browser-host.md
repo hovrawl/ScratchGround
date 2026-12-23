@@ -23,7 +23,7 @@ Several canvases on one page each get their own `BrowserUiCanvas`.
 
 ## Project setup
 
-Two projects, the way `Apps/ScratchGround.Web.Client` and `Apps/ScratchGround.Web.Server` do it:
+Two projects, the way `ScratchGround.Web.Client` and `ScratchGround.Web.Server` in [ScratchGround.Apps](https://github.com/hovrawl/ScratchGround.Apps) do it:
 
 ```xml
 <!-- The WebAssembly app: only builds _framework/ and _content/. -->
@@ -148,5 +148,5 @@ Every draw command the Windows host draws is drawn here, with these exceptions:
 - No accessibility tree: screen readers see the canvas and its `aria-label`.
 - Bold and italic text runs (see Drawing).
 - File drops, the async clipboard read, and drag and drop between the page and the canvas.
-- NetWasm is an example, not yet a supported runtime: `Apps/ScratchGround.Web.NetWasm` runs the demo on it, and
+- NetWasm is an example, not yet a supported runtime: `ScratchGround.Web.NetWasm` in ScratchGround.Apps runs the demo on it, and
   [supporting NetWasm beside dotnet wasm](../research/netwasm-plan.md) lists what is still to check.

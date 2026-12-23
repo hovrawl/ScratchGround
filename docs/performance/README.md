@@ -34,7 +34,7 @@ Set the variable to a file path before starting an app, use the app, then close 
 
 ```powershell
 $env:SCRATCHGROUND_FRAME_STATS = "$PWD\dock-before.csv"
-dotnet run -c Release --project Apps\ScratchGround.Dock
+dotnet run -c Release --project Fixtures\ScratchGround.Dock
 ```
 
 When the window closes, the host writes:
@@ -52,7 +52,7 @@ It keeps up to 50,000 frames and 50,000 inputs (about 3 MB, allocated once at st
 Run the same scenario on the build before a change and the build after it, on the same machine, with Release
 builds. Close other heavy apps, and run each twice and keep the second run.
 
-**Dock** (`Apps\ScratchGround.Dock`):
+**Dock** (`Fixtures\ScratchGround.Dock`):
 
 1. Start it and wait for the window.
 2. Click Add six times, then Remove twice, then Add twice.

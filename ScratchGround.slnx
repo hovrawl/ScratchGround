@@ -9,20 +9,9 @@
   <Project Path="ScratchGround.Designer.Agent/ScratchGround.Designer.Agent.csproj" />
   <Project Path="ScratchGround.Tests/ScratchGround.Tests.csproj" />
   <Project Path="ScratchGround.Benchmarks/ScratchGround.Benchmarks.csproj" />
-  <Folder Name="/Apps/">
-    <Project Path="Apps/Scratch.Library/Scratch.Library.csproj" />
-    <Project Path="Apps/Scratch.Library.Core/Scratch.Library.Core.csproj" />
-    <Project Path="Apps/Scratch.Library.Web/Scratch.Library.Web.csproj" />
-    <Project Path="Apps/ScratchGround.Consumer/ScratchGround.Consumer.csproj" />
-    <Project Path="Apps/ScratchGround.Dock/ScratchGround.Dock.csproj" />
-    <Project Path="Apps/ScratchGround.Emoter/ScratchGround.Emoter.csproj" />
-    <Project Path="Apps/ScratchGround.Visualiser/ScratchGround.Visualiser.csproj" />
-    <Project Path="Apps/ScratchGround.Web.AppHost/ScratchGround.Web.AppHost.csproj" />
-    <Project Path="Apps/ScratchGround.Web.Client/ScratchGround.Web.Client.csproj" />
-    <Project Path="Apps/ScratchGround.Web.Scenes/ScratchGround.Web.Scenes.csproj" />
-    <Project Path="Apps/ScratchGround.Web.Server/ScratchGround.Web.Server.csproj" />
-  </Folder>
-  <Folder Name="/archive/">
-    <Project Path="archive/ScratchGround/ScratchGround.csproj" />
+  <Folder Name="/Fixtures/">
+    <Project Path="Fixtures/ScratchGround.Consumer/ScratchGround.Consumer.csproj" />
+    <Project Path="Fixtures/ScratchGround.Dock/ScratchGround.Dock.csproj" />
+    <Project Path="Fixtures/ScratchGround.Web.Scenes/ScratchGround.Web.Scenes.csproj" />
   </Folder>
 </Solution>

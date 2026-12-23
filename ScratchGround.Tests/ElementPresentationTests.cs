@@ -16,7 +16,7 @@ public class ElementPresentationTests
     {
         private readonly UiLayout adapter = new(new Measuring());
 
-        public ElementFrame Arrange() => adapter.Arrange(LayoutExperiment.BuildDescription(), 1000, 420);
+        public ElementFrame Arrange() => adapter.Arrange(DemoPanelScene.Describe(Ink), 1000, 420);
 
         public ElementFrame Present(ElementFrame frame) =>
             ElementPresentation.TranslateSubtree(frame, AddPath(frame), 0, TranslationY);
@@ -223,66 +223,6 @@ public class ElementPresentationTests
 
         Assert.Equal(add.Path, presented.HitTestPixels(x, y, dpi)?.Path);
         Assert.Null(presented.HitTestPixels(oldX, oldY, dpi));
-    }
-
-    [Fact]
-    public void PointerCaptureUsesPresentedTargetAcrossRebuiltFrames()
-    {
-        using var fixture = new Fixture();
-        ElementFrame first = fixture.Present(fixture.Arrange());
-        string addPath = AddPath(first);
-        ArrangedElement add = Assert.Single(first.Elements, element => element.Path == addPath);
-        (int addX, int addY) = Center(add);
-        ArrangedElement reset = Assert.Single(first.Elements,
-            element => element.Id == "reset" && element.Options.Interaction is not null);
-        (int resetX, int resetY) = Center(reset);
-        var addButton = new ButtonModel();
-        var resetButton = new ButtonModel();
-        var pointer = new LayoutPointerState(new Dictionary<string, ButtonModel>
-        {
-            [addPath] = addButton,
-            [reset.Path] = resetButton
-        });
-
-        Assert.True(pointer.ButtonDown(first, addX, addY, 96).CaptureWanted);
-        pointer.PointerMoved(first, resetX, resetY, 96);
-        ElementFrame rebuilt = fixture.Present(fixture.Arrange());
-        LayoutPointerResult released = pointer.ButtonUp(rebuilt, addX, addY, 96);
-
-        Assert.Equal(addPath, released.ActivatedPath);
-        Assert.False(addButton.IsPressed);
-        Assert.False(resetButton.IsPressed);
-    }
-
-    [Fact]
-    public void CrossTargetReleaseAndPresentationToggleCancelDoNotActivate()
-    {
-        using var fixture = new Fixture();
-        ElementFrame first = fixture.Present(fixture.Arrange());
-        string addPath = AddPath(first);
-        ArrangedElement add = Assert.Single(first.Elements, element => element.Path == addPath);
-        ArrangedElement reset = Assert.Single(first.Elements,
-            element => element.Id == "reset" && element.Options.Interaction is not null);
-        (int addX, int addY) = Center(add);
-        (int resetX, int resetY) = Center(reset);
-        var addButton = new ButtonModel();
-        var resetButton = new ButtonModel();
-        var pointer = new LayoutPointerState(new Dictionary<string, ButtonModel>
-        {
-            [addPath] = addButton,
-            [reset.Path] = resetButton
-        });
-
-        Assert.True(pointer.ButtonDown(first, addX, addY, 96).CaptureWanted);
-        Assert.Null(pointer.ButtonUp(first, resetX, resetY, 96).ActivatedPath);
-        Assert.True(pointer.ButtonDown(first, addX, addY, 96).CaptureWanted);
-        pointer.Reset();
-        ElementFrame toggled = fixture.Arrange();
-        toggled = ElementPresentation.TranslateSubtree(toggled, addPath, 0, TranslationY);
-
-        Assert.Null(pointer.ButtonUp(toggled, addX, addY, 96).ActivatedPath);
-        Assert.False(addButton.IsPressed);
-        Assert.False(resetButton.IsPressed);
     }
 
     private static ElementFrame FrameWithOwnedElements(params (string Path, DrawRect Bounds)[] entries)

@@ -21,7 +21,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\archive\ScratchGround\ScratchGround.csproj" />
     <ProjectReference Include="..\ScratchGround.Ui\ScratchGround.Ui.csproj">
       <Aliases>global,ScratchUi</Aliases>
     </ProjectReference>
@@ -30,15 +29,11 @@
     <ProjectReference Include="..\ScratchGround.Designer.Core\ScratchGround.Designer.Core.csproj" />
     <ProjectReference Include="..\ScratchGround.Designer\ScratchGround.Designer.csproj" />
     <ProjectReference Include="..\ScratchGround.Designer.Agent\ScratchGround.Designer.Agent.csproj" />
-    <ProjectReference Include="..\Apps\ScratchGround.Dock\ScratchGround.Dock.csproj" />
-    <ProjectReference Include="..\Apps\ScratchGround.Emoter\ScratchGround.Emoter.csproj" />
-    <ProjectReference Include="..\Apps\ScratchGround.Visualiser\ScratchGround.Visualiser.csproj" />
-    <ProjectReference Include="..\Apps\Scratch.Library\Scratch.Library.csproj" />
-    <ProjectReference Include="..\Apps\ScratchGround.Web.Scenes\ScratchGround.Web.Scenes.csproj" />
+    <ProjectReference Include="..\Fixtures\ScratchGround.Dock\ScratchGround.Dock.csproj" />
+    <ProjectReference Include="..\Fixtures\ScratchGround.Web.Scenes\ScratchGround.Web.Scenes.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="AnalysisFixtures\**\*.cs" />
     <Compile Remove="DesignerFixtures\**\*.cs" />
   </ItemGroup>
 

@@ -46,21 +46,6 @@ public class LibraryBoundaryTests
     }
 
     [Fact]
-    public void ApplicationHelpersRemainOutsideTheReusableLibrary()
-    {
-        Assembly application = typeof(TileDrawing).Assembly;
-        Assembly dock = typeof(DockScene).Assembly;
-
-        Assert.Equal("ScratchGround", application.GetName().Name);
-        Assert.Same(application, typeof(PixelSnap).Assembly);
-        Assert.Same(application, typeof(Presentation).Assembly);
-        Assert.Same(application, typeof(TileSelection).Assembly);
-        Assert.Same(application, typeof(DockFocusModel).Assembly);
-        Assert.NotSame(application, dock);
-        Assert.Same(dock, typeof(DockVisibility).Assembly);
-    }
-
-    [Fact]
     public void ManagedWindowsHostBelongsToTheLibraryAndKeepsGeneratedTypesPrivate()
     {
         Assembly library = typeof(WindowsUiHost).Assembly;
