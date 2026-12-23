@@ -2122,3 +2122,15 @@ the taller rows put "content-row" below the sheet's fold. Headless Chromium at 1
 - The icon cache is a `ConcurrentDictionary`, since every Designer in the process shares it (tests run in parallel).
 
 Checks (Linux): tests pass (the same 26 Win32-only failures). Headless Chromium at 1180x820, mouse and touch.
+
+## Designer design pass: small fixes (2026-12-23, branch designer/small-fixes)
+
+- Opening the Shape Studio no longer adds a starter star and marks the scene unsaved; with no shapes it waits for
+  Star, Wave or Circle (`EnsureSelectedShape`).
+- On a tablet or phone (short of the expanded size class) a scene's artboard is zoomed out to fit the preview the
+  first time it is shown (`FitPreviewOnOpen`, which was phone-only); a wide desktop window still starts at 100%.
+- The welcome screen's status bar says Ready instead of a node count, its tip describes resizing and collapsing the
+  side panels instead of right-clicking, and Open Starter Sample matches the other buttons.
+
+Checks (Linux): tests pass (the same 26 Win32-only failures); new test that opening the Shape Studio leaves the scene
+saved. Headless Chromium at 1180x820 with touch: the starter artboard opens at 89%, whole.
