@@ -309,7 +309,7 @@ internal sealed class DesignerEditing
 
     private bool HandleKeyDown(TextEditor editor, UiInputEvent input, ITextEditorLayout textLayout)
     {
-        if (input.Key is not UiKey key || !TryMapKey(key, out TextEditorKey editorKey))
+        if (input.Key is not UiKey key || !TextEditorKeys.TryFrom(key, out TextEditorKey editorKey))
         {
             return false;
         }
@@ -363,32 +363,5 @@ internal sealed class DesignerEditing
         }
 
         return changed;
-    }
-
-
-    private static bool TryMapKey(UiKey key, out TextEditorKey editorKey)
-    {
-        editorKey = key switch
-        {
-            UiKey.A => TextEditorKey.A,
-            UiKey.C => TextEditorKey.C,
-            UiKey.X => TextEditorKey.X,
-            UiKey.V => TextEditorKey.V,
-            UiKey.Z => TextEditorKey.Z,
-            UiKey.Y => TextEditorKey.Y,
-            UiKey.Left => TextEditorKey.Left,
-            UiKey.Right => TextEditorKey.Right,
-            UiKey.Up => TextEditorKey.Up,
-            UiKey.Down => TextEditorKey.Down,
-            UiKey.Home => TextEditorKey.Home,
-            UiKey.End => TextEditorKey.End,
-            UiKey.Backspace => TextEditorKey.Backspace,
-            UiKey.Delete => TextEditorKey.Delete,
-            _ => default
-        };
-        return key is UiKey.A or UiKey.C or UiKey.X or UiKey.V or
-            UiKey.Z or UiKey.Y or UiKey.Left or UiKey.Right or
-            UiKey.Up or UiKey.Down or UiKey.Home or UiKey.End or
-            UiKey.Backspace or UiKey.Delete;
     }
 }

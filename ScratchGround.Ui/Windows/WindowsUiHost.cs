@@ -107,6 +107,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
     private bool minimized;
     private WindowsUiWindowChrome activeChrome;
     private bool windowActive;
+    private UiAppearance appearance;
     private bool renderedWindowActive;
     private WindowsUiSurfacePresentation? surfacePresentation;
     private WindowsUiSurfaceAnimation? activeSurfaceAnimation;
@@ -327,6 +328,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         this.activate = activate;
         this.callbacks = callbacks;
         callbackFailure = null;
+        appearance = WindowsUiSystem.ReadAppearance();
         running = true;
         clock.Restart();
         int exitCode = 0;
@@ -416,7 +418,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         void BuildAndDraw(Action<UiBuilder, ITextLayoutMeasurer> build)
         {
             frameStats?.BeginFrame();
-            describeBuilder.BeginHostPass(CurrentViewport());
+            describeBuilder.BeginHostPass(CurrentViewport(), appearance);
             try
             {
                 build(describeBuilder, text!);
@@ -462,6 +464,14 @@ public sealed unsafe class WindowsUiHost : IDisposable
         target->SetRoot(visual);
         devices.Composition->Commit();
     }
+
+    /// <summary>
+    /// Whether the user's system asks for light or dark app colours, as the next <c>Describe</c> sees it in
+    /// <see cref="UiBuilder.Appearance"/>. The host reads it when it starts and again when Windows reports the setting
+    /// changed, and describes again then. Read it on the UI thread, for example in <c>PresentChrome</c> to pick the
+    /// window chrome. <c>default</c> (not known) until <see cref="Run"/> starts.
+    /// </summary>
+    public UiAppearance Appearance => appearance;
 
     /// <summary>Requests one redraw: the description is built and drawn again soon on the UI thread. Several requests
     /// before that redraw make one frame.</summary>
@@ -1592,6 +1602,18 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
             }
 
+            if (message == PInvoke.WM_SETTINGCHANGE && WindowsUiSystem.IsColorSchemeChange(lParam.Value))
+            {
+                UiAppearance next = WindowsUiSystem.ReadAppearance();
+                if (next != appearance)
+                {
+                    appearance = next;
+                    Invalidate();
+                }
+
+                return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
+            }
+
             if (message == PInvoke.WM_MOUSEACTIVATE && options.NoActivate)
             {
                 return (LRESULT)(nint)PInvoke.MA_NOACTIVATE;
@@ -2397,7 +2419,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         }
 
         frameStats?.BeginFrame();
-        describeBuilder.BeginHostPass(CurrentViewport());
+        describeBuilder.BeginHostPass(CurrentViewport(), appearance);
         try
         {
             describe(describeBuilder, text!);

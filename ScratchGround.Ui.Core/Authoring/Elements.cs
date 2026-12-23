@@ -629,6 +629,7 @@ public sealed class UiBuilder
     private bool hostLocked;
     private bool inHostPass;
     private UiViewport viewport;
+    private UiAppearance appearance;
 
     /// <summary>
     /// The size this description is laid out at, in DIPs. Hosts set it before each <c>Describe</c>, so a description
@@ -654,6 +655,33 @@ public sealed class UiBuilder
 
             UiViewport.Validate(value, nameof(value));
             viewport = value;
+        }
+    }
+
+    /// <summary>
+    /// Whether the user's system asks for light or dark colours. Hosts set it before each <c>Describe</c> and describe
+    /// again when it changes, so a description can follow the system; see <see cref="UiAppearance"/>.
+    /// </summary>
+    /// <remarks>
+    /// <c>default</c> (<see cref="UiAppearance.IsKnown"/> false) on a new builder. On a builder you create yourself, in a
+    /// test or a tool, set it before describing; <see cref="Reset"/> keeps it. A host-owned builder's appearance can only
+    /// be read.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Set on a host-owned builder.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Set to a colour scheme that isn't defined.</exception>
+    public UiAppearance Appearance
+    {
+        get => appearance;
+        set
+        {
+            ThrowIfHostLocked();
+            if (inHostPass)
+            {
+                throw new InvalidOperationException("The host sets the appearance of the UiBuilder it passes to Describe.");
+            }
+
+            UiAppearance.Validate(value, nameof(value));
+            appearance = value;
         }
     }
 
@@ -778,10 +806,12 @@ public sealed class UiBuilder
         ResetInternal();
     }
 
-    internal void BeginHostPass(UiViewport size)
+    internal void BeginHostPass(UiViewport size, UiAppearance look = default)
     {
         UiViewport.Validate(size, nameof(size));
+        UiAppearance.Validate(look, nameof(look));
         viewport = size;
+        appearance = look;
         hostLocked = false;
         inHostPass = true;
         ResetInternal();

@@ -27,6 +27,9 @@ bounds, inset by its padding. A Fit size follows the measured text.
   `NotSupportedException`. Nest the label inside a container to give it a background or a button around it.
 - **One line by default.** Without `Wrap`, the text stays on one line. When there isn't room, a Fit width shrinks
   below the text and the text ends in an ellipsis.
+- **Knowing whether it was cut.** To show something else when a label doesn't fit (a tooltip, a click to show it
+  whole), cut it yourself with `TextFit.Ellipsize(layout, text, style, width)` and compare: it measures with the host's
+  font, cuts between whole characters and returns the text unchanged when it fits.
 - **`CacheBitmap: true`** draws from the renderer's GPU glyph cache, which is faster for short labels drawn every
   frame (counters, clock text, tab titles). Newly cached text can be missing for a frame or two while the cache
   fills. It is ignored when the text has runs.
@@ -250,6 +253,8 @@ Text arrives as `Character` events and commands arrive as `KeyDown` events; an e
 - **Backspace** works through `KeyDown`; its character `'\b'` is ignored.
 - **Ctrl shortcuts** reach you as the key only: the host drops the control character Windows types after them,
   so Ctrl+A doesn't also type a character. Ctrl+Alt (AltGr) text is delivered.
+- Pass a key on with `TextEditorKeys.TryFrom(input.Key, out TextEditorKey key)` for core events, or
+  `windowsKey.TryGetEditorKey(out TextEditorKey key)` on Windows, instead of mapping keys by hand.
 - `KeyDown` returns true when the editor used the key. Check that before using the key for your own shortcuts.
 
 The editor handles select all, copy, cut, paste, undo (Ctrl+Z) and redo (Ctrl+Y or Ctrl+Shift+Z), caret movement

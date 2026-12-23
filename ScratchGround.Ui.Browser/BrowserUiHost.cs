@@ -56,6 +56,7 @@ public sealed class BrowserUiHost : IDisposable
     private int releasedPointerId = -1;
     private int cssWidth;
     private float keyboardInset;
+    private UiAppearance appearance;
     private int cssHeight;
     private double devicePixelRatio = 1;
     private double startMilliseconds;
@@ -271,6 +272,9 @@ public sealed class BrowserUiHost : IDisposable
             case BrowserEvents.CaretTick:
                 HandleCaretTick();
                 return false;
+            case BrowserEvents.Appearance:
+                HandleAppearance((int)a[0]);
+                return false;
             case BrowserEvents.Pinch:
                 HandlePinch((int)a[0], (float)a[1], (float)a[2], (float)a[3], (int)a[4]);
                 return false;
@@ -278,6 +282,22 @@ public sealed class BrowserUiHost : IDisposable
                 return false;
         }
     }
+
+    internal void HandleAppearance(int scheme) => Guard(() =>
+    {
+        UiAppearance next = new(scheme switch { 1 => UiColorScheme.Light, 2 => UiColorScheme.Dark, _ => UiColorScheme.Unknown });
+        if (next != appearance)
+        {
+            appearance = next;
+            RequestFrame();
+        }
+    });
+
+    /// <summary>
+    /// Whether the browser reports a light or dark preference (<c>prefers-color-scheme</c>), as the next
+    /// <c>Describe</c> sees it in <see cref="UiBuilder.Appearance"/>. The host describes again when it changes.
+    /// </summary>
+    public UiAppearance Appearance => appearance;
 
     internal void HandleResize(double width, double height, double ratio, double bottomInset = 0) => Guard(() =>
     {
@@ -555,7 +575,7 @@ public sealed class BrowserUiHost : IDisposable
         }
 
         ElementFrame frame;
-        describeBuilder.BeginHostPass(new UiViewport(cssWidth, cssHeight, (float)devicePixelRatio) { BottomInset = keyboardInset });
+        describeBuilder.BeginHostPass(new UiViewport(cssWidth, cssHeight, (float)devicePixelRatio) { BottomInset = keyboardInset }, appearance);
         try
         {
             scene!.InvokeDescribe(describeBuilder, text);

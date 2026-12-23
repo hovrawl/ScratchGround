@@ -109,6 +109,8 @@ Input arrives as the platform-neutral `UiInputEvent` from `ScratchGround.Ui.Core
   pinch as Ctrl+wheel. What a pinch does is the app's choice.
 - **On-screen keyboard:** the host follows `window.visualViewport` and gives `Describe` how much of the canvas the
   keyboard covers as `ui.Viewport.BottomInset`.
+- **Light and dark mode:** the host follows `prefers-color-scheme` and gives `Describe` the user's choice as
+  `ui.Appearance`, describing again when it changes.
 - **Wheel** deltas are converted to Windows units (120 per notch, positive up), so `TextEditor.Scroll` works as is.
 - **Capture** ends when the pointer is released; browsers don't keep it across presses.
 - **No file drops** yet.

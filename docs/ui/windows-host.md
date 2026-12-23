@@ -118,6 +118,10 @@ Every event also has `PresentedFrame` (the frame on screen, for your own hit-tes
 (seconds since `Run` started, the same clock as animation). Positions are client pixels; convert with
 `WindowsUiGeometry.ClientPixelsToDips(input.ClientX, input.ClientY, input.Dpi)`.
 
+To run a scene written against the core's `UiInputEvent` (one shared with the browser host), convert with
+`input.ToUiInputEvent()`: positions become DIPs, a typed character becomes one-character text, and keys map by name.
+It returns null for Windows-only kinds such as `FilesDropped`, which you handle from the Windows event itself.
+
 `ElementPath` only ever names an **interactive** element (one with `Interaction`). To react to the pointer over
 something, give it an interaction, or test its bounds yourself.
 
@@ -217,6 +221,18 @@ protected override bool OnGlobalHotKeyPressed(double nowSeconds)
 > **Warning:** If another program already owns the chord, registration throws `Win32Exception`. From
 > `options.HotKey` that happens inside `Run`, before the window shows. Catch it around `RegisterGlobalHotKey` if you
 > let users pick a chord, and avoid chords Windows keeps for itself (many Windows-key chords).
+
+## Light and dark mode
+
+`ui.Appearance` tells `Describe` whether the user chose light or dark colours for apps (Settings, Personalization,
+Colors). The host reads it when `Run` starts and again when Windows broadcasts the change (`WM_SETTINGCHANGE` with
+`ImmersiveColorSet`), and describes again then, so a description that picks its palette from `ui.Appearance` follows
+the system with nothing else to wire up. `Host.Appearance` gives the same value outside `Describe`, for example in
+`PresentChrome`.
+
+Which colours light and dark mean stays with the app. Code with no host window, such as a tray icon's message
+window, can read the setting with `WindowsUiSystem.ReadAppearance()` and test a `WM_SETTINGCHANGE` with
+`WindowsUiSystem.IsColorSchemeChange(lParam)`.
 
 ## Monitors and placement
 

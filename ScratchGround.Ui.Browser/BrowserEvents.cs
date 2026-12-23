@@ -1,4 +1,4 @@
-namespace ScratchGround;
+﻿namespace ScratchGround;
 
 /// <summary>
 /// The event kinds scratchground.js sends through the host's event callback, and their numbers, in the order the
@@ -36,6 +36,9 @@ internal static class BrowserEvents
     /// <summary>Pinch: phase (0 start, 1 change), midpoint x, midpoint y, scale since the last pinch event,
     /// modifiers.</summary>
     internal const int Pinch = 8;
+
+    /// <summary>The system's colour scheme: 0 not known, 1 light, 2 dark.</summary>
+    internal const int Appearance = 9;
 
     internal static bool HasArguments(int kind) => kind is not (Text or CaretTick);
 }

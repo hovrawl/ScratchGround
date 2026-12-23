@@ -158,7 +158,7 @@ internal sealed class DockEditing
 
     private bool HandleKeyDown(TextEditor editor, WindowsUiInputEvent input, ITextEditorLayout textLayout)
     {
-        if (input.Key is not WindowsUiKey key || !TryMapKey(key, out TextEditorKey editorKey))
+        if (input.Key is not WindowsUiKey key || !key.TryGetEditorKey(out TextEditorKey editorKey))
         {
             return false;
         }
@@ -199,31 +199,5 @@ internal sealed class DockEditing
         }
 
         return pixels * 96f / dpi;
-    }
-
-    private static bool TryMapKey(WindowsUiKey key, out TextEditorKey editorKey)
-    {
-        editorKey = key switch
-        {
-            WindowsUiKey.A => TextEditorKey.A,
-            WindowsUiKey.C => TextEditorKey.C,
-            WindowsUiKey.X => TextEditorKey.X,
-            WindowsUiKey.V => TextEditorKey.V,
-            WindowsUiKey.Z => TextEditorKey.Z,
-            WindowsUiKey.Y => TextEditorKey.Y,
-            WindowsUiKey.Left => TextEditorKey.Left,
-            WindowsUiKey.Right => TextEditorKey.Right,
-            WindowsUiKey.Up => TextEditorKey.Up,
-            WindowsUiKey.Down => TextEditorKey.Down,
-            WindowsUiKey.Home => TextEditorKey.Home,
-            WindowsUiKey.End => TextEditorKey.End,
-            WindowsUiKey.Backspace => TextEditorKey.Backspace,
-            WindowsUiKey.Delete => TextEditorKey.Delete,
-            _ => default
-        };
-        return key is WindowsUiKey.A or WindowsUiKey.C or WindowsUiKey.X or WindowsUiKey.V or
-            WindowsUiKey.Z or WindowsUiKey.Y or WindowsUiKey.Left or WindowsUiKey.Right or
-            WindowsUiKey.Up or WindowsUiKey.Down or WindowsUiKey.Home or WindowsUiKey.End or
-            WindowsUiKey.Backspace or WindowsUiKey.Delete;
     }
 }
