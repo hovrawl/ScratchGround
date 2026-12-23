@@ -11,6 +11,8 @@
   <Project Path="ScratchGround.Benchmarks/ScratchGround.Benchmarks.csproj" />
   <Folder Name="/Apps/">
     <Project Path="Apps/Scratch.Library/Scratch.Library.csproj" />
+    <Project Path="Apps/Scratch.Library.Core/Scratch.Library.Core.csproj" />
+    <Project Path="Apps/Scratch.Library.Web/Scratch.Library.Web.csproj" />
     <Project Path="Apps/ScratchGround.Consumer/ScratchGround.Consumer.csproj" />
     <Project Path="Apps/ScratchGround.Dock/ScratchGround.Dock.csproj" />
     <Project Path="Apps/ScratchGround.Emoter/ScratchGround.Emoter.csproj" />

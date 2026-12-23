@@ -51,7 +51,7 @@ public sealed class DesignerActionsAndWindowViewTests
     public void ProjectWorkspaceDiscoversInlineWindowsUiWindowDescribeInScratchLibrary()
     {
         string repoRoot = FindRepoRoot();
-        string libraryCsproj = Path.Combine(repoRoot, "Apps", "Scratch.Library", "Scratch.Library.csproj");
+        string libraryCsproj = Path.Combine(repoRoot, "ScratchGround.Tests", "DesignerFixtures", "Scratch.Library", "Scratch.Library.csproj");
         Assert.True(File.Exists(libraryCsproj), $"Expected {libraryCsproj}");
 
         ProjectWorkspace workspace = ProjectWorkspaceLoader.LoadFromProjectFile(libraryCsproj);

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!-- Example: the library app in a browser, on .NET's own WebAssembly runtime. The shared scene
+       (Scratch.Library.Core) on the browser host, with its own page in wwwroot. Publish output is a folder of static
+       files, deployed as is (deploy/library-web). -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Scratch.Library.Web</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <!-- Unlocking a book (removing its protection) is only built in when asked for, for a copy behind a login. -->
+    <LibraryUnlock Condition="'$(LibraryUnlock)' == ''">false</LibraryUnlock>
+    <DefineConstants Condition="'$(LibraryUnlock)' == 'true'">$(DefineConstants);LIBRARY_UNLOCK</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Scratch.Library.Core\Scratch.Library.Core.csproj" />
+    <ProjectReference Include="..\..\ScratchGround.Ui.Browser\ScratchGround.Ui.Browser.csproj" />
+  </ItemGroup>
+
+</Project>

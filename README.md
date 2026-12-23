@@ -33,7 +33,7 @@ SGUI build rules) and the API docs for IntelliSense. [Getting started](docs/gett
 | [Apps/ScratchGround.Dock](Apps/ScratchGround.Dock/) | Example: a hotkey-summoned panel showing layout, text editing and animation. Start here. |
 | [Apps/ScratchGround.Emoter](Apps/ScratchGround.Emoter/) | Example: a background emoji picker with a tray icon, keyboard hook and virtualised grid. |
 | [Apps/ScratchGround.Visualiser](Apps/ScratchGround.Visualiser/) | Example: a program-flow visualiser for C# projects with a pan/zoom canvas. |
-| [Apps/Scratch.Library](Apps/Scratch.Library/) | Example: an e-book library with background downloads, images and file dialogs. |
+| [Apps/Scratch.Library](Apps/Scratch.Library/), [Apps/Scratch.Library.Core](Apps/Scratch.Library.Core/), [Apps/Scratch.Library.Web](Apps/Scratch.Library.Web/) | Example: an e-book library with background downloads, images and file dialogs, on Windows and in a browser from one shared scene. |
 | [Apps/ScratchGround.Web.Client](Apps/ScratchGround.Web.Client/), [Apps/ScratchGround.Web.Server](Apps/ScratchGround.Web.Server/), [Apps/ScratchGround.Web.Scenes](Apps/ScratchGround.Web.Scenes/) | Example: a scene in the browser, with the page and the ASP.NET Core server the app owns. |
 | [Apps/ScratchGround.Web.NetWasm](Apps/ScratchGround.Web.NetWasm/) | Example: the same browser scene compiled by NetWasm. Outside the main solution, since it downloads NetWasm's tools. |
 | [Apps/ScratchGround.Web.AppHost](Apps/ScratchGround.Web.AppHost/) | Example: an Aspire AppHost that publishes both browser builds and starts the server, for local runs. |

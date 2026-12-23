@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Example: the library app's shared part. The scene (what you see and how it reacts), the book models and the
+       services that import, download, look up and decrypt, all platform-neutral on ScratchGround.Ui.Core. The Windows
+       app (Scratch.Library) and the browser app (Scratch.Library.Web) are thin hosts around it: they supply file
+       pickers, image decoding, storage and the window itself through ILibraryPlatform. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Scratch.Library</RootNamespace>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <ProjectReference Include="..\..\ScratchGround.Ui.Core\ScratchGround.Ui.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Scratch.Library" />
+    <InternalsVisibleTo Include="Scratch.Library.Web" />
+    <InternalsVisibleTo Include="ScratchGround.Tests" />
+  </ItemGroup>
+
+</Project>
