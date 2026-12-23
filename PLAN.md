@@ -2068,3 +2068,16 @@ the .csproj button, and the wording around them stops naming .csproj. The web cl
 "Open from the Designer agent", which go straight to that source; the project panel's button reads "Open…" and still
 asks which. The desktop is unchanged. Checked in headless Chromium at 1180x820 and 820x1180: the buttons show, and
 Open from GitHub opens the token dialog.
+
+## Designer design pass: control edges you can see (2026-12-23, branch designer/contrast)
+
+The user chose the rest of the design pass in order; this is the first: contrast.
+
+- Text already met WCAG AA (muted labels 8.6:1 on panels), but the edges of buttons and fields were 1.6 to 1.7:1
+  against their panels, under the 3:1 that WCAG 1.4.11 asks of a control's edge, so fields blurred into the panel.
+  A new `ControlBorder` (0.37, 0.43, 0.56; 3.5:1 on panels, 3.4:1 on bars) edges every button, toggle, field and
+  pickable row; panels and bars keep the quieter `PanelBorder`.
+
+Checks (Linux): tests pass (the same 26 Win32-only failures); new `DesignerContrastTests` checks every pressable
+element's edge (3:1) and every label (4.5:1) against what it sits on, landscape and portrait; it fails on the old
+colours. Headless Chromium at 1180x820.

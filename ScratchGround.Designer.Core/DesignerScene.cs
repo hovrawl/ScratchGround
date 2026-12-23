@@ -49,6 +49,9 @@ internal sealed partial class DesignerScene : IDisposable
     private static readonly DrawColor PanelSurface = new(0.072f, 0.090f, 0.135f);
     private static readonly DrawColor ViewportSurface = new(0.038f, 0.048f, 0.075f);
     private static readonly DrawColor PanelBorder = new(0.19f, 0.24f, 0.35f);
+    // The edge of anything you can press or type in: at least 3:1 against the panels and bars it sits on (WCAG 1.4.11),
+    // so a field or button doesn't blur into its panel. Panels and bars keep the quieter PanelBorder.
+    private static readonly DrawColor ControlBorder = new(0.37f, 0.43f, 0.56f);
     private static readonly DrawColor AccentFill = new(0.18f, 0.34f, 0.62f);
     private static readonly DrawColor AccentBorder = new(0.36f, 0.56f, 0.90f);
     private static readonly DrawColor ButtonSurface = new(0.12f, 0.15f, 0.22f);
@@ -2614,13 +2617,13 @@ internal sealed partial class DesignerScene : IDisposable
                         {
                             DesignerShellAction open = openProjectActions[i];
                             DescribeWelcomeActionButton(ui, $"w-open-proj-{i}", open.Label, open.Action,
-                                i == 0 ? AccentFill : ButtonSurface, i == 0 ? AccentBorder : PanelBorder);
+                                i == 0 ? AccentFill : ButtonSurface, i == 0 ? AccentBorder : ControlBorder);
                         }
                     }
 
-                    DescribeWelcomeActionButton(ui, "w-open-scene", "Open Scene (.sgscene.json)", "file-open", ButtonSurface, PanelBorder);
-                    DescribeWelcomeActionButton(ui, "w-new-blank", "New Blank Scene", "welcome-new-blank", ButtonSurface, PanelBorder);
-                    DescribeWelcomeActionButton(ui, "w-open-sample", "Open Starter Sample", "welcome-open-sample", InputSurface, PanelBorder);
+                    DescribeWelcomeActionButton(ui, "w-open-scene", "Open Scene (.sgscene.json)", "file-open", ButtonSurface, ControlBorder);
+                    DescribeWelcomeActionButton(ui, "w-new-blank", "New Blank Scene", "welcome-new-blank", ButtonSurface, ControlBorder);
+                    DescribeWelcomeActionButton(ui, "w-open-sample", "Open Starter Sample", "welcome-open-sample", InputSurface, ControlBorder);
 
                     using (ui.OpenElement("welcome-tip", new ElementOptions
                     {
@@ -2685,7 +2688,7 @@ internal sealed partial class DesignerScene : IDisposable
                                         Height = ElementSize.Grow
                                     },
                                     Background = new ElementBackground(ButtonSurface, 6),
-                                    Border = new ElementBorder(PanelBorder, 1, 6),
+                                    Border = new ElementBorder(ControlBorder, 1, 6),
                                     Interaction = new ElementInteraction($"recent-open:{i}", 6)
                                 }))
                                 {
@@ -3396,7 +3399,7 @@ internal sealed partial class DesignerScene : IDisposable
                         Height = ElementSize.Grow
                     },
                     Background = new ElementBackground(crumb.IsCurrent ? AccentFill : PanelSurface, 4),
-                    Border = new ElementBorder(crumb.IsCurrent ? AccentBorder : PanelBorder, 1, 4),
+                    Border = new ElementBorder(crumb.IsCurrent ? AccentBorder : ControlBorder, 1, 4),
                     Text = new ElementText(label, MonoStyle, Foreground),
                     Interaction = new ElementInteraction($"widget-crumb:{crumb.Level}", 4)
                 })) { }
@@ -3693,7 +3696,7 @@ internal sealed partial class DesignerScene : IDisposable
                             Height = ElementSize.Grow
                         },
                         Background = new ElementBackground(InputSurface, 4),
-                        Border = new ElementBorder(editing.FocusedEditorId == "action-search" ? AccentBorder : PanelBorder, 1, 4),
+                        Border = new ElementBorder(editing.FocusedEditorId == "action-search" ? AccentBorder : ControlBorder, 1, 4),
                         EditableText = editing.Snapshot("action-search"),
                         Interaction = new ElementInteraction($"{DesignerEditing.ActionPrefix}action-search", 4)
                     })) { }
@@ -3718,7 +3721,7 @@ internal sealed partial class DesignerScene : IDisposable
                             Height = ElementSize.Fixed(22)
                         },
                         Background = new ElementBackground(isCurrent ? AccentFill : ButtonSurface, 4),
-                        Border = new ElementBorder(isCurrent ? AccentBorder : PanelBorder, 1, 4),
+                        Border = new ElementBorder(isCurrent ? AccentBorder : ControlBorder, 1, 4),
                         Text = new ElementText($"{act.Name} -> {act.ActionKey}{argTag}{srcTag}", MonoStyle, Foreground),
                         Interaction = new ElementInteraction($"assign-action:{act.ActionKey}", 4)
                     })) { }
@@ -4328,7 +4331,7 @@ internal sealed partial class DesignerScene : IDisposable
                         Height = ElementSize.Grow
                     },
                     Background = new ElementBackground(isSelected ? AccentFill : ButtonSurface, 4),
-                    Border = new ElementBorder(isSelected ? AccentBorder : PanelBorder, 1, 4),
+                    Border = new ElementBorder(isSelected ? AccentBorder : ControlBorder, 1, 4),
                     Text = new ElementText($"{act.Name}{badge}{src}", MonoStyle, Foreground),
                     Interaction = new ElementInteraction($"action-select:{act.ActionKey}", 4)
                 })) { }
@@ -4669,7 +4672,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Height = ElementSize.Grow
                 },
                 Background = new ElementBackground(InputSurface, 4),
-                Border = new ElementBorder(editing.FocusedEditorId == editorId ? AccentBorder : PanelBorder, 1, 4),
+                Border = new ElementBorder(editing.FocusedEditorId == editorId ? AccentBorder : ControlBorder, 1, 4),
                 EditableText = editing.Snapshot(editorId),
                 Interaction = new ElementInteraction($"{DesignerEditing.ActionPrefix}{editorId}", 4)
             })) { }
@@ -4720,7 +4723,7 @@ internal sealed partial class DesignerScene : IDisposable
                 AlignY = ElementAlign.Center
             },
             Background = new ElementBackground(fill ?? ButtonSurface, 5),
-            Border = new ElementBorder(PanelBorder, 1, 5),
+            Border = new ElementBorder(ControlBorder, 1, 5),
             Interaction = new ElementInteraction(action, 5),
             PaintAspects = [name is null ? TextButtonName : new DesignerButtonName(name)]
         }))
@@ -4748,7 +4751,7 @@ internal sealed partial class DesignerScene : IDisposable
                 AlignY = ElementAlign.Center
             },
             Background = new ElementBackground(active ? AccentFill : ButtonSurface, 5),
-            Border = new ElementBorder(active ? AccentBorder : PanelBorder, 1, 5),
+            Border = new ElementBorder(active ? AccentBorder : ControlBorder, 1, 5),
             Interaction = new ElementInteraction(action, 5),
             PaintAspects = [name is null ? TextButtonName : new DesignerButtonName(name)]
         }))
@@ -5111,7 +5114,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Height = ElementSize.Fixed(24)
                 },
                 Background = new ElementBackground(isSel ? AccentFill : ButtonSurface, 4),
-                Border = new ElementBorder(isSel ? AccentBorder : PanelBorder, 1, 4),
+                Border = new ElementBorder(isSel ? AccentBorder : ControlBorder, 1, 4),
                 Text = new ElementText($"{s.Name} ({s.EffectiveLayers.Count}L)", SmallStyle, Foreground),
                 Interaction = new ElementInteraction($"shape-select:{s.Id}", 4)
             })) { }
@@ -5134,7 +5137,7 @@ internal sealed partial class DesignerScene : IDisposable
                         Height = ElementSize.Fixed(22)
                     },
                     Background = new ElementBackground(isSel ? AccentFill : InputSurface, 4),
-                    Border = new ElementBorder(isSel ? AccentBorder : PanelBorder, 1, 4),
+                    Border = new ElementBorder(isSel ? AccentBorder : ControlBorder, 1, 4),
                     Text = new ElementText(info, MonoStyle, Foreground),
                     Interaction = new ElementInteraction($"shape-layer-select:{i}", 4)
                 })) { }
@@ -5313,7 +5316,7 @@ internal sealed partial class DesignerScene : IDisposable
                         Height = ElementSize.Grow
                     },
                     Background = new ElementBackground(ButtonSurface, 4),
-                    Border = new ElementBorder(PanelBorder, 1, 4),
+                    Border = new ElementBorder(ControlBorder, 1, 4),
                     Text = new ElementText(label, SmallStyle, Foreground),
                     Interaction = new ElementInteraction($"widget-insert:{w.Id}", 4)
                 })) { }
@@ -6448,7 +6451,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Height = ElementSize.Fixed(24)
                 },
                 Background = new ElementBackground(isActive ? AccentFill : ButtonSurface, 4),
-                Border = new ElementBorder(isActive ? AccentBorder : PanelBorder, 1, 4),
+                Border = new ElementBorder(isActive ? AccentBorder : ControlBorder, 1, 4),
                 Text = new ElementText($"{kindTag}{tag} {sc.Name}", SmallStyle, Foreground),
                 Interaction = new ElementInteraction($"project-open-scene:{sc.Name}", 4)
             })) { }
@@ -6473,7 +6476,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Height = ElementSize.Fixed(22)
                 },
                 Background = new ElementBackground(isBound ? AccentFill : InputSurface, 4),
-                Border = new ElementBorder(isBound ? AccentBorder : PanelBorder, 1, 4),
+                Border = new ElementBorder(isBound ? AccentBorder : ControlBorder, 1, 4),
                 Text = new ElementText($"{m.Name} ({m.Properties.Count}p)", MonoStyle, Foreground),
                 Interaction = new ElementInteraction($"project-bind-model:{m.Name}", 4)
             })) { }
@@ -6520,7 +6523,7 @@ internal sealed partial class DesignerScene : IDisposable
                             Height = ElementSize.Grow
                         },
                         Background = new ElementBackground(InputSurface, 3),
-                        Border = new ElementBorder(PanelBorder, 1, 3),
+                        Border = new ElementBorder(ControlBorder, 1, 3),
                         Text = new ElementText($"{p.Name}: {val}", MonoStyle, Foreground),
                         Interaction = new ElementInteraction($"project-sample-cycle:{p.Name}", 3)
                     })) { }
