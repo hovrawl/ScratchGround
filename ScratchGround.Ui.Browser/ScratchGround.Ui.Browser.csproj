@@ -14,6 +14,7 @@
     <PackageId>ScratchGround.Ui.Browser</PackageId>
     <Version>0.3.0</Version>
     <Authors>hovrawl</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Description>The browser host for ScratchGround: draws ScratchGround.Ui.Core scenes on a canvas the app's own page places, on .NET's WebAssembly runtime.</Description>
     <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

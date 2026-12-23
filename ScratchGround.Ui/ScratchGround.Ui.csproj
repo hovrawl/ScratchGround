@@ -11,6 +11,7 @@
     <PackageId>ScratchGround.Ui</PackageId>
     <Version>0.3.0</Version>
     <Authors>hovrawl</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Description>The Windows host for ScratchGround, a UI renderer for .NET: draws ScratchGround.Ui.Core scenes in borderless windows with Direct2D, DirectWrite and DirectComposition, and hands input back to the app.</Description>
     <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
