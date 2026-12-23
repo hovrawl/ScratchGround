@@ -64,7 +64,10 @@ internal sealed partial class DesignerScene : IDisposable
     private static readonly TextStyle HeadingStyle = new("Segoe UI", 11, 700);
     private static readonly TextStyle BodyStyle = new("Segoe UI", 12);
     private static readonly TextStyle SmallStyle = new("Segoe UI", 11, 600);
+    // The type scale: one sans family for the interface (title, section heading, body, button label, caption) and
+    // monospace only for code, values and names as they are written in code.
     private static readonly TextStyle MonoStyle = new("Consolas", 11);
+    private static readonly TextStyle CaptionStyle = new("Segoe UI", 11);
 
     private readonly Func<float, float, bool>? moveWindowByDips;
     private readonly bool windowControls;
@@ -3046,7 +3049,7 @@ internal sealed partial class DesignerScene : IDisposable
                 using (ui.OpenElement("tree-scroll-hint", new ElementOptions
                 {
                     Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
-                    Text = new ElementText($"Showing {hierarchyScrollRow + 1}-{endRow} of {visibleRows.Count} (scroll)", MonoStyle, Muted)
+                    Text = new ElementText($"Showing {hierarchyScrollRow + 1}-{endRow} of {visibleRows.Count} (scroll)", CaptionStyle, Muted)
                 })) { }
             }
 
@@ -3260,7 +3263,7 @@ internal sealed partial class DesignerScene : IDisposable
                 },
                 Background = new ElementBackground(rowBg, 5),
                 Border = rowBorder,
-                Text = new ElementText(label, MonoStyle, Foreground),
+                Text = new ElementText(label, BodyStyle, Foreground),
                 Interaction = new ElementInteraction($"select-node:{path}", 5),
                 PaintAspects = [TextButtonName]
             })) { }
@@ -3661,7 +3664,7 @@ internal sealed partial class DesignerScene : IDisposable
                     using (ui.OpenElement("lbl", new ElementOptions
                     {
                         Layout = new ElementLayout { Width = ElementSize.Fixed(62), Height = ElementSize.Grow },
-                        Text = new ElementText("Find Cmd", MonoStyle, Muted)
+                        Text = new ElementText("Find Cmd", BodyStyle, Muted)
                     })) { }
 
                     using (ui.OpenElement("inp", new ElementOptions
@@ -3995,7 +3998,7 @@ internal sealed partial class DesignerScene : IDisposable
         using (ui.OpenElement("studio-summary", new ElementOptions
         {
             Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
-            Text = new ElementText(summary, MonoStyle, Foreground)
+            Text = new ElementText(summary, CaptionStyle, Foreground)
         })) { }
 
         using (ui.OpenElement("studio-track-actions", new ElementOptions
@@ -4044,7 +4047,7 @@ internal sealed partial class DesignerScene : IDisposable
         using (ui.OpenElement("studio-surface-info", new ElementOptions
         {
             Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
-            Text = new ElementText($"Tracks: {document.Animations.Count}  |  Custom: {document.CustomAnimations.Count}  |  Surface: {document.SurfaceAnimations.Count}", MonoStyle, Muted)
+            Text = new ElementText($"Tracks: {document.Animations.Count}  |  Custom: {document.CustomAnimations.Count}  |  Surface: {document.SurfaceAnimations.Count}", CaptionStyle, Muted)
         })) { }
 
         if (document.CustomAnimations.Count > 0)
@@ -4192,7 +4195,7 @@ internal sealed partial class DesignerScene : IDisposable
         using (ui.OpenElement("sizes-current", new ElementOptions
         {
             Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
-            Text = new ElementText($"Artboard {document.Artboard.Width:0}x{document.Artboard.Height:0}", MonoStyle, Foreground)
+            Text = new ElementText($"Artboard {document.Artboard.Width:0}x{document.Artboard.Height:0}", BodyStyle, Foreground)
         })) { }
 
         for (int i = 0; i < ArtboardPresets.All.Count; i++)
@@ -4277,7 +4280,7 @@ internal sealed partial class DesignerScene : IDisposable
             using (ui.OpenElement("act-count", new ElementOptions
             {
                 Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                Text = new ElementText($"Scene: {document.Actions.Count} | Proj: {projectWorkspace?.EffectiveActions.Count ?? 0}", MonoStyle, Muted)
+                Text = new ElementText($"Scene: {document.Actions.Count} | Proj: {projectWorkspace?.EffectiveActions.Count ?? 0}", CaptionStyle, Muted)
             })) { }
         }
 
@@ -4630,14 +4633,16 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(24)
+                Height = ElementSize.Fixed(24),
+                AlignY = ElementAlign.Center
             }
         }))
         {
+            // A field's name is interface text and sits level with the middle of its field.
             using (ui.OpenElement("lbl", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Fixed(82), Height = ElementSize.Grow },
-                Text = new ElementText(label, MonoStyle, Muted)
+                Layout = new ElementLayout { Width = ElementSize.Fixed(82), Height = ElementSize.Fit },
+                Text = new ElementText(label, BodyStyle, Muted)
             })) { }
 
             using (ui.OpenElement("inp", new ElementOptions
@@ -7051,7 +7056,7 @@ internal sealed partial class DesignerScene : IDisposable
 
                 extra.Add(new RoundedRectangleCommand(pillRect, 5f, fill));
                 extra.Add(new RoundedBorderCommand(pillRect, 5f, 1.5f, border));
-                extra.Add(new TextBoxCommand(pillText, MonoStyle, textRect, false, Foreground));
+                extra.Add(new TextBoxCommand(pillText, BodyStyle, textRect, false, Foreground));
             }
         }
 
