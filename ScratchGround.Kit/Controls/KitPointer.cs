@@ -22,6 +22,14 @@ public sealed class KitPointer
 
     private double flashUntil = double.NegativeInfinity;
 
+    /// <summary>Creates the state with no hover or press.</summary>
+    /// <param name="touchFirst">True when the device is used with a finger first (the browser host's
+    /// <c>isTouchFirst</c>), so controls start at the touch height before any input arrives.</param>
+    public KitPointer(bool touchFirst = false)
+    {
+        LastPointerKind = touchFirst ? UiPointerKind.Touch : UiPointerKind.Mouse;
+    }
+
     /// <summary>The action of the control under a mouse or pen, or null.</summary>
     public string? HoveredAction { get; private set; }
 
@@ -30,7 +38,7 @@ public sealed class KitPointer
     public string? PressedAction { get; private set; }
 
     /// <summary>The kind of pointer that last pressed or moved.</summary>
-    public UiPointerKind LastPointerKind { get; private set; } = UiPointerKind.Mouse;
+    public UiPointerKind LastPointerKind { get; private set; }
 
     /// <summary>True when the last pointer was a finger, for touch-sized controls.</summary>
     public bool IsTouch => LastPointerKind == UiPointerKind.Touch;
@@ -72,6 +80,11 @@ public sealed class KitPointer
                     HoveredAction = ActionAt(input);
                 }
 
+                break;
+            case UiInputKind.FocusLost:
+                HoveredAction = null;
+                PressedAction = null;
+                flashUntil = double.NegativeInfinity;
                 break;
             case UiInputKind.PointerLeft:
             case UiInputKind.PointerCaptureLost:
