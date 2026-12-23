@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using ScratchGround;
 
 namespace ScratchGround.Designer.Shell;
@@ -67,8 +68,8 @@ internal static class DesignerIcons
     private const float StrokeAtGrid = 1.5f;
 
     // The renderer treats the same command list as unchanged, so an icon drawn at the same place and colour as last
-    // frame reuses its commands.
-    private static readonly Dictionary<(DesignerIcon, DrawRect, DrawColor), IReadOnlyList<DrawCommand>> Cache = [];
+    // frame reuses its commands. Shared by every Designer in the process (several windows, or tests in parallel).
+    private static readonly ConcurrentDictionary<(DesignerIcon, DrawRect, DrawColor), IReadOnlyList<DrawCommand>> Cache = new();
 
     public static IReadOnlyList<DrawCommand> Draw(DesignerIcon icon, DrawRect slot, DrawColor color)
     {
@@ -86,8 +87,7 @@ internal static class DesignerIcons
         var pen = new IconPen(slot.X + (slot.Width - size) * 0.5f, slot.Y + (slot.Height - size) * 0.5f, size / Grid, color);
         Describe(icon, pen);
         IReadOnlyList<DrawCommand> commands = pen.Finish();
-        Cache[(icon, slot, color)] = commands;
-        return commands;
+        return Cache.GetOrAdd((icon, slot, color), commands);
     }
 
     private static void Describe(DesignerIcon icon, IconPen p)
