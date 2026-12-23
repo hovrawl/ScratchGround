@@ -420,7 +420,8 @@ public readonly record struct ElementInteraction(string Action, float Radius = 0
 /// the default renderer ignores aspects it does not explicitly handle.
 /// </summary>
 /// <remarks>
-/// Draw your aspects by passing a subclass of <see cref="ElementAspectRenderer"/> to the layout adapter and reading
+/// Draw your aspects by passing a subclass of <see cref="ElementAspectRenderer"/> to the host (the host options'
+/// <c>AspectRenderer</c>) or to a <see cref="UiLayout"/> you make yourself, and reading
 /// <see cref="ElementOptions.PaintAspects"/> there.
 /// </remarks>
 public interface IElementPaintAspect

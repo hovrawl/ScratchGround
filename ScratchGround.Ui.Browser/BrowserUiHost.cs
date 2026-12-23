@@ -77,7 +77,7 @@ public sealed class BrowserUiHost : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(options.CanvasId);
         Options = options;
         text = new TextLineService(new CanvasFontMeasure());
-        core.SetUpLayout(text, options.LayoutCapacity);
+        core.SetUpLayout(text, options.LayoutCapacity, options.AspectRenderer);
         images = new BrowserImageCache(this);
         encoder = new BrowserCommandEncoder(text, images);
         Clipboard = new BrowserTextClipboard();

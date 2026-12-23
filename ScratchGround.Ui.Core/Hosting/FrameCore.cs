@@ -59,14 +59,15 @@ internal sealed class FrameCore
     /// Sets up the frame's layout stages: the layout tree, the layout pass and the frame painter, measuring text with
     /// <paramref name="text"/>. Call it once, on the UI thread, before the first <c>Arrange</c>.
     /// </summary>
-    internal void SetUpLayout(ITextMeasurer text, LayoutCapacity capacity = LayoutCapacity.Unlimited)
+    internal void SetUpLayout(ITextMeasurer text, LayoutCapacity capacity = LayoutCapacity.Unlimited,
+        ElementAspectRenderer? aspectRenderer = null)
     {
         if (layout is not null)
         {
             throw new InvalidOperationException("The frame's layout is already set up.");
         }
 
-        layout = new UiLayout(text, capacity: capacity);
+        layout = new UiLayout(text, aspectRenderer, capacity: capacity);
     }
 
     /// <summary>Drops the layout's cached element paths and clip lists.</summary>

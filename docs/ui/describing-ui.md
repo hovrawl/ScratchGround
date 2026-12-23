@@ -309,8 +309,8 @@ where it is, for example before the app scrolls the area itself.
 ## Paint aspects
 
 `PaintAspects` carries your own immutable paint data, for example a progress ring's value. The default renderer
-ignores it; a subclass of `ElementAspectRenderer` passed to a `UiLayout` you create draws it. The host
-window lays out with the default renderer, so in a `WindowsUiWindow` add custom drawing in `PresentFrame` instead.
+ignores it; a subclass of `ElementAspectRenderer` draws it, passed to the host as the options' `AspectRenderer` or to a
+`UiLayout` you create.
 See [drawing and custom aspects](drawing-and-custom-aspects.md).
 
 ## Composing with helper methods

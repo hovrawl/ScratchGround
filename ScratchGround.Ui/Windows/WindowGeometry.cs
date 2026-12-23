@@ -375,4 +375,16 @@ public sealed record WindowsUiHostOptions
     /// initializer: <c>new WindowsUiHostOptions("App", bounds) { LineBreaking = TextLineBreaking.ScratchGround }</c>.
     /// </remarks>
     public TextLineBreaking LineBreaking { get; init; } = TextLineBreaking.Native;
+
+    /// <summary>
+    /// Draws the window's elements' aspects, including the app's own <see cref="IElementPaintAspect"/> data; null (the
+    /// default) draws only the built-in ones.
+    /// </summary>
+    /// <remarks>
+    /// Pass a subclass of <see cref="ElementAspectRenderer"/> to draw your own aspects, such as icons, in paint order
+    /// and inside their ancestors' clips, instead of adding commands after layout. The host calls it on the UI thread
+    /// during every layout pass. Set it with an object initializer: <c>new WindowsUiHostOptions("App", bounds) {
+    /// AspectRenderer = new MyAspects() }</c>.
+    /// </remarks>
+    public ElementAspectRenderer? AspectRenderer { get; init; }
 }

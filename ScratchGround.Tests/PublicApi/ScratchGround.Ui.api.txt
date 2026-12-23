@@ -2067,6 +2067,7 @@
   ScratchGround.WindowsUiHostOptions :: Method Boolean op_Equality(ScratchGround.WindowsUiHostOptions, ScratchGround.WindowsUiHostOptions)
   ScratchGround.WindowsUiHostOptions :: Method Boolean op_Inequality(ScratchGround.WindowsUiHostOptions, ScratchGround.WindowsUiHostOptions)
   ScratchGround.WindowsUiHostOptions :: Method Int32 GetHashCode()
+  ScratchGround.WindowsUiHostOptions :: Method ScratchGround.ElementAspectRenderer get_AspectRenderer()
   ScratchGround.WindowsUiHostOptions :: Method ScratchGround.LayoutCapacity get_LayoutCapacity()
   ScratchGround.WindowsUiHostOptions :: Method ScratchGround.ScreenPixelRect get_Bounds()
   ScratchGround.WindowsUiHostOptions :: Method ScratchGround.TextLineBreaking get_LineBreaking()
@@ -2076,12 +2077,14 @@
   ScratchGround.WindowsUiHostOptions :: Method Single get_PresentationPaddingDips()
   ScratchGround.WindowsUiHostOptions :: Method System.String ToString()
   ScratchGround.WindowsUiHostOptions :: Method System.String get_Title()
+  ScratchGround.WindowsUiHostOptions :: Method Void set_AspectRenderer(ScratchGround.ElementAspectRenderer)
   ScratchGround.WindowsUiHostOptions :: Method Void set_LayoutCapacity(ScratchGround.LayoutCapacity)
   ScratchGround.WindowsUiHostOptions :: Method Void set_LineBreaking(ScratchGround.TextLineBreaking)
   ScratchGround.WindowsUiHostOptions :: Property Boolean AcceptsFileDrops
   ScratchGround.WindowsUiHostOptions :: Property Boolean NoActivate
   ScratchGround.WindowsUiHostOptions :: Property Boolean ShowInTaskbar
   ScratchGround.WindowsUiHostOptions :: Property Boolean Topmost
+  ScratchGround.WindowsUiHostOptions :: Property ScratchGround.ElementAspectRenderer AspectRenderer
   ScratchGround.WindowsUiHostOptions :: Property ScratchGround.LayoutCapacity LayoutCapacity
   ScratchGround.WindowsUiHostOptions :: Property ScratchGround.ScreenPixelRect Bounds
   ScratchGround.WindowsUiHostOptions :: Property ScratchGround.TextLineBreaking LineBreaking

@@ -50,6 +50,8 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
     `LibraryInput`/`DesignerInput` converters (kept as one-line wrappers).
   - `TextFit.Ellipsize`: cuts text to a width with the host's measurer, between whole characters, for apps that need
     to know whether a label was cut. Element text already ellipsizes itself.
+  - `WindowsUiHostOptions.AspectRenderer` and `BrowserUiHostOptions.AspectRenderer`: hosts can draw an app's own
+    paint aspects, so icons and similar drawing no longer need a loop over the frame after layout.
   - The Windows renderer skips a `TextBoxCommand` with no room (zero or non-finite bounds) instead of throwing.
   - Checks: solution builds on Linux; tests as main (the 18 Windows-only failures stay); public API snapshots updated.
     Not run on Windows: a live light/dark switch in Settings.

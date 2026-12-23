@@ -356,7 +356,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             devices = new WindowsGraphicsDevice();
             text = new WindowsTextService(options.LineBreaking);
             renderer = new WindowsCommandRenderer(devices, text);
-            frameCore.SetUpLayout(text, options.LayoutCapacity);
+            frameCore.SetUpLayout(text, options.LayoutCapacity, options.AspectRenderer);
             BuildCompositionTree();
             BuildAndDraw(describe);
             callbacks?.Started?.Invoke();
