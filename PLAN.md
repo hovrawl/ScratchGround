@@ -99,7 +99,16 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
     (the Bar's tray icon with a menu given as data), `KitSurfaceAnimations` (the Dock's summon and dismiss).
   - Tests: `KitWindowsTests` (20). The second-copy single-instance check runs on Windows only. 1268 pass, 1
     Windows-only fails. Not run on Windows yet: the tray icon, card windows and summon animations.
-- Next: checkpoint 6, tooltips, popups, fields, the scrollbar thumb and the settings store.
+- Merged to main as PR 61 after its Windows run passed.
+- Checkpoint 6 (`kit/6-kit-overlays`): overlays, fields, scrollbar and settings in `ScratchGround.Kit`.
+  - `KitTooltips` (0.4 s rest, under the control or above it in the window's lower quarter, kept off the edges, none
+    for a finger), `KitPopups` with `KitMenuItem` (one popup; closes on an outside press, Escape, focus loss or a
+    second press on its control; `OpenCard` and `DescribeMenu`), `KitFields` (editors by id, `edit:` actions, caret
+    blink, Enter and Escape end editing, multi-line Enter for both hosts, `Committed`), `KitScrollbar` (a
+    `ScrollArea` thumb in `ScrollThumb`, 6 DIPs wide, 10 while hovered or dragged), `KitSettingsStore<T>`
+    (versioned JSON in app data, atomic write, upgrade, a bad file set aside).
+  - Tests: `KitOverlayTests` (9). 1277 pass, 1 Windows-only fails. Not seen on screen yet.
+- Next: checkpoint 7, the command palette and the dotnet new templates.
 
 ## Editor atoms (`feature/editor-atoms`) — draft PR, desktop validation pending
 

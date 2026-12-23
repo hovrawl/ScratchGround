@@ -232,6 +232,89 @@ using (KitDialog.Open(ui, theme, width: 440, viewWidth: ui.Viewport.Width, botto
 What the buttons do, and closing the dialog, stay with the app. `KitText` has the small helpers the controls use:
 `Label`, `Paragraph`, `Spacer` and `Icon`.
 
+## Tooltips
+
+`KitTooltips` shows a small card by a control the mouse rests on, after `KitTooltips.DelaySeconds` (0.4 s). It sits
+under the control, or above it in the lower quarter of the window, and moves in from the window's edges. A press, a
+key, the wheel or the pointer leaving hides it; a finger never shows one.
+
+```csharp
+readonly KitTooltips tips = new();
+
+// In the input handler, with every event:
+changed |= tips.Update(input);
+// In the animation hook (keep frames coming while tips.IsWaiting):
+changed |= tips.Advance(now);
+// Last in Describe:
+tips.Describe(ui, theme, action => action switch { "save" => "Save (Ctrl+S)", _ => null });
+```
+
+## Popups and menus
+
+`KitPopups` holds one open popup. Open it from the press on its control, and pass every input to `Update` first: it
+closes the popup on a press outside it, Escape or the window losing focus, and returns true when it did, so the event
+goes no further. A press on the control that opened it closes it too, so the control toggles it.
+
+```csharp
+if (input.Kind == UiInputKind.PointerDown && KitPointer.ActionAt(input) == "file-menu")
+{
+    popups.Toggle("file", input);
+}
+
+// Near the end of Describe:
+if (popups.IsOpen("file"))
+{
+    popups.DescribeMenu(ui, theme, [new KitMenuItem("Open", "open"), new KitMenuItem("Delete", "delete") { Danger = true }], pointer);
+}
+```
+
+`OpenCard` gives the same card for any other content. It opens under the control, or above it when there is more room
+there, and lines up with the control's right edge when it would run off the window.
+
+## Text fields
+
+`KitFields` keeps a scene's text editors by id. A field is an element whose action is `edit:` and the id, which
+`Describe` writes for you in the theme's input look (a 2 px focus border, and the touch height when asked). Pass every
+input to `Update` before the scene's own handling, set `Layout` to the host's text layout, and turn on caret blinks
+while `HasFocus`. Enter in a single-line field and Escape end editing; `Committed` names the field whose text changed
+or ended, so the app can save it.
+
+```csharp
+fields.Add("name", settings.Name, theme.Type.Body, theme: theme);
+// In Describe:
+fields.Describe(ui, "name", theme, pointer.IsTouch);
+// In the input handler:
+if (fields.Update(input))
+{
+    if (fields.Committed == "name") { settings.Name = fields.Text("name"); }
+    return true;
+}
+```
+
+Keys the editor doesn't use, such as Tab and shortcuts, go on to the scene.
+
+## Scrollbars
+
+`KitScrollbar` draws a `ScrollArea`'s thumb in the theme's `ScrollThumb` colour, floating over the viewport so the
+content keeps its width. It widens from 6 to 10 DIPs while the mouse is over it or drags it. Describe it after the
+scroll area, with the frame presented last, and pass input to `Update` before the scene's pointer handling.
+
+## Settings
+
+`KitSettingsStore<T>` reads and writes an app's settings as one JSON file, `{"version": 2, "settings": {...}}`.
+`DefaultPath("My.App")` puts it in the user's app data folder. `Save` writes a temporary file beside it and renames
+it over the old one. `Load` brings an older version up to date through the `upgrade` function, and sets a file it
+can't read aside as `settings.json.bad` before giving the defaults.
+
+```csharp
+[JsonSerializable(typeof(DockSettings))]
+partial class SettingsJson : JsonSerializerContext;
+
+var store = new KitSettingsStore<DockSettings>(KitSettingsStore<DockSettings>.DefaultPath("HomeSpace.Dock"),
+    SettingsJson.Default.DockSettings, () => new DockSettings(), version: 2);
+DockSettings settings = store.Load();
+```
+
 ## Windows
 
 `ScratchGround.Kit.Windows` holds the pieces only Windows apps need. It builds on `ScratchGround.Ui` and the Kit.

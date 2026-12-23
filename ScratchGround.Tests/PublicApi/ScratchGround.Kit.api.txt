@@ -69,6 +69,25 @@
   ScratchGround.Kit.KitDialog :: Method ElementScope OpenButtons(ScratchGround.UiBuilder, System.String)
   ScratchGround.Kit.KitDialog :: NestedType ScratchGround.Kit.KitDialog+DialogScope
   ScratchGround.Kit.KitDialog+DialogScope :: Method Void Dispose()
+  ScratchGround.Kit.KitFields :: Constructor Void .ctor(ScratchGround.ITextClipboard)
+  ScratchGround.Kit.KitFields :: Field System.String ActionPrefix
+  ScratchGround.Kit.KitFields :: Method Boolean Blur()
+  ScratchGround.Kit.KitFields :: Method Boolean Remove(System.String)
+  ScratchGround.Kit.KitFields :: Method Boolean Update(ScratchGround.UiInputEvent ByRef)
+  ScratchGround.Kit.KitFields :: Method Boolean get_HasFocus()
+  ScratchGround.Kit.KitFields :: Method ScratchGround.ITextEditorLayout get_Layout()
+  ScratchGround.Kit.KitFields :: Method ScratchGround.TextEditor Add(System.String, System.String, ScratchGround.TextStyle, Boolean, ScratchGround.Kit.KitTheme)
+  ScratchGround.Kit.KitFields :: Method ScratchGround.TextEditor Find(System.String)
+  ScratchGround.Kit.KitFields :: Method System.String Text(System.String)
+  ScratchGround.Kit.KitFields :: Method System.String get_Committed()
+  ScratchGround.Kit.KitFields :: Method System.String get_FocusedId()
+  ScratchGround.Kit.KitFields :: Method Void Describe(ScratchGround.UiBuilder, System.String, ScratchGround.Kit.KitTheme, Boolean, System.Nullable`1[System.Single])
+  ScratchGround.Kit.KitFields :: Method Void Focus(System.String, Boolean)
+  ScratchGround.Kit.KitFields :: Method Void set_Layout(ScratchGround.ITextEditorLayout)
+  ScratchGround.Kit.KitFields :: Property Boolean HasFocus
+  ScratchGround.Kit.KitFields :: Property ScratchGround.ITextEditorLayout Layout
+  ScratchGround.Kit.KitFields :: Property System.String Committed
+  ScratchGround.Kit.KitFields :: Property System.String FocusedId
   ScratchGround.Kit.KitIconAspect :: Constructor Void .ctor(ScratchGround.Kit.KitIconShape, ScratchGround.DrawColor)
   ScratchGround.Kit.KitIconAspect :: Method Boolean Equals(ScratchGround.Kit.KitIconAspect)
   ScratchGround.Kit.KitIconAspect :: Method Boolean Equals(System.Object)
@@ -164,6 +183,33 @@
   ScratchGround.Kit.KitLoader :: Field Double TurnSeconds
   ScratchGround.Kit.KitLoader :: Method Single TurnAt(Double)
   ScratchGround.Kit.KitLoader :: Method Void Describe(ScratchGround.UiBuilder, ScratchGround.Kit.KitTheme, System.String, Double, Single)
+  ScratchGround.Kit.KitMenuItem :: Constructor Void .ctor(System.String, System.String)
+  ScratchGround.Kit.KitMenuItem :: Method Boolean Equals(ScratchGround.Kit.KitMenuItem)
+  ScratchGround.Kit.KitMenuItem :: Method Boolean Equals(System.Object)
+  ScratchGround.Kit.KitMenuItem :: Method Boolean get_Checked()
+  ScratchGround.Kit.KitMenuItem :: Method Boolean get_Danger()
+  ScratchGround.Kit.KitMenuItem :: Method Boolean get_Enabled()
+  ScratchGround.Kit.KitMenuItem :: Method Boolean op_Equality(ScratchGround.Kit.KitMenuItem, ScratchGround.Kit.KitMenuItem)
+  ScratchGround.Kit.KitMenuItem :: Method Boolean op_Inequality(ScratchGround.Kit.KitMenuItem, ScratchGround.Kit.KitMenuItem)
+  ScratchGround.Kit.KitMenuItem :: Method Int32 GetHashCode()
+  ScratchGround.Kit.KitMenuItem :: Method ScratchGround.Kit.KitIconShape get_Icon()
+  ScratchGround.Kit.KitMenuItem :: Method ScratchGround.Kit.KitMenuItem <Clone>$()
+  ScratchGround.Kit.KitMenuItem :: Method System.String ToString()
+  ScratchGround.Kit.KitMenuItem :: Method System.String get_Action()
+  ScratchGround.Kit.KitMenuItem :: Method System.String get_Label()
+  ScratchGround.Kit.KitMenuItem :: Method Void Deconstruct(System.String ByRef, System.String ByRef)
+  ScratchGround.Kit.KitMenuItem :: Method Void set_Action(System.String)
+  ScratchGround.Kit.KitMenuItem :: Method Void set_Checked(Boolean)
+  ScratchGround.Kit.KitMenuItem :: Method Void set_Danger(Boolean)
+  ScratchGround.Kit.KitMenuItem :: Method Void set_Enabled(Boolean)
+  ScratchGround.Kit.KitMenuItem :: Method Void set_Icon(ScratchGround.Kit.KitIconShape)
+  ScratchGround.Kit.KitMenuItem :: Method Void set_Label(System.String)
+  ScratchGround.Kit.KitMenuItem :: Property Boolean Checked
+  ScratchGround.Kit.KitMenuItem :: Property Boolean Danger
+  ScratchGround.Kit.KitMenuItem :: Property Boolean Enabled
+  ScratchGround.Kit.KitMenuItem :: Property ScratchGround.Kit.KitIconShape Icon
+  ScratchGround.Kit.KitMenuItem :: Property System.String Action
+  ScratchGround.Kit.KitMenuItem :: Property System.String Label
   ScratchGround.Kit.KitNotice :: Constructor Void .ctor(Int32, System.String, ScratchGround.Kit.KitNoticeKind)
   ScratchGround.Kit.KitNotice :: Method Boolean Equals(ScratchGround.Kit.KitNotice)
   ScratchGround.Kit.KitNotice :: Method Boolean Equals(System.Object)
@@ -241,6 +287,18 @@
   ScratchGround.Kit.KitPointer :: Property ScratchGround.UiPointerKind LastPointerKind
   ScratchGround.Kit.KitPointer :: Property System.String HoveredAction
   ScratchGround.Kit.KitPointer :: Property System.String PressedAction
+  ScratchGround.Kit.KitPopups :: Constructor Void .ctor()
+  ScratchGround.Kit.KitPopups :: Field System.String CardId
+  ScratchGround.Kit.KitPopups :: Method Boolean Close()
+  ScratchGround.Kit.KitPopups :: Method Boolean IsOpen(System.String)
+  ScratchGround.Kit.KitPopups :: Method Boolean Update(ScratchGround.UiInputEvent ByRef)
+  ScratchGround.Kit.KitPopups :: Method ElementScope OpenCard(ScratchGround.UiBuilder, ScratchGround.Kit.KitTheme, Single)
+  ScratchGround.Kit.KitPopups :: Method System.String get_OpenId()
+  ScratchGround.Kit.KitPopups :: Method Void DescribeMenu(ScratchGround.UiBuilder, ScratchGround.Kit.KitTheme, System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitMenuItem], ScratchGround.Kit.KitPointer, Single)
+  ScratchGround.Kit.KitPopups :: Method Void Open(System.String, ScratchGround.DrawRect, System.String)
+  ScratchGround.Kit.KitPopups :: Method Void Open(System.String, ScratchGround.UiInputEvent ByRef)
+  ScratchGround.Kit.KitPopups :: Method Void Toggle(System.String, ScratchGround.UiInputEvent ByRef)
+  ScratchGround.Kit.KitPopups :: Property System.String OpenId
   ScratchGround.Kit.KitResizeEdge :: Field Int32 value__
   ScratchGround.Kit.KitResizeEdge :: Field ScratchGround.Kit.KitResizeEdge Bottom
   ScratchGround.Kit.KitResizeEdge :: Field ScratchGround.Kit.KitResizeEdge BottomLeft
@@ -251,6 +309,15 @@
   ScratchGround.Kit.KitResizeEdge :: Field ScratchGround.Kit.KitResizeEdge Top
   ScratchGround.Kit.KitResizeEdge :: Field ScratchGround.Kit.KitResizeEdge TopLeft
   ScratchGround.Kit.KitResizeEdge :: Field ScratchGround.Kit.KitResizeEdge TopRight
+  ScratchGround.Kit.KitScrollbar :: Constructor Void .ctor(ScratchGround.ScrollArea, System.String)
+  ScratchGround.Kit.KitScrollbar :: Field Single WideWidth
+  ScratchGround.Kit.KitScrollbar :: Field Single Width
+  ScratchGround.Kit.KitScrollbar :: Method Boolean Update(ScratchGround.UiInputEvent ByRef)
+  ScratchGround.Kit.KitScrollbar :: Method Boolean get_IsActive()
+  ScratchGround.Kit.KitScrollbar :: Method System.String get_ElementId()
+  ScratchGround.Kit.KitScrollbar :: Method Void Describe(ScratchGround.UiBuilder, ScratchGround.Kit.KitTheme, ScratchGround.ElementFrame)
+  ScratchGround.Kit.KitScrollbar :: Property Boolean IsActive
+  ScratchGround.Kit.KitScrollbar :: Property System.String ElementId
   ScratchGround.Kit.KitSegment :: Constructor Void .ctor(System.String, System.String)
   ScratchGround.Kit.KitSegment :: Method Boolean Equals(ScratchGround.Kit.KitSegment)
   ScratchGround.Kit.KitSegment :: Method Boolean Equals(System.Object)
@@ -265,6 +332,16 @@
   ScratchGround.Kit.KitSegment :: Method Void set_Label(System.String)
   ScratchGround.Kit.KitSegment :: Property System.String Action
   ScratchGround.Kit.KitSegment :: Property System.String Label
+  ScratchGround.Kit.KitSettingsStore`1 :: Constructor Void .ctor(System.String, System.Text.Json.Serialization.Metadata.JsonTypeInfo`1[T], System.Func`1[T], Int32, System.Func`3[System.Text.Json.Nodes.JsonNode,System.Int32,System.Text.Json.Nodes.JsonNode])
+  ScratchGround.Kit.KitSettingsStore`1 :: Method Int32 get_Version()
+  ScratchGround.Kit.KitSettingsStore`1 :: Method System.String DefaultPath(System.String, System.String)
+  ScratchGround.Kit.KitSettingsStore`1 :: Method System.String Write(T)
+  ScratchGround.Kit.KitSettingsStore`1 :: Method System.String get_Path()
+  ScratchGround.Kit.KitSettingsStore`1 :: Method T Load()
+  ScratchGround.Kit.KitSettingsStore`1 :: Method T Parse(System.String)
+  ScratchGround.Kit.KitSettingsStore`1 :: Method Void Save(T)
+  ScratchGround.Kit.KitSettingsStore`1 :: Property Int32 Version
+  ScratchGround.Kit.KitSettingsStore`1 :: Property System.String Path
   ScratchGround.Kit.KitSingleInstance :: Method ScratchGround.Kit.KitSingleInstance TryAcquire(System.String)
   ScratchGround.Kit.KitSingleInstance :: Method System.String MutexName(System.String)
   ScratchGround.Kit.KitSingleInstance :: Method System.String SummonName(System.String)
@@ -495,6 +572,16 @@
   ScratchGround.Kit.KitThemes :: Property ScratchGround.Kit.KitTheme Macchiato
   ScratchGround.Kit.KitThemes :: Property ScratchGround.Kit.KitTheme Mocha
   ScratchGround.Kit.KitThemes :: Property System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitTheme] BuiltIn
+  ScratchGround.Kit.KitTooltips :: Constructor Void .ctor()
+  ScratchGround.Kit.KitTooltips :: Field Double DelaySeconds
+  ScratchGround.Kit.KitTooltips :: Method Boolean Advance(Double)
+  ScratchGround.Kit.KitTooltips :: Method Boolean Hide()
+  ScratchGround.Kit.KitTooltips :: Method Boolean Update(ScratchGround.UiInputEvent ByRef)
+  ScratchGround.Kit.KitTooltips :: Method Boolean get_IsWaiting()
+  ScratchGround.Kit.KitTooltips :: Method System.String get_VisibleAction()
+  ScratchGround.Kit.KitTooltips :: Method Void Describe(ScratchGround.UiBuilder, ScratchGround.Kit.KitTheme, System.Func`2[System.String,System.String])
+  ScratchGround.Kit.KitTooltips :: Property Boolean IsWaiting
+  ScratchGround.Kit.KitTooltips :: Property System.String VisibleAction
   ScratchGround.Kit.KitTrayIcon :: Constructor Void .ctor(System.String, System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitTrayMenuItem])
   ScratchGround.Kit.KitTrayIcon :: Method System.Action get_OnActivate()
   ScratchGround.Kit.KitTrayIcon :: Method System.Action get_OnAppearanceChanged()
@@ -609,17 +696,23 @@ type enum ScratchGround.Kit.KitResizeEdge
 type enum ScratchGround.Kit.KitThemePreference
 type interface ScratchGround.Kit.IKitRegistryStore
 type sealed class ScratchGround.Kit.KitButton
+type sealed class ScratchGround.Kit.KitFields
 type sealed class ScratchGround.Kit.KitIconAspect
 type sealed class ScratchGround.Kit.KitIconFigure
 type sealed class ScratchGround.Kit.KitIconPen
 type sealed class ScratchGround.Kit.KitIconShape
 type sealed class ScratchGround.Kit.KitLayerAspect
+type sealed class ScratchGround.Kit.KitMenuItem
 type sealed class ScratchGround.Kit.KitNotices
 type sealed class ScratchGround.Kit.KitPointer
+type sealed class ScratchGround.Kit.KitPopups
+type sealed class ScratchGround.Kit.KitScrollbar
+type sealed class ScratchGround.Kit.KitSettingsStore`1
 type sealed class ScratchGround.Kit.KitSingleInstance
 type sealed class ScratchGround.Kit.KitSpinnerAspect
 type sealed class ScratchGround.Kit.KitStartupRegistration
 type sealed class ScratchGround.Kit.KitTheme
+type sealed class ScratchGround.Kit.KitTooltips
 type sealed class ScratchGround.Kit.KitTrayIcon
 type sealed class ScratchGround.Kit.KitTrayMenuItem
 type sealed class ScratchGround.Kit.KitTypeScale
