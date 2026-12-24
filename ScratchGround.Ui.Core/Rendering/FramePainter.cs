@@ -14,6 +14,7 @@ internal sealed class FramePainter
 {
     private const int MaxCachedSingleClips = 512;
     private static readonly PopClipCommand SharedPopClip = new();
+    private static readonly PopTransformCommand SharedPopTransform = new();
 
     private readonly ElementAspectRenderer aspectRenderer;
     private readonly bool isDefaultAspectRenderer;
@@ -87,7 +88,7 @@ internal sealed class FramePainter
         Span<LayoutNode> nodes = tree.NodeSpan;
         for (int child = nodes[0].FirstAnyChild; child >= 0; child = nodes[child].NextAnySibling)
         {
-            AssignClipAncestors(nodes, child, Array.Empty<string>());
+            AssignClipAncestors(nodes, child, Array.Empty<string>(), Array.Empty<string>());
         }
 
         int count = paintOrder.Count;
@@ -98,7 +99,8 @@ internal sealed class FramePainter
             node.ArrangedIndex = elements.Count;
             elements.Add(new(node.Path, node.LocalId, new DrawRect(node.X, node.Y, node.Width, node.Height), node.Options)
             {
-                ClipAncestors = node.ClipAncestors
+                ClipAncestors = node.ClipAncestors,
+                TransformAncestors = node.TransformAncestors
             });
         }
 
@@ -125,6 +127,7 @@ internal sealed class FramePainter
 
                 if (!step.IsExit)
                 {
+                    EnterTransforms(nodes, step.NodeIndex, element, commands, commandSources);
                     if (options.Background is { } background)
                     {
                         commands.Add(new RoundedRectangleCommand(element.Bounds, background.Radius, background.Color));
@@ -177,6 +180,8 @@ internal sealed class FramePainter
                         commands.Add(new RoundedBorderCommand(element.Bounds, border.Radius, border.Width, border.Color));
                         commandSources.Add(new(path));
                     }
+
+                    ExitTransforms(nodes, step.NodeIndex, commands, commandSources);
                 }
             }
         }
@@ -191,6 +196,7 @@ internal sealed class FramePainter
 
                 if (!step.IsExit)
                 {
+                    EnterTransforms(nodes, step.NodeIndex, element, commands, commandSources);
                     AppendCommands(aspectRenderer.CreateBackgroundCommands(element), path, commands, commandSources);
                     AppendCommands(aspectRenderer.CreateUnderlayCommands(element), path, commands, commandSources);
                     AppendCommands(aspectRenderer.CreateTextCommands(element), path, commands, commandSources);
@@ -210,6 +216,7 @@ internal sealed class FramePainter
 
                     AppendCommands(aspectRenderer.CreateBorderCommands(element), path, commands, commandSources);
                     AppendCommands(aspectRenderer.CreateOverlayCommands(element), path, commands, commandSources);
+                    ExitTransforms(nodes, step.NodeIndex, commands, commandSources);
                 }
             }
         }
@@ -219,6 +226,59 @@ internal sealed class FramePainter
             CommandSources = commandSources.AsReadOnly()
         };
     }
+
+    /// <summary>
+    /// Opens the element's own transform. A floating root painted after its ancestors closed first reopens the
+    /// transforms of the ancestors it is drawn through, outermost first, each credited to that ancestor so moving
+    /// the ancestor's subtree moves it too.
+    /// </summary>
+    private static void EnterTransforms(Span<LayoutNode> nodes, int nodeIndex, ArrangedElement element,
+        List<DrawCommand> commands, List<DrawCommandSource> commandSources)
+    {
+        ref readonly LayoutNode node = ref nodes[nodeIndex];
+        if (node.IsFloating && node.TransformAncestors.Count > 0)
+        {
+            int depth = node.TransformAncestors.Count;
+            Span<int> chain = depth <= 32 ? stackalloc int[depth] : new int[depth];
+            int found = 0;
+            for (int ancestor = node.Parent; ancestor > 0 && found < depth; ancestor = nodes[ancestor].Parent)
+            {
+                if (nodes[ancestor].Options.Transform is not null)
+                {
+                    chain[depth - 1 - found] = ancestor;
+                    found++;
+                }
+            }
+
+            for (int i = depth - found; i < depth; i++)
+            {
+                ref readonly LayoutNode owner = ref nodes[chain[i]];
+                commands.Add(PushFor(owner.Options.Transform!, new DrawRect(owner.X, owner.Y, owner.Width, owner.Height)));
+                commandSources.Add(new(owner.Path));
+            }
+        }
+
+        if (node.Options.Transform is { } own)
+        {
+            commands.Add(PushFor(own, element.Bounds));
+            commandSources.Add(new(node.Path));
+        }
+    }
+
+    private static void ExitTransforms(Span<LayoutNode> nodes, int nodeIndex, List<DrawCommand> commands,
+        List<DrawCommandSource> commandSources)
+    {
+        ref readonly LayoutNode node = ref nodes[nodeIndex];
+        int pops = (node.Options.Transform is not null ? 1 : 0) + (node.IsFloating ? node.TransformAncestors.Count : 0);
+        for (int i = 0; i < pops; i++)
+        {
+            commands.Add(SharedPopTransform);
+            commandSources.Add(new(node.Path));
+        }
+    }
+
+    private static PushTransformCommand PushFor(ElementTransform transform, DrawRect bounds) =>
+        new(transform.Matrix, transform.OriginPoint(bounds));
 
     private static DrawRect TextBounds(DrawRect bounds, in LayoutNode node) =>
         new(bounds.X + node.PaddingLeft, bounds.Y + node.PaddingTop,
@@ -243,16 +303,35 @@ internal sealed class FramePainter
     /// after its ancestors' clips have closed, so it starts afresh. Siblings share one list; nothing is allocated
     /// for a tree without clips.
     /// </summary>
-    private void AssignClipAncestors(Span<LayoutNode> nodes, int nodeIndex, IReadOnlyList<string> inherited)
+    private void AssignClipAncestors(Span<LayoutNode> nodes, int nodeIndex, IReadOnlyList<string> inherited,
+        IReadOnlyList<string> inheritedTransforms)
     {
         ref LayoutNode node = ref nodes[nodeIndex];
         IReadOnlyList<string> own = node.IsFloating ? Array.Empty<string>() : inherited;
         node.ClipAncestors = own;
+        // Floating elements placed against the viewport are drawn outside their ancestors' transforms.
+        IReadOnlyList<string> ownTransforms = node.IsFloating && node.FloatTarget == 0
+            ? Array.Empty<string>()
+            : inheritedTransforms;
+        node.TransformAncestors = ownTransforms;
 
         int childIndex = node.FirstAnyChild;
         if (childIndex < 0)
         {
             return;
+        }
+
+        IReadOnlyList<string> transformsForChildren = ownTransforms;
+        if (node.Options.Transform is not null)
+        {
+            string[] extendedTransforms = new string[ownTransforms.Count + 1];
+            for (int index = 0; index < ownTransforms.Count; index++)
+            {
+                extendedTransforms[index] = ownTransforms[index];
+            }
+
+            extendedTransforms[^1] = node.Path;
+            transformsForChildren = Array.AsReadOnly(extendedTransforms);
         }
 
         IReadOnlyList<string> forChildren = own;
@@ -278,7 +357,7 @@ internal sealed class FramePainter
         while (childIndex >= 0)
         {
             int next = nodes[childIndex].NextAnySibling;
-            AssignClipAncestors(nodes, childIndex, forChildren);
+            AssignClipAncestors(nodes, childIndex, forChildren, transformsForChildren);
             childIndex = next;
         }
     }

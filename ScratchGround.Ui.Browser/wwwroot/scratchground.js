@@ -28,6 +28,8 @@ const OP_POP_CLIP = 7;
 const OP_IMAGE = 8;
 const OP_TEXT = 9;
 const OP_FILL_RECT = 10;
+const OP_PUSH_TRANSFORM = 11;
+const OP_POP_TRANSFORM = 12;
 
 const EVENT_RESIZE = 0, EVENT_POINTER = 1, EVENT_LOST_CAPTURE = 2, EVENT_WHEEL = 3, EVENT_KEY = 4, EVENT_TEXT = 5,
     EVENT_FOCUS = 6, EVENT_CARET = 7, EVENT_PINCH = 8, EVENT_APPEARANCE = 9;
@@ -622,12 +624,22 @@ export function draw(hostId, opsView, strings, full, dirtyX, dirtyY, dirtyWidth,
                 i += 5;
                 break;
             }
-            case OP_POP_CLIP: {
+            case OP_POP_CLIP:
+            case OP_POP_TRANSFORM: {
+                // Clips and transforms nest as one stack of saved states, so either pop restores the last one.
                 if (clips > 0) {
                     ctx.restore();
                     clips--;
                 }
                 i += 1;
+                break;
+            }
+            case OP_PUSH_TRANSFORM: {
+                // Row-vector matrix [M11 M12; M21 M22; M31 M32] is the canvas's (a, b, c, d, e, f).
+                ctx.save();
+                ctx.transform(ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4], ops[i + 5], ops[i + 6]);
+                clips++;
+                i += 7;
                 break;
             }
             case OP_IMAGE: {

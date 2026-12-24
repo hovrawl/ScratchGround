@@ -118,6 +118,9 @@ public sealed class UiValueAnalyzerTests
                     var floating = new ElementFloating(OffsetX: float.NegativeInfinity);
                     var style = new TextStyle("", 0, 1000);
                     var run = new TextRun(-1, 0, Weight: 0);
+                    var turn = ElementTransform.Rotate(float.NaN);
+                    var moved = ElementTransform.Scale(2).At(0.5f, float.PositiveInfinity);
+                    var made = new ElementTransform(System.Numerics.Matrix3x2.Identity, originX: float.NaN);
                 }
             }
             """;
@@ -142,7 +145,10 @@ public sealed class UiValueAnalyzerTests
         Assert.Contains(messages, m => m.StartsWith("TextRun Start (-1)", StringComparison.Ordinal));
         Assert.Contains(messages, m => m.StartsWith("TextRun Length (0)", StringComparison.Ordinal));
         Assert.Contains(messages, m => m.StartsWith("TextRun Weight (0)", StringComparison.Ordinal));
-        Assert.Equal(14, messages.Length);
+        Assert.Contains(messages, m => m.StartsWith("ElementTransform.Rotate degrees (NaN)", StringComparison.Ordinal));
+        Assert.Contains(messages, m => m.StartsWith("ElementTransform.At originY (infinity)", StringComparison.Ordinal));
+        Assert.Contains(messages, m => m.StartsWith("ElementTransform originX (NaN)", StringComparison.Ordinal));
+        Assert.Equal(17, messages.Length);
     }
 
     [Fact]
@@ -165,6 +171,7 @@ public sealed class UiValueAnalyzerTests
                     var f = new ElementFloating(OffsetX: -8, OffsetY: 4);
                     var g = new TextStyle("Segoe UI", 14, weight);
                     var h = new TextRun(0, 3, Weight: 700);
+                    var i = ElementTransform.Rotate(-30).Then(ElementTransform.Skew(width, 0)).At(0, 1);
                 }
             }
             """;

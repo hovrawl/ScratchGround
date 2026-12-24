@@ -14,7 +14,10 @@ internal enum RenderCommandKind : byte
     Image,
     SharedTexture,
     TextBox,
-    TextEditor
+    TextEditor,
+    /// <summary>Bounds hold M11, M12, M21, M22 and Scalar1, Scalar2 hold M31, M32 of the whole transform.</summary>
+    PushTransform,
+    PopTransform
 }
 
 internal readonly struct RenderCommand
@@ -37,6 +40,10 @@ internal readonly struct RenderCommand
     public bool HasSecondary => (Flags & FlagSecondary) != 0;
     public bool Wrap => HasPrimary;
     public bool CacheBitmap => HasSecondary;
+
+    /// <summary>The whole transform of a <see cref="RenderCommandKind.PushTransform"/>.</summary>
+    public System.Numerics.Matrix3x2 Transform =>
+        new(Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height, Scalar1, Scalar2);
 }
 
 /// <summary>
@@ -156,6 +163,24 @@ internal sealed class RenderCommandBuffer
                     commands.Add(new RenderCommand
                     {
                         Kind = RenderCommandKind.PopClip
+                    });
+                    break;
+
+                case PushTransformCommand transform:
+                    System.Numerics.Matrix3x2 m = transform.Effective;
+                    commands.Add(new RenderCommand
+                    {
+                        Kind = RenderCommandKind.PushTransform,
+                        Bounds = new DrawRect(m.M11, m.M12, m.M21, m.M22),
+                        Scalar1 = m.M31,
+                        Scalar2 = m.M32
+                    });
+                    break;
+
+                case PopTransformCommand:
+                    commands.Add(new RenderCommand
+                    {
+                        Kind = RenderCommandKind.PopTransform
                     });
                     break;
 
