@@ -2310,4 +2310,8 @@ to reason about).
   Linux: 1307 of 1308 pass (the Windows image decoder). Headless Chromium with SwiftShader WebGL 2: the transform demo
   and the ScratchGround.Web demo scene (editors, styled runs, image, shapes, animation, typing and selection) look the
   same on both renderers. Frame times there come from software GL and say nothing about a phone.
-- **Not checked:** NetWasm (the module's dynamic import), real phones and iPads, a lost GPU context.
+- **Batching (found on SageClash's board):** a single convex path fill and any opaque stroke go into the main batch
+  as triangles; only other paths and see-through strokes use stencil and cover. New atlas entries are uploaded from a
+  scratch canvas sized to the entry, with no `getImageData`. JavaScript time per frame on the board fell from about
+  72 ms to 3 ms (headless, software GL), with 15 draw calls a frame instead of about 280.
+- **Not checked:** NetWasm (the module's dynamic import), real phones and iPads.
