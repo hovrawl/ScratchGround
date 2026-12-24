@@ -4,7 +4,7 @@
 // (BrowserUiHost) imports this module and calls mount() with that canvas's id and two callbacks. This module then
 // forwards the canvas's input to C# through those callbacks, schedules frames with requestAnimationFrame only when C#
 // asks for one, measures text with the canvas's own text metrics, and replays each frame's draw list on the Canvas 2D
-// context.
+// context, or, when the app chose WebGL, hands it to scratchground-webgl.js.
 //
 // C# is reached only through the callbacks, never through assembly exports, so the module works the same on .NET's
 // own WebAssembly runtime and on NetWasm. An event's numbers wait in eventArgs; C# copies them out with readEvent()
@@ -32,7 +32,7 @@ const OP_PUSH_TRANSFORM = 11;
 const OP_POP_TRANSFORM = 12;
 
 const EVENT_RESIZE = 0, EVENT_POINTER = 1, EVENT_LOST_CAPTURE = 2, EVENT_WHEEL = 3, EVENT_KEY = 4, EVENT_TEXT = 5,
-    EVENT_FOCUS = 6, EVENT_CARET = 7, EVENT_PINCH = 8, EVENT_APPEARANCE = 9;
+    EVENT_FOCUS = 6, EVENT_CARET = 7, EVENT_PINCH = 8, EVENT_APPEARANCE = 9, EVENT_REDRAW = 10;
 
 const MOD_SHIFT = 1, MOD_CONTROL = 2, MOD_ALT = 4, MOD_META = 8;
 const POINTER_MOVE = 0, POINTER_DOWN = 1, POINTER_UP = 2, POINTER_LEAVE = 3, POINTER_CANCEL = 4;
@@ -87,7 +87,10 @@ function isClipboardShortcut(e) {
     return (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyC" || e.code === "KeyX" || e.code === "KeyV");
 }
 
-export async function mount(hostId, canvasId, onEvent, onFrame) {
+// Mounts a host on the page's canvas. renderer is "webgl" to draw with WebGL 2 (scratchground-webgl.js, loaded only
+// then) or anything else for Canvas 2D; resolves to the renderer actually used, since a browser without WebGL 2 falls
+// back to Canvas 2D.
+export async function mount(hostId, canvasId, onEvent, onFrame, renderer) {
     const canvas = document.getElementById(canvasId);
     if (!(canvas instanceof HTMLCanvasElement)) {
         throw new Error(`ScratchGround: no <canvas> with id '${canvasId}' on the page.`);
@@ -96,10 +99,22 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
         throw new Error(`ScratchGround: host ${hostId} is already mounted.`);
     }
 
-    const context = canvas.getContext("2d", { alpha: true });
+    // A canvas has one kind of context for its life, so WebGL is tried before any 2D context is asked for.
+    let gl = null;
+    if (renderer === "webgl") {
+        const module = await import("./scratchground-webgl.js");
+        gl = module.createRenderer(canvas, () => {
+            // The GPU came back after losing the context: the C# host draws everything again.
+            const h = hosts.get(hostId);
+            if (h) {
+                emit(h, EVENT_REDRAW);
+            }
+        });
+    }
+    const context = gl ? null : canvas.getContext("2d", { alpha: true });
     const input = createTextInput(canvas);
     const host = {
-        canvas, context, input, frameRequest: 0, caretTimer: 0, images: new Map(), listeners: [], observer: null,
+        canvas, context, gl, input, stats: { frames: 0, drawMs: 0, lastMs: 0 }, frameRequest: 0, caretTimer: 0, images: new Map(), listeners: [], observer: null,
         dprQuery: null, dpr: window.devicePixelRatio || 1, cssWidth: 0, cssHeight: 0, cursor: "", focused: false,
         textInput: false, composing: false, inputX: 0, inputY: 0, onEvent, onFrame
     };
@@ -334,6 +349,18 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
     }
     appearance();
     resize();
+    return gl ? "webgl" : "canvas";
+}
+
+// Frames drawn so far and the time spent in draw() (JavaScript only: the GPU's own time isn't included), for
+// comparing renderers.
+export function drawStats(hostId) {
+    const host = hosts.get(hostId);
+    if (!host) {
+        return [0, 0, 0];
+    }
+    const stats = host.gl ? host.gl.stats : host.stats;
+    return [stats.frames, stats.drawMs, stats.lastMs];
 }
 
 export function unmount(hostId) {
@@ -356,6 +383,7 @@ export function unmount(hostId) {
         target.removeEventListener(type, handler, options);
     }
     host.images.clear();
+    host.gl?.dispose();
     host.input.remove();
     host.canvas.style.cursor = "";
 }
@@ -498,6 +526,10 @@ export function uploadImage(hostId, imageId, width, height, pixels) {
     if (!host) {
         return;
     }
+    if (host.gl) {
+        host.gl.uploadImage(imageId, width, height, pixels.slice());
+        return;
+    }
     const bytes = new Uint8ClampedArray(pixels.slice().buffer);
     const surface = new OffscreenCanvas(width, height);
     surface.getContext("2d").putImageData(new ImageData(bytes, width, height), 0, 0);
@@ -505,7 +537,9 @@ export function uploadImage(hostId, imageId, width, height, pixels) {
 }
 
 export function releaseImage(hostId, imageId) {
-    hosts.get(hostId)?.images.delete(imageId);
+    const host = hosts.get(hostId);
+    host?.gl?.releaseImage(imageId);
+    host?.images.delete(imageId);
 }
 
 function color(ops, i) {
@@ -530,8 +564,14 @@ export function draw(hostId, opsView, strings, full, dirtyX, dirtyY, dirtyWidth,
         return;
     }
     const ops = opsView.slice();
-    const ctx = host.context;
     const dpr = host.dpr;
+    if (host.gl) {
+        // WebGL redraws the whole canvas every frame; the dirty rectangle only saves work on Canvas 2D.
+        host.gl.draw(ops, strings, dpr, clearRgba);
+        return;
+    }
+    const started = performance.now();
+    const ctx = host.context;
     ctx.save();
     // Clear and clip in whole device pixels, so a partial redraw at a fractional pixel ratio leaves no seam.
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -686,4 +726,8 @@ export function draw(hostId, opsView, strings, full, dirtyX, dirtyY, dirtyWidth,
         ctx.restore();
     }
     ctx.restore();
+    const elapsed = performance.now() - started;
+    host.stats.frames++;
+    host.stats.drawMs += elapsed;
+    host.stats.lastMs = elapsed;
 }

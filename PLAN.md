@@ -2290,3 +2290,28 @@ three stacked PRs: transforms; the WebGL renderer; the comparison in SageClash.
   cards draw, and taps land on the turned shapes (outside the resting bounds) and miss the corners they left.
 - **Awaiting Nathan on Windows:** a transformed element in a window (draws turned; clicks land); a clipped element
   turned 20 degrees (its clip turns, through a layer); text inside a scaled element stays sharp.
+
+## WebGL renderer for the browser host (2026-12-24, branch render/2-webgl, stacked on render/1-transforms)
+
+Second of the three PRs: a full WebGL option, not WebGL layers mixed with Canvas 2D (Nathan: mixed rendering is hard
+to reason about).
+
+- **API:** `BrowserUiHostOptions.Renderer` (`BrowserRenderer.Canvas2D`, the default, or `WebGL`), chosen at mount;
+  `BrowserUiHost.ActiveRenderer` (falls back to Canvas 2D without WebGL 2); `BrowserUiHost.DrawStats()`.
+- **JS:** `wwwroot/scratchground-webgl.js`, imported by scratchground.js only for WebGL. It replays the same op buffer.
+  One quad program draws rounded rectangles, borders, ellipses, lines, filled rectangles, text and images with
+  distance-to-edge anti-aliasing in the shape's own coordinates; paths and strokes go through stencil-and-cover;
+  clips are an upright device rectangle plus up to 8 half-planes for turned clips, tested in the fragment shader; text
+  is a run atlas (one entry per string, font and quarter-step scale, rasterized by a 2D canvas, drawn on whole pixels
+  when upright). Positions are vec4 so perspective can come later. Context loss: images are kept in JS and re-uploaded;
+  a new `BrowserEvents.Redraw` (10) makes the host draw everything again.
+- **C#:** `mount` takes the renderer name and resolves to the one used; `drawStats` export.
+- **Tests:** `BrowserRendererTests` (opcodes in both modules match the encoder; event numbers; default renderer).
+  Linux: 1307 of 1308 pass (the Windows image decoder). Headless Chromium with SwiftShader WebGL 2: the transform demo
+  and the ScratchGround.Web demo scene (editors, styled runs, image, shapes, animation, typing and selection) look the
+  same on both renderers. Frame times there come from software GL and say nothing about a phone.
+- **Batching (found on SageClash's board):** a single convex path fill and any opaque stroke go into the main batch
+  as triangles; only other paths and see-through strokes use stencil and cover. New atlas entries are uploaded from a
+  scratch canvas sized to the entry, with no `getImageData`. JavaScript time per frame on the board fell from about
+  72 ms to 3 ms (headless, software GL), with 15 draw calls a frame instead of about 280.
+- **Not checked:** NetWasm (the module's dynamic import), real phones and iPads.
