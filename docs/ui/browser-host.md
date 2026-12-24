@@ -157,8 +157,9 @@ var canvas = new MyCanvas(new BrowserUiHostOptions("app") { Renderer = BrowserRe
   area that changed.
 - **`BrowserRenderer.WebGL`** draws the whole scene with WebGL 2, flat UI included: there are no 2D layers mixed in.
   The module `scratchground-webgl.js` is loaded only then. It replays the same draw list: rectangles, borders,
-  ellipses and lines are quads whose shader works out their edges (smooth at any transform), paths are filled and
-  stroked through the stencil buffer, images are textures, and clips are tested in the shader, so a clip turned by a
+  ellipses and lines are quads whose shader works out their edges (smooth at any transform), a path that is one
+  convex outline and any opaque stroke join the same batch as plain triangles, other paths and see-through strokes
+  are filled through the stencil buffer, images are textures, and clips are tested in the shader, so a clip turned by a
   transform stays exact. Text is rasterized by the browser once per string, font and drawn scale into a 2048 × 2048
   atlas, so it shapes and kerns exactly as on Canvas 2D, and is then drawn as a tinted quad, on whole pixels when it
   isn't transformed. Every frame redraws the whole canvas. Positions are homogeneous (`x, y, z, w`), so a perspective

@@ -37,7 +37,7 @@ const KIND_ROUND_RECT = 0, KIND_ROUND_BORDER = 1, KIND_ELLIPSE = 2, KIND_ELLIPSE
 
 const MAX_PLANES = 8;
 const FLOATS_PER_VERTEX = 18; // pos 4, local 2, half 2, shape 4, uv 2, color 4
-const MAX_QUADS = 16383;
+const MAX_VERTICES = 65536 * 4;
 const ATLAS_SIZE = 2048;
 const MITER_LIMIT = 10;
 
@@ -225,12 +225,14 @@ class WebGLRenderer {
         this.lost = false;
         this.images = new Map(); // id -> { width, height, pixels, texture }
         this.vertices = new Float32Array(FLOATS_PER_VERTEX * 4 * 1024);
-        this.quadCount = 0;
+        this.indices = new Uint32Array(6 * 1024);
+        this.vertexCount = 0;
+        this.indexCount = 0;
         this.batchTexture = null;
         this.stencilVertices = new Float32Array(4 * 3 * 1024);
         this.textMeasure = new OffscreenCanvas(1, 1).getContext("2d");
         this.textScratch = new OffscreenCanvas(64, 64);
-        this.textScratchContext = this.textScratch.getContext("2d", { willReadFrequently: false });
+        this.textScratchContext = this.textScratch.getContext("2d");
         this.fontMetricsCache = new Map();
         this.stats = { frames: 0, drawMs: 0, lastMs: 0, quads: 0, flushes: 0, atlasResets: 0 };
         this.setup();
@@ -268,13 +270,8 @@ class WebGLRenderer {
         attribute("aShape", 4, 8);
         attribute("aUv", 2, 12);
         attribute("aColor", 4, 14);
-        const indices = new Uint16Array(MAX_QUADS * 6);
-        for (let i = 0, v = 0; i < indices.length; i += 6, v += 4) {
-            indices.set([v, v + 1, v + 2, v, v + 2, v + 3], i);
-        }
         this.indexBuffer = gl.createBuffer();
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
 
         this.stencilVao = gl.createVertexArray();
         gl.bindVertexArray(this.stencilVao);
@@ -375,7 +372,8 @@ class WebGLRenderer {
         this.clipRect = [0, 0, width, height];
         this.planes = [];
         this.stack = [];
-        this.quadCount = 0;
+        this.vertexCount = 0;
+        this.indexCount = 0;
         this.batchTexture = null;
         this.uniformsDirty = true;
         this.frameQuads = 0;
@@ -533,59 +531,85 @@ class WebGLRenderer {
 
     // ---- Quads ----
 
-    // Adds one quad: the corners (lx, ly) of a rectangle in the shape's own logical coordinates around its centre
-    // (cx, cy), mapped through the current matrix.
-    quad(cx, cy, halfX, halfY, padX, padY, kind, radius, width, color, uv) {
-        if (this.quadCount >= MAX_QUADS || this.vertices.length < (this.quadCount + 1) * 4 * FLOATS_PER_VERTEX) {
-            if (this.quadCount >= MAX_QUADS) {
-                this.flush();
-            } else {
-                const grown = new Float32Array(this.vertices.length * 2);
-                grown.set(this.vertices);
-                this.vertices = grown;
-            }
+    // Makes room for more vertices and indices in the batch, drawing what is there when the batch is full.
+    reserve(vertexCount, indexCount) {
+        if (this.vertexCount + vertexCount > MAX_VERTICES) {
+            const texture = this.batchTexture;
+            this.flush();
+            this.batchTexture = texture;
         }
+        const neededVertices = (this.vertexCount + vertexCount) * FLOATS_PER_VERTEX;
+        if (this.vertices.length < neededVertices) {
+            const grown = new Float32Array(Math.max(this.vertices.length * 2, neededVertices));
+            grown.set(this.vertices.subarray(0, this.vertexCount * FLOATS_PER_VERTEX));
+            this.vertices = grown;
+        }
+        if (this.indices.length < this.indexCount + indexCount) {
+            const grown = new Uint32Array(Math.max(this.indices.length * 2, this.indexCount + indexCount));
+            grown.set(this.indices.subarray(0, this.indexCount));
+            this.indices = grown;
+        }
+        return this.vertexCount;
+    }
+
+    // Writes one vertex: a logical point (x, y) mapped through the current matrix, and what the shader needs.
+    vertex(x, y, lx, ly, hx, hy, kind, radius, width, u, v, color) {
         const m = this.matrix;
-        const v = this.vertices;
-        let o = this.quadCount * 4 * FLOATS_PER_VERTEX;
-        const ex = halfX + padX, ey = halfY + padY;
+        const f = this.vertices;
+        const o = this.vertexCount * FLOATS_PER_VERTEX;
         const a = color[3];
+        f[o] = m[0] * x + m[2] * y + m[4];
+        f[o + 1] = m[1] * x + m[3] * y + m[5];
+        f[o + 2] = 0;
+        f[o + 3] = 1;
+        f[o + 4] = lx;
+        f[o + 5] = ly;
+        f[o + 6] = hx;
+        f[o + 7] = hy;
+        f[o + 8] = radius;
+        f[o + 9] = width;
+        f[o + 10] = kind;
+        f[o + 11] = 0;
+        f[o + 12] = u;
+        f[o + 13] = v;
+        // Premultiplied colour.
+        f[o + 14] = color[0] * a;
+        f[o + 15] = color[1] * a;
+        f[o + 16] = color[2] * a;
+        f[o + 17] = a;
+        this.vertexCount++;
+    }
+
+    // Adds one quad: the corners of a rectangle in the shape's own logical coordinates around its centre (cx, cy),
+    // grown by the padding, mapped through the current matrix.
+    quad(cx, cy, halfX, halfY, padX, padY, kind, radius, width, color, uv) {
+        const base = this.reserve(4, 6);
+        const ex = halfX + padX, ey = halfY + padY;
         for (let corner = 0; corner < 4; corner++) {
             const lx = corner === 0 || corner === 3 ? -ex : ex;
             const ly = corner < 2 ? -ey : ey;
-            const x = cx + lx, y = cy + ly;
-            v[o] = m[0] * x + m[2] * y + m[4];
-            v[o + 1] = m[1] * x + m[3] * y + m[5];
-            v[o + 2] = 0;
-            v[o + 3] = 1;
-            v[o + 4] = lx;
-            v[o + 5] = ly;
-            v[o + 6] = halfX;
-            v[o + 7] = halfY;
-            v[o + 8] = radius;
-            v[o + 9] = width;
-            v[o + 10] = kind;
-            v[o + 11] = 0;
-            if (uv) {
-                v[o + 12] = corner === 0 || corner === 3 ? uv[0] : uv[2];
-                v[o + 13] = corner < 2 ? uv[1] : uv[3];
-            } else {
-                v[o + 12] = 0;
-                v[o + 13] = 0;
-            }
-            // Premultiplied colour.
-            v[o + 14] = color[0] * a;
-            v[o + 15] = color[1] * a;
-            v[o + 16] = color[2] * a;
-            v[o + 17] = a;
-            o += FLOATS_PER_VERTEX;
+            const u = uv ? (corner === 0 || corner === 3 ? uv[0] : uv[2]) : 0;
+            const v = uv ? (corner < 2 ? uv[1] : uv[3]) : 0;
+            this.vertex(cx + lx, cy + ly, lx, ly, halfX, halfY, kind, radius, width, u, v, color);
         }
-        this.quadCount++;
+        this.indices.set([base, base + 1, base + 2, base, base + 2, base + 3], this.indexCount);
+        this.indexCount += 6;
+        this.frameQuads++;
+    }
+
+    // Adds solid triangles (x, y pairs, three points each) in one colour; their edges rely on multisampling.
+    triangles(points, color) {
+        const count = points.length / 2;
+        const base = this.reserve(count, count);
+        for (let k = 0; k < count; k++) {
+            this.vertex(points[k * 2], points[k * 2 + 1], 0, 0, 0, 0, KIND_SOLID, 0, 0, 0, 0, color);
+            this.indices[this.indexCount++] = base + k;
+        }
     }
 
     useTexture(texture) {
         if (this.batchTexture !== texture) {
-            if (this.quadCount > 0 && this.batchTexture !== null) {
+            if (this.indexCount > 0 && this.batchTexture !== null) {
                 this.flush();
             }
             this.batchTexture = texture;
@@ -593,7 +617,8 @@ class WebGLRenderer {
     }
 
     flush() {
-        if (this.quadCount === 0) {
+        if (this.indexCount === 0) {
+            this.vertexCount = 0;
             return;
         }
         const gl = this.gl;
@@ -614,12 +639,13 @@ class WebGLRenderer {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, this.batchTexture ?? this.whiteTexture);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, this.vertices.subarray(0, this.quadCount * 4 * FLOATS_PER_VERTEX),
-            gl.STREAM_DRAW);
-        gl.drawElements(gl.TRIANGLES, this.quadCount * 6, gl.UNSIGNED_SHORT, 0);
-        this.frameQuads += this.quadCount;
+        gl.bufferData(gl.ARRAY_BUFFER, this.vertices.subarray(0, this.vertexCount * FLOATS_PER_VERTEX), gl.STREAM_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.indices.subarray(0, this.indexCount), gl.STREAM_DRAW);
+        gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_INT, 0);
         this.frameFlushes++;
-        this.quadCount = 0;
+        this.vertexCount = 0;
+        this.indexCount = 0;
         this.batchTexture = null;
     }
 
@@ -744,25 +770,21 @@ class WebGLRenderer {
             this.resetAtlas();
             this.stats.atlasResets++;
         }
+        // The scratch canvas is sized to the entry, so uploading the whole canvas fills exactly its slot, with no
+        // read back to the CPU.
         const scratch = this.textScratch;
-        if (scratch.width < pixelWidth || scratch.height < pixelHeight) {
-            scratch.width = Math.max(scratch.width, pixelWidth);
-            scratch.height = Math.max(scratch.height, pixelHeight);
-            this.textScratchContext = scratch.getContext("2d");
-        }
+        scratch.width = pixelWidth;
+        scratch.height = pixelHeight;
         const tc = this.textScratchContext;
-        tc.setTransform(1, 0, 0, 1, 0, 0);
-        tc.clearRect(0, 0, pixelWidth, pixelHeight);
         tc.setTransform(s, 0, 0, s, padding + left * s, padding + ascent * s);
         tc.font = font;
         tc.fillStyle = "#fff";
         tc.textBaseline = "alphabetic";
         tc.fillText(content, 0, 0);
-        const data = tc.getImageData(0, 0, pixelWidth, pixelHeight);
         const gl = this.gl;
         gl.bindTexture(gl.TEXTURE_2D, this.atlasTexture);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, this.shelfX, this.shelfY, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, this.shelfX, this.shelfY, gl.RGBA, gl.UNSIGNED_BYTE, scratch);
         entry = {
             u0: this.shelfX / ATLAS_SIZE, v0: this.shelfY / ATLAS_SIZE,
             u1: (this.shelfX + pixelWidth) / ATLAS_SIZE, v1: (this.shelfY + pixelHeight) / ATLAS_SIZE,
@@ -813,11 +835,21 @@ class WebGLRenderer {
                         points[k * 2], points[k * 2 + 1]);
                 }
             }
-            this.stencilAndCover(triangles, fillRule, fill);
+            if (figures.length === 1 && isConvex(figures[0].points)) {
+                // One convex outline: its fan covers each point once, so it joins the batch with no stencil.
+                this.triangles(triangles, fill);
+            } else {
+                this.stencilAndCover(triangles, fillRule, fill);
+            }
         }
         if (stroke && strokeWidth > 0) {
             const triangles = strokeTriangles(figures, strokeWidth / 2);
-            this.stencilAndCover(triangles, "stroke", stroke);
+            if (stroke[3] >= 1) {
+                // Opaque: drawing the overlaps twice looks the same, so the stroke joins the batch.
+                this.triangles(triangles, stroke);
+            } else {
+                this.stencilAndCover(triangles, "stroke", stroke);
+            }
         }
     }
 
@@ -961,6 +993,39 @@ export function parsePath(data, tolerance) {
         figures.push(figure);
     }
     return figures;
+}
+
+// Whether a polygon (x, y pairs) turns the same way at every corner, so a fan from its first point covers it once.
+function isConvex(points) {
+    const n = points.length / 2;
+    if (n < 3) {
+        return false;
+    }
+    let sign = 0;
+    for (let k = 0; k < n; k++) {
+        const ax = points[k * 2], ay = points[k * 2 + 1];
+        const bx = points[((k + 1) % n) * 2], by = points[((k + 1) % n) * 2 + 1];
+        const cx = points[((k + 2) % n) * 2], cy = points[((k + 2) % n) * 2 + 1];
+        const cross = (bx - ax) * (cy - by) - (by - ay) * (cx - bx);
+        if (Math.abs(cross) < 1e-9) {
+            continue;
+        }
+        const s = cross > 0 ? 1 : -1;
+        if (sign === 0) {
+            sign = s;
+        } else if (s !== sign) {
+            return false;
+        }
+    }
+    // A star traced twice round turns one way throughout too; its total turning gives it away.
+    let turning = 0;
+    for (let k = 0; k < n; k++) {
+        const ax = points[k * 2], ay = points[k * 2 + 1];
+        const bx = points[((k + 1) % n) * 2], by = points[((k + 1) % n) * 2 + 1];
+        const cx = points[((k + 2) % n) * 2], cy = points[((k + 2) % n) * 2 + 1];
+        turning += Math.atan2((bx - ax) * (cy - by) - (by - ay) * (cx - bx), (bx - ax) * (cx - bx) + (by - ay) * (cy - by));
+    }
+    return sign !== 0 && Math.abs(Math.abs(turning) - 2 * Math.PI) < 0.01;
 }
 
 function curveSteps(length, tolerance) {
