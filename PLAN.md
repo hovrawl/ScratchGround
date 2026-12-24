@@ -2262,3 +2262,31 @@ a dialog that says what goes (license, and the downloaded EPUB and cover when th
 without the book and deletes its files (`BookWorkflow.Remove`). In a browser the next store copy drops them from
 IndexedDB too (checked headless: the license key is gone after removing, and the library stays empty after a reload).
 Sample books only leave the shelf. Test: `LibrarySceneTests.RemovingABookDeletesItsLicensePublicationAndCover`.
+
+## Element transforms (2026-12-24, branch render/1-transforms)
+
+Nathan asked for skew and rotate "commands" that other apps can use, and a full WebGL renderer option to compare with
+them on SageClash's tilted table (he ruled out mixing canvas and WebGL layers in one frame). This is the first of
+three stacked PRs: transforms; the WebGL renderer; the comparison in SageClash.
+
+- **API:** `ElementOptions.Transform` takes an `ElementTransform` (a `Matrix3x2` and an origin as fractions of the
+  bounds; `Rotate`, `Scale`, `Skew`, `Translate`, `Then`, `At`, `Resolve`). Paint-only, applied after layout like CSS.
+- **Commands:** `PushTransformCommand(Matrix, Origin)` and `PopTransformCommand` (Rendering/Transforms.cs). The painter
+  (FramePainter) wraps a transformed element and its subtree in one pair. Floating children attached to their parent
+  reopen their ancestors' transforms (credited to each ancestor); ones attached to the viewport are drawn flat.
+  `DrawingClipScope.Validate` now checks clips and transforms as one stack that must nest.
+- **Hit-testing:** `ArrangedElement.TransformAncestors` (like `ClipAncestors`); `ElementFrame.HitTest`,
+  `ResolveCursor` and clip checks map the point through `WorldTransform` (the element's own transform resolved from
+  its current bounds, then its ancestors'). Public helpers `TryMapToLayout`, `MapToFrame`, `WorldTransform`.
+- **Presentation:** `ElementPresentation` moves and maps a transform's origin with its element; the matrix stays.
+- **Rendering:** the culler keeps everything inside a transform; dirty regions redraw the whole surface when a change
+  falls inside a transform; `RenderCommandBuffer` carries the whole matrix; canvas uses `ctx.transform`; Direct2D
+  multiplies onto the current transform, clips through a layer with a rectangle mask when the transform turns or skews,
+  and skips the glyph cache inside transforms.
+- **Rule:** SGUI007 flags constant non-finite `ElementTransform` arguments.
+- **Tests:** `ElementTransformTests` (21: painter output, rotate/skew/nested/clip hit-tests, floating, presentation,
+  scope checks, buffer, dirty regions, culling, browser ops) and SGUI007 cases. Linux: 1303 of 1304 pass (the one
+  failure is the Windows image decoder). Headless Chromium: rotate, skew, scale and a skewed clipped "table" of turned
+  cards draw, and taps land on the turned shapes (outside the resting bounds) and miss the corners they left.
+- **Awaiting Nathan on Windows:** a transformed element in a window (draws turned; clicks land); a clipped element
+  turned 20 degrees (its clip turns, through a layer); text inside a scaled element stays sharp.

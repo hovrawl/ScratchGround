@@ -64,7 +64,10 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
 
     public void Draw(ReadOnlySpan<RenderCommand> commands, ID2D1DeviceContext* context, uint dpi = 96)
     {
-        int clipDepth = 0;
+        // One stack for clips and transforms, which nest inside each other: what each scope opened and what it
+        // must undo. Cleared on the way out even when drawing throws.
+        scopes.Clear();
+        transformDepth = 0;
         try
         {
             for (int index = 0; index < commands.Length; index++)
@@ -106,21 +109,16 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
                         break;
 
                     case RenderCommandKind.PushClip:
-                        var nativeClip = new D2D_RECT_F
-                        {
-                            left = command.Bounds.X,
-                            top = command.Bounds.Y,
-                            right = command.Bounds.Right,
-                            bottom = command.Bounds.Bottom
-                        };
-                        context->PushAxisAlignedClip(&nativeClip,
-                            D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_ALIASED);
-                        clipDepth++;
+                        PushClip(context, command.Bounds);
                         break;
 
                     case RenderCommandKind.PopClip:
-                        context->PopAxisAlignedClip();
-                        clipDepth--;
+                    case RenderCommandKind.PopTransform:
+                        PopScope(context);
+                        break;
+
+                    case RenderCommandKind.PushTransform:
+                        PushTransform(context, command.Transform);
                         break;
 
                     case RenderCommandKind.Image:
@@ -139,7 +137,10 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
                             break;
                         }
 
-                        if (!WindowsGlyphAtlas.ShouldCache(in command) || !glyphAtlas.TryDraw(context, in command, dpi))
+                        // Through a transform, DirectWrite draws the text itself so it stays sharp when turned or
+                        // scaled; a cached bitmap would be stretched.
+                        if (transformDepth > 0 || !WindowsGlyphAtlas.ShouldCache(in command) ||
+                            !glyphAtlas.TryDraw(context, in command, dpi))
                         {
                             text.DrawInBox(context, devices.SolidBrush, (string)command.Payload!,
                                 command.TextStyle!.Value, command.Bounds.X, command.Bounds.Y,
@@ -174,11 +175,109 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
         }
         finally
         {
-            while (clipDepth > 0)
+            while (scopes.Count > 0)
             {
-                context->PopAxisAlignedClip();
-                clipDepth--;
+                PopScope(context);
             }
+        }
+    }
+
+    private enum ScopeKind : byte
+    {
+        AxisAlignedClip,
+        LayerClip,
+        Transform
+    }
+
+    private readonly record struct Scope(ScopeKind Kind, D2D_MATRIX_3X2_F Previous, nint Geometry);
+
+    private readonly Stack<Scope> scopes = new();
+    private int transformDepth;
+
+    private void PushClip(ID2D1DeviceContext* context, DrawRect bounds)
+    {
+        var nativeClip = new D2D_RECT_F
+        {
+            left = bounds.X,
+            top = bounds.Y,
+            right = bounds.Right,
+            bottom = bounds.Bottom
+        };
+
+        D2D_MATRIX_3X2_F current;
+        context->GetTransform(&current);
+        if (current.m12 == 0 && current.m21 == 0)
+        {
+            context->PushAxisAlignedClip(&nativeClip, D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_ALIASED);
+            scopes.Push(new Scope(ScopeKind.AxisAlignedClip, default, 0));
+            return;
+        }
+
+        // Turned or skewed: an axis-aligned clip would become the upright box around the turned rectangle, so clip
+        // with a layer whose mask is the rectangle itself, drawn through the current transform.
+        ID2D1RectangleGeometry* geometry = null;
+        devices.Factory->CreateRectangleGeometry(&nativeClip, &geometry);
+        var parameters = new D2D1_LAYER_PARAMETERS1
+        {
+            contentBounds = new D2D_RECT_F
+            {
+                left = float.NegativeInfinity,
+                top = float.NegativeInfinity,
+                right = float.PositiveInfinity,
+                bottom = float.PositiveInfinity
+            },
+            geometricMask = (ID2D1Geometry*)geometry,
+            maskAntialiasMode = D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            maskTransform = new D2D_MATRIX_3X2_F { m11 = 1, m22 = 1 },
+            opacity = 1,
+            opacityBrush = null,
+            layerOptions = D2D1_LAYER_OPTIONS1.D2D1_LAYER_OPTIONS1_NONE
+        };
+        context->PushLayer(&parameters, null);
+        scopes.Push(new Scope(ScopeKind.LayerClip, default, (nint)geometry));
+    }
+
+    private void PushTransform(ID2D1DeviceContext* context, System.Numerics.Matrix3x2 local)
+    {
+        D2D_MATRIX_3X2_F current;
+        context->GetTransform(&current);
+        // Row vectors: the local transform applies first, then the one already in place (DPI offset included).
+        var combined = new D2D_MATRIX_3X2_F
+        {
+            m11 = local.M11 * current.m11 + local.M12 * current.m21,
+            m12 = local.M11 * current.m12 + local.M12 * current.m22,
+            m21 = local.M21 * current.m11 + local.M22 * current.m21,
+            m22 = local.M21 * current.m12 + local.M22 * current.m22,
+            dx = local.M31 * current.m11 + local.M32 * current.m21 + current.dx,
+            dy = local.M31 * current.m12 + local.M32 * current.m22 + current.dy
+        };
+        context->SetTransform(&combined);
+        scopes.Push(new Scope(ScopeKind.Transform, current, 0));
+        transformDepth++;
+    }
+
+    private void PopScope(ID2D1DeviceContext* context)
+    {
+        if (scopes.Count == 0)
+        {
+            return;
+        }
+
+        Scope scope = scopes.Pop();
+        switch (scope.Kind)
+        {
+            case ScopeKind.AxisAlignedClip:
+                context->PopAxisAlignedClip();
+                break;
+            case ScopeKind.LayerClip:
+                context->PopLayer();
+                WindowsComOwner.Release(scope.Geometry);
+                break;
+            case ScopeKind.Transform:
+                D2D_MATRIX_3X2_F previous = scope.Previous;
+                context->SetTransform(&previous);
+                transformDepth--;
+                break;
         }
     }
 

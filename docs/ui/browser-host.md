@@ -142,6 +142,8 @@ Every draw command the Windows host draws is drawn here, with these exceptions:
   the drawn font yet, because layout measures the whole row in one font.
 - Images are uploaded to the browser once per `PixelImage` version and drawn scaled with smoothing.
 
+Transforms use the canvas's own transform, so text, images and clips turn and skew with their element.
+
 ## Not done yet
 
 - IME composition text is shown by the system's candidate window only, not inline in the editor.

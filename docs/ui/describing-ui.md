@@ -48,6 +48,7 @@ Every field is optional and they combine freely, with two limits: an element wit
 | `Cursor` | `UiCursor?` | no | Cursor shown over the element |
 | `Floating` | `ElementFloating` | lifts it out of flow | Popups, overlays, tooltips |
 | `Clip` | `ElementClip` | lets it shrink | Cuts children off at the bounds; scrolls them |
+| `Transform` | `ElementTransform` | no | Rotates, skews, scales or moves it and its children when drawn |
 | `PaintAspects` | `IReadOnlyList<IElementPaintAspect>` | no | Your own paint data for a custom renderer |
 
 ## Layout
@@ -305,6 +306,45 @@ where it is, for example before the app scrolls the area itself.
 
 > **Warning:** Clip and floating offsets must be finite (SGUI007). A `NaN` offset from a division by zero throws
 > during layout.
+
+## Transforms
+
+`Transform` draws an element and everything inside it through a 2D transform, like a CSS `transform`: rotated, skewed,
+scaled or moved around an origin in its bounds. It is paint-only: layout places the element as if it had none, its
+neighbours don't move, and `ArrangedElement.Bounds` stay the resting bounds. Hit-testing maps the pointer back through
+the transform, so a tap lands on what the user sees, and a clip turns with its element.
+
+```csharp
+using (ui.OpenElement("card", new ElementOptions
+       {
+           Layout = new ElementLayout(Padding: 12) { Width = ElementSize.Fixed(120), Height = ElementSize.Fixed(168) },
+           Background = new ElementBackground(Paper, Radius: 8),
+           Interaction = new ElementInteraction("inspect"),
+           // Lean 6 degrees, about the bottom middle, and squash to 70% height.
+           Transform = ElementTransform.Rotate(-6).Then(ElementTransform.Scale(1, 0.7f)).At(0.5f, 1)
+       }))
+{
+    ui.Text("name", "Ember Sage", Body);
+}
+```
+
+- `ElementTransform.Rotate(degrees)` (clockwise on screen), `Scale(x, y)`, `Skew(xDegrees, yDegrees)` (as CSS `skew`)
+  and `Translate(x, y)` make one step about the centre; `Then` applies the next step after it; `At(originX, originY)`
+  moves the origin, as fractions of the width and height (0, 0 is the top-left corner). `new ElementTransform(matrix)`
+  takes any `Matrix3x2` (row vectors, as `System.Numerics` and Direct2D use).
+- Transforms nest: a child's transform applies inside its parent's.
+- Floating children attached to their parent are drawn through their ancestors' transforms, so a menu on a tilted
+  card tilts with it. A floating element attached to the viewport (`FloatingAttach.Root`) stays flat.
+- `frame.TryMapToLayout(element, x, y, out lx, out ly)` turns a pointer position into the element's layout
+  coordinates (for a drag offset or a caret), `frame.MapToFrame(element, point)` goes the other way, and
+  `frame.WorldTransform(element)` is the whole matrix.
+- Text is drawn through the transform too: turned or squashed, not re-laid out.
+- A frame redraws the whole surface when something inside a transform changes, instead of only the area that
+  changed, so keep transforms to the parts that need them.
+
+> **Warning:** Angles, factors, distances and origins must be finite (SGUI007); `ElementTransform` throws
+> `ArgumentOutOfRangeException` when made from a `NaN` or infinity. A scale of 0 flattens the element: it draws
+> nothing and can't be hit.
 
 ## Paint aspects
 

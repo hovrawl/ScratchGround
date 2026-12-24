@@ -475,13 +475,13 @@ public enum UiCursor
 }
 
 /// <summary>
-/// The optional aspects of one element: layout, paint, text, interaction, cursor, floating and clipping. Plain data
+/// The optional aspects of one element: layout, paint, text, interaction, cursor, floating, clipping and transform. Plain data
 /// with no native resources, behaviour or widget type.
 /// </summary>
 /// <remarks>
 /// Every aspect is optional and they combine freely, with two limits checked by layout: an element with
 /// <see cref="Text"/> can't have children (rule SGUI002), and one with <see cref="Interaction"/> needs a named id
-/// (rule SGUI003). Background, border, image, shared texture, editable text and paint aspects are paint-only: they
+/// (rule SGUI003). Background, border, image, shared texture, editable text, transform and paint aspects are paint-only: they
 /// never change the element's size.
 /// </remarks>
 public sealed record ElementOptions
@@ -528,6 +528,12 @@ public sealed record ElementOptions
 
     /// <summary>Cuts the element's content off at its bounds, letting it be smaller than that content needs.</summary>
     public ElementClip? Clip { get; init; }
+
+    /// <summary>
+    /// Rotates, skews, scales or moves the element and its subtree when drawn, around an origin in its bounds, like a
+    /// CSS transform. Paint-only: layout and neighbours are unchanged, and hit-testing follows what is drawn.
+    /// </summary>
+    public ElementTransform? Transform { get; init; }
 
     /// <summary>Application-defined paint data, copied when assigned and ignored by default.</summary>
     /// <exception cref="ArgumentNullException">The assigned list is null.</exception>

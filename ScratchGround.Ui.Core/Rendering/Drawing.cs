@@ -269,10 +269,18 @@ public sealed record TextEditorCommand(DrawRect Bounds, TextEditorSnapshot Snaps
 
 internal static class DrawingClipScope
 {
+    [ThreadStatic]
+    private static List<bool>? scopes;
+
+    /// <summary>
+    /// Checks that clip and transform scopes are balanced and nest inside each other, and that their values are
+    /// finite.
+    /// </summary>
     public static void Validate(IReadOnlyList<DrawCommand> commands)
     {
         ArgumentNullException.ThrowIfNull(commands);
-        int depth = 0;
+        List<bool> open = scopes ??= [];
+        open.Clear();
         for (int index = 0; index < commands.Count; index++)
         {
             switch (commands[index])
@@ -288,23 +296,59 @@ internal static class DrawingClipScope
                             "Clip bounds must be finite with non-negative dimensions and finite edges.");
                     }
 
-                    depth++;
+                    open.Add(false);
                     break;
 
                 case PopClipCommand:
-                    if (depth == 0)
+                    if (open.Count == 0)
                     {
                         throw new InvalidOperationException("A drawing clip cannot be closed before it is opened.");
                     }
 
-                    depth--;
+                    if (open[^1])
+                    {
+                        throw new InvalidOperationException(
+                            "A drawing clip was closed while a transform opened inside it was still open.");
+                    }
+
+                    open.RemoveAt(open.Count - 1);
+                    break;
+
+                case PushTransformCommand transform:
+                    if (!TransformMath.IsFinite(transform.Matrix) || !float.IsFinite(transform.Origin.X) ||
+                        !float.IsFinite(transform.Origin.Y) || !TransformMath.IsFinite(transform.Effective))
+                    {
+                        throw new ArgumentOutOfRangeException(nameof(commands),
+                            "A transform's matrix and origin must be finite.");
+                    }
+
+                    open.Add(true);
+                    break;
+
+                case PopTransformCommand:
+                    if (open.Count == 0)
+                    {
+                        throw new InvalidOperationException("A transform cannot be closed before it is opened.");
+                    }
+
+                    if (!open[^1])
+                    {
+                        throw new InvalidOperationException(
+                            "A transform was closed while a drawing clip opened inside it was still open.");
+                    }
+
+                    open.RemoveAt(open.Count - 1);
                     break;
             }
         }
 
-        if (depth != 0)
+        if (open.Count != 0)
         {
-            throw new InvalidOperationException("Every drawing clip must be closed before the frame ends.");
+            bool transformOpen = open.Contains(true);
+            open.Clear();
+            throw new InvalidOperationException(transformOpen
+                ? "Every transform must be closed before the frame ends."
+                : "Every drawing clip must be closed before the frame ends.");
         }
     }
 }
