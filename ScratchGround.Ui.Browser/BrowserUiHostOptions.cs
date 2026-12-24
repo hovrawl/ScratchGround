@@ -1,5 +1,20 @@
 namespace ScratchGround;
 
+/// <summary>What draws a <see cref="BrowserUiHost"/>'s canvas.</summary>
+public enum BrowserRenderer
+{
+    /// <summary>The canvas's 2D context: the default, in every browser.</summary>
+    Canvas2D,
+
+    /// <summary>
+    /// WebGL 2: the whole scene on the GPU, flat UI included, through one pipeline that a later perspective transform
+    /// can use. Text is rasterized once per string, font and scale into an atlas; paths rely on the canvas's
+    /// multisampling for smooth edges. A browser without WebGL 2 falls back to <see cref="Canvas2D"/>; see
+    /// <see cref="BrowserUiHost.ActiveRenderer"/>.
+    /// </summary>
+    WebGL
+}
+
 /// <summary>How a <see cref="BrowserUiHost"/> attaches to the page.</summary>
 /// <param name="CanvasId">The id of the <c>&lt;canvas&gt;</c> element the app's page placed. The host draws into it
 /// and listens to its input; the page's own CSS decides its size and position.</param>
@@ -19,4 +34,8 @@ public sealed record BrowserUiHostOptions(string CanvasId)
     /// null (the default) draws only the built-in ones. Pass a subclass of <see cref="ElementAspectRenderer"/> to draw
     /// your own aspects in paint order and inside their ancestors' clips.</summary>
     public ElementAspectRenderer? AspectRenderer { get; init; }
+
+    /// <summary>What draws the canvas: <see cref="BrowserRenderer.Canvas2D"/> (the default) or
+    /// <see cref="BrowserRenderer.WebGL"/>. Chosen once, when the host mounts.</summary>
+    public BrowserRenderer Renderer { get; init; } = BrowserRenderer.Canvas2D;
 }

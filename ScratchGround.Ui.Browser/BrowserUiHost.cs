@@ -97,6 +97,29 @@ public sealed class BrowserUiHost : IDisposable
     /// standard screen, 2 on most high-density screens.</summary>
     public double DevicePixelRatio => devicePixelRatio;
 
+    /// <summary>
+    /// The renderer drawing the canvas, known once mounted: <see cref="BrowserUiHostOptions.Renderer"/>, or
+    /// <see cref="BrowserRenderer.Canvas2D"/> when WebGL was asked for and the browser has no WebGL 2.
+    /// </summary>
+    public BrowserRenderer ActiveRenderer { get; private set; }
+
+    /// <summary>
+    /// How many frames the canvas has drawn and the milliseconds spent drawing them in JavaScript (the GPU's own time
+    /// is not included), for comparing renderers. Zero before mounting.
+    /// </summary>
+    /// <returns>The frame count, the total milliseconds and the last frame's milliseconds.</returns>
+    public (int Frames, double TotalMilliseconds, double LastMilliseconds) DrawStats()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (!mounted)
+        {
+            return (0, 0, 0);
+        }
+
+        double[] stats = BrowserInterop.DrawStats(id);
+        return stats.Length >= 3 ? ((int)stats[0], stats[1], stats[2]) : (0, 0, 0);
+    }
+
     /// <summary>Whether the canvas has keyboard focus.</summary>
     public bool HasFocus => focused;
 
@@ -213,7 +236,16 @@ public sealed class BrowserUiHost : IDisposable
         startMilliseconds = BrowserInterop.Now();
         try
         {
-            await BrowserInterop.Mount(id, Options.CanvasId, HandleEvent, HandleFrame);
+            // Assume the renderer asked for, so the first frame's description sees it; correct it if the browser fell back.
+            ActiveRenderer = Options.Renderer;
+            string used = await BrowserInterop.Mount(id, Options.CanvasId, HandleEvent, HandleFrame,
+                Options.Renderer == BrowserRenderer.WebGL ? "webgl" : "canvas");
+            BrowserRenderer active = used == "webgl" ? BrowserRenderer.WebGL : BrowserRenderer.Canvas2D;
+            if (active != ActiveRenderer)
+            {
+                ActiveRenderer = active;
+                RequestFrame();
+            }
         }
         catch
         {
@@ -274,6 +306,14 @@ public sealed class BrowserUiHost : IDisposable
                 return false;
             case BrowserEvents.Appearance:
                 HandleAppearance((int)a[0]);
+                return false;
+            case BrowserEvents.Redraw:
+                Guard(() =>
+                {
+                    redrawAll = true;
+                    core.ForgetRendered();
+                    RequestFrame();
+                });
                 return false;
             case BrowserEvents.Pinch:
                 HandlePinch((int)a[0], (float)a[1], (float)a[2], (float)a[3], (int)a[4]);

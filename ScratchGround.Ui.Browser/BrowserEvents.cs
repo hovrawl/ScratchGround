@@ -40,5 +40,9 @@ internal static class BrowserEvents
     /// <summary>The system's colour scheme: 0 not known, 1 light, 2 dark.</summary>
     internal const int Appearance = 9;
 
-    internal static bool HasArguments(int kind) => kind is not (Text or CaretTick);
+    /// <summary>The canvas lost what it had drawn (a WebGL context came back after the GPU was lost); no numbers
+    /// that matter. The next frame draws everything.</summary>
+    internal const int Redraw = 10;
+
+    internal static bool HasArguments(int kind) => kind is not (Text or CaretTick or Redraw);
 }

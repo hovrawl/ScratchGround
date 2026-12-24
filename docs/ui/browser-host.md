@@ -84,7 +84,8 @@ script in its own file). Serve `.wasm` as `application/wasm`, and `.dat` and `.w
 
 Frames are drawn only when something changed: an input hook that returned true, an activation, `Invalidate()`, a
 resize or running animations. There is no loop while idle. Each frame is one call into JavaScript, which replays the
-frame's draw commands on the canvas's 2D context, clipped to the area that changed.
+frame's draw commands on the canvas's 2D context, clipped to the area that changed, or with WebGL (see
+[Renderers](#renderers-canvas-2d-or-webgl)).
 
 ## Input
 
@@ -144,11 +145,45 @@ Every draw command the Windows host draws is drawn here, with these exceptions:
 
 Transforms use the canvas's own transform, so text, images and clips turn and skew with their element.
 
+## Renderers: Canvas 2D or WebGL
+
+`BrowserUiHostOptions.Renderer` picks what draws the canvas, once, when the host mounts:
+
+```csharp
+var canvas = new MyCanvas(new BrowserUiHostOptions("app") { Renderer = BrowserRenderer.WebGL });
+```
+
+- **`BrowserRenderer.Canvas2D`** (the default) replays each frame on the canvas's 2D context and redraws only the
+  area that changed.
+- **`BrowserRenderer.WebGL`** draws the whole scene with WebGL 2, flat UI included: there are no 2D layers mixed in.
+  The module `scratchground-webgl.js` is loaded only then. It replays the same draw list: rectangles, borders,
+  ellipses and lines are quads whose shader works out their edges (smooth at any transform), paths are filled and
+  stroked through the stencil buffer, images are textures, and clips are tested in the shader, so a clip turned by a
+  transform stays exact. Text is rasterized by the browser once per string, font and drawn scale into a 2048 × 2048
+  atlas, so it shapes and kerns exactly as on Canvas 2D, and is then drawn as a tinted quad, on whole pixels when it
+  isn't transformed. Every frame redraws the whole canvas. Positions are homogeneous (`x, y, z, w`), so a perspective
+  transform can be added later without changing the pipeline.
+
+A browser without WebGL 2 falls back to Canvas 2D; `Host.ActiveRenderer` says which one is drawing.
+`Host.DrawStats()` gives the frames drawn and the milliseconds spent drawing them in JavaScript, for comparing the two
+(the GPU's own time isn't included).
+
+Differences on WebGL to know about:
+
+- Paths have smooth edges only where the browser gives the canvas multisampling (most do); without it they are
+  jagged. Strokes have flat ends and mitred joins (bevelled past a miter of 10), like Canvas 2D's defaults.
+- More than two turned or skewed clips open at once: the third is replaced by the upright box around it.
+- When the GPU drops the context (a phone under memory pressure), the host draws everything again once it comes back;
+  images are kept on the JavaScript side to upload again.
+- Text scaled past 8 device pixels per logical unit is stretched from its atlas copy, so it softens.
+
 ## Not done yet
 
 - IME composition text is shown by the system's candidate window only, not inline in the editor.
 - No accessibility tree: screen readers see the canvas and its `aria-label`.
 - Bold and italic text runs (see Drawing).
 - File drops, the async clipboard read, and drag and drop between the page and the canvas.
+- WebGL on NetWasm: the WebGL module is imported by scratchground.js from beside itself, which hasn't been checked on
+  NetWasm.
 - NetWasm is an example, not yet a supported runtime: `ScratchGround.Web.NetWasm` in ScratchGround.Apps runs the demo on it, and
   [supporting NetWasm beside dotnet wasm](../research/netwasm-plan.md) lists what is still to check.

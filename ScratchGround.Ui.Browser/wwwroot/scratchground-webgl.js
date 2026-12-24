@@ -1,0 +1,1079 @@
+// ScratchGround browser host: the WebGL 2 renderer.
+//
+// scratchground.js imports this module only when the app asks for BrowserRenderer.WebGL. It replays the same op
+// buffer as the Canvas 2D renderer (keep the opcodes in step with BrowserCommandEncoder.cs and scratchground.js), but
+// draws everything with WebGL 2: there is no 2D context on the canvas, and flat UI goes through the same pipeline as
+// anything turned or skewed.
+//
+// How it draws:
+// - Rectangles, rounded rectangles, borders, ellipses, lines and filled rectangles are quads whose fragment shader
+//   measures the distance to the shape's edge in the shape's own coordinates, so edges are smooth at any transform.
+// - Paths are flattened to polygons and filled by stencil and cover (even-odd or non-zero), strokes the same way, so
+//   overlapping parts of a translucent stroke are not drawn twice. Their edges rely on the canvas's multisampling.
+// - Text is drawn from a text atlas: each string, in its font and at its drawn scale, is rasterized once by a 2D
+//   canvas (so shaping, kerning and fallback fonts match the Canvas 2D renderer) and then drawn as a tinted quad.
+// - Images are textures, uploaded once per version.
+// - Clips are tested in the fragment shader: an upright clip is a rectangle in device pixels, and one turned or
+//   skewed by a transform adds its four edges as half-planes, so clips turn with their element.
+// - Every vertex position is a homogeneous vec4 in device pixels. Today w is 1 and the transform stack is 2D; a
+//   later perspective transform only has to write w, and the shader already divides by it.
+
+const OP_FILL_ROUND_RECT = 1;
+const OP_ROUND_BORDER = 2;
+const OP_LINE = 3;
+const OP_ELLIPSE = 4;
+const OP_PATH = 5;
+const OP_PUSH_CLIP = 6;
+const OP_POP_CLIP = 7;
+const OP_IMAGE = 8;
+const OP_TEXT = 9;
+const OP_FILL_RECT = 10;
+const OP_PUSH_TRANSFORM = 11;
+const OP_POP_TRANSFORM = 12;
+
+// Shape kinds, read by the fragment shader.
+const KIND_ROUND_RECT = 0, KIND_ROUND_BORDER = 1, KIND_ELLIPSE = 2, KIND_ELLIPSE_STROKE = 3, KIND_SOLID = 4,
+    KIND_BOX = 5, KIND_TEXT = 6, KIND_IMAGE = 7;
+
+const MAX_PLANES = 8;
+const FLOATS_PER_VERTEX = 18; // pos 4, local 2, half 2, shape 4, uv 2, color 4
+const MAX_QUADS = 16383;
+const ATLAS_SIZE = 2048;
+const MITER_LIMIT = 10;
+
+const QUAD_VERTEX = `#version 300 es
+in vec4 aPos;
+in vec2 aLocal;
+in vec2 aHalf;
+in vec4 aShape;
+in vec2 aUv;
+in vec4 aColor;
+uniform vec2 uViewport;
+out vec2 vLocal;
+out vec2 vHalf;
+out vec4 vShape;
+out vec2 vUv;
+out vec4 vColor;
+void main() {
+    vLocal = aLocal;
+    vHalf = aHalf;
+    vShape = aShape;
+    vUv = aUv;
+    vColor = aColor;
+    // Device pixels (top-left origin) to clip space, keeping w so a projective transform can come later.
+    gl_Position = vec4(aPos.x / uViewport.x * 2.0 - aPos.w, aPos.w - aPos.y / uViewport.y * 2.0, 0.0, aPos.w);
+}`;
+
+const QUAD_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vLocal;
+in vec2 vHalf;
+in vec4 vShape;
+in vec2 vUv;
+in vec4 vColor;
+uniform sampler2D uTexture;
+uniform vec2 uViewport;
+uniform vec4 uClipRect;
+uniform vec3 uPlanes[${MAX_PLANES}];
+uniform int uPlaneCount;
+out vec4 outColor;
+
+float coverage(float distance) {
+    float width = max(fwidth(distance), 1e-4);
+    return clamp(0.5 - distance / width, 0.0, 1.0);
+}
+
+float roundRect(vec2 p, vec2 half_, float radius) {
+    vec2 q = abs(p) - half_ + radius;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+float ellipse(vec2 p, vec2 radii) {
+    radii = max(radii, vec2(1e-3));
+    float k0 = length(p / radii);
+    float k1 = length(p / (radii * radii));
+    return k0 < 1e-4 ? -min(radii.x, radii.y) : k0 * (k0 - 1.0) / k1;
+}
+
+void main() {
+    vec2 device = vec2(gl_FragCoord.x, uViewport.y - gl_FragCoord.y);
+    if (device.x < uClipRect.x || device.y < uClipRect.y || device.x >= uClipRect.z || device.y >= uClipRect.w) {
+        discard;
+    }
+    float clip = 1.0;
+    for (int i = 0; i < ${MAX_PLANES}; i++) {
+        if (i >= uPlaneCount) {
+            break;
+        }
+        clip *= clamp(dot(uPlanes[i], vec3(device, 1.0)) + 0.5, 0.0, 1.0);
+    }
+    if (clip <= 0.0) {
+        discard;
+    }
+
+    int kind = int(vShape.z + 0.5);
+    float radius = vShape.x;
+    float width = vShape.y;
+    float alpha = 1.0;
+    if (kind == ${KIND_ROUND_RECT}) {
+        alpha = coverage(roundRect(vLocal, vHalf, radius));
+    } else if (kind == ${KIND_ROUND_BORDER}) {
+        float outer = roundRect(vLocal, vHalf, radius);
+        vec2 innerHalf = vHalf - width;
+        if (innerHalf.x <= 0.0 || innerHalf.y <= 0.0) {
+            alpha = coverage(outer);
+        } else {
+            alpha = coverage(outer) * (1.0 - coverage(roundRect(vLocal, innerHalf, max(radius - width, 0.0))));
+        }
+    } else if (kind == ${KIND_ELLIPSE}) {
+        alpha = coverage(ellipse(vLocal, vHalf));
+    } else if (kind == ${KIND_ELLIPSE_STROKE}) {
+        alpha = coverage(abs(ellipse(vLocal, vHalf)) - width * 0.5);
+    } else if (kind == ${KIND_BOX}) {
+        alpha = coverage(max(abs(vLocal.x) - vHalf.x, abs(vLocal.y) - vHalf.y));
+    } else if (kind == ${KIND_TEXT}) {
+        alpha = texture(uTexture, vUv).a;
+    } else if (kind == ${KIND_IMAGE}) {
+        outColor = texture(uTexture, vUv) * vColor.a * clip;
+        return;
+    }
+    outColor = vColor * (alpha * clip);
+}`;
+
+const STENCIL_VERTEX = `#version 300 es
+in vec4 aPos;
+uniform vec2 uViewport;
+void main() {
+    gl_Position = vec4(aPos.x / uViewport.x * 2.0 - aPos.w, aPos.w - aPos.y / uViewport.y * 2.0, 0.0, aPos.w);
+}`;
+
+const STENCIL_FRAGMENT = `#version 300 es
+precision mediump float;
+out vec4 outColor;
+void main() {
+    outColor = vec4(0.0);
+}`;
+
+// Applies b first, then a: points go through b, then a. Matrices are [a, b, c, d, e, f] as Canvas 2D uses them.
+function multiply(a, b) {
+    return [
+        a[0] * b[0] + a[2] * b[1],
+        a[1] * b[0] + a[3] * b[1],
+        a[0] * b[2] + a[2] * b[3],
+        a[1] * b[2] + a[3] * b[3],
+        a[0] * b[4] + a[2] * b[5] + a[4],
+        a[1] * b[4] + a[3] * b[5] + a[5]
+    ];
+}
+
+function apply(m, x, y) {
+    return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+}
+
+// The smallest stretch of a matrix, in device pixels per logical unit (used for the anti-aliasing margin).
+function minScale(m) {
+    return Math.max(1e-3, Math.min(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])));
+}
+
+function maxScale(m) {
+    return Math.max(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3]));
+}
+
+function compile(gl, vertexSource, fragmentSource) {
+    const shader = (type, source) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, source);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+            throw new Error(`ScratchGround WebGL: ${gl.getShaderInfoLog(s)}`);
+        }
+        return s;
+    };
+    const program = gl.createProgram();
+    gl.attachShader(program, shader(gl.VERTEX_SHADER, vertexSource));
+    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, fragmentSource));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        throw new Error(`ScratchGround WebGL: ${gl.getProgramInfoLog(program)}`);
+    }
+    return program;
+}
+
+// Returns a renderer for the canvas, or null when the browser has no WebGL 2 (the caller then uses Canvas 2D).
+export function createRenderer(canvas, onRestored) {
+    const options = { alpha: true, antialias: true, premultipliedAlpha: true, stencil: true, depth: false };
+    const gl = canvas.getContext("webgl2", options);
+    if (!gl) {
+        return null;
+    }
+    const renderer = new WebGLRenderer(canvas, gl);
+    canvas.addEventListener("webglcontextlost", e => {
+        e.preventDefault();
+        renderer.lost = true;
+    });
+    canvas.addEventListener("webglcontextrestored", () => {
+        renderer.restore();
+        onRestored();
+    });
+    return renderer;
+}
+
+class WebGLRenderer {
+    constructor(canvas, gl) {
+        this.canvas = canvas;
+        this.gl = gl;
+        this.lost = false;
+        this.images = new Map(); // id -> { width, height, pixels, texture }
+        this.vertices = new Float32Array(FLOATS_PER_VERTEX * 4 * 1024);
+        this.quadCount = 0;
+        this.batchTexture = null;
+        this.stencilVertices = new Float32Array(4 * 3 * 1024);
+        this.textMeasure = new OffscreenCanvas(1, 1).getContext("2d");
+        this.textScratch = new OffscreenCanvas(64, 64);
+        this.textScratchContext = this.textScratch.getContext("2d", { willReadFrequently: false });
+        this.fontMetricsCache = new Map();
+        this.stats = { frames: 0, drawMs: 0, lastMs: 0, quads: 0, flushes: 0, atlasResets: 0 };
+        this.setup();
+    }
+
+    setup() {
+        const gl = this.gl;
+        this.quadProgram = compile(gl, QUAD_VERTEX, QUAD_FRAGMENT);
+        this.stencilProgram = compile(gl, STENCIL_VERTEX, STENCIL_FRAGMENT);
+        const q = this.quadProgram;
+        this.u = {
+            viewport: gl.getUniformLocation(q, "uViewport"),
+            texture: gl.getUniformLocation(q, "uTexture"),
+            clipRect: gl.getUniformLocation(q, "uClipRect"),
+            planes: gl.getUniformLocation(q, "uPlanes"),
+            planeCount: gl.getUniformLocation(q, "uPlaneCount"),
+            stencilViewport: gl.getUniformLocation(this.stencilProgram, "uViewport")
+        };
+
+        this.quadVao = gl.createVertexArray();
+        gl.bindVertexArray(this.quadVao);
+        this.quadBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
+        const stride = FLOATS_PER_VERTEX * 4;
+        const attribute = (name, size, offset) => {
+            const location = gl.getAttribLocation(q, name);
+            if (location >= 0) {
+                gl.enableVertexAttribArray(location);
+                gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
+            }
+        };
+        attribute("aPos", 4, 0);
+        attribute("aLocal", 2, 4);
+        attribute("aHalf", 2, 6);
+        attribute("aShape", 4, 8);
+        attribute("aUv", 2, 12);
+        attribute("aColor", 4, 14);
+        const indices = new Uint16Array(MAX_QUADS * 6);
+        for (let i = 0, v = 0; i < indices.length; i += 6, v += 4) {
+            indices.set([v, v + 1, v + 2, v, v + 2, v + 3], i);
+        }
+        this.indexBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+
+        this.stencilVao = gl.createVertexArray();
+        gl.bindVertexArray(this.stencilVao);
+        this.stencilBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.stencilBuffer);
+        const position = gl.getAttribLocation(this.stencilProgram, "aPos");
+        gl.enableVertexAttribArray(position);
+        gl.vertexAttribPointer(position, 4, gl.FLOAT, false, 16, 0);
+        gl.bindVertexArray(null);
+
+        // A 1x1 white texture stands in when a batch has no texture.
+        this.whiteTexture = this.makeTexture(1, 1, new Uint8Array([255, 255, 255, 255]));
+        this.atlasTexture = this.makeTexture(ATLAS_SIZE, ATLAS_SIZE, null);
+        this.resetAtlas();
+        for (const image of this.images.values()) {
+            image.texture = this.makeTexture(image.width, image.height, image.pixels);
+        }
+    }
+
+    restore() {
+        this.lost = false;
+        this.setup();
+    }
+
+    makeTexture(width, height, pixels) {
+        const gl = this.gl;
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        return texture;
+    }
+
+    uploadImage(imageId, width, height, pixels) {
+        const old = this.images.get(imageId);
+        if (old?.texture && !this.lost) {
+            this.gl.deleteTexture(old.texture);
+        }
+        const copy = new Uint8Array(pixels);
+        this.images.set(imageId, {
+            width, height, pixels: copy, texture: this.lost ? null : this.makeTexture(width, height, copy)
+        });
+    }
+
+    releaseImage(imageId) {
+        const image = this.images.get(imageId);
+        if (image?.texture && !this.lost) {
+            this.gl.deleteTexture(image.texture);
+        }
+        this.images.delete(imageId);
+    }
+
+    dispose() {
+        const gl = this.gl;
+        if (!this.lost) {
+            for (const image of this.images.values()) {
+                gl.deleteTexture(image.texture);
+            }
+            gl.deleteTexture(this.atlasTexture);
+            gl.deleteTexture(this.whiteTexture);
+        }
+        this.images.clear();
+        gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+
+    // ---- Frame ----
+
+    draw(ops, strings, dpr, clearRgba) {
+        if (this.lost) {
+            return;
+        }
+        const started = performance.now();
+        const gl = this.gl;
+        const width = this.canvas.width, height = this.canvas.height;
+        this.viewport = [width, height];
+        gl.viewport(0, 0, width, height);
+        gl.disable(gl.DEPTH_TEST);
+        gl.disable(gl.CULL_FACE);
+        gl.disable(gl.STENCIL_TEST);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.colorMask(true, true, true, true);
+        gl.stencilMask(0xff);
+        if (clearRgba && clearRgba.length === 4 && clearRgba[3] > 0) {
+            const a = clearRgba[3];
+            gl.clearColor(clearRgba[0] * a, clearRgba[1] * a, clearRgba[2] * a, a);
+        } else {
+            gl.clearColor(0, 0, 0, 0);
+        }
+        gl.clearStencil(0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+
+        this.matrix = [dpr, 0, 0, dpr, 0, 0];
+        this.clipRect = [0, 0, width, height];
+        this.planes = [];
+        this.stack = [];
+        this.quadCount = 0;
+        this.batchTexture = null;
+        this.uniformsDirty = true;
+        this.frameQuads = 0;
+        this.frameFlushes = 0;
+
+        let i = 0;
+        while (i < ops.length) {
+            switch (ops[i]) {
+                case OP_FILL_ROUND_RECT:
+                    this.roundRect(ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4], ops[i + 5], color(ops, i + 6));
+                    i += 10;
+                    break;
+                case OP_ROUND_BORDER:
+                    this.roundBorder(ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4], ops[i + 5], ops[i + 6],
+                        color(ops, i + 7));
+                    i += 11;
+                    break;
+                case OP_LINE:
+                    this.line(ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4], ops[i + 5], color(ops, i + 6));
+                    i += 10;
+                    break;
+                case OP_ELLIPSE: {
+                    const x = ops[i + 1], y = ops[i + 2], w = ops[i + 3], h = ops[i + 4];
+                    if (ops[i + 5]) {
+                        this.ellipse(x, y, w, h, color(ops, i + 6), 0, false);
+                    }
+                    if (ops[i + 10] && ops[i + 15] > 0) {
+                        this.ellipse(x, y, w, h, color(ops, i + 11), ops[i + 15], true);
+                    }
+                    i += 16;
+                    break;
+                }
+                case OP_PATH:
+                    this.path(strings[ops[i + 1]], ops[i + 2] ? "nonzero" : "evenodd",
+                        ops[i + 3] ? color(ops, i + 4) : null, ops[i + 8] ? color(ops, i + 9) : null, ops[i + 13]);
+                    i += 14;
+                    break;
+                case OP_PUSH_CLIP:
+                    this.pushClip(ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4]);
+                    i += 5;
+                    break;
+                case OP_POP_CLIP:
+                case OP_POP_TRANSFORM:
+                    this.pop();
+                    i += 1;
+                    break;
+                case OP_PUSH_TRANSFORM:
+                    this.stack.push(this.save());
+                    this.matrix = multiply(this.matrix,
+                        [ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4], ops[i + 5], ops[i + 6]]);
+                    i += 7;
+                    break;
+                case OP_IMAGE: {
+                    const image = this.images.get(ops[i + 5]);
+                    if (image?.texture) {
+                        this.image(ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4], image.texture);
+                    }
+                    i += 6;
+                    break;
+                }
+                case OP_TEXT: {
+                    const x = ops[i + 1], baseline = ops[i + 2];
+                    const c = color(ops, i + 5);
+                    this.text(strings[ops[i + 3]], strings[ops[i + 4]], x, baseline, c);
+                    const flags = ops[i + 9];
+                    if (flags) {
+                        const width = ops[i + 10];
+                        const size = ops[i + 11];
+                        const thickness = Math.max(1, size / 14);
+                        if (flags & 1) {
+                            this.box(x, baseline + size * 0.12, width, thickness, c);
+                        }
+                        if (flags & 2) {
+                            this.box(x, baseline - size * 0.3, width, thickness, c);
+                        }
+                    }
+                    i += 12;
+                    break;
+                }
+                case OP_FILL_RECT:
+                    this.box(ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4], color(ops, i + 5));
+                    i += 9;
+                    break;
+                default:
+                    throw new Error(`ScratchGround WebGL: unknown draw op ${ops[i]} at ${i}.`);
+            }
+        }
+        this.flush();
+        const elapsed = performance.now() - started;
+        this.stats.frames++;
+        this.stats.drawMs += elapsed;
+        this.stats.lastMs = elapsed;
+        this.stats.quads = this.frameQuads;
+        this.stats.flushes = this.frameFlushes;
+    }
+
+    save() {
+        return { matrix: this.matrix, clipRect: this.clipRect, planes: this.planes };
+    }
+
+    pop() {
+        const state = this.stack.pop();
+        if (!state) {
+            return;
+        }
+        if (state.clipRect !== this.clipRect || state.planes !== this.planes) {
+            this.flush();
+            this.uniformsDirty = true;
+        }
+        this.matrix = state.matrix;
+        this.clipRect = state.clipRect;
+        this.planes = state.planes;
+    }
+
+    pushClip(x, y, w, h) {
+        this.stack.push(this.save());
+        this.flush();
+        this.uniformsDirty = true;
+        const m = this.matrix;
+        const p0 = apply(m, x, y), p1 = apply(m, x + w, y), p2 = apply(m, x + w, y + h), p3 = apply(m, x, y + h);
+        if (m[1] === 0 && m[2] === 0) {
+            // Upright: narrow the clip rectangle.
+            const left = Math.min(p0[0], p2[0]), right = Math.max(p0[0], p2[0]);
+            const top = Math.min(p0[1], p2[1]), bottom = Math.max(p0[1], p2[1]);
+            const r = this.clipRect;
+            this.clipRect = [Math.max(r[0], left), Math.max(r[1], top), Math.min(r[2], right), Math.min(r[3], bottom)];
+            return;
+        }
+        // Turned or skewed: four half-planes facing inwards, each scaled so it measures pixels.
+        const corners = [p0, p1, p2, p3];
+        const area = (p1[0] - p0[0]) * (p3[1] - p0[1]) - (p1[1] - p0[1]) * (p3[0] - p0[0]);
+        const sign = area >= 0 ? 1 : -1;
+        if (this.planes.length + 4 > MAX_PLANES) {
+            // Too many turned clips at once: keep the upright box around this one instead.
+            const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
+            const r = this.clipRect;
+            this.clipRect = [Math.max(r[0], Math.min(...xs)), Math.max(r[1], Math.min(...ys)),
+                Math.min(r[2], Math.max(...xs)), Math.min(r[3], Math.max(...ys))];
+            return;
+        }
+        const planes = [...this.planes];
+        for (let k = 0; k < 4; k++) {
+            const a = corners[k], b = corners[(k + 1) % 4];
+            let nx = -(b[1] - a[1]) * sign, ny = (b[0] - a[0]) * sign;
+            const length = Math.hypot(nx, ny);
+            if (length < 1e-6) {
+                continue;
+            }
+            nx /= length;
+            ny /= length;
+            planes.push([nx, ny, -(nx * a[0] + ny * a[1])]);
+        }
+        this.planes = planes;
+    }
+
+    // ---- Quads ----
+
+    // Adds one quad: the corners (lx, ly) of a rectangle in the shape's own logical coordinates around its centre
+    // (cx, cy), mapped through the current matrix.
+    quad(cx, cy, halfX, halfY, padX, padY, kind, radius, width, color, uv) {
+        if (this.quadCount >= MAX_QUADS || this.vertices.length < (this.quadCount + 1) * 4 * FLOATS_PER_VERTEX) {
+            if (this.quadCount >= MAX_QUADS) {
+                this.flush();
+            } else {
+                const grown = new Float32Array(this.vertices.length * 2);
+                grown.set(this.vertices);
+                this.vertices = grown;
+            }
+        }
+        const m = this.matrix;
+        const v = this.vertices;
+        let o = this.quadCount * 4 * FLOATS_PER_VERTEX;
+        const ex = halfX + padX, ey = halfY + padY;
+        const a = color[3];
+        for (let corner = 0; corner < 4; corner++) {
+            const lx = corner === 0 || corner === 3 ? -ex : ex;
+            const ly = corner < 2 ? -ey : ey;
+            const x = cx + lx, y = cy + ly;
+            v[o] = m[0] * x + m[2] * y + m[4];
+            v[o + 1] = m[1] * x + m[3] * y + m[5];
+            v[o + 2] = 0;
+            v[o + 3] = 1;
+            v[o + 4] = lx;
+            v[o + 5] = ly;
+            v[o + 6] = halfX;
+            v[o + 7] = halfY;
+            v[o + 8] = radius;
+            v[o + 9] = width;
+            v[o + 10] = kind;
+            v[o + 11] = 0;
+            if (uv) {
+                v[o + 12] = corner === 0 || corner === 3 ? uv[0] : uv[2];
+                v[o + 13] = corner < 2 ? uv[1] : uv[3];
+            } else {
+                v[o + 12] = 0;
+                v[o + 13] = 0;
+            }
+            // Premultiplied colour.
+            v[o + 14] = color[0] * a;
+            v[o + 15] = color[1] * a;
+            v[o + 16] = color[2] * a;
+            v[o + 17] = a;
+            o += FLOATS_PER_VERTEX;
+        }
+        this.quadCount++;
+    }
+
+    useTexture(texture) {
+        if (this.batchTexture !== texture) {
+            if (this.quadCount > 0 && this.batchTexture !== null) {
+                this.flush();
+            }
+            this.batchTexture = texture;
+        }
+    }
+
+    flush() {
+        if (this.quadCount === 0) {
+            return;
+        }
+        const gl = this.gl;
+        gl.useProgram(this.quadProgram);
+        gl.bindVertexArray(this.quadVao);
+        if (this.uniformsDirty || this.program !== this.quadProgram) {
+            gl.uniform2f(this.u.viewport, this.viewport[0], this.viewport[1]);
+            gl.uniform1i(this.u.texture, 0);
+            const r = this.clipRect;
+            gl.uniform4f(this.u.clipRect, r[0], r[1], r[2], r[3]);
+            const planes = new Float32Array(MAX_PLANES * 3);
+            this.planes.forEach((p, k) => planes.set(p, k * 3));
+            gl.uniform3fv(this.u.planes, planes);
+            gl.uniform1i(this.u.planeCount, this.planes.length);
+            this.uniformsDirty = false;
+            this.program = this.quadProgram;
+        }
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.batchTexture ?? this.whiteTexture);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, this.vertices.subarray(0, this.quadCount * 4 * FLOATS_PER_VERTEX),
+            gl.STREAM_DRAW);
+        gl.drawElements(gl.TRIANGLES, this.quadCount * 6, gl.UNSIGNED_SHORT, 0);
+        this.frameQuads += this.quadCount;
+        this.frameFlushes++;
+        this.quadCount = 0;
+        this.batchTexture = null;
+    }
+
+    pad() {
+        return 1.5 / minScale(this.matrix);
+    }
+
+    roundRect(x, y, w, h, r, c) {
+        if (!(w > 0 && h > 0)) {
+            return;
+        }
+        const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+        const p = this.pad();
+        this.quad(x + w / 2, y + h / 2, w / 2, h / 2, p, p, KIND_ROUND_RECT, radius, 0, c);
+    }
+
+    roundBorder(x, y, w, h, r, width, c) {
+        if (!(w > 0 && h > 0 && width > 0)) {
+            return;
+        }
+        const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+        const p = this.pad();
+        this.quad(x + w / 2, y + h / 2, w / 2, h / 2, p, p, KIND_ROUND_BORDER, radius, width, c);
+    }
+
+    box(x, y, w, h, c) {
+        if (!(w > 0 && h > 0)) {
+            return;
+        }
+        const p = this.pad();
+        this.quad(x + w / 2, y + h / 2, w / 2, h / 2, p, p, KIND_BOX, 0, 0, c);
+    }
+
+    ellipse(x, y, w, h, c, strokeWidth, stroke) {
+        if (!(w > 0 && h > 0)) {
+            return;
+        }
+        const p = this.pad() + (stroke ? strokeWidth / 2 : 0);
+        this.quad(x + w / 2, y + h / 2, w / 2, h / 2, p, p, stroke ? KIND_ELLIPSE_STROKE : KIND_ELLIPSE, 0,
+            strokeWidth, c);
+    }
+
+    // A straight line with flat ends: a box along the line, drawn through a matrix that turns it into place.
+    line(x0, y0, x1, y1, width, c) {
+        const length = Math.hypot(x1 - x0, y1 - y0);
+        if (!(length > 0 && width > 0)) {
+            return;
+        }
+        const cos = (x1 - x0) / length, sin = (y1 - y0) / length;
+        const saved = this.matrix;
+        this.matrix = multiply(saved, [cos, sin, -sin, cos, (x0 + x1) / 2, (y0 + y1) / 2]);
+        const p = this.pad();
+        this.quad(0, 0, length / 2, width / 2, p, p, KIND_BOX, 0, 0, c);
+        this.matrix = saved;
+    }
+
+    image(x, y, w, h, texture) {
+        if (!(w > 0 && h > 0)) {
+            return;
+        }
+        this.useTexture(texture);
+        this.quad(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, KIND_IMAGE, 0, 0, [1, 1, 1, 1], [0, 0, 1, 1]);
+    }
+
+    // ---- Text ----
+
+    resetAtlas() {
+        this.atlas = new Map();
+        this.shelfX = 0;
+        this.shelfY = 0;
+        this.shelfHeight = 0;
+    }
+
+    metrics(font) {
+        let m = this.fontMetricsCache.get(font);
+        if (!m) {
+            const ctx = this.textMeasure;
+            ctx.font = font;
+            const t = ctx.measureText("Mg");
+            m = {
+                ascent: t.fontBoundingBoxAscent ?? t.actualBoundingBoxAscent,
+                descent: t.fontBoundingBoxDescent ?? t.actualBoundingBoxDescent
+            };
+            this.fontMetricsCache.set(font, m);
+        }
+        return m;
+    }
+
+    // Finds or rasterizes a string at a scale. The atlas holds white text; the quad's colour tints it.
+    glyphRun(font, content, scale) {
+        const key = `${scale}\u0001${font}\u0001${content}`;
+        let entry = this.atlas.get(key);
+        if (entry) {
+            return entry;
+        }
+        const m = this.metrics(font);
+        const ctx = this.textMeasure;
+        ctx.font = font;
+        const measured = ctx.measureText(content);
+        const left = Math.max(0, measured.actualBoundingBoxLeft ?? 0);
+        const right = Math.max(measured.width, measured.actualBoundingBoxRight ?? measured.width);
+        const ascent = Math.max(m.ascent, measured.actualBoundingBoxAscent ?? 0);
+        const descent = Math.max(m.descent, measured.actualBoundingBoxDescent ?? 0);
+        const padding = 2;
+        let s = scale;
+        let pixelWidth = Math.ceil((left + right) * s) + padding * 2;
+        let pixelHeight = Math.ceil((ascent + descent) * s) + padding * 2;
+        if (pixelWidth > ATLAS_SIZE || pixelHeight > ATLAS_SIZE) {
+            // Too big for the atlas at this scale: rasterize smaller and let the quad stretch it.
+            s = s * Math.min((ATLAS_SIZE - padding * 2) / pixelWidth, (ATLAS_SIZE - padding * 2) / pixelHeight);
+            pixelWidth = Math.min(ATLAS_SIZE, Math.ceil((left + right) * s) + padding * 2);
+            pixelHeight = Math.min(ATLAS_SIZE, Math.ceil((ascent + descent) * s) + padding * 2);
+        }
+        if (this.shelfX + pixelWidth > ATLAS_SIZE) {
+            this.shelfX = 0;
+            this.shelfY += this.shelfHeight;
+            this.shelfHeight = 0;
+        }
+        if (this.shelfY + pixelHeight > ATLAS_SIZE) {
+            // Full: start again. Quads already batched use the old contents, so draw them first.
+            this.flush();
+            this.resetAtlas();
+            this.stats.atlasResets++;
+        }
+        const scratch = this.textScratch;
+        if (scratch.width < pixelWidth || scratch.height < pixelHeight) {
+            scratch.width = Math.max(scratch.width, pixelWidth);
+            scratch.height = Math.max(scratch.height, pixelHeight);
+            this.textScratchContext = scratch.getContext("2d");
+        }
+        const tc = this.textScratchContext;
+        tc.setTransform(1, 0, 0, 1, 0, 0);
+        tc.clearRect(0, 0, pixelWidth, pixelHeight);
+        tc.setTransform(s, 0, 0, s, padding + left * s, padding + ascent * s);
+        tc.font = font;
+        tc.fillStyle = "#fff";
+        tc.textBaseline = "alphabetic";
+        tc.fillText(content, 0, 0);
+        const data = tc.getImageData(0, 0, pixelWidth, pixelHeight);
+        const gl = this.gl;
+        gl.bindTexture(gl.TEXTURE_2D, this.atlasTexture);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, this.shelfX, this.shelfY, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        entry = {
+            u0: this.shelfX / ATLAS_SIZE, v0: this.shelfY / ATLAS_SIZE,
+            u1: (this.shelfX + pixelWidth) / ATLAS_SIZE, v1: (this.shelfY + pixelHeight) / ATLAS_SIZE,
+            // Where the bitmap sits relative to the pen position, in logical units.
+            offsetX: -(padding / s + left), offsetY: -(padding / s + ascent),
+            width: pixelWidth / s, height: pixelHeight / s
+        };
+        this.atlas.set(key, entry);
+        this.shelfX += pixelWidth;
+        this.shelfHeight = Math.max(this.shelfHeight, pixelHeight);
+        return entry;
+    }
+
+    text(font, content, x, baseline, c) {
+        if (!content) {
+            return;
+        }
+        // Rasterize at the pixels this text covers, in quarter steps so a running animation reuses entries.
+        const scale = Math.min(8, Math.max(0.5, Math.ceil(maxScale(this.matrix) * 4) / 4));
+        const entry = this.glyphRun(font, content, scale);
+        this.useTexture(this.atlasTexture);
+        const w = entry.width, h = entry.height;
+        let left = x + entry.offsetX, top = baseline + entry.offsetY;
+        const m = this.matrix;
+        if (m[1] === 0 && m[2] === 0 && Math.abs(m[0] - scale) < 1e-3 && Math.abs(m[3] - scale) < 1e-3) {
+            // Upright at the scale it was rasterized at: land on whole pixels, so the atlas copies 1:1 and stays sharp.
+            const deviceX = m[0] * left + m[4], deviceY = m[3] * top + m[5];
+            left += (Math.round(deviceX) - deviceX) / scale;
+            top += (Math.round(deviceY) - deviceY) / scale;
+        }
+        this.quad(left + w / 2, top + h / 2, w / 2, h / 2, 0, 0, KIND_TEXT, 0, 0, c,
+            [entry.u0, entry.v0, entry.u1, entry.v1]);
+    }
+
+    // ---- Paths ----
+
+    path(data, fillRule, fill, stroke, strokeWidth) {
+        const figures = parsePath(data, 0.25 / maxScale(this.matrix));
+        if (figures.length === 0) {
+            return;
+        }
+        if (fill) {
+            const triangles = [];
+            for (const figure of figures) {
+                const points = figure.points;
+                for (let k = 2; k < points.length / 2; k++) {
+                    triangles.push(points[0], points[1], points[(k - 1) * 2], points[(k - 1) * 2 + 1],
+                        points[k * 2], points[k * 2 + 1]);
+                }
+            }
+            this.stencilAndCover(triangles, fillRule, fill);
+        }
+        if (stroke && strokeWidth > 0) {
+            const triangles = strokeTriangles(figures, strokeWidth / 2);
+            this.stencilAndCover(triangles, "stroke", stroke);
+        }
+    }
+
+    // Marks the triangles in the stencil buffer, then draws one quad over their bounds where the stencil is set,
+    // clearing it again.
+    stencilAndCover(triangles, rule, c) {
+        if (triangles.length < 6) {
+            return;
+        }
+        this.flush();
+        const gl = this.gl;
+        const m = this.matrix;
+        const count = triangles.length / 2;
+        if (this.stencilVertices.length < count * 4) {
+            this.stencilVertices = new Float32Array(count * 4 * 2);
+        }
+        const v = this.stencilVertices;
+        for (let k = 0; k < count; k++) {
+            const x = triangles[k * 2], y = triangles[k * 2 + 1];
+            v[k * 4] = m[0] * x + m[2] * y + m[4];
+            v[k * 4 + 1] = m[1] * x + m[3] * y + m[5];
+            v[k * 4 + 2] = 0;
+            v[k * 4 + 3] = 1;
+        }
+        gl.useProgram(this.stencilProgram);
+        this.program = this.stencilProgram;
+        this.uniformsDirty = true;
+        gl.uniform2f(this.u.stencilViewport, this.viewport[0], this.viewport[1]);
+        gl.bindVertexArray(this.stencilVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.stencilBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, v.subarray(0, count * 4), gl.STREAM_DRAW);
+        gl.enable(gl.STENCIL_TEST);
+        gl.colorMask(false, false, false, false);
+        gl.stencilFunc(gl.ALWAYS, 0, 0xff);
+        if (rule === "nonzero") {
+            gl.stencilOpSeparate(gl.FRONT, gl.KEEP, gl.KEEP, gl.INCR_WRAP);
+            gl.stencilOpSeparate(gl.BACK, gl.KEEP, gl.KEEP, gl.DECR_WRAP);
+        } else if (rule === "evenodd") {
+            gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);
+        } else {
+            gl.stencilFunc(gl.ALWAYS, 1, 0xff);
+            gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+        }
+        gl.drawArrays(gl.TRIANGLES, 0, count);
+        gl.colorMask(true, true, true, true);
+
+        // Cover: the figures' bounds, drawn where the stencil is set, which clears it.
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (let k = 0; k < triangles.length; k += 2) {
+            minX = Math.min(minX, triangles[k]);
+            maxX = Math.max(maxX, triangles[k]);
+            minY = Math.min(minY, triangles[k + 1]);
+            maxY = Math.max(maxY, triangles[k + 1]);
+        }
+        gl.stencilFunc(gl.NOTEQUAL, 0, 0xff);
+        gl.stencilOp(gl.ZERO, gl.ZERO, gl.ZERO);
+        const p = this.pad();
+        this.quad((minX + maxX) / 2, (minY + maxY) / 2, (maxX - minX) / 2, (maxY - minY) / 2, p, p, KIND_SOLID, 0, 0, c);
+        this.flush();
+        gl.disable(gl.STENCIL_TEST);
+    }
+}
+
+function color(ops, i) {
+    return [ops[i], ops[i + 1], ops[i + 2], ops[i + 3]];
+}
+
+// ---- Path data ----
+
+// Reads the SVG path data that BrowserCommandEncoder writes (M, L, Q, C, A and Z with absolute numbers) into
+// polygons, flattening curves to within a tolerance in logical units.
+export function parsePath(data, tolerance) {
+    const tokens = data.match(/[MLQCAZ]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? [];
+    const figures = [];
+    let figure = null;
+    let x = 0, y = 0, startX = 0, startY = 0;
+    let i = 0;
+    const num = () => parseFloat(tokens[i++]);
+    const add = (px, py) => {
+        figure.points.push(px, py);
+        x = px;
+        y = py;
+    };
+    while (i < tokens.length) {
+        const command = tokens[i++].toUpperCase();
+        switch (command) {
+            case "M":
+                if (figure && figure.points.length >= 4) {
+                    figures.push(figure);
+                }
+                figure = { points: [], closed: false };
+                startX = num();
+                startY = num();
+                add(startX, startY);
+                break;
+            case "L":
+                add(num(), num());
+                break;
+            case "Q": {
+                const cx = num(), cy = num(), ex = num(), ey = num();
+                const x0 = x, y0 = y;
+                const steps = curveSteps(Math.hypot(cx - x0, cy - y0) + Math.hypot(ex - cx, ey - cy), tolerance);
+                for (let s = 1; s <= steps; s++) {
+                    const t = s / steps, u = 1 - t;
+                    add(u * u * x0 + 2 * u * t * cx + t * t * ex, u * u * y0 + 2 * u * t * cy + t * t * ey);
+                }
+                break;
+            }
+            case "C": {
+                const c1x = num(), c1y = num(), c2x = num(), c2y = num(), ex = num(), ey = num();
+                const x0 = x, y0 = y;
+                const steps = curveSteps(Math.hypot(c1x - x0, c1y - y0) + Math.hypot(c2x - c1x, c2y - c1y) +
+                    Math.hypot(ex - c2x, ey - c2y), tolerance);
+                for (let s = 1; s <= steps; s++) {
+                    const t = s / steps, u = 1 - t;
+                    add(u * u * u * x0 + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * ex,
+                        u * u * u * y0 + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * ey);
+                }
+                break;
+            }
+            case "A": {
+                const rx = num(), ry = num(), rotation = num(), large = num(), sweep = num(), ex = num(), ey = num();
+                for (const [px, py] of arcPoints(x, y, rx, ry, rotation, large !== 0, sweep !== 0, ex, ey, tolerance)) {
+                    add(px, py);
+                }
+                break;
+            }
+            case "Z":
+                if (figure) {
+                    figure.closed = true;
+                    x = startX;
+                    y = startY;
+                }
+                break;
+            default:
+                // A number where a command was expected: skip it.
+                break;
+        }
+    }
+    if (figure && figure.points.length >= 4) {
+        figures.push(figure);
+    }
+    return figures;
+}
+
+function curveSteps(length, tolerance) {
+    return Math.max(1, Math.min(64, Math.ceil(Math.sqrt(length / Math.max(tolerance, 1e-3)) / 2)));
+}
+
+// SVG's endpoint arc, as the centre form (SVG 1.1 implementation notes, F.6.5), sampled along the ellipse.
+function arcPoints(x1, y1, rx, ry, rotationDegrees, large, sweep, x2, y2, tolerance) {
+    if (rx === 0 || ry === 0 || (x1 === x2 && y1 === y2)) {
+        return [[x2, y2]];
+    }
+    rx = Math.abs(rx);
+    ry = Math.abs(ry);
+    const phi = rotationDegrees * Math.PI / 180;
+    const cos = Math.cos(phi), sin = Math.sin(phi);
+    const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
+    const x1p = cos * dx + sin * dy, y1p = -sin * dx + cos * dy;
+    const lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+    if (lambda > 1) {
+        const s = Math.sqrt(lambda);
+        rx *= s;
+        ry *= s;
+    }
+    const numerator = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+    const denominator = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+    let factor = Math.sqrt(Math.max(0, numerator / denominator));
+    if (large === sweep) {
+        factor = -factor;
+    }
+    const cxp = factor * rx * y1p / ry, cyp = -factor * ry * x1p / rx;
+    const cx = cos * cxp - sin * cyp + (x1 + x2) / 2, cy = sin * cxp + cos * cyp + (y1 + y2) / 2;
+    const angle = (ux, uy, vx, vy) => {
+        const a = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+        return a;
+    };
+    const start = angle(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+    let delta = angle((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+    if (!sweep && delta > 0) {
+        delta -= 2 * Math.PI;
+    } else if (sweep && delta < 0) {
+        delta += 2 * Math.PI;
+    }
+    const steps = curveSteps(Math.abs(delta) * Math.max(rx, ry) * 2, tolerance);
+    const points = [];
+    for (let s = 1; s <= steps; s++) {
+        const t = start + delta * s / steps;
+        const ex = rx * Math.cos(t), ey = ry * Math.sin(t);
+        points.push(s === steps ? [x2, y2] : [cos * ex - sin * ey + cx, sin * ex + cos * ey + cy]);
+    }
+    return points;
+}
+
+// Triangles covering a stroke of half-width h along each figure: a quad per segment, and a bevel or miter at each
+// joint. Ends are flat, as Canvas 2D and Direct2D draw them by default.
+export function strokeTriangles(figures, h) {
+    const out = [];
+    for (const figure of figures) {
+        const p = figure.points;
+        let n = p.length / 2;
+        // Drop repeated points, and the closing point when it repeats the first.
+        const xs = [], ys = [];
+        for (let k = 0; k < n; k++) {
+            const px = p[k * 2], py = p[k * 2 + 1];
+            if (xs.length && Math.abs(px - xs[xs.length - 1]) < 1e-6 && Math.abs(py - ys[ys.length - 1]) < 1e-6) {
+                continue;
+            }
+            xs.push(px);
+            ys.push(py);
+        }
+        if (figure.closed && xs.length > 2 && Math.abs(xs[0] - xs[xs.length - 1]) < 1e-6 &&
+            Math.abs(ys[0] - ys[ys.length - 1]) < 1e-6) {
+            xs.pop();
+            ys.pop();
+        }
+        n = xs.length;
+        if (n < 2) {
+            continue;
+        }
+        const segments = figure.closed ? n : n - 1;
+        const normals = [];
+        for (let k = 0; k < segments; k++) {
+            const ax = xs[k], ay = ys[k], bx = xs[(k + 1) % n], by = ys[(k + 1) % n];
+            const length = Math.hypot(bx - ax, by - ay) || 1;
+            const nx = -(by - ay) / length * h, ny = (bx - ax) / length * h;
+            normals.push([nx, ny]);
+            out.push(ax + nx, ay + ny, bx + nx, by + ny, bx - nx, by - ny);
+            out.push(ax + nx, ay + ny, bx - nx, by - ny, ax - nx, ay - ny);
+        }
+        const joints = figure.closed ? segments : segments - 1;
+        for (let k = 0; k < joints; k++) {
+            const vertex = (k + 1) % n;
+            const vx = xs[vertex], vy = ys[vertex];
+            const [n0x, n0y] = normals[k];
+            const [n1x, n1y] = normals[(k + 1) % segments];
+            // Bevel on both sides (only the outer one shows; the inner one lies under the segments).
+            out.push(vx, vy, vx + n0x, vy + n0y, vx + n1x, vy + n1y);
+            out.push(vx, vy, vx - n0x, vy - n0y, vx - n1x, vy - n1y);
+            // Miter tip on the outer side of the turn, while it stays within the limit. The normals are the
+            // directions turned a quarter, so a turn towards them (positive cross product) has its outside opposite.
+            const cross = n0x * n1y - n0y * n1x;
+            const side = cross > 0 ? -1 : 1;
+            const mx = n0x + n1x, my = n0y + n1y;
+            const mLength = Math.hypot(mx, my);
+            if (mLength > 1e-6 && Math.abs(cross) > 1e-9) {
+                const cosHalf = mLength / (2 * h);
+                const miter = h / Math.max(cosHalf, 1e-6);
+                if (miter / h <= MITER_LIMIT) {
+                    const tx = mx / mLength * miter, ty = my / mLength * miter;
+                    out.push(vx + side * n0x, vy + side * n0y, vx + side * tx, vy + side * ty, vx + side * n1x,
+                        vy + side * n1y);
+                }
+            }
+        }
+    }
+    return out;
+}

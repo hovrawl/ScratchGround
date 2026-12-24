@@ -23,10 +23,16 @@ internal static partial class BrowserInterop
     /// from this package's static web assets.</summary>
     internal const string ModuleUrl = "../_content/ScratchGround.Ui.Browser/scratchground.js";
 
+    /// <summary>Mounts the host; resolves to the renderer used, "webgl" or "canvas".</summary>
     [JSImport("mount", ModuleName)]
-    internal static partial Task Mount(int hostId, string canvasId,
+    internal static partial Task<string> Mount(int hostId, string canvasId,
         [JSMarshalAs<JSType.Function<JSType.Number, JSType.String, JSType.Boolean>>] Func<int, string?, bool> onEvent,
-        [JSMarshalAs<JSType.Function<JSType.Number>>] Action<double> onFrame);
+        [JSMarshalAs<JSType.Function<JSType.Number>>] Action<double> onFrame,
+        string renderer);
+
+    [JSImport("drawStats", ModuleName)]
+    [return: JSMarshalAs<JSType.Array<JSType.Number>>]
+    internal static partial double[] DrawStats(int hostId);
 
     /// <summary>Copies the numbers of the event being handled into <paramref name="into"/>.</summary>
     [JSImport("readEvent", ModuleName)]
