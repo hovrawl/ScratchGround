@@ -153,6 +153,8 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
     // Fingers on the canvas, by pointer id. A second finger turns the touch into a pinch: the first finger's press is
     // cancelled, the pair sends pinch events, and neither sends pointer events again until both have lifted.
     const touches = new Map();
+    // With MultiTouch, the fingers down (pinch tracking is off then, so `touches` stays empty).
+    const fingersDown = new Set();
     let pinch = null;
     const pinchState = () => {
         const [a, b] = [...touches.values()];
@@ -161,6 +163,9 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
     const inPinch = e => pinch !== null && touches.has(e.pointerId);
     listen(canvas, "pointerdown", e => {
         const [x, y] = offset(canvas, e);
+        if (e.pointerType === "touch" && host.multiTouch) {
+            fingersDown.add(e.pointerId);
+        }
         if (e.pointerType === "touch" && !host.multiTouch) {
             if (pinch !== null || touches.size >= 2) {
                 e.preventDefault();
@@ -199,6 +204,7 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
         emit(host, EVENT_POINTER, null, POINTER_MOVE, x, y, -1, pointerKind(e), e.pointerId, modifiers(e));
     });
     const endTouch = e => {
+        fingersDown.delete(e.pointerId);
         const pinched = inPinch(e) || (pinch !== null && e.pointerType === "touch");
         touches.delete(e.pointerId);
         if (pinch !== null && touches.size === 0) {
@@ -224,7 +230,7 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
     let gestureScale = 1;
     listen(canvas, "gesturestart", e => {
         e.preventDefault();
-        if (touches.size > 0) {
+        if (touches.size > 0 || fingersDown.size > 0) {
             return;
         }
         const [x, y] = offset(canvas, e);
@@ -233,7 +239,7 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
     });
     listen(canvas, "gesturechange", e => {
         e.preventDefault();
-        if (touches.size > 0 || !(e.scale > 0)) {
+        if (touches.size > 0 || fingersDown.size > 0 || !(e.scale > 0)) {
             return;
         }
         const [x, y] = offset(canvas, e);

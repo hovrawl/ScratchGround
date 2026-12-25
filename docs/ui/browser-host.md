@@ -112,7 +112,8 @@ Input arrives as the platform-neutral `UiInputEvent` from `ScratchGround.Ui.Core
   two-finger gesture itself. The first finger down on an interactive element presses it as usual; while it holds that
   press, other fingers report where they are (and the element under them) but press nothing, so one hand can hold a
   drag on open ground while the other taps a button. A cancelled finger sends `PointerCaptureLost` with its id, and a
-  lifted finger sends no `PointerLeft`. Safari's trackpad pinch still arrives as `Pinch`.
+  lifted finger sends no `PointerLeft`. Safari's trackpad pinch still arrives as `Pinch`, but its gesture events from
+  fingers on a touch screen are dropped, since each finger already reports itself.
 - **On-screen keyboard:** the host follows `window.visualViewport` and gives `Describe` how much of the canvas the
   keyboard covers as `ui.Viewport.BottomInset`.
 - **Light and dark mode:** the host follows `prefers-color-scheme` and gives `Describe` the user's choice as
