@@ -2280,3 +2280,11 @@ keeps that default and adds an opt-in instead, leaving gestures to the app.
 - Docs: `docs/ui/browser-host.md`.
 - **Checks:** builds. The browser host has no automated tests (it needs a page). Not yet tried on a real touch screen;
   the game's own tests drive the finger events it expects.
+
+## Browser host: separate fingers, Safari fix (2026-12-25, branch touch/2-safari-gesture)
+
+On iPhone and iPad, Safari reports two fingers a second time as gesture events, which the host turned into `Pinch`
+even with `MultiTouch` on: its check for fingers down only looked at its own pinch tracking, which `MultiTouch` turns
+off. `scratchground.js` now counts the fingers down with `MultiTouch` and drops gesture events while any are down
+(Safari's trackpad pinch on a Mac still arrives as `Pinch`). The Adventurers Guild guards against the same events on
+its side. Not tried on a real device yet.
