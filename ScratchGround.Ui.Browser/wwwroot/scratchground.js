@@ -99,7 +99,7 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
     const host = {
         canvas, context, input, frameRequest: 0, caretTimer: 0, images: new Map(), listeners: [], observer: null,
         dprQuery: null, dpr: window.devicePixelRatio || 1, cssWidth: 0, cssHeight: 0, cursor: "", focused: false,
-        textInput: false, composing: false, inputX: 0, inputY: 0, onEvent, onFrame
+        textInput: false, composing: false, inputX: 0, inputY: 0, multiTouch: false, onEvent, onFrame
     };
     hosts.set(hostId, host);
 
@@ -161,7 +161,7 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
     const inPinch = e => pinch !== null && touches.has(e.pointerId);
     listen(canvas, "pointerdown", e => {
         const [x, y] = offset(canvas, e);
-        if (e.pointerType === "touch") {
+        if (e.pointerType === "touch" && !host.multiTouch) {
             if (pinch !== null || touches.size >= 2) {
                 e.preventDefault();
                 return;
@@ -242,6 +242,10 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
     });
     listen(canvas, "gestureend", e => e.preventDefault());
     listen(canvas, "pointerleave", e => {
+        // With separate fingers, a finger leaves only by lifting, which its up or cancel already reports.
+        if (host.multiTouch && e.pointerType === "touch") {
+            return;
+        }
         if (!canvas.hasPointerCapture(e.pointerId)) {
             emit(host, EVENT_POINTER, null, POINTER_LEAVE, -1, -1, -1, pointerKind(e), e.pointerId, modifiers(e));
         }
@@ -437,6 +441,14 @@ export function setCursor(hostId, cursor) {
     if (host && host.cursor !== cursor) {
         host.cursor = cursor;
         host.canvas.style.cursor = cursor;
+    }
+}
+
+// Each finger as its own pointer (BrowserUiHostOptions.MultiTouch) instead of two fingers making a pinch.
+export function setMultiTouch(hostId, on) {
+    const host = hosts.get(hostId);
+    if (host) {
+        host.multiTouch = on;
     }
 }
 

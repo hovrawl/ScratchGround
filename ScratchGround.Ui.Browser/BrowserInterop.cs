@@ -50,6 +50,9 @@ internal static partial class BrowserInterop
     [JSImport("setPointerCapture", ModuleName)]
     internal static partial void SetPointerCapture(int hostId, int pointerId, bool capture);
 
+    [JSImport("setMultiTouch", ModuleName)]
+    internal static partial void SetMultiTouch(int hostId, bool on);
+
     [JSImport("setTextInput", ModuleName)]
     internal static partial void SetTextInput(int hostId, bool active);
 

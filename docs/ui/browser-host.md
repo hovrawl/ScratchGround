@@ -107,6 +107,12 @@ Input arrives as the platform-neutral `UiInputEvent` from `ScratchGround.Ui.Core
   is the midpoint, and `IsRepeat` is false on the first event of a pinch. Neither finger sends pointer events again
   until both lift. Safari's trackpad pinch (its gesture events) arrives the same way; Chrome and Edge send a trackpad
   pinch as Ctrl+wheel. What a pinch does is the app's choice.
+- **Separate fingers (`BrowserUiHostOptions.MultiTouch`):** off by default. With it on, a second finger is not turned
+  into a pinch: every finger sends its own pointer events, told apart by `UiInputEvent.PointerId`, and the app does any
+  two-finger gesture itself. The first finger down on an interactive element presses it as usual; while it holds that
+  press, other fingers report where they are (and the element under them) but press nothing, so one hand can hold a
+  drag on open ground while the other taps a button. A cancelled finger sends `PointerCaptureLost` with its id, and a
+  lifted finger sends no `PointerLeft`. Safari's trackpad pinch still arrives as `Pinch`.
 - **On-screen keyboard:** the host follows `window.visualViewport` and gives `Describe` how much of the canvas the
   keyboard covers as `ui.Viewport.BottomInset`.
 - **Light and dark mode:** the host follows `prefers-color-scheme` and gives `Describe` the user's choice as

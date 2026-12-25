@@ -2262,3 +2262,21 @@ a dialog that says what goes (license, and the downloaded EPUB and cover when th
 without the book and deletes its files (`BookWorkflow.Remove`). In a browser the next store copy drops them from
 IndexedDB too (checked headless: the license key is gone after removing, and the library stays empty after a reload).
 Sample books only leave the shelf. Test: `LibrarySceneTests.RemovingABookDeletesItsLicensePublicationAndCover`.
+
+## Browser host: separate fingers (2026-12-25, branch touch/1-separate-fingers)
+
+The Adventurers Guild wants to walk with one thumb and turn the camera or tap a button with the other, which the
+browser host's automatic pinch (a second finger cancels the first and both turn into `Pinch`) rules out. The library
+keeps that default and adds an opt-in instead, leaving gestures to the app.
+
+- `UiInputEvent.PointerId` (Core): which pointer an event is for; 0 when the host doesn't tell pointers apart. The
+  browser host now fills it on every pointer event.
+- `BrowserUiHostOptions.MultiTouch` (Browser): every finger sends its own events. Only the first finger down on an
+  interactive element presses; while it holds the press, other fingers' events carry their position, id and the
+  element under them, and press or activate nothing (`BrowserUiHost.HandlePointer`, the "bystander" branch). A
+  cancelled finger sends `PointerCaptureLost` with its id; touch `pointerleave` is not sent (`scratchground.js`,
+  `setMultiTouch`).
+- Windows host unchanged (`PointerId` stays 0).
+- Docs: `docs/ui/browser-host.md`.
+- **Checks:** builds. The browser host has no automated tests (it needs a page). Not yet tried on a real touch screen;
+  the game's own tests drive the finger events it expects.
