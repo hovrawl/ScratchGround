@@ -53,6 +53,9 @@ public sealed class BrowserUiHost : IDisposable
     private int capturedPointerId = -1;
     private string? pinchPath;
     private int lastPointerId = -1;
+
+    // With MultiTouch: the finger holding the current press. Other fingers neither press nor feed the press.
+    private int pressPointerId = -1;
     private int releasedPointerId = -1;
     private int cssWidth;
     private float keyboardInset;
@@ -214,6 +217,10 @@ public sealed class BrowserUiHost : IDisposable
         try
         {
             await BrowserInterop.Mount(id, Options.CanvasId, HandleEvent, HandleFrame);
+            if (Options.MultiTouch)
+            {
+                BrowserInterop.SetMultiTouch(id, true);
+            }
         }
         catch
         {
@@ -353,6 +360,24 @@ public sealed class BrowserUiHost : IDisposable
     {
         lastPointerId = pointerId;
         var kind = (UiPointerKind)Math.Clamp(pointerKind, 0, 2);
+        // Another finger while one holds a press (MultiTouch only): it reports where it is, and that's all.
+        bool bystander = Options.MultiTouch && kind == UiPointerKind.Touch && core.HasPress && pointerId != pressPointerId;
+        if (bystander && action is 0 or 1 or 2 or 4)
+        {
+            var kindOf = action switch
+            {
+                0 => UiInputKind.PointerMoved, 1 => UiInputKind.PointerDown, 2 => UiInputKind.PointerUp,
+                _ => UiInputKind.PointerCaptureLost,
+            };
+            bool placed = action != 4;
+            Dispatch(Input(kindOf, placed ? x : -1, placed ? y : -1, placed ? core.HitTestDips(x, y)?.Path : null, modifiers) with
+            {
+                Button = action is 1 or 2 ? Button(button) : UiPointerButton.Primary,
+                PointerKind = kind,
+                PointerId = pointerId
+            });
+            return;
+        }
         switch (action)
         {
             case 0:
@@ -362,7 +387,8 @@ public sealed class BrowserUiHost : IDisposable
                 core.MovedDips(x, y, kind);
                 Dispatch(Input(UiInputKind.PointerMoved, x, y, core.HitTestDips(x, y)?.Path, modifiers) with
                 {
-                    PointerKind = kind
+                    PointerKind = kind,
+                    PointerId = pointerId
                 });
                 UpdateCursor();
                 break;
@@ -379,6 +405,7 @@ public sealed class BrowserUiHost : IDisposable
                     target = core.PressDips(x, y);
                     if (core.HasPress)
                     {
+                        pressPointerId = pointerId;
                         Capture(pointerId);
                     }
                 }
@@ -390,7 +417,8 @@ public sealed class BrowserUiHost : IDisposable
                 Dispatch(Input(UiInputKind.PointerDown, x, y, target?.Path, modifiers) with
                 {
                     Button = pressed,
-                    PointerKind = kind
+                    PointerKind = kind,
+                    PointerId = pointerId
                 });
                 break;
             }
@@ -405,19 +433,22 @@ public sealed class BrowserUiHost : IDisposable
                     Dispatch(Input(UiInputKind.PointerUp, x, y, core.HitTestDips(x, y)?.Path, modifiers) with
                     {
                         Button = released,
-                        PointerKind = kind
+                        PointerKind = kind,
+                        PointerId = pointerId
                     });
                     break;
                 }
 
                 PointerRelease release = core.ReleaseDips(x, y);
+                pressPointerId = -1;
                 // The browser ends capture itself after a release; that loss is normal, not a cancellation.
                 releasedPointerId = pointerId;
                 appCapture = false;
                 capturedPointerId = -1;
                 Dispatch(Input(UiInputKind.PointerUp, x, y, release.Released?.Path, modifiers) with
                 {
-                    PointerKind = kind
+                    PointerKind = kind,
+                    PointerId = pointerId
                 });
                 if (release.Activated is { } activated)
                 {
@@ -431,11 +462,23 @@ public sealed class BrowserUiHost : IDisposable
 
             case 3:
                 pointerInside = false;
-                Dispatch(Input(UiInputKind.PointerLeft, -1, -1, null, modifiers) with { PointerKind = kind });
+                Dispatch(Input(UiInputKind.PointerLeft, -1, -1, null, modifiers) with { PointerKind = kind, PointerId = pointerId });
                 UpdateCursor();
                 break;
 
             case 4:
+                pressPointerId = -1;
+                if (Options.MultiTouch && kind == UiPointerKind.Touch && !core.HasPress && !appCapture)
+                {
+                    // A finger that held nothing still tells the app it's gone.
+                    Dispatch(Input(UiInputKind.PointerCaptureLost, -1, -1, null, modifiers) with
+                    {
+                        PointerKind = kind,
+                        PointerId = pointerId
+                    });
+                    break;
+                }
+
                 CancelPointer();
                 break;
         }

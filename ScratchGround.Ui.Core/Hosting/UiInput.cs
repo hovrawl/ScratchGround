@@ -357,6 +357,9 @@ public enum UiPointerKind
 /// <param name="PointerKind">What kind of device the pointer input came from.</param>
 /// <param name="Scale">For <see cref="UiInputKind.Pinch"/>, how much the distance between the fingers changed since
 /// the last pinch event; 1 otherwise.</param>
+/// <param name="PointerId">Which pointer a pointer event is for, as the platform numbers them: each finger on a touch
+/// screen has its own while it is down. 0 when the host does not tell pointers apart. Hosts that send each finger on
+/// its own (the browser host with <c>MultiTouch</c>) set it, so an app can follow two hands at once.</param>
 public readonly record struct UiInputEvent(
     UiInputKind Kind,
     ElementFrame? PresentedFrame,
@@ -375,4 +378,5 @@ public readonly record struct UiInputEvent(
     bool HorizontalWheel = false,
     UiPointerButton Button = UiPointerButton.Primary,
     UiPointerKind PointerKind = UiPointerKind.Mouse,
-    float Scale = 1f);
+    float Scale = 1f,
+    int PointerId = 0);

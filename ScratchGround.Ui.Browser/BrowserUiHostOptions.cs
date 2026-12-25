@@ -19,4 +19,14 @@ public sealed record BrowserUiHostOptions(string CanvasId)
     /// null (the default) draws only the built-in ones. Pass a subclass of <see cref="ElementAspectRenderer"/> to draw
     /// your own aspects in paint order and inside their ancestors' clips.</summary>
     public ElementAspectRenderer? AspectRenderer { get; init; }
+
+    /// <summary>Sends every finger on a touch screen as its own pointer, each with its own
+    /// <see cref="UiInputEvent.PointerId"/>, instead of turning a second finger into a <see cref="UiInputKind.Pinch"/>.
+    /// Off by default. With it on, the app does its own two-finger gestures, and one hand can hold a drag while the
+    /// other taps: the first finger down on an interactive element presses it as usual, and the other fingers send
+    /// pointer events (with the element under them in <see cref="UiInputEvent.ElementPath"/>) but neither press nor
+    /// activate anything until that press ends. A finger the browser cancels sends
+    /// <see cref="UiInputKind.PointerCaptureLost"/> with its id. A lifted finger sends no
+    /// <see cref="UiInputKind.PointerLeft"/>.</summary>
+    public bool MultiTouch { get; init; }
 }
