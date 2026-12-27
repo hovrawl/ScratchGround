@@ -219,6 +219,18 @@ export async function mount(hostId, canvasId, onEvent, onFrame) {
         const [x, y] = offset(canvas, e);
         emit(host, EVENT_POINTER, null, POINTER_UP, x, y, e.button, pointerKind(e), e.pointerId, modifiers(e));
     });
+    // iOS ends a tap by moving focus as it would for a page: a tap on the canvas takes focus from the hidden text
+    // field, so its keyboard comes up on the press and goes away again when the finger lifts (tapping from one text
+    // editor to another, most of all). While an editor is focused, the tap's own ending is cancelled and the field
+    // focused again inside the gesture, which is when iOS lets a keyboard stay.
+    listen(canvas, "touchend", e => {
+        if (host.textInput) {
+            if (e.cancelable) {
+                e.preventDefault();
+            }
+            focusTarget(host);
+        }
+    }, { passive: false });
     listen(canvas, "pointercancel", e => {
         if (endTouch(e)) {
             return;
