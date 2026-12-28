@@ -1,11 +1,17 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/banner-dark.png">
+  <img alt="ScratchGround: a UI renderer for .NET, not a framework" src="docs/media/banner-light.png">
+</picture>
+
 # ScratchGround
 
-ScratchGround is a UI renderer for .NET. Your app describes its interface from its own state every frame, in plain
-C#. ScratchGround lays that description out and turns it into a list of draw commands. A platform host then draws
-the commands and hands input back. On Windows the host draws with Direct2D, DirectWrite and DirectComposition, and in
-a browser it draws on a `<canvas>` on .NET's WebAssembly runtime.
+ScratchGround is a UI renderer for .NET, not a framework. Your app describes its interface from its own state every
+frame, in plain C#. ScratchGround lays that description out and turns it into a list of draw commands. A platform
+host then draws the commands and hands input back. On Windows the host draws with Direct2D, DirectWrite and
+DirectComposition, and in a browser it draws on a `<canvas>` on .NET's WebAssembly runtime.
 
-ScratchGround handles the minimum it can and leaves the rest to the app. It does layout, text, drawing, animation
+Because it only renders, it fits wherever a UI has to go: a desktop tool, a web page, or the menus and HUD of a game
+that draws its own 3D world. ScratchGround handles the minimum it can and leaves the rest to the app. It does layout, text, drawing, animation
 maths, hit testing and the platform boilerplate: window messages, DPI, input and the clipboard. State, focus, what
 input means, widgets and window placement stay with your app. There is no retained widget tree, markup or data
 binding. A widget is just a method that describes some elements.
@@ -37,6 +43,20 @@ protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout)
 ```
 
 [Getting started](docs/getting-started.md) builds that window from an empty folder.
+
+## See it running
+
+These run in the browser, so you can try them now. They are early builds.
+
+- [The Adventurers Guild](https://adventurers-guild.hovrawl.workers.dev): a party auto-battler. The game draws its
+  world with its own renderer (WebGL in the browser, Direct3D 11 on Windows), and ScratchGround draws every menu and
+  HUD on top.
+- [SageClash](https://sageclash.hovrawl.workers.dev): a two-player card game built for phones and iPads, with touch,
+  drag and drop, and light and dark themes.
+- [The Designer](https://scratchground-designer.hovrawl.workers.dev): ScratchGround's scene editor, itself drawn by
+  ScratchGround. Choose Open Starter Sample to look around.
+
+[![The Adventurers Guild, the Designer, SageClash and the Library app, all drawn by ScratchGround](docs/media/showcase.png)](docs/media/showcase.png)
 
 ## Packages
 
