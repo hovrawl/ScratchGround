@@ -44,6 +44,14 @@ internal sealed partial class DesignerScene
         }
     }
 
+    /// <summary>Font files near the style: in its folder and below, or in the repository when it isn't saved yet.</summary>
+    internal IReadOnlyList<string> StyleFontFiles =>
+        StyleStudio.FindFiles(styleStudio.Folder ?? StyleSearchRoot(), [".ttf", ".otf"], 20);
+
+    /// <summary>PNG pictures near the style, to compare its frames against.</summary>
+    internal IReadOnlyList<string> StyleReferenceFiles =>
+        StyleStudio.FindFiles(styleStudio.Folder ?? StyleSearchRoot(), [".png"], 20);
+
     /// <summary>Where a new style is saved: beside the open project, named after it.</summary>
     internal string? NewStylePath => projectWorkspace is null
         ? null
@@ -73,7 +81,7 @@ internal sealed partial class DesignerScene
 
     private void SyncStyleFields()
     {
-        foreach (string id in StyleStudio.FieldIds())
+        foreach (string id in styleStudio.AllFieldIds())
         {
             editing.SyncValue(StyleFieldPrefix + id, styleStudio.FieldText(id));
         }
@@ -152,6 +160,61 @@ internal sealed partial class DesignerScene
                 styleStudio.SelectedRole = role;
             }
 
+            return true;
+        }
+
+        if (action == "style-text-add")
+        {
+            if (!styleStudio.AddLettering())
+            {
+                Notify("Add a font to the style first.", isError: true);
+            }
+
+            return true;
+        }
+
+        if (action.StartsWith("style-text:", StringComparison.Ordinal))
+        {
+            string[] parts = action["style-text:".Length..].Split(':');
+            if (parts.Length == 2 && int.TryParse(parts[0], out int index))
+            {
+                if (parts[1] == "remove")
+                {
+                    styleStudio.RemoveLettering(index);
+                }
+                else
+                {
+                    styleStudio.CycleLettering(index, parts[1]);
+                }
+            }
+
+            return true;
+        }
+
+        if (action.StartsWith("style-font:", StringComparison.Ordinal))
+        {
+            if (int.TryParse(action["style-font:".Length..], out int index) && index >= 0 && index < StyleFontFiles.Count)
+            {
+                string path = StyleFontFiles[index];
+                if (styleStudio.TryUseFont(path, out string? error))
+                {
+                    Notify($"The style uses {Path.GetFileName(path)} as {StyleStudio.FontName(path)}.");
+                }
+                else
+                {
+                    Notify($"Couldn't use {Path.GetFileName(path)}: {error}", isError: true);
+                }
+            }
+
+            return true;
+        }
+
+        if (action.StartsWith("style-ref:", StringComparison.Ordinal))
+        {
+            string which = action["style-ref:".Length..];
+            styleStudio.ReferencePath = int.TryParse(which, out int index) && index >= 0 && index < StyleReferenceFiles.Count
+                ? StyleReferenceFiles[index]
+                : null;
             return true;
         }
 
@@ -266,12 +329,74 @@ internal sealed partial class DesignerScene
         DescribeEditorRow(ui, "style-row-dark", "Dark", StyleFieldPrefix + StyleStudio.ColorField(styleStudio.SelectedRole, "dark"));
         DescribeEditorRow(ui, "style-row-outline", "Outline", StyleFieldPrefix + "outline");
 
+        DescribeStyleLetteringSection(ui);
+
         DescribeStyleHeading(ui, "style-shape-hdr", "SHAPE, LIGHT AND SIZES");
         foreach ((string id, string label, _, _) in StyleStudio.NumberFields)
         {
             DescribeStyleNumberRow(ui, id, label);
         }
     }
+
+    private void DescribeStyleLetteringSection(UiBuilder ui)
+    {
+        DescribeStyleHeading(ui, "style-text-hdr", "LETTERING");
+        IReadOnlyList<StyleGlyphSetEntry> sets = styleStudio.Lettering;
+        for (int i = 0; i < sets.Count; i++)
+        {
+            StyleGlyphSetEntry set = sets[i];
+            DescribeEditorRow(ui, $"style-text-name-{i}", "Name", $"{StyleFieldPrefix}text:{i}:name");
+            DescribeStyleNumberEditor(ui, $"style-text-size-{i}", "Size", $"{StyleFieldPrefix}text:{i}:size");
+            using (ui.OpenElement($"style-text-opts-{i}", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 4) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight) }
+            }))
+            {
+                DescribeSmallButton(ui, "look", set.Look.ToString(), $"style-text:{i}:look", 64, name: "Next look: label, coloured or ink");
+                DescribeSmallButton(ui, "role", set.Look == StyleTextLook.Colored ? ShortRoleName(set.Role) : "-",
+                    $"style-text:{i}:role", 56, name: "Next colour for coloured lettering");
+                DescribeSmallButton(ui, "font", set.Font, $"style-text:{i}:font", 80, name: "Next font");
+                DescribeIconButton(ui, "remove", DesignerIcon.Trash, "Remove this lettering", $"style-text:{i}:remove");
+            }
+        }
+
+        DescribeIconButton(ui, "style-text-add", DesignerIcon.Plus, "Add lettering", "style-text-add", "Lettering", grow: true);
+
+        DescribeStyleHeading(ui, "style-fonts-hdr", "FONTS");
+        foreach ((StyleFontEntry font, int i) in styleStudio.Fonts.Select((f, i) => (f, i)))
+        {
+            using (ui.OpenElement($"style-font-{i}", new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+                Text = new ElementText($"{font.Name}: {font.File} ({font.License})", SmallStyle,
+                    font.License == "unknown" ? Muted : Foreground)
+            })) { }
+        }
+
+        IReadOnlyList<string> fontFiles = StyleFontFiles;
+        string root = styleStudio.Folder ?? StyleSearchRoot() ?? string.Empty;
+        for (int i = 0; i < fontFiles.Count && i < 6; i++)
+        {
+            string shown = root.Length > 0 ? Path.GetRelativePath(root, fontFiles[i]).Replace('\\', '/') : Path.GetFileName(fontFiles[i]);
+            DescribeSmallButton(ui, $"style-font-file-{i}", "Use " + shown, $"style-font:{i}", 280, name: "Use this font in the style");
+        }
+
+        IReadOnlyList<string> pictures = StyleReferenceFiles;
+        if (pictures.Count > 0)
+        {
+            DescribeStyleHeading(ui, "style-refs-hdr", "COMPARE WITH");
+            DescribeToggleButton(ui, "style-ref-none", "No picture", "style-ref:none", styleStudio.ReferencePath is null, 280);
+            for (int i = 0; i < pictures.Count && i < 6; i++)
+            {
+                string shown = root.Length > 0 ? Path.GetRelativePath(root, pictures[i]).Replace('\\', '/') : Path.GetFileName(pictures[i]);
+                DescribeToggleButton(ui, $"style-ref-{i}", shown, $"style-ref:{i}",
+                    string.Equals(pictures[i], styleStudio.ReferencePath, StringComparison.Ordinal), 280, name: "Show beside the frames");
+            }
+        }
+    }
+
+    private void DescribeStyleNumberEditor(UiBuilder ui, string id, string label, string editorId) =>
+        DescribeEditorRow(ui, id, label, editorId);
 
     private void DescribeStyleHeading(UiBuilder ui, string id, string text)
     {

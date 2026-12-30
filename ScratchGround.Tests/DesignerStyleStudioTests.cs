@@ -23,6 +23,7 @@ public class DesignerStyleStudioTests
         Assert.True(frame.Commands.OfType<ImageCommand>().Count() > 40, "The gallery draws its frames as images.");
         Assert.Contains(frame.Elements, e => e.Id == "style-num-outlineWidth");
         Assert.Contains(frame.Elements, e => e.Id == "style-row-base");
+        Assert.Contains(frame.Elements, e => e.Id == "style-text-add");
         Assert.True(scene.StyleGallery.LastViewport.Width > 0);
     }
 
@@ -142,6 +143,90 @@ public class DesignerStyleStudioTests
 
             PixelImage picture = CommandRasterizer.Render(commands, 1000, 760, 1, new DrawColor(0.16f, 0.18f, 0.24f));
             StyleArtefacts.Write("designer-style-studio.png", picture);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void FontsAreKeptBesideTheStyleAndLetteringCanBeAddedAndChanged()
+    {
+        string folder = Directory.CreateTempSubdirectory("sgstyle").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(folder, "fonts"));
+            string fontPath = Path.Combine(folder, "fonts", "Fredoka-SemiBold.ttf");
+            File.WriteAllBytes(fontPath, StyleGallery.ReadFont("Fredoka-SemiBold.ttf"));
+            File.WriteAllText(Path.Combine(folder, "fonts", "OFL.txt"), "This Font Software is licensed under the SIL Open Font License, Version 1.1.");
+
+            var studio = new StyleStudio();
+            Assert.False(studio.AddLettering()); // no font yet
+            Assert.False(studio.TryUseFont(fontPath, out string? error)); // not saved yet, so no folder to keep it beside
+            Assert.NotNull(error);
+
+            studio.Save(Path.Combine(folder, "game.sgstyle.json"));
+            Assert.True(studio.TryUseFont(fontPath, out error), error);
+            StyleFontEntry font = Assert.Single(studio.Fonts);
+            Assert.Equal(("Fredoka", "fonts/Fredoka-SemiBold.ttf", "OFL-1.1"), (font.Name, font.File, font.License));
+            Assert.False(studio.TryUseFont(Path.Combine(folder, "game.sgstyle.json"), out _)); // not a font
+
+            Assert.True(studio.AddLettering());
+            Assert.True(studio.AddLettering());
+            Assert.Equal(["text", "text2"], studio.Lettering.Select(e => e.Name));
+            Assert.True(studio.TrySetField("text:1:name", "banner"));
+            Assert.False(studio.TrySetField("text:1:name", "text")); // names stay unique
+            Assert.False(studio.TrySetField("text:1:name", "two words"));
+            Assert.True(studio.TrySetField("text:1:size", "500"));
+            Assert.Equal(160f, studio.Lettering[1].Size);
+            studio.CycleLettering(1, "look");
+            Assert.Equal(StyleTextLook.Colored, studio.Lettering[1].Look);
+            studio.CycleLettering(1, "role");
+            Assert.NotEqual(StyleRole.NeutralDark, studio.Lettering[1].Role);
+            Assert.Contains("text:1:size", studio.AllFieldIds());
+            Assert.Equal("160", studio.FieldText("text:1:size"));
+            studio.RemoveLettering(0);
+            Assert.Equal("banner", Assert.Single(studio.Lettering).Name);
+
+            studio.Save();
+            var reopened = new StyleStudio();
+            Assert.True(reopened.TryOpen(studio.FilePath!, out _));
+            Assert.Equal("banner", Assert.Single(reopened.Lettering).Name);
+            Assert.Equal("Fredoka", StyleStudio.FontName("Fredoka[wdth,wght].ttf"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AReferencePngIsReadAndShownBesideTheFrames()
+    {
+        var pixels = new byte[3 * 2 * 4];
+        for (int i = 0; i < 6; i++)
+        {
+            pixels[i * 4] = 40; // blue
+            pixels[i * 4 + 1] = 80;
+            pixels[i * 4 + 2] = 200; // red
+            pixels[i * 4 + 3] = 255;
+        }
+
+        byte[] png = Png.Encode(new PixelImage(3, 2, pixels));
+        PixelImage read = PngReader.Read(png);
+        Assert.Equal((3, 2), (read.Width, read.Height));
+        Assert.Equal(pixels, read.Pixels.ToArray());
+        Assert.Throws<InvalidDataException>(() => PngReader.Read([1, 2, 3]));
+
+        string folder = Directory.CreateTempSubdirectory("sgstyle").FullName;
+        try
+        {
+            string path = Path.Combine(folder, "reference.png");
+            File.WriteAllBytes(path, png);
+            var studio = new StyleStudio { ReferencePath = path };
+            IReadOnlyList<DrawCommand> commands = new StyleStudioGallery().Commands(new DrawRect(0, 0, 1000, 700), studio, 1);
+            Assert.Contains(commands, c => c is ImageCommand { Image.Width: 3 } image && image.Bounds.X > 600);
         }
         finally
         {

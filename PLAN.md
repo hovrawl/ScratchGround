@@ -2450,3 +2450,17 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
 - **Not checked**: the panel in the desktop or browser Designer by eye (a GUI is never started from a command here),
   how long a repaint takes in the browser. In the browser Designer, a style outside the project's folder (such as the
   Adventurers Guild's `content/ui`) and font files are not copied from GitHub yet; that is D2 and D3.
+
+## Painted styles D2: fonts, lettering and reference pictures (2026-12-30, branch style/8-designer-fonts-references)
+
+- **What changed**: the Style panel lists and edits the style's lettering sets (name, size, look, role, font; add and
+  remove), lists the style's fonts with their licence, and offers the `.ttf` and `.otf` files near the style with
+  **Use**, which adds the font with a path relative to the style file and reads OFL from an `OFL.txt` beside it.
+  **Compare with** shows a PNG picture beside the gallery.
+- **Layers**: `StyleStudio` gains the lettering and font edits and a general `FindFiles`; `Style/PngReader.cs` reads
+  8-bit non-interlaced PNGs (grey, RGB, RGBA, palette) into premultiplied BGRA, since the Designer has no decoder on
+  every host; the gallery draws the reference in the right two fifths.
+- **Why no system fonts**: installed fonts often can't be shipped, and baking puts the glyphs in the app. A font is
+  used only from a file the project holds, where its licence can sit beside it.
+- **Checked**: 7 Style Studio tests pass (2 new: fonts and lettering edits, PNG reading and the reference beside the
+  frames). **Not checked**: the panel by eye.

@@ -84,6 +84,33 @@ internal sealed class StyleStudio
         }
     }
 
+    /// <summary>Every field id for the open style: the theme's, and each lettering set's name and size.</summary>
+    internal IEnumerable<string> AllFieldIds()
+    {
+        foreach (string id in FieldIds())
+        {
+            yield return id;
+        }
+
+        for (int i = 0; i < Lettering.Count; i++)
+        {
+            yield return $"text:{i}:name";
+            yield return $"text:{i}:size";
+        }
+    }
+
+    /// <summary>The style's lettering sets.</summary>
+    internal IReadOnlyList<StyleGlyphSetEntry> Lettering => Document.Text ?? [];
+
+    /// <summary>The style's fonts.</summary>
+    internal IReadOnlyList<StyleFontEntry> Fonts => Document.Fonts ?? [];
+
+    /// <summary>The folder the style file is in, or null for a style that hasn't been saved.</summary>
+    internal string? Folder => FilePath is null ? null : Path.GetDirectoryName(FilePath);
+
+    /// <summary>The reference picture shown beside the gallery, or null.</summary>
+    internal string? ReferencePath { get; set; }
+
     /// <summary>The field id of one tone of a role's colours.</summary>
     internal static string ColorField(StyleRole role, string tone) => $"color:{role}:{tone}";
 
@@ -158,6 +185,12 @@ internal sealed class StyleStudio
             return FormatHex(t.Outline);
         }
 
+        if (TryParseTextField(id, out int textIndex, out string? part))
+        {
+            StyleGlyphSetEntry entry = Lettering[textIndex];
+            return part == "name" ? entry.Name : entry.Size.ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
         if (TryParseColorField(id, out StyleRole role, out string? tone))
         {
             StyleRoleColors colors = t.Palette[role];
@@ -173,6 +206,11 @@ internal sealed class StyleStudio
     /// <returns>Whether the text was understood (an unchanged value still counts).</returns>
     internal bool TrySetField(string id, string text)
     {
+        if (TryParseTextField(id, out int textIndex, out string? part))
+        {
+            return TrySetLettering(textIndex, part!, text);
+        }
+
         StyleTheme t = Document.Theme;
         StyleTheme? next = null;
         if (id == "outline")
@@ -230,10 +268,192 @@ internal sealed class StyleStudio
         TrySetField(id, next.ToString(CultureInfo.InvariantCulture));
     }
 
-    /// <summary>The style files in a project folder, nearest first, leaving out build output and hidden folders.</summary>
-    /// <param name="folder">The project folder.</param>
-    /// <returns>Full paths, at most 40.</returns>
-    internal static IReadOnlyList<string> FindStyleFiles(string? folder)
+    /// <summary>Adds a lettering set in the style's first font: a 16 px label.</summary>
+    /// <returns>Whether it was added (a style needs a font first).</returns>
+    internal bool AddLettering()
+    {
+        if (Fonts.Count == 0)
+        {
+            return false;
+        }
+
+        string name = "text";
+        for (int n = Lettering.Count + 1; Lettering.Any(e => e.Name == name); n++)
+        {
+            name = "text" + n;
+        }
+
+        Replace(Document with { Text = [.. Lettering, new StyleGlyphSetEntry(name, Fonts[0].Name, 16)] });
+        return true;
+    }
+
+    /// <summary>Removes a lettering set.</summary>
+    internal void RemoveLettering(int index)
+    {
+        if (index < 0 || index >= Lettering.Count)
+        {
+            return;
+        }
+
+        Replace(Document with { Text = [.. Lettering.Where((_, i) => i != index)] });
+    }
+
+    /// <summary>Moves a lettering set to the next look (label, coloured, ink), role or font.</summary>
+    /// <param name="index">The set.</param>
+    /// <param name="what">"look", "role" or "font".</param>
+    internal void CycleLettering(int index, string what)
+    {
+        if (index < 0 || index >= Lettering.Count)
+        {
+            return;
+        }
+
+        StyleGlyphSetEntry e = Lettering[index];
+        StyleGlyphSetEntry next = what switch
+        {
+            "look" => e with { Look = (StyleTextLook)(((int)e.Look + 1) % Enum.GetValues<StyleTextLook>().Length), Style = null },
+            "role" => e with { Role = Roles[(Array.IndexOf(Roles, e.Role) + 1) % Roles.Length], Style = null },
+            "font" when Fonts.Count > 0 => e with
+            {
+                Font = Fonts[(Fonts.ToList().FindIndex(f => f.Name == e.Font) + 1) % Fonts.Count].Name,
+            },
+            _ => e,
+        };
+        if (next != e)
+        {
+            Replace(Document with { Text = [.. Lettering.Select((x, i) => i == index ? next : x)] });
+        }
+    }
+
+    /// <summary>Makes a font file the style's: it is named after the file and its path is kept relative to the style,
+    /// so the style and its fonts move together.</summary>
+    /// <param name="fontPath">The font file.</param>
+    /// <param name="error">Why it couldn't be used.</param>
+    /// <returns>Whether the style now uses it.</returns>
+    internal bool TryUseFont(string fontPath, out string? error)
+    {
+        if (Folder is not { } folder)
+        {
+            error = "Save the style first, so the font's path can be kept beside it.";
+            return false;
+        }
+
+        try
+        {
+            using var font = new StyleFont(File.ReadAllBytes(fontPath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            error = ex.Message;
+            return false;
+        }
+
+        string relative = Path.GetRelativePath(folder, fontPath).Replace('\\', '/');
+        string name = FontName(fontPath);
+        string license = GuessLicense(Path.GetDirectoryName(fontPath));
+        StyleFontEntry entry = new(name, relative, license);
+        IReadOnlyList<StyleFontEntry> fonts = Fonts.Any(f => f.Name == name)
+            ? [.. Fonts.Select(f => f.Name == name ? entry : f)]
+            : [.. Fonts, entry];
+        Replace(Document with { Fonts = fonts, Text = Document.Text ?? [] });
+        error = null;
+        return true;
+    }
+
+    /// <summary>A font's name in the style, from its file name: "Fredoka-SemiBold.ttf" is "Fredoka".</summary>
+    internal static string FontName(string path)
+    {
+        string name = Path.GetFileNameWithoutExtension(path);
+        int dash = name.IndexOf('-');
+        name = dash > 0 ? name[..dash] : name;
+        int bracket = name.IndexOf('[');
+        return bracket > 0 ? name[..bracket] : name;
+    }
+
+    /// <summary>The licence a font folder states: OFL when an OFL or licence text beside it says so, else "unknown"
+    /// (check before shipping the font).</summary>
+    internal static string GuessLicense(string? folder)
+    {
+        if (folder is null)
+        {
+            return "unknown";
+        }
+
+        try
+        {
+            foreach (string file in Directory.EnumerateFiles(folder))
+            {
+                string name = Path.GetFileName(file).ToUpperInvariant();
+                if (!(name.StartsWith("OFL", StringComparison.Ordinal) || name.StartsWith("LICENSE", StringComparison.Ordinal) ||
+                      name.StartsWith("LICENCE", StringComparison.Ordinal)) || new FileInfo(file).Length > 200_000)
+                {
+                    continue;
+                }
+
+                if (File.ReadAllText(file).Contains("SIL Open Font License", StringComparison.OrdinalIgnoreCase))
+                {
+                    return "OFL-1.1";
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // An unreadable folder states nothing.
+        }
+
+        return "unknown";
+    }
+
+    private bool TrySetLettering(int index, string part, string text)
+    {
+        StyleGlyphSetEntry e = Lettering[index];
+        StyleGlyphSetEntry next;
+        if (part == "name")
+        {
+            string name = text.Trim();
+            if (name.Length == 0 || !name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
+                Lettering.Where((_, i) => i != index).Any(x => x.Name == name))
+            {
+                return false;
+            }
+
+            next = e with { Name = name };
+        }
+        else if (float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float size) && float.IsFinite(size))
+        {
+            next = e with { Size = Math.Clamp(size, 6, 160) };
+        }
+        else
+        {
+            return false;
+        }
+
+        if (next != e)
+        {
+            Replace(Document with { Text = [.. Lettering.Select((x, i) => i == index ? next : x)] });
+        }
+
+        return true;
+    }
+
+    private bool TryParseTextField(string id, out int index, out string? part)
+    {
+        index = -1;
+        part = null;
+        string[] parts = id.Split(':');
+        if (parts.Length != 3 || parts[0] != "text" || !int.TryParse(parts[1], out index) || index < 0 ||
+            index >= Lettering.Count || parts[2] is not ("name" or "size"))
+        {
+            return false;
+        }
+
+        part = parts[2];
+        return true;
+    }
+
+    /// <summary>Files with one of <paramref name="extensions"/> under a folder, nearest first, leaving out build output
+    /// and hidden folders.</summary>
+    internal static IReadOnlyList<string> FindFiles(string? folder, string[] extensions, int limit = 40)
     {
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
         {
@@ -243,12 +463,14 @@ internal sealed class StyleStudio
         var found = new List<string>();
         var pending = new Queue<(string Path, int Depth)>();
         pending.Enqueue((folder, 0));
-        while (pending.Count > 0 && found.Count < 40)
+        while (pending.Count > 0 && found.Count < limit)
         {
             (string current, int depth) = pending.Dequeue();
             try
             {
-                found.AddRange(Directory.GetFiles(current, "*.sgstyle.json").Order(StringComparer.OrdinalIgnoreCase));
+                found.AddRange(Directory.GetFiles(current)
+                    .Where(f => extensions.Any(x => f.EndsWith(x, StringComparison.OrdinalIgnoreCase)))
+                    .Order(StringComparer.OrdinalIgnoreCase));
                 if (depth >= 6)
                 {
                     continue;
@@ -271,8 +493,13 @@ internal sealed class StyleStudio
             }
         }
 
-        return found.Take(40).ToArray();
+        return found.Take(limit).ToArray();
     }
+
+    /// <summary>The style files in a project folder, nearest first, leaving out build output and hidden folders.</summary>
+    /// <param name="folder">The project folder.</param>
+    /// <returns>Full paths, at most 40.</returns>
+    internal static IReadOnlyList<string> FindStyleFiles(string? folder) => FindFiles(folder, [".sgstyle.json"]);
 
     internal static string FormatHex(DrawColor c)
     {

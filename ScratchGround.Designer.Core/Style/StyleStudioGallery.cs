@@ -31,6 +31,9 @@ internal sealed class StyleStudioGallery
     private readonly Dictionary<string, BakedGlyphSet?> lettering = new(StringComparer.Ordinal);
     private readonly List<string> letteringNotes = [];
     private int paintedRevision = -1;
+    private string? referencePath;
+    private PixelImage? reference;
+    private string? referenceError;
     private int letteredRevision = -1;
 
     /// <summary>The viewport's bounds when last composed, for tests and input.</summary>
@@ -80,6 +83,25 @@ internal sealed class StyleStudioGallery
         };
 
         float left = vp.X + 24, y = vp.Y + 40, right = vp.Right - 24;
+        if (Reference(studio.ReferencePath) is { } picture)
+        {
+            // The reference takes the right two fifths, scaled to fit, so the frames can be compared beside it.
+            float split = MathF.Round(vp.X + vp.Width * 0.6f);
+            var area = new DrawRect(split + 8, vp.Y + 40, MathF.Max(0, vp.Right - split - 24), MathF.Max(0, vp.Height - 56));
+            float k = MathF.Min(area.Width / picture.Width, area.Height / picture.Height);
+            if (k > 0)
+            {
+                float w = picture.Width * k, h = picture.Height * k;
+                c.Add(new ImageCommand(new DrawRect(MathF.Round(area.X + (area.Width - w) / 2), MathF.Round(area.Y), w, h), picture));
+            }
+
+            right = split - 8;
+        }
+        else if (referenceError is not null && studio.ReferencePath is not null)
+        {
+            c.Add(new TextBoxCommand($"{Path.GetFileName(studio.ReferencePath)}: {referenceError}", CaptionStyle,
+                new DrawRect(vp.X + 16, vp.Bottom - 26, MathF.Max(0, vp.Width - 32), 16), false, Caption));
+        }
         // Buttons are labelled with the style's "label" lettering, else its smallest, else the Designer's font.
         IReadOnlyList<BakedGlyphSet?> baked = Lettering(studio, paintScale);
         BakedGlyphSet? label = baked.FirstOrDefault(s => s?.Name == "label")
@@ -200,6 +222,29 @@ internal sealed class StyleStudioGallery
 
         c.Add(new PopClipCommand());
         return c;
+    }
+
+    private PixelImage? Reference(string? path)
+    {
+        if (!string.Equals(path, referencePath, StringComparison.Ordinal))
+        {
+            referencePath = path;
+            reference = null;
+            referenceError = null;
+            if (path is not null)
+            {
+                try
+                {
+                    reference = PngReader.Read(File.ReadAllBytes(path));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    referenceError = ex.Message;
+                }
+            }
+        }
+
+        return reference;
     }
 
     private static float Section(List<DrawCommand> c, string title, float x, float y)
