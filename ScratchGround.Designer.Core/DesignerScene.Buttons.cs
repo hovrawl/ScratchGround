@@ -136,6 +136,27 @@ internal sealed partial class DesignerScene
         }
     }
 
+    // The part of an element its clipping ancestors leave visible, or null when they leave all of it.
+    private static DrawRect? ClipOver(ElementFrame frame, ArrangedElement element)
+    {
+        DrawRect bounds = element.Bounds;
+        float left = bounds.X, top = bounds.Y, right = bounds.Right, bottom = bounds.Bottom;
+        foreach (string path in element.ClipAncestors)
+        {
+            if (frame.FindElement(path) is { } clip)
+            {
+                left = MathF.Max(left, clip.Bounds.X);
+                top = MathF.Max(top, clip.Bounds.Y);
+                right = MathF.Min(right, clip.Bounds.Right);
+                bottom = MathF.Min(bottom, clip.Bounds.Bottom);
+            }
+        }
+
+        return left == bounds.X && top == bounds.Y && right == bounds.Right && bottom == bounds.Bottom
+            ? null
+            : new DrawRect(left, top, MathF.Max(0, right - left), MathF.Max(0, bottom - top));
+    }
+
     // Draws the state layers and icons over the arranged shell, and learns which paths are buttons.
     private ElementFrame PaintShellButtons(ElementFrame frame)
     {
@@ -164,9 +185,27 @@ internal sealed partial class DesignerScene
                     // Drawn after the button that holds the slot, since an empty slot has no commands of its own.
                     int slash = element.Path.LastIndexOf('/');
                     string anchor = slash > 0 ? element.Path[..slash] : element.Path;
+                    // A button without a box may have nothing drawn inside its panel's clip to follow, so an icon
+                    // that is scrolled past the panel's edge is cut there itself.
+                    DrawRect? cut = ClipOver(frame, element);
+                    if (cut is { } room && (room.Width <= 0 || room.Height <= 0))
+                    {
+                        continue;
+                    }
+
+                    if (cut is { } edge)
+                    {
+                        shellPaint.DrawAfterElement(anchor, new PushClipCommand(edge));
+                    }
+
                     foreach (DrawCommand command in DesignerIcons.Draw(icon.Icon, element.Bounds, icon.Color))
                     {
                         shellPaint.DrawAfterElement(anchor, command);
+                    }
+
+                    if (cut is not null)
+                    {
+                        shellPaint.DrawAfterElement(anchor, new PopClipCommand());
                     }
                 }
             }

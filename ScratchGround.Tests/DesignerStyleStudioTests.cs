@@ -52,10 +52,18 @@ public class DesignerStyleStudioTests
         Assert.True(studio.TrySetField("outlineWidth", "3.5")); // no change, no new revision
         Assert.Equal(before, studio.Revision);
 
-        studio.Nudge("halftonePeriod", 2);
-        Assert.Equal(8f, studio.Document.Theme.Halftone.Period); // a range over 16 steps by whole units
-        studio.Nudge("bevel", -100);
+        // Sliders land on the field's natural steps and stop at the ends of its range.
+        studio.SlideTo("halftonePeriod", 0.26f);
+        Assert.Equal(8f, studio.Document.Theme.Halftone.Period); // 2 to 24 by whole units
+        studio.SlideTo("shadowOffsetY", 0.51f);
+        Assert.Equal(0f, studio.Document.Theme.Shadow.OffsetY); // -12 to 12 by whole units
+        Assert.Equal((0.5f, 0.5f), studio.SliderPosition("shadowOffsetY")); // both ways from the middle
+        studio.SlideTo("gloss", 0.16f);
+        Assert.Equal("0.15", studio.FieldText("gloss"));
+        studio.SlideTo("bevel", -3);
         Assert.Equal(0f, studio.Document.Theme.Bevel);
+        studio.SlideTo("bevel", 3);
+        Assert.Equal((1f, 0f), studio.SliderPosition("bevel"));
         Assert.All(StyleStudio.FieldIds(), id => Assert.NotEqual(string.Empty, studio.FieldText(id)));
     }
 

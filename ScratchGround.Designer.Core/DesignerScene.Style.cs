@@ -125,9 +125,12 @@ internal sealed partial class DesignerScene
         }
     }
 
-    private ElementFrame ComposeStyleStudio(ElementFrame withEditors) =>
-        styleGallery.ComposeIntoViewport(withEditors, Preview.PreviewComposer.ViewportElementId, styleStudio, shellPixelScale,
+    private ElementFrame ComposeStyleStudio(ElementFrame withEditors)
+    {
+        styleGallery.Draft = IsSliding;
+        return styleGallery.ComposeIntoViewport(withEditors, Preview.PreviewComposer.ViewportElementId, styleStudio, shellPixelScale,
             theme, currentMeasurer);
+    }
 
     private void SyncStyleFields()
     {
@@ -293,17 +296,6 @@ internal sealed partial class DesignerScene
                 {
                     styleStudio.CycleFrame(index, parts[1]);
                 }
-            }
-
-            return true;
-        }
-
-        if (action.StartsWith("style-nudge:", StringComparison.Ordinal))
-        {
-            string[] parts = action["style-nudge:".Length..].Split(':');
-            if (parts.Length == 2 && int.TryParse(parts[1], out int steps))
-            {
-                styleStudio.Nudge(parts[0], steps);
             }
 
             return true;
@@ -519,9 +511,9 @@ internal sealed partial class DesignerScene
     {
         using (OpenFieldRow(ui, $"style-num-{id}", label))
         {
-            DescribeField(ui, "inp", StyleFieldPrefix + id);
-            DescribeIconButton(ui, "down", DesignerIcon.Minus, $"Less {label.ToLowerInvariant()}", $"style-nudge:{id}:-1");
-            DescribeIconButton(ui, "up", DesignerIcon.Plus, $"More {label.ToLowerInvariant()}", $"style-nudge:{id}:1");
+            (float fraction, float zero) = styleStudio.SliderPosition(id);
+            DescribeSlider(ui, "slider", id, fraction, zero);
+            DescribeField(ui, "inp", StyleFieldPrefix + id, SliderFieldWidth);
         }
     }
 }

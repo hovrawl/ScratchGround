@@ -84,13 +84,13 @@ internal sealed partial class DesignerScene
         }
     }
 
-    private void DescribeField(UiBuilder ui, string id, string editorId)
+    private void DescribeField(UiBuilder ui, string id, string editorId, float? width = null)
     {
         using (ui.OpenElement(id, new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
             {
-                Width = ElementSize.Grow with { Shrink = true },
+                Width = width is { } wide ? ElementSize.Fixed(wide) : ElementSize.Grow with { Shrink = true },
                 Height = ElementSize.Grow
             },
             Background = new ElementBackground(InputSurface, 4),

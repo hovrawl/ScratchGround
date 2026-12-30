@@ -293,6 +293,89 @@ public sealed class DesignerPanAndResizeTests
         Assert.True(after.Image.Width > before.Image.Width, "frames are painted again at the zoomed density");
     }
 
+    [Fact]
+    public void AMouseTakesHoldOfASliderOrBringsItToThePress()
+    {
+        using var scene = new DesignerScene();
+        scene.Activate("style-toggle");
+        ElementFrame frame = Present(scene, 1366, 768, 1);
+        ArrangedElement slider = Slider(frame, "cornerRadius");
+        (DrawRect track, float y) = (slider.Bounds, slider.Bounds.Y + slider.Bounds.Height / 2);
+        Assert.True(track.Width > 80, $"the slider is {track.Width} wide");
+        float room = track.Width - 14, thumb = track.X + 7 + room * 10 / 40;
+
+        // On the thumb (corners start at 10 of 40), the press alone changes nothing.
+        Pointer(scene, frame, UiInputKind.PointerDown, slider.Path, thumb + 3, y, UiPointerKind.Mouse);
+        Assert.True(scene.IsSliding);
+        Assert.Equal(10f, scene.StyleStudio.Document.Theme.CornerRadius);
+        Pointer(scene, frame, UiInputKind.PointerMoved, slider.Path, thumb + 3 + room / 4, y, UiPointerKind.Mouse);
+        Assert.Equal(20f, scene.StyleStudio.Document.Theme.CornerRadius);
+        Pointer(scene, frame, UiInputKind.PointerMoved, slider.Path, track.Right + 500, y, UiPointerKind.Mouse);
+        Assert.Equal(40f, scene.StyleStudio.Document.Theme.CornerRadius);
+        Pointer(scene, frame, UiInputKind.PointerUp, slider.Path, track.Right + 500, y, UiPointerKind.Mouse);
+        Assert.False(scene.IsSliding);
+        Pointer(scene, frame, UiInputKind.PointerMoved, slider.Path, track.X, y, UiPointerKind.Mouse);
+        Assert.Equal(40f, scene.StyleStudio.Document.Theme.CornerRadius);
+
+        // Elsewhere on the track, the thumb goes to the press. The number beside it follows.
+        Pointer(scene, frame, UiInputKind.PointerDown, slider.Path, track.X + track.Width / 2, y, UiPointerKind.Mouse);
+        Pointer(scene, frame, UiInputKind.PointerUp, slider.Path, track.X + track.Width / 2, y, UiPointerKind.Mouse);
+        Assert.Equal(20f, scene.StyleStudio.Document.Theme.CornerRadius);
+        frame = Present(scene, 1366, 768, 1);
+        Assert.Equal("20", frame.Elements.Single(e =>
+            e.Options.Interaction?.Action?.EndsWith("style:cornerRadius", StringComparison.Ordinal) == true).Options.EditableText!.Text);
+    }
+
+    [Fact]
+    public void AFingerMovesASliderSidewaysAndStillScrollsThePanel()
+    {
+        using var scene = new DesignerScene { TouchSizes = true };
+        scene.Activate("style-toggle");
+        ElementFrame frame = Present(scene, 390, 844, 3);
+        // Bring the row into view first.
+        ArrangedElement slider = Slider(frame, "outlineWidth");
+        scene.HandleInput(new UiInputEvent(UiInputKind.PointerWheel, frame, slider.Path, null, slider.Bounds.X, slider.Bounds.Y, 1, WheelDelta: -1200));
+        frame = Present(scene, 390, 844, 3);
+        float start = scene.SheetScrollOffset;
+        slider = Slider(frame, "outlineWidth");
+        float x = slider.Bounds.X + slider.Bounds.Width * 0.6f, y = slider.Bounds.Y + slider.Bounds.Height / 2;
+        float before = scene.StyleStudio.Document.Theme.OutlineWidth;
+
+        // The panel's own header, scrolled away, leaves no fold arrow over the canvas.
+        ArrangedElement sheet = Element(frame, "bottom-sheet-body");
+        HashSet<string> gone = [.. frame.Elements
+            .Where(e => e.ClipAncestors.Contains(sheet.Path) && e.Bounds.Bottom <= sheet.Bounds.Y).Select(e => e.Path)];
+        Assert.NotEmpty(gone);
+        Assert.DoesNotContain(Enumerable.Range(0, frame.Commands.Count),
+            i => frame.Commands[i] is PathCommand && gone.Contains(frame.CommandSources[i].ElementPath));
+
+        // Up or down scrolls and leaves the number alone, also when the finger lifts.
+        Pointer(scene, frame, UiInputKind.PointerDown, slider.Path, x, y, UiPointerKind.Touch);
+        Pointer(scene, frame, UiInputKind.PointerMoved, slider.Path, x + 2, y - 15, UiPointerKind.Touch);
+        Pointer(scene, frame, UiInputKind.PointerMoved, slider.Path, x + 30, y - 40, UiPointerKind.Touch);
+        Pointer(scene, frame, UiInputKind.PointerUp, slider.Path, x + 30, y - 40, UiPointerKind.Touch);
+        Assert.True(scene.SheetScrollOffset > start);
+        Assert.Equal(before, scene.StyleStudio.Document.Theme.OutlineWidth);
+
+        // Sideways moves the thumb as far as the finger goes, and the panel stays where it is.
+        float offset = scene.SheetScrollOffset, eighth = (slider.Bounds.Width - 14) / 8;
+        Pointer(scene, frame, UiInputKind.PointerDown, slider.Path, x, y, UiPointerKind.Touch);
+        Pointer(scene, frame, UiInputKind.PointerMoved, slider.Path, x + 7, y + 1, UiPointerKind.Touch);
+        Assert.Equal(before, scene.StyleStudio.Document.Theme.OutlineWidth);
+        Pointer(scene, frame, UiInputKind.PointerMoved, slider.Path, x + 7 + eighth, y + 30, UiPointerKind.Touch);
+        Assert.Equal(before + 1, scene.StyleStudio.Document.Theme.OutlineWidth); // 0 to 8
+        Pointer(scene, frame, UiInputKind.PointerUp, slider.Path, x + 7 + eighth, y + 30, UiPointerKind.Touch);
+        Assert.Equal(offset, scene.SheetScrollOffset);
+
+        // A tap goes where it was.
+        Pointer(scene, frame, UiInputKind.PointerDown, slider.Path, slider.Bounds.Right - 7, y, UiPointerKind.Touch);
+        Pointer(scene, frame, UiInputKind.PointerUp, slider.Path, slider.Bounds.Right - 7, y, UiPointerKind.Touch);
+        Assert.Equal(8f, scene.StyleStudio.Document.Theme.OutlineWidth);
+    }
+
+    private static ArrangedElement Slider(ElementFrame frame, string field) =>
+        Assert.Single(frame.Elements, e => e.Options.Interaction?.Action == "style-slide:" + field);
+
     private static DrawRect FirstImage(ElementFrame frame) => frame.Commands.OfType<ImageCommand>().First().Bounds;
 
     private ElementFrame Present(DesignerScene scene, float width, float height, float scale)

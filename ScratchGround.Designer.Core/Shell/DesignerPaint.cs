@@ -8,7 +8,41 @@ namespace ScratchGround.Designer.Shell;
 /// <param name="Frame">The painted button, from <see cref="DesignerPaint.Button"/>.</param>
 internal sealed record DesignerPaintAspect(SlicedFrame Frame) : IElementPaintAspect;
 
-/// <summary>The Kit's renderer, which also draws painted buttons.</summary>
+/// <summary>Draws a slider: a track, the part between zero and the value in the accent colour, and a painted thumb.</summary>
+/// <param name="Fraction">Where the thumb is, from 0 at the left to 1.</param>
+/// <param name="Zero">Where the coloured part starts: 0, or part way along for a value that goes both ways.</param>
+/// <param name="Track">The track's fill.</param>
+/// <param name="Edge">The track's border.</param>
+/// <param name="Fill">The coloured part's fill.</param>
+/// <param name="Thumb">The thumb, painted like a button.</param>
+/// <param name="ThumbWidth">The thumb's width.</param>
+/// <param name="ThumbHeight">The thumb's height.</param>
+internal sealed record DesignerSliderAspect(float Fraction, float Zero, DrawColor Track, DrawColor Edge, DrawColor Fill,
+    SlicedFrame Thumb, float ThumbWidth, float ThumbHeight) : IElementPaintAspect
+{
+    private const float TrackHeight = 6;
+
+    /// <summary>The middle of the thumb for a place along the slider, which keeps the thumb inside its bounds.</summary>
+    internal static float ThumbCentre(DrawRect bounds, float fraction, float thumbWidth) =>
+        bounds.X + thumbWidth / 2 + fraction * MathF.Max(0, bounds.Width - thumbWidth);
+
+    internal IReadOnlyList<DrawCommand> Commands(DrawRect bounds)
+    {
+        float middle = bounds.Y + bounds.Height / 2;
+        var track = new DrawRect(bounds.X, middle - TrackHeight / 2, bounds.Width, TrackHeight);
+        float at = ThumbCentre(bounds, Fraction, ThumbWidth);
+        float from = Zero <= 0 ? bounds.X : ThumbCentre(bounds, Zero, ThumbWidth);
+        return
+        [
+            new RoundedRectangleCommand(track, TrackHeight / 2, Track),
+            new RoundedRectangleCommand(track with { X = MathF.Min(from, at), Width = MathF.Abs(at - from) }, TrackHeight / 2, Fill),
+            new RoundedBorderCommand(track, TrackHeight / 2, 1, Edge),
+            .. Thumb.Commands(new DrawRect(at - ThumbWidth / 2, middle - ThumbHeight / 2, ThumbWidth, ThumbHeight))
+        ];
+    }
+}
+
+/// <summary>The Kit's renderer, which also draws painted buttons and sliders.</summary>
 internal sealed class DesignerAspectRenderer : KitAspectRenderer
 {
     public override IReadOnlyList<DrawCommand> CreateBackgroundCommands(ArrangedElement element)
@@ -18,6 +52,11 @@ internal sealed class DesignerAspectRenderer : KitAspectRenderer
             if (aspect is DesignerPaintAspect painted)
             {
                 return painted.Frame.Commands(element.Bounds);
+            }
+
+            if (aspect is DesignerSliderAspect slider)
+            {
+                return slider.Commands(element.Bounds);
             }
         }
 
