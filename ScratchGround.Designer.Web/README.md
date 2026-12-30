@@ -27,6 +27,7 @@ the Animation Studio, Shape Studio, Sizes and the code view, and projects opened
 | Save As | Always asks for a new file (a download where there is no save picker). |
 | Export C# | Downloads the generated `.cs` file (and its companion with the partial split). |
 | Unsaved work | Kept in the browser (IndexedDB) a moment after each change, and reopened when the page loads again. |
+| Theme | `System` (the default) follows the browser; the choice is kept in this browser and also colours the page and its dialogs (`wwwroot/theme.js`). |
 | Shortcuts | As on the desktop; on a Mac or iPad, Command works where the desktop uses Ctrl. |
 
 The engine reads and writes files with `System.IO`; in the browser those land in .NET's in-memory file system under

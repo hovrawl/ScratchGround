@@ -135,12 +135,15 @@
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Menu()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Minimize()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Minus()
+  ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Moon()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_More()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Pencil()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Plus()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Restore()
+  ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Screen()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Search()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Settings()
+  ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Sun()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Trash()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Warning()
   ScratchGround.Kit.KitIcons :: Method System.Collections.Generic.IReadOnlyList`1[System.ValueTuple`2[System.String,ScratchGround.Kit.KitIconShape]] get_All()
@@ -159,12 +162,15 @@
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Menu
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Minimize
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Minus
+  ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Moon
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape More
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Pencil
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Plus
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Restore
+  ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Screen
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Search
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Settings
+  ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Sun
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Trash
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Warning
   ScratchGround.Kit.KitIcons :: Property System.Collections.Generic.IReadOnlyList`1[System.ValueTuple`2[System.String,ScratchGround.Kit.KitIconShape]] All

@@ -1,9 +1,53 @@
+/* The page's colours, for the moment before the Designer draws and for its own dialogs. theme.js puts data-theme on the
+   root element; the values are the Kit's light and dark themes, which the canvas uses too. */
+:root {
+  color-scheme: light;
+  --window: #f4f6fa;
+  --card: #ffffff;
+  --input: #ffffff;
+  --button: #e5eaf2;
+  --row: #f0f3f8;
+  --edge: #ccd4e0;
+  --control-edge: #738096;
+  --text: #171f30;
+  --muted: #54637d;
+  --accent: #2161c2;
+  --accent-edge: #174a9e;
+  --on-accent: #ffffff;
+  --chosen: #dfe8f6;
+  --scrim: rgba(20, 31, 51, 0.42);
+  --added: #1c7a4c;
+  --modified: #8a5a00;
+  --deleted: #b0303a;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --window: #0e121b;
+  --card: #121826;
+  --input: #0b101a;
+  --button: #1d2638;
+  --row: #182033;
+  --edge: #304060;
+  --control-edge: #5e6e8f;
+  --text: #edf2fc;
+  --muted: #a3b5d1;
+  --accent: #2e579e;
+  --accent-edge: #5c8fe6;
+  --on-accent: #edf2fc;
+  --chosen: #20365f;
+  --scrim: rgba(5, 8, 14, 0.62);
+  --added: #7fd18b;
+  --modified: #e0bf62;
+  --deleted: #e88a8a;
+}
+
 html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #0e121b;
-  color: #c9d0dc;
+  background: var(--window);
+  color: var(--muted);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -33,15 +77,15 @@ main {
   width: min(520px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
   padding: 0;
-  border: 1px solid #304060;
+  border: 1px solid var(--edge);
   border-radius: 10px;
-  background: #121826;
-  color: #dde3ef;
+  background: var(--card);
+  color: var(--text);
   font-size: 14px;
 }
 
 .sg-dialog::backdrop {
-  background: rgba(5, 8, 14, 0.6);
+  background: var(--scrim);
 }
 
 .sg-dialog:has(.sg-wide) {
@@ -62,7 +106,7 @@ main {
 
 .sg-dialog p, .sg-steps {
   margin: 0;
-  color: #a7b2c6;
+  color: var(--muted);
   line-height: 1.45;
 }
 
@@ -72,9 +116,9 @@ main {
 
 .sg-dialog input, .sg-dialog textarea {
   padding: 8px 10px;
-  border: 1px solid #304060;
+  border: 1px solid var(--control-edge);
   border-radius: 6px;
-  background: #0b101a;
+  background: var(--input);
   color: inherit;
   font: inherit;
   /* 16px or more, or iOS zooms the page in when the field gets focus. */
@@ -82,7 +126,7 @@ main {
 }
 
 .sg-check, .sg-field {
-  color: #a7b2c6;
+  color: var(--muted);
 }
 
 .sg-list, .sg-files {
@@ -99,9 +143,9 @@ main {
   align-items: flex-start;
   gap: 2px;
   padding: 8px 10px;
-  border: 1px solid #263248;
+  border: 1px solid var(--control-edge);
   border-radius: 6px;
-  background: #182033;
+  background: var(--row);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -109,12 +153,12 @@ main {
 }
 
 .sg-item.sg-chosen {
-  border-color: #5c8fe6;
-  background: #20365f;
+  border-color: var(--accent-edge);
+  background: var(--chosen);
 }
 
 .sg-detail {
-  color: #8f9bb1;
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -127,17 +171,18 @@ main {
 
 .sg-buttons button {
   padding: 8px 14px;
-  border: 1px solid #304060;
+  border: 1px solid var(--control-edge);
   border-radius: 6px;
-  background: #1d2638;
+  background: var(--button);
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
 .sg-buttons .sg-primary {
-  border-color: #5c8fe6;
-  background: #2e5bb0;
+  border-color: var(--accent-edge);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .sg-files summary {
@@ -149,12 +194,12 @@ main {
   display: inline-block;
   min-width: 64px;
   font-size: 12px;
-  color: #8f9bb1;
+  color: var(--muted);
 }
 
-.sg-added { color: #7fd18b; }
-.sg-modified { color: #e0bf62; }
-.sg-deleted { color: #e07a7a; }
+.sg-added { color: var(--added); }
+.sg-modified { color: var(--modified); }
+.sg-deleted { color: var(--deleted); }
 
 .sg-diff {
   margin: 4px 0 8px;
@@ -162,10 +207,10 @@ main {
   max-height: 260px;
   overflow: auto;
   border-radius: 6px;
-  background: #0b101a;
+  background: var(--input);
   font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
   white-space: pre;
 }
 
-.sg-diff .sg-add { color: #7fd18b; }
-.sg-diff .sg-remove { color: #e07a7a; }
+.sg-diff .sg-add { color: var(--added); }
+.sg-diff .sg-remove { color: var(--deleted); }

@@ -11,9 +11,6 @@ namespace ScratchGround.Designer;
 // when tapped. The status bar keeps the editing hints: zoom, selection, what a hovered button does.
 internal sealed partial class DesignerScene
 {
-    /// <summary>The Designer's look for the Kit's pieces: the Kit's dark theme at the Designer's compact sizes.</summary>
-    internal static KitTheme KitTheme { get; } = KitThemes.Dark with { Type = KitTypeScale.Compact(), ControlHeight = MouseControlHeight };
-
     /// <summary>The aspect renderer the Designer's hosts use, so the Kit's icons and spinner draw.</summary>
     public static ElementAspectRenderer AspectRenderer { get; } = new KitAspectRenderer();
 
@@ -54,10 +51,10 @@ internal sealed partial class DesignerScene
     private void DescribeNoticesAndLoader(UiBuilder ui)
     {
         // Just under the top bar, so the window's own buttons stay clear.
-        notices.Describe(ui, KitTheme, shellViewportWidth, (IsNarrowShell ? 6f : 8f) + ControlHeight + 16f + 8f);
+        notices.Describe(ui, theme.Kit, shellViewportWidth, (IsNarrowShell ? 6f : 8f) + ControlHeight + 16f + 8f);
         if (busyMessage is not null)
         {
-            KitLoader.Describe(ui, KitTheme, busyMessage, lastInputTimeSeconds, shellViewportWidth);
+            KitLoader.Describe(ui, theme.Kit, busyMessage, lastInputTimeSeconds, shellViewportWidth);
         }
     }
 }

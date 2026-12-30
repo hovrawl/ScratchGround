@@ -42,6 +42,14 @@ internal static partial class WebFiles
     [JSImport("storeDelete", ModuleName)]
     internal static partial Task StoreDeleteAsync(string key);
 
+    /// <summary>The theme chosen on this device: <c>System</c>, <c>Light</c> or <c>Dark</c>.</summary>
+    [JSImport("themeGet", ModuleName)]
+    internal static partial string ThemeGet();
+
+    /// <summary>Remembers the chosen theme on this device and puts it on the page and its dialogs.</summary>
+    [JSImport("themeSet", ModuleName)]
+    internal static partial void ThemeSet(string choice);
+
     /// <summary>Whether the page runs on an Apple platform, where shortcuts use Command.</summary>
     [JSImport("isApple", ModuleName)]
     internal static partial bool IsApple();

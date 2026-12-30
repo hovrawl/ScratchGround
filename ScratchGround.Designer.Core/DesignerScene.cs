@@ -43,23 +43,26 @@ internal enum DockPanelId
 
 internal sealed partial class DesignerScene : IDisposable
 {
-    private static readonly DrawColor WindowSurface = new(0.055f, 0.070f, 0.105f);
-    private static readonly DrawColor OverflowFill = new(0.36f, 0.12f, 0.14f);
-    private static readonly DrawColor WarningFill = new(0.36f, 0.27f, 0.10f);
-    private static readonly DrawColor ChromeSurface = new(0.080f, 0.100f, 0.150f);
-    private static readonly DrawColor PanelSurface = new(0.072f, 0.090f, 0.135f);
-    private static readonly DrawColor ViewportSurface = new(0.038f, 0.048f, 0.075f);
-    private static readonly DrawColor PanelBorder = new(0.19f, 0.24f, 0.35f);
+    // The frame's colours, from the theme it is drawn in (DesignerScene.Theme.cs).
+    private DrawColor WindowSurface => theme.Kit.Window;
+    private DrawColor OverflowFill => theme.Overflow;
+    private DrawColor WarningFill => theme.Warning;
+    private DrawColor ChromeSurface => theme.Kit.Chrome;
+    private DrawColor PanelSurface => theme.Kit.Panel;
+    private DrawColor ViewportSurface => theme.Viewport;
+    private DrawColor PanelBorder => theme.Kit.PanelBorder;
     // The edge of anything you can press or type in: at least 3:1 against the panels and bars it sits on (WCAG 1.4.11),
     // so a field or button doesn't blur into its panel. Panels and bars keep the quieter PanelBorder.
-    private static readonly DrawColor ControlBorder = new(0.37f, 0.43f, 0.56f);
-    private static readonly DrawColor AccentFill = new(0.18f, 0.34f, 0.62f);
-    private static readonly DrawColor AccentBorder = new(0.36f, 0.56f, 0.90f);
-    private static readonly DrawColor ButtonSurface = new(0.12f, 0.15f, 0.22f);
-    private static readonly DrawColor InputSurface = new(0.05f, 0.065f, 0.10f);
-    private static readonly DrawColor DangerSurface = new(0.34f, 0.13f, 0.16f);
-    private static readonly DrawColor Foreground = new(0.93f, 0.95f, 0.99f);
-    private static readonly DrawColor Muted = new(0.64f, 0.71f, 0.82f);
+    private DrawColor ControlBorder => theme.Kit.ControlBorder;
+    private DrawColor AccentFill => theme.Kit.Accent;
+    private DrawColor AccentBorder => theme.Kit.AccentBorder;
+    private DrawColor ButtonSurface => theme.Kit.Button;
+    private DrawColor InputSurface => theme.Kit.Input;
+    private DrawColor DangerSurface => theme.Kit.Danger;
+    private DrawColor Foreground => theme.Kit.Foreground;
+    private DrawColor OnAccent => theme.Kit.OnAccent;
+    private DrawColor Muted => theme.Kit.Muted;
+    private DrawColor TreeGuideColor => theme.TreeGuide;
 
     private static readonly TextStyle TitleStyle = new("Segoe UI", 14, 600);
     private static readonly TextStyle HeadingStyle = new("Segoe UI", 11, 700);
@@ -150,7 +153,6 @@ internal sealed partial class DesignerScene : IDisposable
     private double lastInputTimeSeconds;
     private const float HierarchyIndentStep = 14f;
     private const float MaxHierarchyIndentWidth = 112f;
-    private static readonly DrawColor TreeGuideColor = new(0.42f, 0.48f, 0.58f, 0.78f);
 
     private string? headerDragPath;
     private string? viewportPath;
@@ -397,6 +399,7 @@ internal sealed partial class DesignerScene : IDisposable
             editing.SetLayout(editorLayout);
         }
 
+        ResolveTheme(ui.Appearance);
         SyncInspectorFields();
         shellSize = ui.Viewport.SizeClass(ShellSizes);
         RememberPixelScale(ui.Viewport);
@@ -424,6 +427,7 @@ internal sealed partial class DesignerScene : IDisposable
                 DescribeWorkspace(ui);
             }
             DescribeStatusBar(ui);
+            DescribeThemeMenu(ui);
             DescribeNoticesAndLoader(ui);
         }
     }
@@ -433,6 +437,7 @@ internal sealed partial class DesignerScene : IDisposable
         ArgumentNullException.ThrowIfNull(arrangedFrame);
         MeasureSheetScroll(arrangedFrame);
         FitHierarchyRows(arrangedFrame);
+        RememberThemeButton(arrangedFrame);
         return AppendSheetScrollThumb(PaintShellButtons(PresentArrangedFrame(arrangedFrame)));
     }
 
@@ -519,7 +524,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             runtimeState.SyncWithDocument(document);
             return AppendHierarchyOverlays(
-                shapeStudio.ComposeIntoViewport(withEditors, PreviewComposer.ViewportElementId, GetSelectedShape()));
+                shapeStudio.ComposeIntoViewport(withEditors, PreviewComposer.ViewportElementId, GetSelectedShape(), theme));
         }
 
         if (!hasOpenScene)
@@ -540,6 +545,7 @@ internal sealed partial class DesignerScene : IDisposable
             forceVisibleOverlayId: mode == DesignerMode.Design ? selectedOverlayId : null,
             animationEngine: animationEngine,
             activeSurfaceAnimation: GetSelectedSurfaceAnimation(),
+            theme: theme,
             liveAssemblyHost: liveAssemblyPreviewEnabled ? liveAssemblyHost : null,
             widgetResolver: previewWidgetResolver);
 
@@ -552,7 +558,8 @@ internal sealed partial class DesignerScene : IDisposable
                 animationEngine.ScrubTimeSeconds,
                 animationStudio,
                 document,
-                PreviewAnimationEngine.GetMaxDurationSeconds(document));
+                PreviewAnimationEngine.GetMaxDurationSeconds(document),
+                theme.Animation);
         }
 
         return AppendHierarchyOverlays(presented);
@@ -578,6 +585,11 @@ internal sealed partial class DesignerScene : IDisposable
 
     private bool HandleShellInput(UiInputEvent input)
     {
+        if (HandleThemeMenuInput(input))
+        {
+            return true;
+        }
+
         // The portrait sheet sees a finger first, so dragging anywhere on its panel scrolls it.
         if (HandleSheetScroll(input))
         {
@@ -1020,7 +1032,7 @@ internal sealed partial class DesignerScene : IDisposable
             return;
         }
 
-        if (HandleNoticeAction(action))
+        if (HandleNoticeAction(action) || HandleThemeAction(action))
         {
             return;
         }
@@ -2549,6 +2561,8 @@ internal sealed partial class DesignerScene : IDisposable
             }
         }
 
+        DescribeThemeButton(ui);
+
         // A shell with no window of its own to move, minimise or close (the browser) leaves these out.
         if (windowControls)
         {
@@ -2794,7 +2808,7 @@ internal sealed partial class DesignerScene : IDisposable
             },
             Background = new ElementBackground(fill, 6),
             Border = new ElementBorder(border, 1, 6),
-            Text = new ElementText(label, BodyStyle, Foreground),
+            Text = new ElementText(label, BodyStyle, theme.On(fill)),
             Interaction = new ElementInteraction(action, 6)
         })) { }
     }
@@ -3217,7 +3231,7 @@ internal sealed partial class DesignerScene : IDisposable
                 },
                 Background = active ? new ElementBackground(AccentFill, 5) : null,
                 Border = active ? new ElementBorder(AccentBorder, 1, 5) : null,
-                Text = new ElementText($"{overlay.Id} -> {overlay.Anchor.TargetNodeId ?? "fixed"}", MonoStyle, Foreground),
+                Text = new ElementText($"{overlay.Id} -> {overlay.Anchor.TargetNodeId ?? "fixed"}", MonoStyle, active ? OnAccent : Foreground),
                 Interaction = new ElementInteraction($"select-overlay:{overlay.Id}", 5),
                 PaintAspects = [TextButtonName]
             })) { }
@@ -3342,7 +3356,7 @@ internal sealed partial class DesignerScene : IDisposable
                 ? (isDragOutsideHierarchy ? DangerSurface : AccentFill)
                 : (isSelected ? AccentFill : ButtonSurface);
             ElementBorder? rowBorder = isDragged
-                ? new ElementBorder(isDragOutsideHierarchy ? new DrawColor(0.92f, 0.42f, 0.45f) : new DrawColor(0.55f, 0.80f, 1.0f), 1.5f, 5)
+                ? new ElementBorder(isDragOutsideHierarchy ? theme.DragCancelBorder : theme.DragBorder, 1.5f, 5)
                 : (isSelected ? new ElementBorder(AccentBorder, 1, 5) : null);
 
             using (ui.OpenElement("row-btn", new ElementOptions
@@ -3355,7 +3369,7 @@ internal sealed partial class DesignerScene : IDisposable
                 // A list row has no box of its own: only the selected or dragged row is filled.
                 Background = isDragged || isSelected ? new ElementBackground(rowBg, 5) : null,
                 Border = rowBorder,
-                Text = new ElementText(label, BodyStyle, Foreground),
+                Text = new ElementText(label, BodyStyle, isDragged || isSelected ? theme.On(rowBg) : Foreground),
                 Interaction = new ElementInteraction($"select-node:{path}", 5),
                 PaintAspects = [TextButtonName]
             })) { }
@@ -3471,7 +3485,7 @@ internal sealed partial class DesignerScene : IDisposable
                     },
                     Background = new ElementBackground(crumb.IsCurrent ? AccentFill : PanelSurface, 4),
                     Border = new ElementBorder(crumb.IsCurrent ? AccentBorder : ControlBorder, 1, 4),
-                    Text = new ElementText(label, MonoStyle, Foreground),
+                    Text = new ElementText(label, MonoStyle, crumb.IsCurrent ? OnAccent : Foreground),
                     Interaction = new ElementInteraction($"widget-crumb:{crumb.Level}", 4)
                 })) { }
             }
@@ -3793,7 +3807,7 @@ internal sealed partial class DesignerScene : IDisposable
                         },
                         Background = isCurrent ? new ElementBackground(AccentFill, 4) : null,
                         Border = isCurrent ? new ElementBorder(AccentBorder, 1, 4) : null,
-                        Text = new ElementText($"{act.Name} -> {act.ActionKey}{argTag}{srcTag}", MonoStyle, Foreground),
+                        Text = new ElementText($"{act.Name} -> {act.ActionKey}{argTag}{srcTag}", MonoStyle, isCurrent ? OnAccent : Foreground),
                         Interaction = new ElementInteraction($"assign-action:{act.ActionKey}", 4),
                         PaintAspects = [TextButtonName]
                     })) { }
@@ -4404,7 +4418,7 @@ internal sealed partial class DesignerScene : IDisposable
                     },
                     Background = isSelected ? new ElementBackground(AccentFill, 4) : null,
                     Border = isSelected ? new ElementBorder(AccentBorder, 1, 4) : null,
-                    Text = new ElementText($"{act.Name}{badge}{src}", MonoStyle, Foreground),
+                    Text = new ElementText($"{act.Name}{badge}{src}", MonoStyle, isSelected ? OnAccent : Foreground),
                     Interaction = new ElementInteraction($"action-select:{act.ActionKey}", 4),
                     PaintAspects = [TextButtonName]
                 })) { }
@@ -4802,7 +4816,7 @@ internal sealed partial class DesignerScene : IDisposable
             PaintAspects = [name is null ? TextButtonName : new DesignerButtonName(name)]
         }))
         {
-            DescribeButtonLabel(ui, label, Foreground);
+            DescribeButtonLabel(ui, label, theme.On(fill ?? ButtonSurface));
         }
     }
 
@@ -4830,7 +4844,7 @@ internal sealed partial class DesignerScene : IDisposable
             PaintAspects = [name is null ? TextButtonName : new DesignerButtonName(name)]
         }))
         {
-            DescribeButtonLabel(ui, label, Foreground);
+            DescribeButtonLabel(ui, label, active ? OnAccent : Foreground);
         }
     }
 
@@ -5185,7 +5199,7 @@ internal sealed partial class DesignerScene : IDisposable
                 },
                 Background = isSel ? new ElementBackground(AccentFill, 4) : null,
                 Border = isSel ? new ElementBorder(AccentBorder, 1, 4) : null,
-                Text = new ElementText($"{s.Name} ({s.EffectiveLayers.Count}L)", SmallStyle, Foreground),
+                Text = new ElementText($"{s.Name} ({s.EffectiveLayers.Count}L)", SmallStyle, isSel ? OnAccent : Foreground),
                 Interaction = new ElementInteraction($"shape-select:{s.Id}", 4),
                 PaintAspects = [TextButtonName]
             })) { }
@@ -5209,7 +5223,7 @@ internal sealed partial class DesignerScene : IDisposable
                     },
                     Background = isSel ? new ElementBackground(AccentFill, 4) : null,
                     Border = isSel ? new ElementBorder(AccentBorder, 1, 4) : null,
-                    Text = new ElementText(info, MonoStyle, Foreground),
+                    Text = new ElementText(info, MonoStyle, isSel ? OnAccent : Foreground),
                     Interaction = new ElementInteraction($"shape-layer-select:{i}", 4),
                     PaintAspects = [TextButtonName]
                 })) { }
@@ -6524,7 +6538,7 @@ internal sealed partial class DesignerScene : IDisposable
                 },
                 Background = isActive ? new ElementBackground(AccentFill, 4) : null,
                 Border = isActive ? new ElementBorder(AccentBorder, 1, 4) : null,
-                Text = new ElementText($"{kindTag}{tag} {sc.Name}", SmallStyle, Foreground),
+                Text = new ElementText($"{kindTag}{tag} {sc.Name}", SmallStyle, isActive ? OnAccent : Foreground),
                 Interaction = new ElementInteraction($"project-open-scene:{sc.Name}", 4),
                 PaintAspects = [TextButtonName]
             })) { }
@@ -6550,7 +6564,7 @@ internal sealed partial class DesignerScene : IDisposable
                 },
                 Background = isBound ? new ElementBackground(AccentFill, 4) : null,
                 Border = isBound ? new ElementBorder(AccentBorder, 1, 4) : null,
-                Text = new ElementText($"{m.Name} ({m.Properties.Count}p)", MonoStyle, Foreground),
+                Text = new ElementText($"{m.Name} ({m.Properties.Count}p)", MonoStyle, isBound ? OnAccent : Foreground),
                 Interaction = new ElementInteraction($"project-bind-model:{m.Name}", 4),
                 PaintAspects = [TextButtonName]
             })) { }
@@ -7142,12 +7156,8 @@ internal sealed partial class DesignerScene : IDisposable
                 DrawRect pillRect = new(dragPointerX + 12f, dragPointerY - pillHeight * 0.5f, pillWidth, pillHeight);
                 DrawRect textRect = new(pillRect.X + 8f, pillRect.Y + 4f, pillRect.Width - 16f, pillRect.Height - 8f);
 
-                DrawColor fill = isDragOutsideHierarchy
-                    ? new DrawColor(0.36f, 0.14f, 0.16f, 0.94f)
-                    : new DrawColor(0.14f, 0.26f, 0.44f, 0.94f);
-                DrawColor border = isDragOutsideHierarchy
-                    ? new DrawColor(0.92f, 0.42f, 0.45f, 1f)
-                    : new DrawColor(0.55f, 0.80f, 1.0f, 1f);
+                DrawColor fill = isDragOutsideHierarchy ? theme.DragCancelFill : theme.DragFill;
+                DrawColor border = isDragOutsideHierarchy ? theme.DragCancelBorder : theme.DragBorder;
 
                 extra.Add(new RoundedRectangleCommand(pillRect, 5f, fill));
                 extra.Add(new RoundedBorderCommand(pillRect, 5f, 1.5f, border));
@@ -7158,7 +7168,7 @@ internal sealed partial class DesignerScene : IDisposable
         if (dockContextMenu is { } menu)
         {
             DrawRect textRect = new(menu.MenuRect.X + 10f, menu.MenuRect.Y + 7f, menu.MenuRect.Width - 20f, menu.MenuRect.Height - 14f);
-            extra.Add(new RoundedRectangleCommand(menu.MenuRect, 6f, new DrawColor(0.10f, 0.14f, 0.22f, 0.98f)));
+            extra.Add(new RoundedRectangleCommand(menu.MenuRect, 6f, theme.Kit.Card with { A = 0.98f }));
             extra.Add(new RoundedBorderCommand(menu.MenuRect, 6f, 1.5f, AccentBorder));
             extra.Add(new TextBoxCommand(menu.Label, SmallStyle, textRect, false, Foreground));
         }

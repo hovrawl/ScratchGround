@@ -1,3 +1,4 @@
+using ScratchGround.Designer.Shell;
 using ScratchGround.Style;
 
 namespace ScratchGround.Designer.Style;
@@ -26,9 +27,8 @@ namespace ScratchGround.Designer.Style;
 /// </remarks>
 internal sealed class StyleStudioGallery
 {
-    private static readonly DrawColor Backdrop = new(0.16f, 0.18f, 0.24f);
-    private static readonly DrawColor Caption = new(0.70f, 0.76f, 0.86f);
-    private static readonly DrawColor TitleColor = new(0.93f, 0.95f, 0.99f);
+    // Lettering over the painted frames, which keep their own colours in either theme.
+    private static readonly DrawColor LabelColor = new(0.93f, 0.95f, 0.99f);
     private static readonly TextStyle TitleStyle = new("Segoe UI", 13, 600);
     private static readonly TextStyle CaptionStyle = new("Segoe UI", 11, 600);
     private static readonly TextStyle LabelStyle = new("Segoe UI", 13, 700);
@@ -36,6 +36,7 @@ internal sealed class StyleStudioGallery
     private readonly Dictionary<(StyleFrameKey Key, float Scale), SlicedFrame> frames = [];
     private readonly Dictionary<string, BakedGlyphSet?> lettering = new(StringComparer.Ordinal);
     private readonly List<string> letteringNotes = [];
+    private DesignerTheme look = DesignerTheme.Dark;
     private int paintedRevision = -1;
     private string? referencePath;
     private PixelImage? reference;
@@ -126,9 +127,10 @@ internal sealed class StyleStudioGallery
     /// <param name="viewportElementId">The viewport element's id.</param>
     /// <param name="studio">The style.</param>
     /// <param name="pixelScale">The screen's pixels per logical unit.</param>
+    /// <param name="theme">The Designer's theme, for the pane behind the frames and the captions; dark when not given.</param>
     /// <returns>The frame with the gallery drawn over the viewport.</returns>
     internal ElementFrame ComposeIntoViewport(ElementFrame shellFrame, string viewportElementId, StyleStudio studio,
-        float pixelScale)
+        float pixelScale, DesignerTheme? theme = null)
     {
         ArrangedElement? viewport = shellFrame.Elements.FirstOrDefault(e => e.Id == viewportElementId);
         if (viewport is null)
@@ -137,13 +139,15 @@ internal sealed class StyleStudioGallery
         }
 
         LastViewport = viewport.Bounds;
-        IReadOnlyList<DrawCommand> commands = Commands(viewport.Bounds, studio, pixelScale);
+        IReadOnlyList<DrawCommand> commands = Commands(viewport.Bounds, studio, pixelScale, theme);
         return Splice(shellFrame, viewport, commands);
     }
 
     /// <summary>The gallery's draw commands for a viewport.</summary>
-    internal IReadOnlyList<DrawCommand> Commands(DrawRect viewport, StyleStudio studio, float pixelScale)
+    internal IReadOnlyList<DrawCommand> Commands(DrawRect viewport, StyleStudio studio, float pixelScale,
+        DesignerTheme? theme = null)
     {
+        look = theme ?? DesignerTheme.Dark;
         LastViewport = viewport;
         StyleRole role = studio.SelectedRole;
 
@@ -159,14 +163,14 @@ internal sealed class StyleStudioGallery
         var c = new List<DrawCommand>(gallery.Count + 8)
         {
             new PushClipCommand(viewport),
-            new RoundedRectangleCommand(viewport, 0, Backdrop),
+            new RoundedRectangleCommand(viewport, 0, look.GalleryBackdrop),
             new PushClipCommand(viewport with { Y = viewport.Y + TitleHeight, Height = MathF.Max(0, viewport.Height - TitleHeight) }),
         };
         c.AddRange(gallery.Select(command => Preview.PreviewComposer.TransformCommand(command, ox, oy, Zoom, Zoom)));
         c.Add(new PopClipCommand());
         string zoom = MathF.Abs(Zoom - 1) < 0.005f ? string.Empty : $"  •  {MathF.Round(Zoom * 100):0}%";
         c.Add(new TextBoxCommand($"Style Studio: {studio.DisplayName}{(studio.IsDirty ? " (changed)" : string.Empty)}  •  {role}{zoom}",
-            TitleStyle, new DrawRect(viewport.X + 16, viewport.Y + 8, MathF.Max(0, viewport.Width - 32), 20), false, TitleColor));
+            TitleStyle, new DrawRect(viewport.X + 16, viewport.Y + 8, MathF.Max(0, viewport.Width - 32), 20), false, look.Kit.Foreground));
         c.Add(new PopClipCommand());
         return c;
     }
@@ -203,7 +207,7 @@ internal sealed class StyleStudioGallery
         else if (referenceError is not null && studio.ReferencePath is not null)
         {
             c.Add(new TextBoxCommand($"{Path.GetFileName(studio.ReferencePath)}: {referenceError}", CaptionStyle,
-                new DrawRect(vp.X + 16, vp.Bottom - 26, MathF.Max(0, vp.Width - 32), 16), false, Caption));
+                new DrawRect(vp.X + 16, vp.Bottom - 26, MathF.Max(0, vp.Width - 32), 16), false, look.Kit.Muted));
         }
         // Buttons are labelled with the style's "label" lettering, else its smallest, else the Designer's font.
         IReadOnlyList<BakedGlyphSet?> baked = Lettering(studio, paintScale);
@@ -257,7 +261,7 @@ internal sealed class StyleStudioGallery
         {
             SlicedFrame panel = Frame(new StyleFrameKey(StyleRecipeKind.Panel, role, state, StyleSizeClass.Medium), theme, paintScale, pixelScale);
             c.AddRange(panel.Commands(new DrawRect(x, panelY, 170, 110)));
-            c.Add(new TextBoxCommand(state.ToString(), CaptionStyle, new DrawRect(x + 14, panelY + 10, 140, 16), false, Caption));
+            c.Add(new TextBoxCommand(state.ToString(), CaptionStyle, new DrawRect(x + 14, panelY + 10, 140, 16), false, LabelColor));
             x += 186;
         }
 
@@ -299,7 +303,7 @@ internal sealed class StyleStudioGallery
         if (sets.Count == 0)
         {
             c.Add(new TextBoxCommand(letteringNotes.Count > 0 ? letteringNotes[0] : "This style has no lettering.",
-                CaptionStyle, new DrawRect(left, y, MathF.Max(0, right - left), 16), false, Caption));
+                CaptionStyle, new DrawRect(left, y, MathF.Max(0, right - left), 16), false, look.Kit.Muted));
         }
         else
         {
@@ -309,7 +313,7 @@ internal sealed class StyleStudioGallery
                 if (sets[i] is not { } set)
                 {
                     c.Add(new TextBoxCommand($"{entries[i].Name}: {letteringNotes.ElementAtOrDefault(i) ?? "not drawn"}",
-                        CaptionStyle, new DrawRect(left, y, MathF.Max(0, right - left), 16), false, Caption));
+                        CaptionStyle, new DrawRect(left, y, MathF.Max(0, right - left), 16), false, look.Kit.Muted));
                     y += 22;
                     continue;
                 }
@@ -318,7 +322,7 @@ internal sealed class StyleStudioGallery
                 c.AddRange(StyleText.Commands(set, "Quest Board 1234", new DrawRect(left, y, MathF.Max(0, right - left), h),
                     StyleTextAlign.Start));
                 c.Add(new TextBoxCommand($"{entries[i].Name}, {entries[i].Size:0}", CaptionStyle,
-                    new DrawRect(MathF.Max(left, right - 160), y + h / 2 - 8, 160, 16), false, Caption));
+                    new DrawRect(MathF.Max(left, right - 160), y + h / 2 - 8, 160, 16), false, look.Kit.Muted));
                 y += h + 6;
             }
         }
@@ -349,9 +353,9 @@ internal sealed class StyleStudioGallery
         return reference;
     }
 
-    private static float Section(List<DrawCommand> c, string title, float x, float y)
+    private float Section(List<DrawCommand> c, string title, float x, float y)
     {
-        c.Add(new TextBoxCommand(title.ToUpperInvariant(), CaptionStyle, new DrawRect(x, y, 400, 16), false, Caption));
+        c.Add(new TextBoxCommand(title.ToUpperInvariant(), CaptionStyle, new DrawRect(x, y, 400, 16), false, look.Kit.Muted));
         return y + 22;
     }
 
@@ -373,7 +377,7 @@ internal sealed class StyleStudioGallery
         }
 
         c.Add(new TextBoxCommand(text, LabelStyle, new DrawRect(bounds.X, bounds.Y + bounds.Height / 2 - 9, bounds.Width, 18),
-            false, TitleColor));
+            false, LabelColor));
     }
 
     private SlicedFrame Frame(StyleFrameKey key, StyleTheme theme, float paintScale, float pixelScale)

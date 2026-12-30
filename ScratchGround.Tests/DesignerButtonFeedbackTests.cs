@@ -34,13 +34,13 @@ public sealed class DesignerButtonFeedbackTests
         using var scene = new DesignerScene();
         ElementFrame frame = Present(scene);
         ArrangedElement save = Element(frame, "btn-save");
-        Assert.Empty(StateLayers(frame, save.Bounds));
+        Assert.Empty(StateLayers(scene, frame, save.Bounds));
 
         Assert.True(Pointer(scene, frame, UiInputKind.PointerMoved, save.Path, UiPointerKind.Mouse));
-        DrawColor hover = Assert.Single(StateLayers(Present(scene), save.Bounds));
+        DrawColor hover = Assert.Single(StateLayers(scene, Present(scene), save.Bounds));
 
         Pointer(scene, frame, UiInputKind.PointerDown, save.Path, UiPointerKind.Mouse);
-        DrawColor pressed = Assert.Single(StateLayers(Present(scene), save.Bounds));
+        DrawColor pressed = Assert.Single(StateLayers(scene, Present(scene), save.Bounds));
         Assert.True(pressed.A > hover.A);
     }
 
@@ -53,15 +53,15 @@ public sealed class DesignerButtonFeedbackTests
         ArrangedElement save = Element(frame, "btn-save");
 
         Pointer(scene, frame, UiInputKind.PointerMoved, save.Path, UiPointerKind.Touch);
-        Assert.Empty(StateLayers(Present(scene), save.Bounds));
+        Assert.Empty(StateLayers(scene, Present(scene), save.Bounds));
 
         Pointer(scene, frame, UiInputKind.PointerDown, save.Path, UiPointerKind.Touch);
         Pointer(scene, frame, UiInputKind.PointerUp, save.Path, UiPointerKind.Touch, timeStep: 0.05);
-        Assert.Single(StateLayers(Present(scene), save.Bounds));
+        Assert.Single(StateLayers(scene, Present(scene), save.Bounds));
         Assert.True(scene.HasActiveAnimations);
 
         scene.AdvanceAnimations(clock + 1);
-        Assert.Empty(StateLayers(Present(scene), save.Bounds));
+        Assert.Empty(StateLayers(scene, Present(scene), save.Bounds));
         Present(scene);
         Assert.False(scene.HasActiveAnimations);
     }
@@ -141,9 +141,9 @@ public sealed class DesignerButtonFeedbackTests
     private static (float X, float Y) Centre(DrawRect r) => (r.X + r.Width / 2, r.Y + r.Height / 2);
 
     // Light rounded fills over exactly a button's bounds: the hover and press layers.
-    private static List<DrawColor> StateLayers(ElementFrame frame, DrawRect bounds) =>
+    private static List<DrawColor> StateLayers(DesignerScene scene, ElementFrame frame, DrawRect bounds) =>
         frame.Commands.OfType<RoundedRectangleCommand>()
-            .Where(c => c.Bounds == bounds && c.Color is { R: 1f, G: 1f, B: 1f } && c.Color.A < 0.5f)
+            .Where(c => c.Bounds == bounds && (c.Color == scene.Theme.Kit.Hover || c.Color == scene.Theme.Kit.Press))
             .Select(c => c.Color)
             .ToList();
 

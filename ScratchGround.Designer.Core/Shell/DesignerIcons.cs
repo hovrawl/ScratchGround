@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using ScratchGround;
+using ScratchGround.Kit;
 
 namespace ScratchGround.Designer.Shell;
 
@@ -47,7 +48,11 @@ internal enum DesignerIcon
     Shapes,
     Minimize,
     Maximize,
-    Restore
+    Restore,
+    Sun,
+    Moon,
+    Screen,
+    Check
 }
 
 /// <summary>Marks an element as the slot for one <see cref="DesignerIcon"/>; the scene draws it over the slot.</summary>
@@ -73,6 +78,12 @@ internal static class DesignerIcons
 
     public static IReadOnlyList<DrawCommand> Draw(DesignerIcon icon, DrawRect slot, DrawColor color)
     {
+        // The Kit's own icons keep their commands themselves.
+        if (KitShape(icon) is { } shared)
+        {
+            return shared.Draw(slot, color);
+        }
+
         if (Cache.TryGetValue((icon, slot, color), out IReadOnlyList<DrawCommand>? cached))
         {
             return cached;
@@ -89,6 +100,15 @@ internal static class DesignerIcons
         IReadOnlyList<DrawCommand> commands = pen.Finish();
         return Cache.GetOrAdd((icon, slot, color), commands);
     }
+
+    private static KitIconShape? KitShape(DesignerIcon icon) => icon switch
+    {
+        DesignerIcon.Sun => KitIcons.Sun,
+        DesignerIcon.Moon => KitIcons.Moon,
+        DesignerIcon.Screen => KitIcons.Screen,
+        DesignerIcon.Check => KitIcons.Check,
+        _ => null
+    };
 
     private static void Describe(DesignerIcon icon, IconPen p)
     {

@@ -29,8 +29,6 @@ internal sealed partial class DesignerScene
         set => touchSizes = value;
     }
     private const double PressFlashSeconds = 0.18;
-    private static readonly DrawColor HoverLayer = new(1f, 1f, 1f, 0.07f);
-    private static readonly DrawColor PressLayer = new(1f, 1f, 1f, 0.16f);
 
     // A button whose label is on show needs no name in the status bar; it still gets hover and press feedback.
     private static readonly DesignerButtonName TextButtonName = new(string.Empty);
@@ -204,8 +202,8 @@ internal sealed partial class DesignerScene
                         float radius = element.Options.Background?.Radius ?? 5f;
                         shellPaint.DrawAfterElement(element.Path, new RoundedRectangleCommand(element.Bounds, radius,
                             layerPath == hoveredButtonPath && pressedButtonPath is null && flashButtonPath is null
-                                ? HoverLayer
-                                : PressLayer));
+                                ? theme.Kit.Hover
+                                : theme.Kit.Press));
                     }
                 }
                 else if (aspects[i] is DesignerIconAspect icon)
@@ -301,10 +299,11 @@ internal sealed partial class DesignerScene
             PaintAspects = [new DesignerButtonName(name)]
         }))
         {
-            DescribeIconSlot(ui, icon, Foreground);
+            DrawColor ink = boxed ? theme.On(fill ?? (active ? AccentFill : ButtonSurface)) : Foreground;
+            DescribeIconSlot(ui, icon, ink);
             if (label is not null)
             {
-                DescribeButtonLabel(ui, label, Foreground);
+                DescribeButtonLabel(ui, label, ink);
             }
         }
     }

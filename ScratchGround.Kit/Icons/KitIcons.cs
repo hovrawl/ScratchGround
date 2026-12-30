@@ -88,6 +88,29 @@ public static class KitIcons
         p.Line(7.6f, 11.5f, 13.5f, 11.5f);
     });
 
+    /// <summary>A sun: the light theme.</summary>
+    public static KitIconShape Sun { get; } = KitIconShape.Create(p =>
+    {
+        p.Circle(8, 8, 2.9f);
+        for (int ray = 0; ray < 8; ray++)
+        {
+            (float sin, float cos) = MathF.SinCos(ray * MathF.PI / 4);
+            p.Line(8 + cos * 4.9f, 8 + sin * 4.9f, 8 + cos * 6.6f, 8 + sin * 6.6f);
+        }
+    });
+
+    /// <summary>A crescent moon: the dark theme.</summary>
+    public static KitIconShape Moon { get; } = KitIconShape.Create(p =>
+        p.Figure(13.4f, 9.6f).Arc(6.4f, 2.6f, 5.9f, clockwise: true, large: true).Arc(13.4f, 9.6f, 5.4f, clockwise: false).Close());
+
+    /// <summary>A screen: the theme that follows the system.</summary>
+    public static KitIconShape Screen { get; } = KitIconShape.Create(p =>
+    {
+        p.Closed(1.75f, 2.75f, 14.25f, 2.75f, 14.25f, 11, 1.75f, 11);
+        p.Line(8, 11, 8, 13.5f);
+        p.Line(5, 13.5f, 11, 13.5f);
+    });
+
     /// <summary>A chevron pointing up.</summary>
     public static KitIconShape ChevronUp { get; } = KitIconShape.Create(p => p.Poly(4, 10, 8, 6, 12, 10));
 

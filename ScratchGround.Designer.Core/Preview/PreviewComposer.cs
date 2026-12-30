@@ -2,6 +2,7 @@ using ScratchGround;
 using ScratchGround.Designer.Model;
 using ScratchGround.Designer.Project;
 using ScratchGround.Designer.Runtime;
+using ScratchGround.Designer.Shell;
 using ScratchGround.Designer.Widgets;
 
 namespace ScratchGround.Designer.Preview;
@@ -18,9 +19,6 @@ internal sealed class PreviewComposer : IDisposable
     public const string ViewportElementId = "preview-viewport";
     public const int MaxWidgetRecursionDepth = 8;
     private const float ViewportMargin = 16f;
-    private static readonly DrawColor ArtboardBorderColor = new(0.26f, 0.33f, 0.46f);
-    private static readonly DrawColor SelectionBorderColor = new(0.32f, 0.72f, 1.00f, 0.96f);
-    private static readonly DrawColor PaddingGuideColor = new(0.36f, 0.88f, 0.62f, 0.70f);
     private static readonly DrawColor OverflowOutlineColor = new(0.95f, 0.30f, 0.32f, 0.95f);
     private static readonly DrawColor WarningOutlineColor = new(0.98f, 0.70f, 0.22f, 0.95f);
     private static readonly DrawColor ErrorBannerFill = new(0.32f, 0.10f, 0.13f, 0.96f);
@@ -32,6 +30,8 @@ internal sealed class PreviewComposer : IDisposable
     private static readonly TextStyle ErrorStyle = new("Segoe UI", 12, 600);
     private static readonly TextStyle PlaceholderStyle = new("Segoe UI", 11, 600);
 
+    // The Designer's own marks over the artboard take its theme; what the scene draws never does.
+    private DesignerTheme look = DesignerTheme.Dark;
     private UiLayout? layoutAdapter;
     private ITextLayoutMeasurer? layoutMeasurer;
     private Dictionary<string, string> clayPathToLogicalPath = new(StringComparer.Ordinal);
@@ -292,11 +292,13 @@ internal sealed class PreviewComposer : IDisposable
         PreviewAnimationEngine? animationEngine = null,
         SurfaceAnimationSpec? activeSurfaceAnimation = null,
         LiveProjectAssemblyHost? liveAssemblyHost = null,
-        PreviewWidgetResolver? widgetResolver = null)
+        PreviewWidgetResolver? widgetResolver = null,
+        DesignerTheme? theme = null)
     {
         ArgumentNullException.ThrowIfNull(shellFrame);
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(measurer);
+        look = theme ?? DesignerTheme.Dark;
 
         if (shellFrame.Commands.Count != shellFrame.CommandSources.Count)
         {
@@ -336,7 +338,7 @@ internal sealed class PreviewComposer : IDisposable
         List<DrawCommand> previewCommands = [];
         previewCommands.Add(new PushClipCommand(viewport.Bounds));
         previewCommands.Add(new RoundedRectangleCommand(artboardRect, 6f * effectiveScaleX, document.Artboard.BackgroundColor.ToDrawColor()));
-        previewCommands.Add(new RoundedBorderCommand(artboardRect, 6f * effectiveScaleX, 1f, ArtboardBorderColor));
+        previewCommands.Add(new RoundedBorderCommand(artboardRect, 6f * effectiveScaleX, 1f, look.ArtboardBorder));
 
         try
         {
@@ -582,7 +584,7 @@ internal sealed class PreviewComposer : IDisposable
 
         DrawRect bounds = TransformRect(selected.Bounds, originX, originY, scaleX, scaleY);
         float radius = (selected.Options.Background?.Radius ?? selected.Options.Border?.Radius ?? 0f) * Math.Min(scaleX, scaleY);
-        commands.Add(new RoundedBorderCommand(bounds, radius, 2f, SelectionBorderColor));
+        commands.Add(new RoundedBorderCommand(bounds, radius, 2f, look.Selection));
 
         float padding = selected.Options.Layout.Padding;
         float padX = padding * scaleX;
@@ -594,7 +596,7 @@ internal sealed class PreviewComposer : IDisposable
                 bounds.Y + padY,
                 bounds.Width - padX * 2f,
                 bounds.Height - padY * 2f);
-            commands.Add(new RoundedBorderCommand(inner, Math.Max(0f, radius - Math.Min(padX, padY)), 1f, PaddingGuideColor));
+            commands.Add(new RoundedBorderCommand(inner, Math.Max(0f, radius - Math.Min(padX, padY)), 1f, look.PaddingGuide));
         }
     }
 

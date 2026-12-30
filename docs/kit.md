@@ -108,7 +108,7 @@ units wide, so 1.5 DIPs at 16 DIPs and 2.25 at 24.
 
 `KitIcons` has the icons most apps repeat: `Close`, `Minimize`, `Maximize`, `Restore`, `Plus`, `Minus`, `Check`,
 `Trash`, `Pencil`, `Search`, `Menu`, `More`, `Settings`, the four chevrons, `Download`, `Folder`, `ExternalLink`,
-`Info`, `Warning` and `Error`.
+`Info`, `Warning` and `Error`, and `Sun`, `Moon` and `Screen` for a light, dark or system choice.
 
 To draw one, mark an element with a `KitIconAspect` and give the host a `KitAspectRenderer`. The icon is drawn
 inside the element's padding, after its background and before its text and children:

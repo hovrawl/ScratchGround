@@ -55,6 +55,15 @@ switch between them with tabs:
 
 Right-click a panel tab to move that panel to the other side.
 
+## Light and dark
+
+The button at the right of the top bar (a screen, a sun or a moon) opens a menu with `System`, `Light` and `Dark`.
+`System` is the default: the Designer follows Windows' or the browser's light or dark setting and changes with it. The
+choice is remembered, in `%LOCALAPPDATA%\ScratchGround.Designer\settings.json` on the desktop and in the browser's
+storage on the web.
+
+The theme is only the Designer's own. The artboard always shows your scene in its own colours.
+
 ## Smaller screens
 
 The side panels narrow on windows under 1280 wide and again under 1000, and a few transport buttons step aside.

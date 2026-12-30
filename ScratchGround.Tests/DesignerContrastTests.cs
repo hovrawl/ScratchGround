@@ -1,5 +1,6 @@
 using ScratchGround.Designer;
 using ScratchGround.Designer.Preview;
+using ScratchGround.Kit;
 
 namespace ScratchGround.Tests;
 
@@ -16,12 +17,22 @@ public sealed class DesignerContrastTests
     }
 
     [Theory]
-    [InlineData(1366f, 768f)]
-    [InlineData(820f, 1180f)]
-    public void ControlEdgesStandOutFromTheirPanels(float width, float height)
+    [InlineData(1366f, 768f, false)]
+    [InlineData(820f, 1180f, false)]
+    [InlineData(1366f, 768f, true)]
+    [InlineData(820f, 1180f, true)]
+    public void ControlEdgesStandOutFromTheirPanels(float width, float height, bool dark)
     {
-        using var scene = new DesignerScene();
-        ElementFrame frame = Present(scene, width, height);
+        using var scene = new DesignerScene { ThemePreference = dark ? KitThemePreference.Dark : KitThemePreference.Light };
+        foreach (DockPanelId panel in Enum.GetValues<DockPanelId>())
+        {
+            scene.ActivateDockPanel(panel);
+            CheckEdges(Present(scene, width, height), panel);
+        }
+    }
+
+    private static void CheckEdges(ElementFrame frame, DockPanelId panel)
+    {
         List<string> faint = [];
         foreach (ArrangedElement element in frame.Elements)
         {
@@ -35,7 +46,7 @@ public sealed class DesignerContrastTests
             double ratio = Contrast(border.Color, behind);
             if (ratio < 3)
             {
-                faint.Add($"{element.Id} {ratio:0.00}");
+                faint.Add($"{panel}: {element.Id} {ratio:0.00}");
             }
         }
 
@@ -43,12 +54,22 @@ public sealed class DesignerContrastTests
     }
 
     [Theory]
-    [InlineData(1366f, 768f)]
-    [InlineData(820f, 1180f)]
-    public void TextIsReadableOnWhatItSitsOn(float width, float height)
+    [InlineData(1366f, 768f, false)]
+    [InlineData(820f, 1180f, false)]
+    [InlineData(1366f, 768f, true)]
+    [InlineData(820f, 1180f, true)]
+    public void TextIsReadableOnWhatItSitsOn(float width, float height, bool dark)
     {
-        using var scene = new DesignerScene();
-        ElementFrame frame = Present(scene, width, height);
+        using var scene = new DesignerScene { ThemePreference = dark ? KitThemePreference.Dark : KitThemePreference.Light };
+        foreach (DockPanelId panel in Enum.GetValues<DockPanelId>())
+        {
+            scene.ActivateDockPanel(panel);
+            CheckText(Present(scene, width, height), panel);
+        }
+    }
+
+    private static void CheckText(ElementFrame frame, DockPanelId panel)
+    {
         List<string> faint = [];
         foreach (ArrangedElement element in frame.Elements)
         {
@@ -60,7 +81,7 @@ public sealed class DesignerContrastTests
             DrawColor? behind = element.Options.Background?.Color ?? Behind(frame, element);
             if (behind is { } colour && Contrast(text.Color, colour) is var ratio && ratio < 4.5)
             {
-                faint.Add($"{element.Id} {ratio:0.00}");
+                faint.Add($"{panel}: {element.Id} {ratio:0.00}");
             }
         }
 

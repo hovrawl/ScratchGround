@@ -416,7 +416,7 @@ internal sealed partial class DesignerScene
             Background = new ElementBackground(fill ?? ButtonSurface, 5),
             Border = new ElementBorder(ControlBorder, 1, 5),
             Clip = new ElementClip(Horizontal: true, Vertical: false),
-            Text = new ElementText(label, MonoStyle, Foreground),
+            Text = new ElementText(label, MonoStyle, theme.On(fill ?? ButtonSurface)),
             Interaction = new ElementInteraction(action, 5)
         })) { }
     }

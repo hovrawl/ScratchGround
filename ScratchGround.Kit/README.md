@@ -9,7 +9,7 @@ an app can take any piece on its own or none at all.
   host's `ui.Appearance`. `KitThemeJson` reads and writes JSON palettes, so people can add their own.
 - **Type scales:** `KitTypeScale.Comfortable()` and `KitTypeScale.Compact()`, with `ForTouch()` for 16 px fields.
 - **Icons:** `KitIconShape` draws stroke icons on a 16 by 16 grid at any size; `KitIcons` has the ones apps repeat
-  (window buttons, add, remove, chevrons, search, the three notice icons). Mark an element with `KitIconAspect` and
+  (window buttons, add, remove, chevrons, search, the three notice icons, the three theme icons). Mark an element with `KitIconAspect` and
   give the host a `KitAspectRenderer`.
 - **Controls:** `KitPointer` (hover and press), `KitButtons`, `KitNotices`, `KitLoader`, `KitDialog` and `KitText`.
 - **Overlays and fields:** `KitTooltips` (after a short rest, kept inside the window), `KitPopups` (menus and small
