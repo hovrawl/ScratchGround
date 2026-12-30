@@ -344,16 +344,17 @@ internal sealed partial class DesignerScene
 
         using (ui.OpenElement("source-files-hdr", new ElementOptions
         {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight) }
+            Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(ControlHeight),
+                AlignY = ElementAlign.Center
+            }
         }))
         {
-            using (ui.OpenElement("lbl", new ElementOptions
-            {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                Text = new ElementText("Files", HeadingStyle, Muted)
-            })) { }
+            DescribeHeading(ui, "lbl", "FILES");
 
-            DescribeSmallButton(ui, "btn-source-rescan", "Rescan", "source-rescan", 60);
+            DescribeSmallButton(ui, "btn-source-rescan", "Rescan", "source-rescan", 60, beside: true);
         }
 
         DescribeEditorRow(ui, "row-source-filter", "Find", SourceFilterId);
@@ -364,7 +365,7 @@ internal sealed partial class DesignerScene
         {
             using (ui.OpenElement("source-empty", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
                 Text = new ElementText(files.Count == 0 ? "No C# files in this project." : "No file matches.", SmallStyle, Muted)
             })) { }
             return;
@@ -381,7 +382,7 @@ internal sealed partial class DesignerScene
         {
             using (ui.OpenElement("source-more", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
                 Text = new ElementText("More files. Type in Find to narrow the list.", SmallStyle, Muted)
             })) { }
         }
@@ -396,7 +397,7 @@ internal sealed partial class DesignerScene
                 : $"{sourceProblems.Count} syntax error(s)";
         using (ui.OpenElement("source-problems-hdr", new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
             Text = new ElementText(summary, SmallStyle, sourceProblems.Count == 0 ? Muted : Foreground)
         })) { }
 
@@ -430,7 +431,12 @@ internal sealed partial class DesignerScene
         string problems = sourceProblems.Count == 0 ? "no errors" : $"{sourceProblems.Count} error(s)";
         using (ui.OpenElement("source-bar", new ElementOptions
         {
-            Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight + 8) },
+            Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 6)
+            {
+                Width = ElementSize.Grow,
+                Height = ElementSize.Fixed(ControlHeight + 8),
+                AlignY = ElementAlign.Center
+            },
             Background = new ElementBackground(ChromeSurface, 8),
             Border = new ElementBorder(PanelBorder, 1, 8),
             Clip = new ElementClip(Horizontal: true, Vertical: false)
@@ -438,7 +444,7 @@ internal sealed partial class DesignerScene
         {
             using (ui.OpenElement("source-bar-name", new ElementOptions
             {
-                Layout = new ElementLayout(Padding: 4) { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Grow },
+                Layout = new ElementLayout(Padding: 4) { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
                 Clip = new ElementClip(Horizontal: true, Vertical: false),
                 Text = new ElementText(
                     $"{sourceRelativePath}{(IsSourceDirty ? " •" : "")}   Ln {line}, Col {column}   {problems}",

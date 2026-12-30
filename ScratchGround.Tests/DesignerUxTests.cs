@@ -148,12 +148,12 @@ public sealed class DesignerUxTests
         // The zoom keeps the point under the pointer still, which pans; start the pan checks from here.
         scene.PreviewComposer.ResetView();
 
-        // Wheel over hierarchy panel scrolls rows
-        Assert.Equal(0, scene.HierarchyScrollRow);
+        // The wheel over the hierarchy scrolls its panel
+        Assert.Equal(0, scene.PanelScrollOffset(DockSide.Left));
         bool scrolled = scene.HandleInput(new WindowsUiInputEvent(
             WindowsUiInputKind.PointerWheel, presented, hierarchyPath, null, 0, 0, 96, 1.1, WheelDelta: -120));
         Assert.True(scrolled);
-        Assert.Equal(1, scene.HierarchyScrollRow);
+        Assert.True(scene.PanelScrollOffset(DockSide.Left) > 0);
 
         // Horizontal wheel right (+120) moves content left (negative PanX); left (-120) moves content right (positive PanX)
         Assert.Equal(0f, scene.PreviewComposer.PanX);

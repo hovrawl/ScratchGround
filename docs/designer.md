@@ -81,12 +81,12 @@ layout, and back again when it's turned. The canvas fills the top, and every sid
 a tab for each panel from both sides.
 
 - Drag the grip along the sheet's top edge to make the sheet taller or shorter; the canvas always keeps some room.
-  Tap the grip, or a panel's `Hide`, to hide the sheet down to its tabs; tap a tab or the grip to bring it back.
+  Tap the grip, or the chevron in a panel's header, to hide the sheet down to its tabs; tap a tab or the grip to bring it back.
   Dragging the grip well down hides it too.
 - Only the panel in the sheet is open, so what the canvas area shows (the Shape Studio, the code editor) follows the
   tab that's picked. Turned back to landscape, each side's panel is open again.
-- A finger dragging the sheet scrolls it, and flings; the wheel scrolls it too. In portrait the hierarchy shows every
-  row and scrolls with the sheet, so to move an element by touch use `Up` and `Dn` (a mouse can still drag rows).
+- A finger dragging the sheet scrolls it, and flings; the wheel scrolls it too. The hierarchy
+  scrolls with the sheet, so to move an element by touch use `Up` and `Dn` (a mouse can still drag rows).
 - The top bar leaves out the app's name and the artboard presets. Under 600 wide (a phone) it takes two rows, the
   sheet's tabs wrap, the animation bar keeps play, reset, loop and zoom (the Animation Studio has the scrub steps and
   `+Track`), and the canvas zooms out to fit a scene's artboard the first time it's shown; the percentage button then
@@ -106,7 +106,7 @@ a tab for each panel from both sides.
 | Mouse wheel over the canvas | Pans up and down. |
 | Shift + wheel, or horizontal wheel | Pans left and right. |
 | Ctrl + wheel over the canvas | Zooms in and out about the pointer, 12% a notch (less for a trackpad's small steps). The `+` and `-` buttons zoom too; the percentage button resets to 100%. |
-| Mouse wheel over the hierarchy | Scrolls the tree. |
+| Mouse wheel or a finger over a side panel | Scrolls the panel when it is taller than its room. Its header and tabs stay put. |
 | Drag a hierarchy row | Moves the element to a new parent or position. Esc cancels the drag. |
 | Drag the title bar | Moves the window. |
 | Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y | Undo / redo / redo. |
