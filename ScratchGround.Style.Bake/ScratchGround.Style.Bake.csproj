@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The style bake command: reads a .sgstyle.json and its fonts, writes the .sgatlas and, if asked, a typed C# class.
+       No window, so builds and CI can run it. Installable as a .NET tool named sgstyle-bake. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>ScratchGround.Style.Bake</RootNamespace>
+    <PackageId>ScratchGround.Style.Bake</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>hovrawl</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Description>Bakes a ScratchGround style file (.sgstyle.json) into an atlas (.sgatlas) and a typed C# class.</Description>
+    <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>sgstyle-bake</ToolCommandName>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Style\ScratchGround.Style.csproj" />
+  </ItemGroup>
+
+</Project>

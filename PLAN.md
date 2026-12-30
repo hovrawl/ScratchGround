@@ -2395,3 +2395,21 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
 - **Checks:** 73 style tests pass on Linux (run twice); no warnings in the package. Not checked: a host drawing the
   glyph images, text at other scales on a device, CFF fonts (refused).
 - Next: S5, the bake command and typed loader.
+
+## Painted styles S5: the bake command, stale atlases and the typed class (2026-12-30, branch style/5-bake-command)
+
+- New console app `ScratchGround.Style.Bake` (packable as the tool `sgstyle-bake`, in the solution, README):
+  `sgstyle-bake <style> [--out] [--code --namespace --class] [--check]`; fonts relative to the style file; lists
+  missing characters; `--check` exits 1 when the atlas is stale or missing.
+- `Baking/StyleBake.cs`: `PainterVersion`, `ComputeHash` (SHA-256 of the style text with line endings made the same,
+  the fonts and the painter version), `Bake`, `IsCurrent`, `LoadOrBake` (shipped atlas when current, else bake in
+  memory) and `GenerateCode` (partial class: a property per frame and glyph set, `Keys`, `Frame`, `Text`, `Load`).
+- Atlas format version 3: the source hash after the header (`SourceHash`, `WithSourceHash`); versions 1 and 2 still read.
+- Docs: `docs/style.md` gains "Baking in a build, and the typed class"; READMEs list the new project.
+- Tests: hash follows style, fonts and not line endings; the atlas keeps its hash; baking is repeatable byte for
+  byte; `LoadOrBake` for current, stale, missing and damaged atlases; the generated class compiles with Roslyn and its
+  keys are in the atlas; the command bakes, writes code, checks, and fails cleanly on bad arguments and missing files;
+  older atlas versions still read.
+- **Checks:** 79 style tests pass on Linux. Not checked: running the tool as an installed .NET tool, or in the
+  Guild's build (G1 does that).
+- Next: the Guild's G1 (adopt the style on one test screen behind a switch).
