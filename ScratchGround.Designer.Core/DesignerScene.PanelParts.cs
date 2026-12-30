@@ -36,20 +36,20 @@ internal sealed partial class DesignerScene
         })) { }
     }
 
-    private UiBuilder.ElementScope OpenButtonRow(UiBuilder ui, string id) => ui.OpenElement(id, new ElementOptions
+    private UiBuilder.ElementScope OpenButtonRow(UiBuilder ui, string id, float? height = null) => ui.OpenElement(id, new ElementOptions
     {
         Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
         {
             Width = ElementSize.Grow with { Shrink = true },
-            Height = ElementSize.Fixed(ControlHeight),
+            Height = ElementSize.Fixed(height ?? ControlHeight),
             AlignY = ElementAlign.Center
         }
     });
 
     // A row that starts with its name, in the same column as every other field's.
-    private UiBuilder.ElementScope OpenFieldRow(UiBuilder ui, string id, string label)
+    private UiBuilder.ElementScope OpenFieldRow(UiBuilder ui, string id, string label, float? height = null)
     {
-        UiBuilder.ElementScope row = OpenButtonRow(ui, id);
+        UiBuilder.ElementScope row = OpenButtonRow(ui, id, height);
         using (ui.OpenElement("lbl", new ElementOptions
         {
             Layout = new ElementLayout { Width = ElementSize.Fixed(FieldLabelWidth), Height = ElementSize.Fit },

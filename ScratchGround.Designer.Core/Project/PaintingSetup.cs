@@ -232,7 +232,7 @@ internal sealed partial record PaintingSetup(IReadOnlyList<SetupEdit> Edits, IRe
         }
     }
 
-    private static IEnumerable<string> SourceFiles(string folder) =>
+    internal static IEnumerable<string> SourceFiles(string folder) =>
         Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories).Where(file =>
             !Path.GetRelativePath(folder, file).Split('\\', '/')[..^1].Any(part => Sync.WorkingCopy.SkippedFolders.Contains(part, StringComparer.OrdinalIgnoreCase)))
             .Order(StringComparer.Ordinal);

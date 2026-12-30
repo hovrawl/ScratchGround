@@ -60,7 +60,8 @@ internal sealed partial class DesignerScene
         int i = 0;
         foreach (string name in arguments.Keys)
         {
-            if (!name.StartsWith('$'))
+            // Whether it is hovered or pressed is passed on, not typed.
+            if (!name.StartsWith('$') && !PointerLooks.IsState(arguments[name]))
             {
                 // "cardHeading" reads as "Card heading".
                 string label = string.Concat(name.Select((c, at) => at == 0 ? char.ToUpperInvariant(c).ToString() :
@@ -209,11 +210,7 @@ internal sealed partial class DesignerScene
             DescribeToggleButton(ui, "tog-wrap", "Wrap lines", "prop-toggle-wrap", text.Wrap, 96);
         }
 
-        using (OpenButtonRow(ui, "row-state-styles"))
-        {
-            DescribeIconButton(ui, "btn-hov", DesignerIcon.Plus, "Add a hover style", "prop-add-hover", "Hover", grow: true);
-            DescribeIconButton(ui, "btn-prs", DesignerIcon.Plus, "Add a pressed style", "prop-add-press", "Pressed", grow: true);
-        }
+        DescribeInspectorLooks(ui, selected);
     }
 
     // What the element sends when it's clicked: typed in, or picked from the actions the search finds.

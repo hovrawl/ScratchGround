@@ -19,9 +19,11 @@ internal sealed partial class DesignerScene
 
     private readonly ProjectPieces projectPieces = new();
     private readonly ScrollArea pickerScroll = new(ElementAddress.Root("designer-shell").Child(ScratchGround.Kit.KitPopups.CardId).Child(PickerBodyId));
-    private DrawRect paintedButtonBounds;
-    // The press that closed the popup was on the button that opens it, so its lift doesn't open it again.
-    private bool pickerPressClosed;
+    // Each button that opens the popup, by the state it is for ("" for the element's own look).
+    private readonly Dictionary<string, DrawRect> pickerButtons = new(StringComparer.Ordinal);
+    private string pickerState = string.Empty;
+    // The press that closed the popup was on this button, so its lift doesn't open it again.
+    private string? pickerPressClosed;
 
     /// <summary>The pieces of the project's styles.</summary>
     internal ProjectPieces ProjectPieces => projectPieces;
@@ -35,19 +37,35 @@ internal sealed partial class DesignerScene
     {
         if (input.Kind == UiInputKind.PointerDown)
         {
-            pickerPressClosed = IsPiecePickerOpen && ActionAt(input) is "painted-toggle" or "painted-pick";
+            pickerPressClosed = IsPiecePickerOpen ? ActionAt(input) : null;
         }
     }
 
     private void RememberPaintedButton(ElementFrame frame)
     {
-        // Beside the picture when there is one, otherwise the choice itself.
-        ArrangedElement? button = frame.Elements.FirstOrDefault(e => e.Id == "painted-piece") ?? frame.Elements.FirstOrDefault(e => e.Id == PaintedButtonId);
-        if (button is not null)
+        foreach ((string state, string picture, string choice) in PickerButtons)
         {
-            // Scrolled out of sight, the popup still opens on the screen.
-            paintedButtonBounds = button.Bounds with { Y = Math.Clamp(button.Bounds.Y, 0, MathF.Max(0, shellFrameBounds.Bottom - button.Bounds.Height)) };
+            // Beside the picture when there is one, otherwise the choice itself.
+            if ((frame.Elements.FirstOrDefault(e => e.Id == picture) ?? frame.Elements.FirstOrDefault(e => e.Id == choice)) is { } button)
+            {
+                // Scrolled out of sight, the popup still opens on the screen.
+                pickerButtons[state] = button.Bounds with { Y = Math.Clamp(button.Bounds.Y, 0, MathF.Max(0, shellFrameBounds.Bottom - button.Bounds.Height)) };
+            }
         }
+    }
+
+    private void OpenPiecePicker(string state, string action)
+    {
+        if (pickerPressClosed != action && SceneDocumentMutations.FindNodeByPath(document, selectedNodePath) is not null)
+        {
+            editing.Blur();
+            RefreshProjectPieces();
+            pickerScroll.Model.ScrollTo(0);
+            pickerState = state;
+            popups.Open(PickerId, pickerButtons.GetValueOrDefault(state));
+        }
+
+        pickerPressClosed = null;
     }
 
     private bool HandlePaintedAction(string action)
@@ -63,18 +81,13 @@ internal sealed partial class DesignerScene
         {
             case "painted-toggle" when selected?.Painted is not null:
                 popups.Close();
-                MutateSelected(node => node with { Painted = null });
+                // Its hover and pressed pieces only take the place of this one.
+                MutateSelected(node => PointerLooks.All.Aggregate(node with { Painted = null }, (plain, look) =>
+                    PointerLooks.Of(plain, look.State)?.Painted is null ? plain : PointerLooks.With(plain, look.State, null)));
                 break;
             case "painted-toggle":
             case "painted-pick":
-                if (!pickerPressClosed && selected is not null)
-                {
-                    editing.Blur();
-                    RefreshProjectPieces();
-                    pickerScroll.Model.ScrollTo(0);
-                    popups.Open(PickerId, paintedButtonBounds);
-                }
-
+                OpenPiecePicker(parts.Length > 1 ? parts[1] : string.Empty, action);
                 break;
             case "painted-use" when parts.Length == 3 && int.TryParse(parts[1], out int source) && int.TryParse(parts[2], out int piece) &&
                 source >= 0 && source < projectPieces.Sources.Count && piece >= 0 && piece < projectPieces.Sources[source].Pieces.Count:
@@ -92,7 +105,7 @@ internal sealed partial class DesignerScene
                 break;
         }
 
-        pickerPressClosed = false;
+        pickerPressClosed = null;
         return true;
     }
 
@@ -106,12 +119,22 @@ internal sealed partial class DesignerScene
             painted = painted with { Piece = member };
         }
 
+        if (pickerState.Length > 0)
+        {
+            string state = pickerState;
+            MutateSelected(node => PointerLooks.With(node, state, new NodeStateOverride(PointerLooks.When(state), Painted: painted)));
+            statusMessage = $"{LookName(state)} with {piece.Name}. Try it in Preview.";
+            return;
+        }
+
         bool cleared = false;
         MutateSelected(node =>
         {
             // A square fill would show round the outside of any other shape.
             cleared = node.Painted is null && (node.Background is not null || node.Border is not null);
-            return node with { Painted = painted, Background = cleared ? null : node.Background, Border = cleared ? null : node.Border };
+            SceneNode plain = !cleared ? node : PointerLooks.All.Aggregate(node with { Background = null, Border = null }, (at, look) =>
+                PointerLooks.Of(at, look.State)?.Painted is null ? PointerLooks.With(at, look.State, null) : at);
+            return plain with { Painted = painted };
         });
         statusMessage = cleared ? $"Painted with {piece.Name}, in place of its fill and border." : $"Painted with {piece.Name}.";
     }
@@ -146,9 +169,11 @@ internal sealed partial class DesignerScene
             return;
         }
 
+        PaintedSpec? Renamed(PaintedSpec? now) => now is { Code: null } painted && painted.Style == source.Name && painted.Piece == from ? painted with { Piece = to } : now;
         SceneNode Follow(SceneNode node) => node with
         {
-            Painted = node.Painted is { Code: null } painted && painted.Style == source.Name && painted.Piece == from ? painted with { Piece = to } : node.Painted,
+            Painted = Renamed(node.Painted),
+            Overrides = [.. node.Overrides.Select(look => look with { Painted = Renamed(look.Painted) })],
             Children = [.. node.Children.Select(Follow)]
         };
         if (PaintedPiecesCode.In(document).Any(p => p.Code is null && p.Style == source.Name && p.Piece == from))
@@ -230,12 +255,14 @@ internal sealed partial class DesignerScene
         }
 
         IReadOnlyList<PieceSource> sources = projectPieces.Sources;
-        PaintedSpec? now = SceneDocumentMutations.FindNodeByPath(document, selectedNodePath)?.Painted;
+        SceneNode? selected = SceneDocumentMutations.FindNodeByPath(document, selectedNodePath);
+        PaintedSpec? now = selected is null ? null : pickerState.Length == 0 ? selected.Painted : PointerLooks.Of(selected, pickerState)?.Painted;
+        DrawRect button = pickerButtons.GetValueOrDefault(pickerState);
         StylePiece? picked = now is null ? null : projectPieces.Find(now)?.Piece;
         // As tall as its rows, up to the room above or below the button.
         float rows = sources.Sum(source => 26 + (source.Pieces.Count + 2) / 3 * (PieceTileHeight + PickerRowGap));
         UiViewport view = ui.Viewport;
-        float room = view.IsKnown ? MathF.Max(paintedButtonBounds.Y, view.Height - paintedButtonBounds.Bottom) - ControlHeight - 40 : PickerTallest;
+        float room = view.IsKnown ? MathF.Max(button.Y, view.Height - button.Bottom) - ControlHeight - 40 : PickerTallest;
         using (popups.OpenCard(ui, theme.Kit, PickerWidth))
         {
             if (sources.Count == 0)

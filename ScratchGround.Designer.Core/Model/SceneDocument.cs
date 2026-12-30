@@ -225,7 +225,8 @@ public sealed record NodeStateOverride(
     StateCondition When,
     BackgroundSpec? Background = null,
     BorderSpec? Border = null,
-    TextSpec? Text = null);
+    TextSpec? Text = null,
+    PaintedSpec? Painted = null);
 
 public sealed record OverlayAnchor(
     string? TargetNodeId,

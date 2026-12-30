@@ -135,7 +135,7 @@ internal static class PaintedPiecesCode
     internal static IEnumerable<PaintedSpec> In(SceneDocument document)
     {
         static IEnumerable<PaintedSpec> Of(SceneNode node) =>
-            (node.Painted is { } painted ? [painted] : Enumerable.Empty<PaintedSpec>()).Concat(node.Children.SelectMany(Of));
+            node.Overrides.Select(look => look.Painted).Prepend(node.Painted).OfType<PaintedSpec>().Concat(node.Children.SelectMany(Of));
         return document.RootNodes.Concat(document.Overlays.Select(overlay => overlay.Root)).SelectMany(Of);
     }
 }

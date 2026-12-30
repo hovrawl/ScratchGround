@@ -732,6 +732,16 @@ internal sealed class PreviewComposer : IDisposable
         return layoutAdapter;
     }
 
+    // A widget that asks whether it is hovered or pressed is told.
+    private static WidgetInvocationSpec ToldOfPointer(WidgetInvocationSpec widget, PreviewRuntimeState? state, string path) =>
+        widget.Arguments is { } arguments && arguments.Values.Any(PointerLooks.IsState)
+            ? widget with
+            {
+                Arguments = arguments.ToDictionary(argument => argument.Key, argument => !PointerLooks.IsState(argument.Value) ? argument.Value :
+                    state?.EvaluateCondition(PointerLooks.When(argument.Value), path) == true ? "true" : "false", StringComparer.Ordinal)
+            }
+            : widget;
+
     private static void EmitNode(
         UiBuilder builder,
         SceneNode node,
@@ -765,8 +775,9 @@ internal sealed class PreviewComposer : IDisposable
             ? null
             : (string.IsNullOrEmpty(idSuffix) ? effective.Id.Trim() : $"{effective.Id.Trim()}{idSuffix}");
 
-        if (effective.Widget is { } widget)
+        if (effective.Widget is { } called)
         {
+            WidgetInvocationSpec widget = ToldOfPointer(called, runtimeState, currentPath);
             if (liveAssemblyHost is { IsLoaded: true } &&
                 liveAssemblyHost.TryInvokeWidget(builder, widget, normalizedId, out int emittedCount, out _))
             {

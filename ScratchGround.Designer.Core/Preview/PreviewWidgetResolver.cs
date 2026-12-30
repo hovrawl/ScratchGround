@@ -237,6 +237,8 @@ internal sealed class PreviewWidgetResolver
             }
         }
 
+        bool Told(string parameter) => nested.ModelValues.TryGetValue(parameter, out string? value) && value == "true";
+        nested.WidgetPointer = (Told("hovered"), Told("pressed"));
         return nested;
     }
 
