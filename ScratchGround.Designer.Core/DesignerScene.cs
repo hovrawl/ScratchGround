@@ -656,7 +656,7 @@ internal sealed partial class DesignerScene : IDisposable
 
             bool blurred = editing.Blur();
 
-            if (TryBeginDockResize(input) || TryBeginSheetResize(input))
+            if (TryBeginDockResize(input) || TryBeginSheetResize(input) || TryBeginSlide(input))
             {
                 return true;
             }
@@ -932,6 +932,12 @@ internal sealed partial class DesignerScene : IDisposable
                 {
                     bool tapped = gesture == PointerGesture.PanCandidate && pendingTouchSelection is not null;
                     PreviewHitResult? tappedHit = pendingTouchSelection;
+                    if (gesture == PointerGesture.SlideCandidate)
+                    {
+                        JumpSlider(input.X);
+                        gesture = PointerGesture.Sliding;
+                    }
+
                     bool gestureDrew = EndGesture();
                     if (tapped)
                     {
@@ -1039,7 +1045,8 @@ internal sealed partial class DesignerScene : IDisposable
         }
 
         // A resize handle works by dragging; its click does nothing more.
-        if (action.StartsWith(DockResizeAction, StringComparison.Ordinal) || action == SheetResizeAction)
+        if (action.StartsWith(DockResizeAction, StringComparison.Ordinal) || action == SheetResizeAction ||
+            action.StartsWith(SliderAction, StringComparison.Ordinal))
         {
             return;
         }

@@ -77,7 +77,8 @@ public static class StylePainter
         FrameGeometry g = Measure(recipe, theme, theme.Sizes[key.Size], scale);
         var buffer = new PaintBuffer(g.ImageWidth, g.ImageHeight);
         StyleShape shape = Scaled(recipe.Shape, scale);
-        var field = new ShapeField(shape, g.Box.X, g.Box.Y, g.Box.Width, g.Box.Height);
+        // Most layers ask for the same distances at the same pixels, so measure each once.
+        var field = new PixelCentreField(new ShapeField(shape, g.Box.X, g.Box.Y, g.Box.Width, g.Box.Height), buffer.Width, buffer.Height);
         foreach (StyleLayer layer in recipe.Layers)
         {
             PaintLayer(buffer, layer, field, g, scale);
@@ -147,7 +148,7 @@ public static class StylePainter
     /// <summary>The dot pattern's period in whole pixels, so a repeated middle joins up.</summary>
     internal static int DotPeriod(float period, float scale) => Math.Max(2, (int)MathF.Round(period * scale));
 
-    private static void PaintLayer(PaintBuffer buffer, StyleLayer layer, ShapeField field, FrameGeometry g, float k)
+    private static void PaintLayer(PaintBuffer buffer, StyleLayer layer, DistanceField field, FrameGeometry g, float k)
     {
         DrawRect box = g.Box;
         switch (layer)
@@ -197,6 +198,36 @@ public static class StylePainter
         Radius = shape.Radius * scale,
         Chamfer = shape.Chamfer * scale,
     };
+}
+
+/// <summary>A shape's distances at every pixel's centre, measured once; anywhere else it asks the shape.</summary>
+internal sealed class PixelCentreField : DistanceField
+{
+    private readonly DistanceField shape;
+    private readonly float[] distances;
+    private readonly int width, height;
+
+    internal PixelCentreField(DistanceField shape, int width, int height)
+    {
+        (this.shape, this.width, this.height) = (shape, width, height);
+        distances = new float[width * height];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                distances[y * width + x] = shape.Distance(x + 0.5f, y + 0.5f);
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public override float Distance(float x, float y)
+    {
+        int column = (int)x, row = (int)y;
+        return x == column + 0.5f && y == row + 0.5f && (uint)column < (uint)width && (uint)row < (uint)height
+            ? distances[row * width + column]
+            : shape.Distance(x, y);
+    }
 }
 
 /// <summary>A frame's measurements in pixels: picture size, shape box, slices, outset and content padding.</summary>

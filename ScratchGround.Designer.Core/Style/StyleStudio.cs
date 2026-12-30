@@ -348,21 +348,37 @@ internal sealed class StyleStudio
         return true;
     }
 
-    /// <summary>Moves a number field by <paramref name="steps"/> of its natural step (a tenth of a unit below 2).</summary>
+    /// <summary>Where a number field's value is in its range, for its slider.</summary>
     /// <param name="id">The field.</param>
-    /// <param name="steps">How many steps, negative to go down.</param>
-    internal void Nudge(string id, int steps)
+    /// <returns>0 at the smallest value, 1 at the largest; and where zero is, for a field that goes both ways.</returns>
+    internal (float Fraction, float Zero) SliderPosition(string id)
     {
         int index = Array.FindIndex(NumberFields, f => f.Id == id);
         if (index < 0 || !TryGetNumber(Document.Theme, id, out float value))
+        {
+            return (0, 0);
+        }
+
+        (_, _, float min, float max) = NumberFields[index];
+        return (Math.Clamp((value - min) / (max - min), 0, 1), Math.Clamp(-min / (max - min), 0, 1));
+    }
+
+    /// <summary>Sets a number field from its slider, to the nearest of the field's natural steps.</summary>
+    /// <param name="id">The field.</param>
+    /// <param name="fraction">0 for the smallest value, 1 for the largest; anything past an end is the end.</param>
+    internal void SlideTo(string id, float fraction)
+    {
+        int index = Array.FindIndex(NumberFields, f => f.Id == id);
+        if (index < 0 || !float.IsFinite(fraction))
         {
             return;
         }
 
         (_, _, float min, float max) = NumberFields[index];
-        float step = max - min <= 2 ? 0.05f : max - min <= 16 ? 0.25f : 1f;
-        float next = Math.Clamp(MathF.Round((value + steps * step) / step) * step, min, max);
-        TrySetField(id, next.ToString(CultureInfo.InvariantCulture));
+        // Fine steps where the whole range is small: a twentieth up to 2, a quarter up to 16, then whole numbers.
+        double step = max - min <= 2 ? 0.05 : max - min <= 16 ? 0.25 : 1;
+        double value = Math.Round((min + Math.Clamp(fraction, 0, 1) * (double)(max - min)) / step) * step;
+        TrySetField(id, Math.Round(value, 3).ToString(CultureInfo.InvariantCulture));
     }
 
     /// <summary>Adds a lettering set in the style's first font: a 16 px label.</summary>

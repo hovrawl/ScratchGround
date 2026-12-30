@@ -79,7 +79,8 @@ internal sealed partial class DesignerScene
     // isn't edited. A panel that fits leaves the press alone, so its rows can still be dragged with a finger.
     private bool HandlePanelScroll(UiInputEvent input)
     {
-        if (gesture != PointerGesture.None)
+        // A finger on a slider may still turn out to be scrolling.
+        if (gesture is not (PointerGesture.None or PointerGesture.SlideCandidate))
         {
             return false;
         }
@@ -110,6 +111,7 @@ internal sealed partial class DesignerScene
                     suppressNextSelectNode = true;
                 }
 
+                gesture = PointerGesture.None;
                 animationStudio.EndPointer();
                 editing.Blur();
                 runtimeState.PressedElementPath = null;

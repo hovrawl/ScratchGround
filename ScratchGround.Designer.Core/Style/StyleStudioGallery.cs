@@ -119,6 +119,9 @@ internal sealed class StyleStudioGallery
     /// <summary>The viewport's bounds when last composed, for tests and input.</summary>
     internal DrawRect LastViewport { get; private set; }
 
+    /// <summary>Paint quickly rather than sharply: the style is changing under a slider.</summary>
+    internal bool Draft { get; set; }
+
     /// <summary>How many frames were painted since the gallery was made, for tests.</summary>
     internal int FramesPainted { get; private set; }
 
@@ -130,6 +133,8 @@ internal sealed class StyleStudioGallery
     /// <param name="theme">The Designer's theme, for the pane behind the frames and the captions; dark when not given.</param>
     /// <param name="text">Measures the names on frames drawn without the style's lettering, to centre them.</param>
     /// <returns>The frame with the gallery drawn over the viewport.</returns>
+    /// <remarks>While a slider moves (<see cref="Draft"/>), frames are painted at one pixel a unit, so the picture keeps
+    /// up with the finger; letting go paints them sharp.</remarks>
     internal ElementFrame ComposeIntoViewport(ElementFrame shellFrame, string viewportElementId, StyleStudio studio,
         float pixelScale, DesignerTheme? theme = null, ITextMeasurer? text = null)
     {
@@ -162,7 +167,8 @@ internal sealed class StyleStudioGallery
         ox = MathF.Round(ox * screenScale) / screenScale;
         oy = MathF.Round(oy * screenScale) / screenScale;
         var content = new DrawRect(0, 0, viewport.Width, MathF.Max(0, viewport.Height - TitleHeight));
-        IReadOnlyList<DrawCommand> gallery = Content(content, studio, screenScale * Zoom, PaintScaleFor(pixelScale, Zoom));
+        IReadOnlyList<DrawCommand> gallery = Content(content, studio, screenScale * Zoom,
+            Draft ? 1 : PaintScaleFor(pixelScale, Zoom));
 
         var c = new List<DrawCommand>(gallery.Count + 8)
         {
@@ -408,7 +414,8 @@ internal sealed class StyleStudioGallery
     /// <summary>The style's lettering sets, one per text entry (null where its font couldn't be read).</summary>
     private IReadOnlyList<BakedGlyphSet?> Lettering(StyleStudio studio, float paintScale)
     {
-        if (letteredRevision == studio.Revision && letteredScale == paintScale)
+        // A slider doesn't wait for lettering: the last kept is drawn until it is let go.
+        if ((letteredRevision == studio.Revision && letteredScale == paintScale) || (Draft && lettering.Count > 0))
         {
             return [.. lettering.Values];
         }

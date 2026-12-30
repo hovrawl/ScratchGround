@@ -22,7 +22,9 @@ internal sealed partial class DesignerScene
         PanCandidate,
         Panning,
         Resizing,
-        ResizingSheet
+        ResizingSheet,
+        SlideCandidate,
+        Sliding
     }
 
     private PointerGesture gesture;
@@ -143,6 +145,9 @@ internal sealed partial class DesignerScene
             case PointerGesture.ResizingSheet:
                 MoveSheetResize(input);
                 return true;
+            case PointerGesture.SlideCandidate:
+            case PointerGesture.Sliding:
+                return MoveSlide(input);
             default:
                 return null;
         }
@@ -151,7 +156,7 @@ internal sealed partial class DesignerScene
     // Ends a gesture on release or a lost capture. True when the end changes what is drawn.
     private bool EndGesture()
     {
-        bool drew = gesture is PointerGesture.Panning or PointerGesture.Resizing or PointerGesture.ResizingSheet;
+        bool drew = gesture is PointerGesture.Panning or PointerGesture.Resizing or PointerGesture.ResizingSheet or PointerGesture.Sliding;
         if (gesture == PointerGesture.ResizingSheet)
         {
             EndSheetResize();

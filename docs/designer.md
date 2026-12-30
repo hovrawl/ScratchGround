@@ -368,8 +368,9 @@ the canvas shows every kind of frame the style makes, painted from the style as 
   `#RRGGBB`. The outline colour is shared by every role. The canvas puts the picked role's frames first, and shows one
   button in every role so a change can be compared.
 - **Shape, light and sizes**: the outline width, corner radius, chamfer, slant, bevel, gloss, the halftone dots'
-  spacing, size and strength, the drop shadow, and the three size classes' heights. Type a value or use `-` and `+`.
-  Values outside a field's range are clamped.
+  spacing, size and strength, the drop shadow, and the three size classes' heights. Drag a slider,
+  or type an exact value beside it. A finger drags sideways, so dragging up or down still scrolls the panel. Values
+  outside a field's range are clamped.
 - **Lettering** lists the style's lettering sets (each is baked as its own set of glyph pictures). Change a set's name
   and size by typing; its buttons step through the look (`Label`: white with an outline; `Colored`: a role's gradient;
   `Ink`: plain dark), the role a coloured set uses, and its font. `+Lettering` adds a 16 px label in the first font.
