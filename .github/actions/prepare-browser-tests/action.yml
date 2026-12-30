@@ -1,0 +1,20 @@
+name: Prepare the browser tests
+description: Publishes the apps the browser tests open, builds the tests and installs Chromium.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 11.0.x
+    - name: Publish the apps under test
+      shell: bash
+      run: |
+        dotnet publish Fixtures/ScratchGround.Testing.App -c Release -p:UiAutomation=true -p:CompressionEnabled=false -o artifacts/testing-app
+        dotnet publish ScratchGround.Designer.Web -c Release -p:UiAutomation=true -p:CompressionEnabled=false -o artifacts/testing-designer
+    - name: Build the tests
+      shell: bash
+      run: dotnet build ScratchGround.Testing.Browser.Tests -c Release
+    - name: Install Chromium
+      shell: bash
+      run: pwsh ScratchGround.Testing.Browser.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium

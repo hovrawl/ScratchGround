@@ -364,11 +364,18 @@ public abstract class UiApp : IAsyncDisposable
         return StepAsync($"compare with the picture {name}", async () =>
         {
             string file = Path.Combine(Path.GetDirectoryName(testFile)!, "Pictures", PictureSet, name + ".png");
+            options ??= PictureOptions.Default;
             byte[] actual = await PictureAsync();
             if (Environment.GetEnvironmentVariable("SCRATCHGROUND_UPDATE_PICTURES") == "1")
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                await File.WriteAllBytesAsync(file, actual);
+                // One that still matches is left alone, so a commit shows only what changed.
+                actual = await StillPictureAsync(actual);
+                if (!File.Exists(file) || !PictureDifference.Between(await File.ReadAllBytesAsync(file), actual, options).Matches)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    await File.WriteAllBytesAsync(file, actual);
+                }
+
                 return;
             }
 
@@ -380,13 +387,13 @@ public abstract class UiApp : IAsyncDisposable
 
             byte[] expected = await File.ReadAllBytesAsync(file);
             var clock = Stopwatch.StartNew();
-            PictureDifference difference = PictureDifference.Between(expected, actual, options ?? PictureOptions.Default);
+            PictureDifference difference = PictureDifference.Between(expected, actual, options);
             while (!difference.Matches && clock.Elapsed < TimeSpan.FromSeconds(2))
             {
                 await PassAsync(0.1);
                 await CatchUpAsync();
                 actual = await PictureAsync();
-                difference = PictureDifference.Between(expected, actual, options ?? PictureOptions.Default);
+                difference = PictureDifference.Between(expected, actual, options);
             }
 
             if (!difference.Matches)
@@ -395,6 +402,25 @@ public abstract class UiApp : IAsyncDisposable
                     picture: new PictureFailure(PictureSet, name, expected, actual, difference.Image));
             }
         });
+    }
+
+    // Waits up to two seconds for two pictures in a row to be the same, so a late frame isn't kept.
+    private async Task<byte[]> StillPictureAsync(byte[] picture)
+    {
+        for (int tries = 0; tries < 20; tries++)
+        {
+            await PassAsync(0.1);
+            await CatchUpAsync();
+            byte[] next = await PictureAsync();
+            if (next.AsSpan().SequenceEqual(picture))
+            {
+                return next;
+            }
+
+            picture = next;
+        }
+
+        return picture;
     }
 
     /// <summary>Stops the app.</summary>

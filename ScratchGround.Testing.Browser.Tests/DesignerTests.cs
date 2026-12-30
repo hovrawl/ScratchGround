@@ -6,7 +6,7 @@ public sealed class DesignerTests
     [Fact]
     public async Task DraggingAPanelsEdgeResizesIt()
     {
-        await using BrowserApp app = await BrowserApp.StartAsync(Apps.Designer with { Width = 1366, Height = 768 });
+        await using BrowserApp app = await OpenSampleAsync(Apps.Designer with { Width = 1366, Height = 768 });
         float before = app.Get("left-dock-panel").Bounds.Width;
         await app.Get("dock-resize-Left").DragByAsync(80, 0);
         Assert.Equal(before + 80, app.Get("left-dock-panel").Bounds.Width, 1f);
@@ -15,7 +15,7 @@ public sealed class DesignerTests
     [Fact]
     public async Task AFingerScrollsThePhonesSheetWithoutMovingARow()
     {
-        await using BrowserApp app = await BrowserApp.StartAsync(Apps.Designer with { Width = 390, Height = 844, PixelRatio = 3 });
+        await using BrowserApp app = await OpenSampleAsync(Apps.Designer with { Width = 390, Height = 844, PixelRatio = 3 });
         UiElement row = app.GetByAction("select-node:root/toolbar");
         float before = row.Bounds.Y;
         await app.Get("bottom-sheet-body").GetByText("toolbar", exact: false).DragByAsync(0, -90, UiPointerKind.Touch);
@@ -27,8 +27,7 @@ public sealed class DesignerTests
     [Trait("Pictures", "yes")]
     public async Task ItLooksTheSame()
     {
-        await using BrowserApp app = await BrowserApp.StartAsync(Apps.Designer with { Width = 1366, Height = 768 });
-        await app.SettleAsync();
+        await using BrowserApp app = await OpenSampleAsync(Apps.Designer with { Width = 1366, Height = 768 });
         await app.AssertPictureAsync("designer");
     }
 
@@ -37,7 +36,17 @@ public sealed class DesignerTests
     public async Task ItLooksTheSameOnAPhone()
     {
         await using BrowserApp app = await BrowserApp.StartAsync(Apps.Designer with { Width = 390, Height = 844, PixelRatio = 2 });
+        await app.AssertPictureAsync("designer-phone-start");
+        await app.GetByAction("welcome-open-sample").TapAsync(UiPointerKind.Touch);
         await app.SettleAsync();
         await app.AssertPictureAsync("designer-phone");
+    }
+
+    private static async Task<BrowserApp> OpenSampleAsync(BrowserOptions options)
+    {
+        BrowserApp app = await BrowserApp.StartAsync(options);
+        await app.GetByAction("welcome-open-sample").TapAsync();
+        await app.SettleAsync();
+        return app;
     }
 }

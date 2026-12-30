@@ -2471,6 +2471,7 @@ type interface ScratchGround.ITextClipboard
 type interface ScratchGround.ITextEditorLayout
 type interface ScratchGround.ITextLayoutMeasurer
 type interface ScratchGround.ITextMeasurer
+type interface ScratchGround.IUiAutomationHost
 type sealed class ScratchGround.ArcToSegment : ScratchGround.PathSegment
 type sealed class ScratchGround.ArrangedElement
 type sealed class ScratchGround.BoundsTransition

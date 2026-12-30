@@ -32,8 +32,8 @@ jobs:
           dotnet-version: 11.0.x
       - run: dotnet test ScratchGround.Testing.Tests --configuration Release
 
-  # The same steps in a real Chromium, with pictures. The pictures kept beside the tests were made on this image: when a
-  # look changes on purpose, copy the new ones from the browser-reports artifact and commit them.
+  # The same steps in a real Chromium, with pictures. The pictures kept beside the tests were made on this image; see
+  # the job after it for changing them.
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -41,16 +41,7 @@ jobs:
       SCRATCHGROUND_REPORTS: ${{ github.workspace }}/artifacts/reports
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 11.0.x
-      - name: Publish the apps under test
-        run: |
-          dotnet publish Fixtures/ScratchGround.Testing.App -c Release -p:UiAutomation=true -p:CompressionEnabled=false -o artifacts/testing-app
-          dotnet publish ScratchGround.Designer.Web -c Release -p:UiAutomation=true -p:CompressionEnabled=false -o artifacts/testing-designer
-      - run: dotnet build ScratchGround.Testing.Browser.Tests -c Release
-      - name: Install Chromium
-        run: pwsh ScratchGround.Testing.Browser.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
+      - uses: ./.github/actions/prepare-browser-tests
       - run: dotnet test ScratchGround.Testing.Browser.Tests -c Release --no-build
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -59,6 +50,27 @@ jobs:
           path: artifacts/reports
           if-no-files-found: ignore
           retention-days: 7
+
+  # When a look changes on purpose: put [pictures] in a commit's message, and this takes new pictures of what changed and
+  # commits them to the branch, for the pull request to show. Never on main.
+  pictures:
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[pictures]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      SCRATCHGROUND_UPDATE_PICTURES: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare-browser-tests
+      - run: dotnet test ScratchGround.Testing.Browser.Tests -c Release --no-build --filter Pictures=yes
+      - name: Commit what changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ScratchGround.Testing.Browser.Tests/Pictures
+          git diff --cached --quiet || { git commit -m "Update the browser pictures"; git push; }
 
   windows:
     runs-on: windows-latest
