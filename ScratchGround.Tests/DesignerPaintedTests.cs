@@ -90,6 +90,18 @@ public sealed class DesignerPaintedTests : IDisposable
         Present(scene);
         scene.Activate("painted-use:0:1");
         Assert.True(scene.SaveActiveSceneToProject(), scene.StatusMessage);
+        // The project can't draw it yet: the Designer asks once, and changes nothing until told to.
+        Assert.NotNull(scene.SetupOffer);
+        string project = Path.Combine(root, "Shop.csproj");
+        Assert.DoesNotContain("ScratchGround.Style", File.ReadAllText(project));
+        Assert.Contains(Present(scene).Elements, e => e.Options.Interaction?.Action == "painting-setup-add");
+        scene.Activate("painting-setup-later");
+        Assert.True(scene.SaveActiveSceneToProject());
+        Assert.Null(scene.SetupOffer);
+        Assert.Contains(Present(scene).Elements, e => e.Id == "painted-setup");
+        scene.Activate("painting-setup");
+        scene.Activate("painting-setup-add");
+        Assert.Contains("Include=\"ScratchGround.Style\" Version=\"1.0.0\"", File.ReadAllText(project));
         string pieces = File.ReadAllText(Path.Combine(root, "GamePieces.cs"));
         string designer = Directory.GetFiles(root, "*.Designer.cs", SearchOption.AllDirectories).Single();
         string source = File.ReadAllText(designer);
@@ -124,6 +136,7 @@ public sealed class DesignerPaintedTests : IDisposable
         scene.Activate("painted-use:0:0");
         ElementFrame before = Present(scene);
         scene.Activate("widget-make");
+        scene.Activate("painting-setup-later");
         SceneNode use = Node(scene);
         Assert.Equal("PrimaryCard", use.Widget?.MethodName);
         string[] texts = [.. use.Widget!.Arguments!.Keys];

@@ -20,8 +20,6 @@ internal sealed partial class DesignerScene
     private readonly ProjectPieces projectPieces = new();
     private readonly ScrollArea pickerScroll = new(ElementAddress.Root("designer-shell").Child(ScratchGround.Kit.KitPopups.CardId).Child(PickerBodyId));
     private DrawRect paintedButtonBounds;
-    // The project last told what painted scenes need, so it's said once.
-    private string? toldOfStylePackage;
     // The press that closed the popup was on the button that opens it, so its lift doesn't open it again.
     private bool pickerPressClosed;
 
@@ -195,11 +193,7 @@ internal sealed partial class DesignerScene
             return;
         }
 
-        if (!projectWorkspace.ReferencesScratchGroundStyle && toldOfStylePackage != projectWorkspace.ProjectDirectory)
-        {
-            toldOfStylePackage = projectWorkspace.ProjectDirectory;
-            Notify("This scene is painted, so the project needs the ScratchGround.Style package, and its host a StyleAspectRenderer.");
-        }
+        AskToSetUpPainting();
     }
 
     // What an element is painted with: its picture, which opens the popup, and the way to edit it.
@@ -224,6 +218,8 @@ internal sealed partial class DesignerScene
             DescribePieceTile(ui, "painted-piece", found.Source.Painted, found.Piece, "painted-pick", "Pick another piece");
             DescribeIconButton(ui, "painted-edit", DesignerIcon.Pencil, "Edit this piece in the Style panel", "painted-edit");
         }
+
+        DescribeSetupWarning(ui);
     }
 
     private void DescribePiecePicker(UiBuilder ui)

@@ -181,14 +181,33 @@ public sealed record StylePathAspect(
 /// <remarks>
 /// Frame, meter and path aspects are drawn after the element's own background and before its image, text and children,
 /// in the order they are listed; text aspects are drawn with the element's text, inside its padding. Subclass it to add
-/// aspects of your own, and call <c>base</c>.
+/// aspects of your own, and call <c>base</c>, or give it a renderer you have, such as the Kit's, whose drawing it adds to.
 /// </remarks>
-public class StyleAspectRenderer : ElementAspectRenderer
+/// <param name="others">What draws everything else; null draws the built-in aspects.</param>
+public class StyleAspectRenderer(ElementAspectRenderer? others) : ElementAspectRenderer
 {
+    /// <summary>Draws the style aspects and the built-in ones.</summary>
+    public StyleAspectRenderer()
+        : this(null)
+    {
+    }
+
+    /// <inheritdoc/>
+    public override IReadOnlyList<DrawCommand> CreateUnderlayCommands(ArrangedElement element) =>
+        others?.CreateUnderlayCommands(element) ?? base.CreateUnderlayCommands(element);
+
+    /// <inheritdoc/>
+    public override IReadOnlyList<DrawCommand> CreateBorderCommands(ArrangedElement element) =>
+        others?.CreateBorderCommands(element) ?? base.CreateBorderCommands(element);
+
+    /// <inheritdoc/>
+    public override IReadOnlyList<DrawCommand> CreateOverlayCommands(ArrangedElement element) =>
+        others?.CreateOverlayCommands(element) ?? base.CreateOverlayCommands(element);
+
     /// <inheritdoc/>
     public override IReadOnlyList<DrawCommand> CreateBackgroundCommands(ArrangedElement element)
     {
-        IReadOnlyList<DrawCommand> builtIn = base.CreateBackgroundCommands(element);
+        IReadOnlyList<DrawCommand> builtIn = others?.CreateBackgroundCommands(element) ?? base.CreateBackgroundCommands(element);
         if (element.Options.PaintAspects.Count == 0)
         {
             return builtIn;
@@ -219,7 +238,7 @@ public class StyleAspectRenderer : ElementAspectRenderer
     /// <inheritdoc/>
     public override IReadOnlyList<DrawCommand> CreateTextCommands(ArrangedElement element)
     {
-        IReadOnlyList<DrawCommand> builtIn = base.CreateTextCommands(element);
+        IReadOnlyList<DrawCommand> builtIn = others?.CreateTextCommands(element) ?? base.CreateTextCommands(element);
         List<DrawCommand>? commands = null;
         foreach (IElementPaintAspect aspect in element.Options.PaintAspects)
         {
