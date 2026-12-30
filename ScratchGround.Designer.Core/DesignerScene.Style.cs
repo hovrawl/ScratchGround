@@ -168,7 +168,15 @@ internal sealed partial class DesignerScene
         }
 
         string id = fieldId[StyleFieldPrefix.Length..];
-        if (!styleStudio.TrySetField(id, rawValue))
+        string? piece = id == "piece:name" ? styleStudio.Piece?.Name : null;
+        if (styleStudio.TrySetField(id, rawValue))
+        {
+            if (piece is not null)
+            {
+                FollowRenamedPiece(piece, styleStudio.Piece!.Name);
+            }
+        }
+        else
         {
             statusMessage = id == "piece:name"
                 ? "A piece needs a name."
@@ -372,6 +380,12 @@ internal sealed partial class DesignerScene
         {
             written = styleStudio.Save(target);
             styleFilesFolder = null;
+            // A project that already uses these pieces gets them as they are now.
+            if (projectWorkspace is not null && styleStudio.Pieces.Count > 0 &&
+                File.Exists(Project.ProjectWriter.PiecesPath(projectWorkspace, ProjectPieces.NameOf(written))))
+            {
+                Project.ProjectWriter.SavePieces(projectWorkspace, ProjectPieces.NameOf(written), styleStudio.Pieces, styleStudio.Document.Theme);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

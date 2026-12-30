@@ -704,6 +704,7 @@ public static class CSharpSceneImporter
         TextSpec? text = null;
         string? textBinding = null;
         InteractionSpec? interaction = null;
+        PaintedSpec? painted = null;
 
         if (optionsExpr is BaseObjectCreationExpressionSyntax { Initializer: not null } objCreate)
         {
@@ -732,6 +733,9 @@ public static class CSharpSceneImporter
                     case "Interaction":
                         interaction = ParseInteraction(assign.Right, constants);
                         break;
+                    case "PaintAspects":
+                        painted = ParsePainted(assign.Right);
+                        break;
                 }
             }
         }
@@ -742,11 +746,34 @@ public static class CSharpSceneImporter
             Layout = layout,
             Background = background,
             Border = border,
+            Painted = painted,
             Text = text,
             TextBindingProperty = textBinding,
             Interaction = interaction
         };
         return true;
+    }
+
+    // GamePieces.Slanted(ui), as the Designer writes it, or new StylePieceAspect(pieces, "slanted", ...) as an app may.
+    private static PaintedSpec? ParsePainted(ExpressionSyntax aspects)
+    {
+        foreach (ExpressionSyntax aspect in aspects.DescendantNodesAndSelf().OfType<ExpressionSyntax>())
+        {
+            if (aspect is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: var owner, Name.Identifier.Text: var piece }, ArgumentList.Arguments.Count: 1 } &&
+                owner.ToString().Split('.')[^1] is var pieces && pieces.Length > "Pieces".Length && pieces.EndsWith("Pieces", StringComparison.Ordinal))
+            {
+                return new PaintedSpec(pieces[..^"Pieces".Length], piece);
+            }
+
+            if (aspect is ObjectCreationExpressionSyntax { ArgumentList.Arguments: { Count: >= 2 } arguments } made &&
+                made.Type.ToString().Split('.')[^1] == "StylePieceAspect" &&
+                arguments[1].Expression is LiteralExpressionSyntax { Token.Value: string name })
+            {
+                return new PaintedSpec(string.Empty, name, made.ToString());
+            }
+        }
+
+        return null;
     }
 
     private static bool TryExtractHelperInvocation(

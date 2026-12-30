@@ -79,6 +79,7 @@ public static class ProjectWriter
                 ModelSchema: modelSchema,
                 SidecarSourcePath: relativeSidecar,
                 EmitAsWindowClass: isWindowTarget));
+        bundle = bundle with { PrimaryCode = PaintedPiecesCode.Qualify(bundle.PrimaryCode, document, ns, workspace.RootNamespace) };
 
         if (!ValidateSyntax(bundle.PrimaryCode, out string? primaryErr))
         {
@@ -133,6 +134,8 @@ public static class ProjectWriter
                 ClassName: existingScene.Name,
                 ModelSchema: modelSchema),
             usesProvidedBuilder: usesProvidedBuilder);
+        describeBody = PaintedPiecesCode.Qualify(describeBody, document,
+            string.IsNullOrWhiteSpace(existingScene.Namespace) ? workspace.RootNamespace : existingScene.Namespace, workspace.RootNamespace);
 
         string? rewritten = RewriteDescribeMethodInSource(originalSource, existingScene.Name, describeBody);
         if (rewritten is null)
@@ -240,6 +243,8 @@ public static class ProjectWriter
                 ModelSchema: modelSchema),
             widget.UiBuilderParameterName,
             modelParameterName);
+        widgetBody = PaintedPiecesCode.Qualify(widgetBody, document,
+            string.IsNullOrWhiteSpace(widget.Namespace) ? workspace.RootNamespace : widget.Namespace, workspace.RootNamespace);
 
         int expectedNonUiParams = widget.Parameters.Count + (widget.AcceptsId ? 1 : 0);
         string? rewritten = RewriteWidgetMethodInSource(
@@ -434,6 +439,32 @@ public static class ProjectWriter
         File.WriteAllText(path, code);
         return new ProjectWriteResult(true, [path], $"Created animation {safeName}.cs.");
     }
+
+    /// <summary>Writes the class of a style's pieces into the project, where the scenes that use them can name them.</summary>
+    /// <returns>The file, or null when it is as it should be already.</returns>
+    /// <exception cref="IOException">The file is someone's own, not one the Designer wrote.</exception>
+    internal static string? SavePieces(ProjectWorkspace workspace, string style, IReadOnlyList<ScratchGround.Style.StylePiece> pieces,
+        ScratchGround.Style.StyleTheme theme)
+    {
+        string path = PiecesPath(workspace, style);
+        string code = PaintedPiecesCode.Generate(workspace.RootNamespace, style, pieces, theme);
+        string? now = File.Exists(path) ? File.ReadAllText(path) : null;
+        if (now is not null && !PaintedPiecesCode.IsGenerated(now))
+        {
+            throw new IOException($"{Path.GetFileName(path)} is a file of your own, so it was left alone.");
+        }
+
+        if (now == code)
+        {
+            return null;
+        }
+
+        File.WriteAllText(path, code);
+        return path;
+    }
+
+    internal static string PiecesPath(ProjectWorkspace workspace, string style) =>
+        Path.Combine(workspace.ProjectDirectory, PaintedPiecesCode.ClassName(style) + ".cs");
 
     private static bool ValidateSyntax(string code, out string? error)
     {

@@ -536,7 +536,8 @@ public static partial class CSharpSceneGenerator
             sb.AppendLine("        WindowsMonitorInfo monitor = WindowsUiHost.CursorMonitor;");
             sb.AppendLine($"        PixelSize size = WindowsUiGeometry.ToPixels({FormatFloat(document.Artboard.Width)}, {FormatFloat(document.Artboard.Height)}, monitor.Dpi);");
             sb.AppendLine("        ScreenPixelRect bounds = WindowsUiGeometry.CenteredWithin(monitor.WorkArea, size);");
-            sb.AppendLine($"        return new WindowsUiHostOptions({Quote(document.Name)}, bounds, topmost: false, showInTaskbar: true);");
+            string painter = PaintedPiecesCode.In(document).Any() ? " { AspectRenderer = new ScratchGround.Style.StyleAspectRenderer() }" : string.Empty;
+            sb.AppendLine($"        return new WindowsUiHostOptions({Quote(document.Name)}, bounds, topmost: false, showInTaskbar: true){painter};");
             sb.AppendLine("    }");
         }
 
@@ -674,6 +675,11 @@ public static partial class CSharpSceneGenerator
         if (!string.Equals(safeUiParam, "ui", StringComparison.Ordinal))
         {
             body = body.Replace("ui.OpenElement(", $"{safeUiParam}.OpenElement(", StringComparison.Ordinal);
+            foreach (PaintedSpec painted in PaintedPiecesCode.In(document).Where(p => string.IsNullOrWhiteSpace(p.Code)).Distinct())
+            {
+                string expression = PaintedPiecesCode.Expression(painted);
+                body = body.Replace(expression, expression[..^"ui)".Length] + safeUiParam + ")", StringComparison.Ordinal);
+            }
         }
 
         return body;
@@ -957,6 +963,11 @@ public static partial class CSharpSceneGenerator
         }
 
         List<string> paintAspects = [];
+        if (node.Painted is { } painted)
+        {
+            paintAspects.Add(PaintedPiecesCode.Expression(painted));
+        }
+
         if (!string.IsNullOrWhiteSpace(node.ShapeId) && shapesById.TryGetValue(node.ShapeId, out CustomShapeSpec? attachedShape))
         {
             string aspectName = CSharpShapeAspectGenerator.GenerateAspectClassName(attachedShape);

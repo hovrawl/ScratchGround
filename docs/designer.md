@@ -382,6 +382,29 @@ is yours to change; nothing ties it to the template. Pick a piece, in the panel 
   number makes it follow the shared style's (the outline, shadow, gloss and so on). Whatever follows changes with the
   shared style; whatever doesn't is the piece's own.
 
+### Painting an element with a piece
+
+In the Inspector, **Painted** sits beside **Fill** and **Border**. It opens a popup of every piece in the project, as
+they look, grouped by style: those in the project's `.sgstyle.json` files, and those of the style you are editing, saved
+or not. Pick one and the element is drawn with it at its own size, behind its text and children; its fill and border are
+turned off, since a square fill would show round any other shape. The picture under the choices opens the popup again,
+and the pencil opens the piece in the Style panel.
+
+![The popup of pieces over the Inspector, and a scene with three painted elements](ui/designer-painted.png)
+
+Saving the scene to its project writes the piece as C#:
+
+```csharp
+PaintAspects = [GamePieces.Slanted(ui)],
+```
+
+`GamePieces.cs`, beside the project file, is written with it. It holds the pieces of `game.sgstyle.json` with a method
+for each, so a piece that is gone or renamed is a compile error and not a blank element, and the app needs no file at
+run time. Saving the style writes it again. The project needs the `ScratchGround.Style` package, and its host a
+`StyleAspectRenderer` as its `AspectRenderer` (a window the Designer generates has one).
+
+By hand, an aspect does the same: see [style.md](style.md#pieces-of-your-own).
+
 ### Shared style
 
 - **New** starts with no pieces and the storybook colours. **Save** writes the file it came from, or a new style beside your project
