@@ -11,8 +11,9 @@ This page grows with the package. It covers, in order:
 2. [Themes, recipes and the style file](#themes-recipes-and-the-style-file): what to paint, from which numbers.
 3. [Drawing frames: slices, the atlas and aspects](#drawing-frames-slices-the-atlas-and-aspects): how painted frames
    reach the screen at any size.
-4. [Baked lettering](#baked-lettering): outlined, shadowed, gradient display text from a font file.
-5. [Baking in a build, and the typed class](#baking-in-a-build-and-the-typed-class): the bake command, stale atlases,
+4. [Pieces of your own](#pieces-of-your-own): any outline, any layers, at any size.
+5. [Baked lettering](#baked-lettering): outlined, shadowed, gradient display text from a font file.
+6. [Baking in a build, and the typed class](#baking-in-a-build-and-the-typed-class): the bake command, stale atlases,
    baking at startup, generated C#.
 
 ## The distance painter
@@ -257,6 +258,77 @@ Shapes whose outline changes with their size (a header band's slant, a bubble's 
   real device before filling a screen with them.
 - Repeated pieces meet at fractional logical positions when the host's scale differs from the frame's; draw frames
   at the density they were baked for where you can.
+
+## Pieces of your own
+
+![Six pieces, each at three widths: a pill button, a panel, a slanted panel, a notched panel, a speech bubble and a crest](ui/style-pieces.png)
+
+The recipes above are one look. A **piece** is yours from the start: an outline drawn through points, and a stack of
+layers painted into it. A style file keeps them under `pieces` (format version 3), and an app draws one by its name.
+
+```csharp
+var pieces = new StylePieces(StyleJson.Read(text)); // keep it: it keeps the pictures it paints
+
+using (ui.OpenElement("menu", new ElementOptions
+{
+    Layout = new() { Width = ElementSize.Fixed(320), Height = ElementSize.Fixed(200) },
+    PaintAspects = [new StylePieceAspect(pieces, "slanted", ui.Viewport.Scale)],
+}))
+{
+}
+```
+
+Give the host a `StyleAspectRenderer`, as for baked frames.
+
+### Points
+
+Each `PiecePoint` is tied to a place in the box and keeps its distance from there: `AnchorX` and `AnchorY` are 0 for
+the left or top, 1 for the right or bottom and 0.5 for the middle, and `X` and `Y` are added to that. So a slanted
+panel is four points, of which the top left one is 24 in from the left side and the bottom right one 24 in from the
+right, and it leans by the same 24 at any width. `Round` rounds that corner alone.
+
+```json
+{ "name": "slanted", "width": 170, "height": 110,
+  "points": [ { "anchorX": 0, "anchorY": 0, "x": 24, "y": 0, "round": 6 }, { "anchorX": 1, "anchorY": 0, "x": 0, "y": 0, "round": 6 },
+              { "anchorX": 1, "anchorY": 1, "x": -24, "y": 0, "round": 6 }, { "anchorX": 0, "anchorY": 1, "x": 0, "y": 0, "round": 6 } ],
+  "layers": [ { "kind": "Fill", "color": "@outline" },
+              { "kind": "Gradient", "color": "@water.light", "color2": "#2F86E5", "inset": "@outline", "to": 20 } ] }
+```
+
+### Layers
+
+Painted bottom first, in any order and as many as you like. Distances are logical units, measured in from the outline
+or down from the top.
+
+| Kind | Paints | Uses |
+| --- | --- | --- |
+| `Shadow` | The shape moved and softened | `X`, `Y`, `Soft` |
+| `Fill` | The shape in one colour | `Inset` |
+| `Gradient` | From `Color` at the top to `Color2` | `From`, `To`, `Inset` |
+| `Outline` | A line along the edge | `Width`, `Inset` |
+| `EdgeLight` | A thin light inside the edge, fading out by `To` | `Width`, `To`, `Inset` |
+| `Shine` | A band of light over the shape | `From`, `To`, `Inset` |
+| `Dots` | Halftone dots, growing from `From` to `To` | `Width`, `Spacing`, `From`, `To`, `Inset` |
+
+A layer without `To` runs all the way down. For dots of one size everywhere, set `To` to 0.
+
+### Links to the theme
+
+A colour or number is the piece's own, or a link to the theme's: `PieceColor.To("water.light")` and
+`PieceNumber.To("outline")`, written `"@water.light"` and `"@outline"`. Changing the theme changes everything linked to
+it, in every piece. `PieceColor.Links` and `PieceNumber.Links` list the names. A piece with no links ignores the theme.
+
+### Sizes, and what they cost
+
+`StylePieces` paints a piece the first time it is drawn at a size it has no picture for. Where the middle is the same
+from one column (or row) to the next, one picture serves every width (or height):
+
+- **Any width**, when every point is tied to the left or right and each side that joins the two is level.
+- **Any height**, when every point is tied to the top or bottom, each side that joins those is upright, and no gradient
+  or growing dots run all the way down. Give a gradient a `To` to keep a tall panel cheap.
+
+Otherwise each size has its own picture, painted whole. A panel of 170 by 110 at 2x takes 10 to 40 ms the first time on a
+desktop, and several times that in a browser, so don't animate the size of a piece that needs one for each.
 
 ## Baked lettering
 
