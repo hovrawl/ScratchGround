@@ -371,6 +371,13 @@ the canvas shows every kind of frame the style makes, painted from the style as 
 - **Compare with** lists PNG pictures near the style. Pick one to show it beside the frames, for matching a look
   you're after. Only 8-bit PNGs that aren't interlaced can be shown.
 
+- **Bake** lists the frames the style bakes (kind, role, states as initials such as `NPD` for normal, pressed and
+  disabled, and sizes as `S`, `M`, `L`); the buttons step through each, the bin removes one, and `+Frame` adds the
+  picked role's buttons. With **Bake on save** on, Save also bakes the atlas beside the style
+  (`game.sgstyle.json` bakes to `game.sgatlas`) with the same source hash the bake command writes, so an app's
+  staleness check agrees. The typed C# class still comes from the bake command's `--code`, so run it when you add or
+  rename frames or lettering.
+
 The style's recipes are code in ScratchGround.Style: every frame is built from the theme, so the panel edits the theme
 and a change restyles every frame at once. To use a style in an app, bake it with `sgstyle-bake` (see
 [style.md](style.md#baking-in-a-build-and-the-typed-class)). Each change repaints the frames on the canvas, about
@@ -512,6 +519,12 @@ showing what changed, or from the [Designer agent](../ScratchGround.Designer.Age
 project on your machine, where Save writes straight into its files. The code editor (see [Edit code](#edit-code))
 works there too: a saved file goes into the GitHub working copy, or straight on to the agent's machine. See
 [its README](../ScratchGround.Designer.Web/README.md).
+
+The Style Studio works there too. A project opened from GitHub also brings any `.sgstyle.json` kept outside the
+project's folder (a game's content folder, say), with the fonts and PNG pictures beside it, so the panel can open the
+style and draw its lettering. Only the style files themselves go back in a commit. Bake on save is off in the browser,
+because the atlas is a binary file the commit can't send: have the app bake its atlas from the style file in its build
+instead (see [style.md](style.md#baking-in-a-build-and-the-typed-class)).
 
 ## See also
 

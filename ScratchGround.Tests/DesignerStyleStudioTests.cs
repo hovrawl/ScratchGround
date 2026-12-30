@@ -234,6 +234,69 @@ public class DesignerStyleStudioTests
         }
     }
 
+    [Fact]
+    public void SavingBakesTheAtlasBesideTheStyleAsTheBakeCommandWould()
+    {
+        string folder = Directory.CreateTempSubdirectory("sgstyle").FullName;
+        try
+        {
+            var studio = new StyleStudio();
+            Assert.True(studio.BakeOnSave);
+            Assert.Null(studio.AtlasPath);
+            Assert.Throws<InvalidOperationException>(() => studio.Bake());
+
+            int frames = studio.BakeList.Count;
+            studio.AddFrame();
+            Assert.Equal(frames + 1, studio.BakeList.Count);
+            studio.CycleFrame(frames, "recipe");
+            Assert.Equal(StyleRecipeKind.Panel, studio.BakeList[frames].Recipe);
+            studio.CycleFrame(frames, "states");
+            Assert.Equal([StyleState.Normal, StyleState.Pressed, StyleState.Disabled], studio.BakeList[frames].States);
+            studio.CycleFrame(frames, "sizes");
+            Assert.Equal([StyleSizeClass.Small], studio.BakeList[frames].Sizes);
+            studio.RemoveFrame(0);
+            Assert.Equal(frames, studio.BakeList.Count);
+
+            string path = studio.Save(Path.Combine(folder, "game.sgstyle.json"));
+            (string atlasPath, int baked, _) = studio.Bake();
+            Assert.Equal(Path.Combine(folder, "game.sgatlas"), atlasPath);
+            Assert.Equal(studio.Document.FrameKeys().Count * studio.Document.Scales.Count, baked);
+            StyleAtlas atlas = StyleAtlas.Read(File.ReadAllBytes(atlasPath));
+            Assert.True(StyleBake.IsCurrent(atlas, File.ReadAllText(path), _ => []));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AShellCanSayWhereTheRepositoryIsSoStylesBesideTheProjectAreFound()
+    {
+        string root = Directory.CreateTempSubdirectory("sgrepo").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "content", "ui"));
+            File.WriteAllText(Path.Combine(root, "content", "ui", "guild.sgstyle.json"), StyleJson.Write(StyleDocument.Starter));
+            using var scene = new DesignerScene();
+            Assert.Empty(scene.StyleFiles);
+            scene.RepositoryRoot = root;
+            Assert.Single(scene.StyleFiles);
+            scene.Activate("style-open:0");
+            Assert.EndsWith("guild.sgstyle.json", scene.StyleStudio.FilePath, StringComparison.Ordinal);
+
+            scene.StyleStudio.BakeOnSave = false;
+            scene.StyleStudio.TrySetField("gloss", "0.5");
+            scene.Activate("style-save");
+            Assert.False(scene.StyleStudio.IsDirty);
+            Assert.False(File.Exists(Path.Combine(root, "content", "ui", "guild.sgatlas")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private sealed class StubMeasurer : ITextLayoutMeasurer
     {
         public TextSize Measure(string text, TextStyle style) =>

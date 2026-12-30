@@ -28,6 +28,10 @@ internal sealed partial class DesignerScene
     /// <summary>Whether the Style Studio's panel is showing, so the viewport shows its gallery.</summary>
     internal bool ShowStyleStudio => IsDockPanelActive(DockPanelId.Style);
 
+    /// <summary>The repository folder a shell opened the project from, when it knows it (the browser Designer copies a
+    /// repository with no <c>.git</c> folder); style files are searched from here.</summary>
+    internal string? RepositoryRoot { get; set; }
+
     /// <summary>The style files the panel lists: the open project's folder and, above it, its repository.</summary>
     internal IReadOnlyList<string> StyleFiles
     {
@@ -61,6 +65,11 @@ internal sealed partial class DesignerScene
     // content/ui), so the search starts at the repository's root when there is one above the project.
     private string? StyleSearchRoot()
     {
+        if (RepositoryRoot is { } known && Directory.Exists(known))
+        {
+            return known;
+        }
+
         string? folder = projectWorkspace?.ProjectDirectory;
         for (string? up = folder; up is not null; up = Path.GetDirectoryName(up))
         {
@@ -218,6 +227,36 @@ internal sealed partial class DesignerScene
             return true;
         }
 
+        if (action == "style-bake-toggle")
+        {
+            styleStudio.BakeOnSave = !styleStudio.BakeOnSave;
+            return true;
+        }
+
+        if (action == "style-frame-add")
+        {
+            styleStudio.AddFrame();
+            return true;
+        }
+
+        if (action.StartsWith("style-frame:", StringComparison.Ordinal))
+        {
+            string[] parts = action["style-frame:".Length..].Split(':');
+            if (parts.Length == 2 && int.TryParse(parts[0], out int index))
+            {
+                if (parts[1] == "remove")
+                {
+                    styleStudio.RemoveFrame(index);
+                }
+                else
+                {
+                    styleStudio.CycleFrame(index, parts[1]);
+                }
+            }
+
+            return true;
+        }
+
         if (action.StartsWith("style-nudge:", StringComparison.Ordinal))
         {
             string[] parts = action["style-nudge:".Length..].Split(':');
@@ -241,15 +280,33 @@ internal sealed partial class DesignerScene
             return;
         }
 
+        string written;
         try
         {
-            string written = styleStudio.Save(target);
+            written = styleStudio.Save(target);
             styleFilesFolder = null;
-            Notify($"Saved {Path.GetFileName(written)}.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Notify($"Couldn't save the style: {ex.Message}", isError: true);
+            return;
+        }
+
+        if (!styleStudio.BakeOnSave)
+        {
+            Notify($"Saved {Path.GetFileName(written)}.");
+            return;
+        }
+
+        try
+        {
+            (string atlas, int frames, int lettering) = styleStudio.Bake();
+            Notify($"Saved {Path.GetFileName(written)} and baked {frames} frames and {lettering} lettering sets into " +
+                   $"{Path.GetFileName(atlas)}.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            Notify($"Saved {Path.GetFileName(written)}, but couldn't bake it: {ex.Message}", isError: true);
         }
     }
 
@@ -336,6 +393,8 @@ internal sealed partial class DesignerScene
         {
             DescribeStyleNumberRow(ui, id, label);
         }
+
+        DescribeStyleBakeSection(ui);
     }
 
     private void DescribeStyleLetteringSection(UiBuilder ui)
@@ -393,6 +452,34 @@ internal sealed partial class DesignerScene
                     string.Equals(pictures[i], styleStudio.ReferencePath, StringComparison.Ordinal), 280, name: "Show beside the frames");
             }
         }
+    }
+
+    private void DescribeStyleBakeSection(UiBuilder ui)
+    {
+        DescribeStyleHeading(ui, "style-bake-hdr", $"BAKE ({styleStudio.Document.FrameKeys().Count} FRAMES AT {string.Join(", ", styleStudio.Document.Scales.Select(k => k + "x"))})");
+        DescribeToggleButton(ui, "style-bake-toggle",
+            styleStudio.BakeOnSave ? $"Bake on save: {Path.GetFileName(styleStudio.AtlasPath ?? "the .sgatlas")}" : "Bake on save: off",
+            "style-bake-toggle", styleStudio.BakeOnSave, 280, name: "Also bake the atlas beside the style when saving");
+        IReadOnlyList<StyleFrameEntry> list = styleStudio.BakeList;
+        for (int i = 0; i < list.Count; i++)
+        {
+            StyleFrameEntry entry = list[i];
+            using (ui.OpenElement($"style-frame-{i}", new ElementOptions
+            {
+                Layout = new ElementLayout(ElementDirection.Row, Gap: 3) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight) }
+            }))
+            {
+                DescribeSmallButton(ui, "recipe", entry.Recipe.ToString(), $"style-frame:{i}:recipe", 70, name: "Next kind of frame");
+                DescribeSmallButton(ui, "role", ShortRoleName(entry.Role), $"style-frame:{i}:role", 50, name: "Next role");
+                DescribeSmallButton(ui, "states", string.Join("", entry.States.Select(state => state.ToString()[0])),
+                    $"style-frame:{i}:states", 46, name: "Next set of states: Normal, Pressed, Selected, Disabled");
+                DescribeSmallButton(ui, "sizes", string.Join("", entry.Sizes.Select(size => size.ToString()[0])),
+                    $"style-frame:{i}:sizes", 40, name: "Next set of sizes: Small, Medium, Large");
+                DescribeIconButton(ui, "remove", DesignerIcon.Trash, "Don't bake this frame", $"style-frame:{i}:remove");
+            }
+        }
+
+        DescribeIconButton(ui, "style-frame-add", DesignerIcon.Plus, "Bake another frame", "style-frame-add", "Frame", grow: true);
     }
 
     private void DescribeStyleNumberEditor(UiBuilder ui, string id, string label, string editorId) =>

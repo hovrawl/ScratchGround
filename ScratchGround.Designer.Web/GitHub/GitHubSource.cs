@@ -285,6 +285,9 @@ internal sealed class GitHubSource
         }
     }
 
+    /// <summary>The local folder the open repository was copied to, or null when none is open.</summary>
+    internal string? RepositoryRoot => session is null ? null : $"{LocalRoot}/{session.Repository}";
+
     private async Task<string> LoadAsync(GitHubApi client, GitHubSession opened, GitHubTree tree, Action<string> progress)
     {
         string scope = Path.GetDirectoryName(opened.Project)?.Replace('\\', '/') ?? string.Empty;
@@ -294,10 +297,37 @@ internal sealed class GitHubSource
             Directory.Delete(localRoot, recursive: true);
         }
 
+        // The project's folder, plus any style files kept outside it (a game's content folder) with their fonts and
+        // pictures, which the Style Studio reads. Only the project's files and the style files are compared later.
+        IReadOnlyList<string> styleFolders = WorkingCopy.StyleFolders(
+            tree.Entries.Where(entry => entry.Type == "blob").Select(entry => entry.Path), scope);
+        var compared = new HashSet<string>(StringComparer.Ordinal);
         GitHubTreeEntry[] files = tree.Entries
-            .Where(entry => entry.Type == "blob" && WorkingCopy.IsCopied(entry.Path, scope) && (entry.Size ?? 0) <= 1_000_000)
+            .Where(entry => entry.Type == "blob" && (entry.Size ?? 0) <= 1_000_000)
+            .Where(entry =>
+            {
+                if (WorkingCopy.IsCopied(entry.Path, scope))
+                {
+                    compared.Add(entry.Path);
+                    return true;
+                }
+
+                if (WorkingCopy.IsStyleFile(entry.Path, styleFolders, out bool isCompared))
+                {
+                    if (isCompared)
+                    {
+                        compared.Add(entry.Path);
+                    }
+
+                    return true;
+                }
+
+                return false;
+            })
             .ToArray();
-        var copy = new WorkingCopy(localRoot, scope, files.ToDictionary(entry => entry.Path, entry => entry.Sha, StringComparer.Ordinal));
+        var copy = new WorkingCopy(localRoot, scope,
+            files.Where(entry => compared.Contains(entry.Path)).ToDictionary(entry => entry.Path, entry => entry.Sha, StringComparer.Ordinal),
+            styleFolders);
         int done = 0;
         foreach (GitHubTreeEntry[] batch in files.Chunk(6))
         {

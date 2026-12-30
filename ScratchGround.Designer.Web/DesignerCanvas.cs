@@ -63,6 +63,9 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
                 new DesignerShellAction("Open from the Designer agent", OpenAgentAction)
             ]);
         scene.TouchSizes = WebFiles.IsTouchFirst();
+        // The browser's copy sends back only text files, so an atlas baked here would never reach the project. The
+        // app bakes its atlas from the saved style file instead (the bake command in its build).
+        scene.StyleStudio.BakeOnSave = false;
         WebDialogs.Opening = () =>
         {
             scene.EndBusy();
@@ -108,7 +111,7 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
         string lastSource = await WebFiles.StoreGetAsync(LastSourceKey);
         if (lastSource == "agent")
         {
-            if (await agent.RestoreAsync(Progress) is { } agentProject && scene.OpenProject(agentProject))
+            if (await agent.RestoreAsync(Progress) is { } agentProject && OpenFromAgent(agentProject))
             {
                 scene.ShowStatus($"Reconnected to the agent: {agent.Describe()}.");
             }
@@ -125,7 +128,7 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
         {
             if (await gitHub.RestoreAsync(Progress) is { } project)
             {
-                scene.OpenProject(project);
+                OpenFromGitHub(project);
                 scene.ShowStatus(gitHub.PendingChanges == 0
                     ? $"Reopened {gitHub.Describe()}."
                     : $"Reopened {gitHub.Describe()} with {gitHub.PendingChanges} uncommitted file(s).");
@@ -282,6 +285,20 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
         }
     }
 
+    // A repository copied from GitHub has no .git folder, so the Style Studio is told where its root is to find style
+    // files kept outside the project's folder.
+    private bool OpenFromGitHub(string project)
+    {
+        scene.RepositoryRoot = gitHub.RepositoryRoot;
+        return scene.OpenProject(project);
+    }
+
+    private bool OpenFromAgent(string project)
+    {
+        scene.RepositoryRoot = null;
+        return scene.OpenProject(project);
+    }
+
     // From the project panel this asks where the project is; the welcome screen's buttons say already.
     private async Task OpenProjectAsync(string? knownSource = null)
     {
@@ -293,13 +310,13 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
             }, GitHubSessionJson.Default.PickItemArray),
             await WebFiles.StoreGetAsync(LastSourceKey) is { Length: > 0 } last ? last : "github");
         if (source == "github" && await gitHub.PickAndOpenAsync(Progress) is { } repositoryProject &&
-            scene.OpenProject(repositoryProject))
+            OpenFromGitHub(repositoryProject))
         {
             await WebFiles.StorePutAsync(LastSourceKey, "github");
             scene.ShowStatus($"Opened {gitHub.Describe()}. Save writes into the project here; Commit sends it to GitHub.");
         }
         else if (source == "agent" && await agent.PickAndOpenAsync(Progress) is { } agentProject &&
-                 scene.OpenProject(agentProject))
+                 OpenFromAgent(agentProject))
         {
             await WebFiles.StorePutAsync(LastSourceKey, "agent");
             scene.ShowStatus($"Opened {agent.Describe()}. Save writes straight to the agent's machine.");
