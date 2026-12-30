@@ -25,7 +25,7 @@ public sealed class StylePictureTests
     [Fact]
     public void WritesFramesAtFiveSizes()
     {
-        StyleAtlas atlas = StyleAtlas.Bake(StyleGallery.Document);
+        StyleAtlas atlas = StyleAtlas.Bake(StyleGallery.Document, StyleGallery.ReadFont);
         (StyleRecipeKind Kind, StyleRole Role, StyleState State, StyleSizeClass Size)[] rows =
         [
             (StyleRecipeKind.Button, StyleRole.AccentGreen, StyleState.Normal, StyleSizeClass.Medium),
@@ -65,6 +65,33 @@ public sealed class StylePictureTests
         string path = StyleArtefacts.Write("gallery.png", gallery);
         Assert.Equal((gallery.Width, gallery.Height), Png.ReadSize(File.ReadAllBytes(path)));
         using var stream = File.Create(Path.Combine(StyleArtefacts.Directory, "gallery.sgatlas"));
-        StyleAtlas.Bake(StyleGallery.Document).Write(stream);
+        StyleAtlas.Bake(StyleGallery.Document, StyleGallery.ReadFont).Write(stream);
+    }
+
+    [Fact]
+    public void WritesBannersAndNumbers()
+    {
+        using var font = new StyleFont(StyleGallery.ReadFont("Fredoka-SemiBold.ttf"));
+        StyleTheme theme = StyleTheme.Storybook;
+        const float scale = 2;
+        (string Text, BakedGlyphSet Set)[] lines =
+        [
+            ("YOUR MOVE", GlyphBaker.Bake(font, "banner", "YOUR MOVE", 40, GlyphStyle.Label(theme) with { OutlineWidth = 4, ShadowOffsetY = 3 }, scale)),
+            ("COMPLETE!", GlyphBaker.Bake(font, "complete", "COMPLETE!", 40, GlyphStyle.Colored(theme, StyleRole.Light) with { OutlineWidth = 4, ShadowOffsetY = 3 }, scale)),
+            ("Fire  Water  Wind  Shadow", GlyphBaker.Bake(font, "roles", "Fire  Water  Wind  Shadow", 26, GlyphStyle.Colored(theme, StyleRole.Fire), scale)),
+            ("0123456789  +1,250  62/100", GlyphBaker.Bake(font, "numbers", "0123456789  +1,250  62/100", 28, GlyphStyle.Colored(theme, StyleRole.Water), scale)),
+            ("The quick brown fox jumps over the lazy dog.", GlyphBaker.Bake(font, "label", GlyphBaker.Ascii, 22, GlyphStyle.Label(theme), scale)),
+        ];
+        var commands = new List<DrawCommand>();
+        float y = 20;
+        foreach ((string text, BakedGlyphSet set) in lines)
+        {
+            y += set.Ascent;
+            commands.AddRange(StyleText.Commands(set, text, 24, y));
+            y += set.Descent + 18;
+        }
+
+        PixelImage sheet = CommandRasterizer.Render(commands, 640, y, scale, new DrawColor(0.36f, 0.33f, 0.55f));
+        StyleArtefacts.Write("banners-and-numbers.png", sheet);
     }
 }

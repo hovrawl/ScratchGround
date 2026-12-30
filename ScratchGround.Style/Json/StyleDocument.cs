@@ -15,8 +15,54 @@ public sealed record StyleFrameEntry(
     IReadOnlyList<StyleState> States,
     IReadOnlyList<StyleSizeClass> Sizes);
 
+/// <summary>A font file a style file bakes lettering from.</summary>
+/// <param name="Name">The name glyph sets use for it.</param>
+/// <param name="File">Its path, relative to the style file.</param>
+/// <param name="License">Its licence, noted when it was added (for example <c>OFL-1.1</c>).</param>
+public sealed record StyleFontEntry(string Name, string File, string License);
+
+/// <summary>How a glyph set looks, by name, so the theme decides the colours.</summary>
+public enum StyleTextLook
+{
+    /// <summary>White with the theme's outline and shadow (<see cref="GlyphStyle.Label"/>).</summary>
+    Label,
+    /// <summary>A role's gradient with the theme's outline (<see cref="GlyphStyle.Colored"/>).</summary>
+    Colored,
+    /// <summary>Plain dark lettering (<see cref="GlyphStyle.Ink"/>).</summary>
+    Ink,
+}
+
+/// <summary>One line of a style file's lettering: characters from a font at one size and look.</summary>
+/// <param name="Name">The set's name, used to find it in the atlas.</param>
+/// <param name="Font">The <see cref="StyleFontEntry.Name"/> of the font.</param>
+/// <param name="Size">The font size (em), in logical units.</param>
+/// <param name="Look">The look, coloured from the theme.</param>
+/// <param name="Role">For <see cref="StyleTextLook.Colored"/>, the role.</param>
+/// <param name="Characters">The characters to bake; null for printable ASCII.</param>
+/// <param name="Style">An exact style, used instead of <paramref name="Look"/> when set.</param>
+public sealed record StyleGlyphSetEntry(
+    string Name,
+    string Font,
+    float Size,
+    StyleTextLook Look = StyleTextLook.Label,
+    StyleRole Role = StyleRole.NeutralDark,
+    string? Characters = null,
+    GlyphStyle? Style = null)
+{
+    /// <summary>The look as a <see cref="GlyphStyle"/> from a theme.</summary>
+    /// <param name="theme">The theme.</param>
+    /// <returns>The style.</returns>
+    public GlyphStyle ResolveStyle(StyleTheme theme) => Style ?? Look switch
+    {
+        StyleTextLook.Colored => GlyphStyle.Colored(theme, Role),
+        StyleTextLook.Ink => GlyphStyle.Ink(theme),
+        _ => GlyphStyle.Label(theme),
+    };
+}
+
 /// <summary>
-/// A style file (<c>.sgstyle.json</c>): a theme and the list of frames to paint from it, at each pixel density.
+/// A style file (<c>.sgstyle.json</c>): a theme, the list of frames to paint from it, and the lettering to bake, at
+/// each pixel density.
 /// </summary>
 /// <remarks>
 /// The file is data, not code: changing a theme number or adding a line restyles every screen that names the frames,
@@ -26,14 +72,19 @@ public sealed record StyleFrameEntry(
 /// <param name="Theme">The theme.</param>
 /// <param name="Scales">The pixel densities to paint for, such as 1, 2 and 3.</param>
 /// <param name="Frames">What to paint.</param>
+/// <param name="Fonts">The font files lettering is baked from; null for none.</param>
+/// <param name="Text">The lettering to bake; null for none.</param>
 public sealed record StyleDocument(
     int Version,
     StyleTheme Theme,
     IReadOnlyList<float> Scales,
-    IReadOnlyList<StyleFrameEntry> Frames)
+    IReadOnlyList<StyleFrameEntry> Frames,
+    IReadOnlyList<StyleFontEntry>? Fonts = null,
+    IReadOnlyList<StyleGlyphSetEntry>? Text = null)
 {
     /// <summary>The format version this library writes.</summary>
-    public const int CurrentVersion = 1;
+    /// <remarks>Version 2 added fonts and text. Older files are read as they are (they have neither).</remarks>
+    public const int CurrentVersion = 2;
 
     /// <summary>Every frame the document asks for, one key per state and size of each line, in file order.</summary>
     /// <returns>The keys; a key listed twice appears once.</returns>
@@ -146,6 +197,7 @@ internal sealed class HexColorJsonConverter : JsonConverter<DrawColor>
 
 [JsonSourceGenerationOptions(
     WriteIndented = true,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     UseStringEnumConverter = true,
     Converters = [typeof(HexColorJsonConverter)])]

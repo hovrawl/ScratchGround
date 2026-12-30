@@ -23,7 +23,18 @@ internal static class StyleGallery
         new(StyleRecipeKind.RoundBadge, StyleRole.Fire, [StyleState.Normal], [StyleSizeClass.Small]),
         new(StyleRecipeKind.DiamondBadge, StyleRole.Light, [StyleState.Normal], [StyleSizeClass.Small]),
         new(StyleRecipeKind.Ribbon, StyleRole.Shadow, [StyleState.Normal], [StyleSizeClass.Medium]),
+    ],
+    Fonts: [new StyleFontEntry("Fredoka", "Fredoka-SemiBold.ttf", "OFL-1.1")],
+    Text:
+    [
+        new StyleGlyphSetEntry("label", "Fredoka", 18),
+        new StyleGlyphSetEntry("title", "Fredoka", 24, StyleTextLook.Colored, StyleRole.Light),
+        new StyleGlyphSetEntry("number", "Fredoka", 15, Characters: "0123456789/+-,.%"),
+        new StyleGlyphSetEntry("ink", "Fredoka", 16, StyleTextLook.Ink),
     ]);
+
+    public static byte[] ReadFont(string file) =>
+        File.ReadAllBytes(Path.Combine(StyleArtefacts.RepositoryRoot(), "ScratchGround.Tests", "Style", "Fonts", file));
 
     public static IReadOnlyList<ElementDescription> Describe(StyleAtlas atlas, float scale)
     {
@@ -32,8 +43,16 @@ internal static class StyleGallery
             atlas.TryGetFrame(new StyleFrameKey(kind, role, state, size), scale, out SlicedFrame frame)
                 ? frame
                 : throw new InvalidOperationException($"{kind} {role} {state} {size} was not baked.");
-        IElementPaintAspect[] Frame(StyleRecipeKind kind, StyleRole role, StyleState state, StyleSizeClass size) =>
-            [new StyleFrameAspect(F(kind, role, state, size))];
+        IElementPaintAspect[] Frame(StyleRecipeKind kind, StyleRole role, StyleState state, StyleSizeClass size,
+            string? text = null, string set = "label")
+        {
+            var frame = new StyleFrameAspect(F(kind, role, state, size));
+            return text is null ? [frame] : [frame, Text(set, text)];
+        }
+
+        StyleTextAspect Text(string set, string text, StyleTextAlign align = StyleTextAlign.Center) =>
+            atlas.TryGetGlyphSet(set, scale, out BakedGlyphSet glyphs) ? new StyleTextAspect(glyphs, text, align)
+                : throw new InvalidOperationException($"The glyph set {set} was not baked.");
 
         var ui = new UiBuilder();
         using (ui.OpenElement("root", new()
@@ -54,34 +73,36 @@ internal static class StyleGallery
                    }))
             {
                 Row(ui, "heading", () =>
-                    Leaf(ui, "header", 300, 40, StylePathAspect.FromTheme(StylePathShape.SlantedBand, theme, StyleRole.Water)));
+                    Leaf(ui, "header", 300, 40, StylePathAspect.FromTheme(StylePathShape.SlantedBand, theme, StyleRole.Water),
+                        Text("title", "Quest Board")));
                 Row(ui, "buttons", () =>
                 {
-                    Leaf(ui, "primary", 150, 44, Frame(StyleRecipeKind.Button, StyleRole.AccentGreen, StyleState.Normal, StyleSizeClass.Medium));
-                    Leaf(ui, "secondary", 150, 44, Frame(StyleRecipeKind.Button, StyleRole.Water, StyleState.Normal, StyleSizeClass.Medium));
-                    Leaf(ui, "danger", 150, 44, Frame(StyleRecipeKind.Button, StyleRole.Fire, StyleState.Normal, StyleSizeClass.Medium));
+                    Leaf(ui, "primary", 150, 44, Frame(StyleRecipeKind.Button, StyleRole.AccentGreen, StyleState.Normal, StyleSizeClass.Medium, "Begin"));
+                    Leaf(ui, "secondary", 150, 44, Frame(StyleRecipeKind.Button, StyleRole.Water, StyleState.Normal, StyleSizeClass.Medium, "Party"));
+                    Leaf(ui, "danger", 150, 44, Frame(StyleRecipeKind.Button, StyleRole.Fire, StyleState.Normal, StyleSizeClass.Medium, "Retreat"));
                 });
                 Row(ui, "tabs", () =>
                 {
-                    Leaf(ui, "tab1", 110, 32, Frame(StyleRecipeKind.Tab, StyleRole.Water, StyleState.Selected, StyleSizeClass.Small));
-                    Leaf(ui, "tab2", 110, 32, Frame(StyleRecipeKind.Tab, StyleRole.NeutralDark, StyleState.Normal, StyleSizeClass.Small));
-                    Leaf(ui, "tab3", 110, 32, Frame(StyleRecipeKind.Tab, StyleRole.NeutralDark, StyleState.Normal, StyleSizeClass.Small));
-                    Leaf(ui, "badge", 32, 32, Frame(StyleRecipeKind.RoundBadge, StyleRole.Fire, StyleState.Normal, StyleSizeClass.Small));
+                    Leaf(ui, "tab1", 110, 32, Frame(StyleRecipeKind.Tab, StyleRole.Water, StyleState.Selected, StyleSizeClass.Small, "Quests"));
+                    Leaf(ui, "tab2", 110, 32, Frame(StyleRecipeKind.Tab, StyleRole.NeutralDark, StyleState.Normal, StyleSizeClass.Small, "Shop"));
+                    Leaf(ui, "tab3", 110, 32, Frame(StyleRecipeKind.Tab, StyleRole.NeutralDark, StyleState.Normal, StyleSizeClass.Small, "Guild"));
+                    Leaf(ui, "badge", 32, 32, Frame(StyleRecipeKind.RoundBadge, StyleRole.Fire, StyleState.Normal, StyleSizeClass.Small, "3", "number"));
                     Leaf(ui, "diamond", 32, 32, Frame(StyleRecipeKind.DiamondBadge, StyleRole.Light, StyleState.Normal, StyleSizeClass.Small));
                 });
                 Row(ui, "meters", () =>
                 {
                     Leaf(ui, "meter", 260, 32, new StyleMeterAspect(
                         F(StyleRecipeKind.BarBody, StyleRole.NeutralDark, StyleState.Normal, StyleSizeClass.Small),
-                        F(StyleRecipeKind.BarBody, StyleRole.Fire, StyleState.Normal, StyleSizeClass.Small), 0.62f));
-                    Leaf(ui, "ribbon", 200, 44, Frame(StyleRecipeKind.Ribbon, StyleRole.Shadow, StyleState.Normal, StyleSizeClass.Medium));
+                        F(StyleRecipeKind.BarBody, StyleRole.Fire, StyleState.Normal, StyleSizeClass.Small), 0.62f),
+                        Text("number", "62/100"));
+                    Leaf(ui, "ribbon", 200, 44, Frame(StyleRecipeKind.Ribbon, StyleRole.Shadow, StyleState.Normal, StyleSizeClass.Medium, "Victory!"));
                 });
                 Row(ui, "speech", () =>
                 {
                     Leaf(ui, "bubble", 260, 78, StylePathAspect.FromTheme(StylePathShape.SpeechBubble, theme, StyleRole.Light)
-                        with { Fill = new DrawColor(0.98f, 0.97f, 0.93f) });
-                    Leaf(ui, "pressed", 108, 44, Frame(StyleRecipeKind.Button, StyleRole.AccentGreen, StyleState.Pressed, StyleSizeClass.Medium));
-                    Leaf(ui, "disabled", 108, 44, Frame(StyleRecipeKind.Button, StyleRole.Fire, StyleState.Disabled, StyleSizeClass.Medium));
+                        with { Fill = new DrawColor(0.98f, 0.97f, 0.93f) }, Text("ink", "Welcome back, captain!"));
+                    Leaf(ui, "pressed", 108, 44, Frame(StyleRecipeKind.Button, StyleRole.AccentGreen, StyleState.Pressed, StyleSizeClass.Medium, "Held"));
+                    Leaf(ui, "disabled", 108, 44, Frame(StyleRecipeKind.Button, StyleRole.Fire, StyleState.Disabled, StyleSizeClass.Medium, "Locked"));
                 });
             }
         }
@@ -121,7 +142,7 @@ internal static class StyleGallery
 
     public static PixelImage Render(float scale)
     {
-        StyleAtlas atlas = StyleAtlas.Bake(Document);
+        StyleAtlas atlas = StyleAtlas.Bake(Document, ReadFont);
         using var layout = new UiLayout(new NoText(), new StyleAspectRenderer());
         ElementFrame frame = layout.Arrange(Describe(atlas, scale), Width, Height);
         return CommandRasterizer.Render(frame.Commands, Width, Height, scale, new DrawColor(0.95f, 0.93f, 0.89f));
