@@ -5,7 +5,7 @@ using ScratchGround.Style;
 
 namespace ScratchGround.Tests;
 
-// The Designer's own painted buttons: drawn as pictures in place of the flat fill, and readable where the label sits.
+// The Designer's painted buttons: drawn as pictures in place of the flat fill, and readable where the label sits.
 public sealed class DesignerPaintTests
 {
     private sealed class Measurer : ITextLayoutMeasurer
@@ -18,42 +18,54 @@ public sealed class DesignerPaintTests
     [Theory]
     [InlineData(KitThemePreference.Light)]
     [InlineData(KitThemePreference.Dark)]
-    public void ThePrimaryButtonIsPaintedAndItsLabelIsDrawnOverIt(KitThemePreference preference)
+    public void EveryButtonIsPaintedAndItsLabelIsDrawnOverIt(KitThemePreference preference)
     {
         using var scene = new DesignerScene { ThemePreference = preference };
         ElementFrame frame = Present(scene);
-        ArrangedElement design = Assert.Single(frame.Elements, e => e.Id == "btn-design");
-        ArrangedElement preview = Assert.Single(frame.Elements, e => e.Id == "btn-preview");
-        int[] pictures = [.. Commands(frame, design.Path).Where(i => frame.Commands[i] is ImageCommand)];
-        int label = Assert.Single(Commands(frame, design.Path), i => frame.Commands[i] is TextBoxCommand { Text: "Design" });
-        Assert.NotEmpty(pictures);
-        Assert.True(pictures.Max() < label, "the label is over the painted button");
-        Assert.DoesNotContain(Commands(frame, design.Path), i => frame.Commands[i] is RoundedRectangleCommand);
-        Assert.DoesNotContain(Commands(frame, preview.Path), i => frame.Commands[i] is ImageCommand);
+        foreach ((string id, string text) in new[] { ("btn-design", "Design"), ("btn-preview", "Preview"), ("btn-dir", "Column"), ("tog-bg", "Fill") })
+        {
+            ArrangedElement button = Assert.Single(frame.Elements, e => e.Id == id);
+            int[] pictures = [.. Commands(frame, button.Path).Where(i => frame.Commands[i] is ImageCommand)];
+            int label = Assert.Single(Commands(frame, button.Path), i => frame.Commands[i] is TextBoxCommand box && box.Text == text);
+            Assert.NotEmpty(pictures);
+            Assert.True(pictures.Max() < label, $"{id}'s label is over its picture");
+            Assert.DoesNotContain(Commands(frame, button.Path), i => frame.Commands[i] is RoundedRectangleCommand or RoundedBorderCommand);
+        }
     }
 
     [Theory]
     [InlineData(28f)]
+    [InlineData(44f)]
     [InlineData(36f)]
     [InlineData(40f)]
     public void LabelsAreReadableOnPaintedButtons(float height)
     {
         foreach (DesignerTheme theme in new[] { DesignerTheme.Light, DesignerTheme.Dark })
         {
-            StyleTheme style = (theme.Kit.IsDark ? DesignerPaint.Dark : DesignerPaint.Light) with { Sizes = new StyleSizes(height, height, height) };
-            foreach ((StyleRole role, DrawColor ink) in new[] { (StyleRole.Water, theme.Kit.OnAccent), (StyleRole.NeutralDark, theme.Kit.Foreground), (StyleRole.NeutralDark, theme.Kit.Muted) })
+            KitTheme kit = theme.Kit;
+            foreach ((DrawColor fill, DrawColor ink) in new[]
+                { (kit.Accent, kit.OnAccent), (kit.Button, kit.Foreground), (kit.Button, kit.Muted) })
             {
-                PaintedFrame painted = StylePainter.Paint(new StyleFrameKey(StyleRecipeKind.Button, role, StyleState.Normal, StyleSizeClass.Medium), style, 2);
-                int middle = painted.Image.Height / 2, half = 12; // a line of 12 text at 2x
-                for (int y = middle - half; y <= middle + half; y++)
+                foreach (bool on in new[] { false, true })
                 {
-                    int at = (y * painted.Image.Width + painted.Image.Width / 2) * 4;
-                    ReadOnlySpan<byte> p = painted.Image.Pixels;
-                    double ratio = Contrast(ink, new DrawColor(p[at + 2] / 255f, p[at + 1] / 255f, p[at] / 255f));
-                    Assert.True(ratio >= 4.5, $"{(theme.Kit.IsDark ? "dark" : "light")} {role} at {height}, row {y - middle}: {ratio:0.00}");
+                    SlicedFrame frame = new DesignerPaint().Button(fill, kit.ControlBorder, height, 5, on, 2).Frame;
+                    PixelImage upper = frame.Piece(1)!, lower = frame.Piece(7)!;
+                    int middle = frame.Height / 2, half = height > 40 ? 32 : 12;
+                    for (int y = middle - half; y <= middle + half; y++) // at 2x: a line of 12 text, or a recent project's two lines
+                    {
+                        DrawColor behind = y < upper.Height ? Pixel(upper, y) : y == upper.Height ? Pixel(frame.Piece(4)!, 0) : Pixel(lower, y - upper.Height - 1);
+                        double ratio = Contrast(ink, behind);
+                        Assert.True(ratio >= 4.5, $"{(kit.IsDark ? "dark" : "light")}, on {on}, at {height}, row {y - middle}: {ratio:0.00}");
+                    }
                 }
             }
         }
+    }
+
+    private static DrawColor Pixel(PixelImage image, int y)
+    {
+        int at = (y * image.Width + image.Width / 2) * 4;
+        return new DrawColor(image.Pixels[at + 2] / 255f, image.Pixels[at + 1] / 255f, image.Pixels[at] / 255f);
     }
 
     private static IEnumerable<int> Commands(ElementFrame frame, string path) => Enumerable.Range(0, frame.Commands.Count)

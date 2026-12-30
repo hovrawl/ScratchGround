@@ -11,6 +11,7 @@ internal sealed partial class DesignerScene
     private const string WelcomeId = "welcome-screen";
     private const float WelcomeWidth = 860;
     private const float WelcomeRowHeight = 40;
+    private const float WelcomeRowRadius = 7;
 
     private readonly ScrollArea welcomeScroll = new(ElementAddress.Root("designer-shell").Child(WelcomeId));
 
@@ -112,19 +113,20 @@ internal sealed partial class DesignerScene
     private void DescribeWelcomeRow(UiBuilder ui, string id, DesignerIcon icon, string label, string action, string? detail = null,
         bool primary = false)
     {
-        DrawColor fill = primary ? AccentFill : ButtonSurface;
+        DrawColor fill = primary ? AccentFill : ButtonSurface, edge = primary ? AccentBorder : ControlBorder;
         using (ui.OpenElement(id, new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Row, Padding: 10, Gap: 10)
             {
-                Sides = new ElementPadding(16, 10, 16, 10),
+                Sides = new ElementPadding(12, 10, 12, 10),
                 Width = ElementSize.Grow,
                 Height = ElementSize.Fixed(WelcomeRowHeight),
                 AlignY = ElementAlign.Center
             },
-            Background = new ElementBackground(fill, WelcomeRowHeight / 2),
-            Interaction = new ElementInteraction(action, WelcomeRowHeight / 2),
-            PaintAspects = [PaintedButton(WelcomeRowHeight, primary), TextButtonName]
+            Background = new ElementBackground(fill, WelcomeRowRadius),
+            Border = new ElementBorder(edge, 1, WelcomeRowRadius),
+            Interaction = new ElementInteraction(action, WelcomeRowRadius),
+            PaintAspects = ButtonAspects(TextButtonName, fill, edge, WelcomeRowHeight, WelcomeRowRadius)
         }))
         {
             DrawColor ink = theme.On(fill);
@@ -178,10 +180,10 @@ internal sealed partial class DesignerScene
                             Height = ElementSize.Grow,
                             AlignY = ElementAlign.Center
                         },
-                        Background = new ElementBackground(ButtonSurface, 6),
-                        Border = new ElementBorder(ControlBorder, 1, 6),
-                        Interaction = new ElementInteraction($"recent-open:{i}", 6),
-                        PaintAspects = [TextButtonName]
+                        Background = new ElementBackground(ButtonSurface, WelcomeRowRadius),
+                        Border = new ElementBorder(ControlBorder, 1, WelcomeRowRadius),
+                        Interaction = new ElementInteraction($"recent-open:{i}", WelcomeRowRadius),
+                        PaintAspects = ButtonAspects(TextButtonName, ButtonSurface, ControlBorder, WelcomeRowHeight + 4, WelcomeRowRadius)
                     }))
                     {
                         using (ui.OpenElement("name", new ElementOptions
