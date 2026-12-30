@@ -71,6 +71,7 @@ These run in the browser, so you can try them now. They are early builds.
 | `ScratchGround.Testing.Browser` | The same tests in a real browser, through Playwright, with pictures. Not published yet. |
 | `ScratchGround.Testing.Windows` | The same tests in a Windows app's own window, with pictures. Not published yet. |
 | `ScratchGround.Automation` | Lets tests and tools read a running app. For debug and test builds. Not published yet. |
+| `ScratchGround.Mcp` | An MCP server that lets an assistant start, read, use and picture apps on your computer ([guide](docs/mcp.md)). Not published yet. |
 | `ScratchGround.Kit.Windows` | The Kit's Windows half: window state and resize edges, card windows on their own thread, single instance, start with Windows, a tray icon and summon animations. |
 | `ScratchGround.Templates` | `dotnet new scratchground-app`: a Windows window, a browser page or both, with the UI in a scene class or inline. See [templates](templates/README.md). |
 
@@ -147,6 +148,7 @@ preview, shapes, animations and C# code generation. It runs on Windows (`Scratch
 | [ScratchGround.Testing](ScratchGround.Testing/), [ScratchGround.Testing.Tests](ScratchGround.Testing.Tests/) | Click-through tests with no window or browser ([guide](docs/testing.md)) |
 | [ScratchGround.Testing.Browser](ScratchGround.Testing.Browser/), [ScratchGround.Testing.Browser.Tests](ScratchGround.Testing.Browser.Tests/), [ScratchGround.Automation](ScratchGround.Automation/) | The same in a real browser, with pictures |
 | [ScratchGround.Testing.Windows](ScratchGround.Testing.Windows/), [ScratchGround.Testing.Windows.Tests](ScratchGround.Testing.Windows.Tests/) | The same in a Windows app's own window |
+| [ScratchGround.Mcp](ScratchGround.Mcp/), [ScratchGround.Mcp.Tests](ScratchGround.Mcp.Tests/) | The MCP server ([guide](docs/mcp.md)) |
 | [templates](templates/) | The `dotnet new` templates |
 | [ScratchGround.Ui.Analyzers](ScratchGround.Ui.Analyzers/) | The SGUI build rules, shipped inside `ScratchGround.Ui.Core` |
 | [ScratchGround.Designer](ScratchGround.Designer/), [Designer.Core](ScratchGround.Designer.Core/), [Designer.Web](ScratchGround.Designer.Web/), [Designer.Agent](ScratchGround.Designer.Agent/) | The Designer |

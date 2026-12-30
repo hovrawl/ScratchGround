@@ -18,6 +18,8 @@
   <Project Path="ScratchGround.Testing.Tests/ScratchGround.Testing.Tests.csproj" />
   <Project Path="ScratchGround.Testing.Windows/ScratchGround.Testing.Windows.csproj" />
   <Project Path="ScratchGround.Testing.Windows.Tests/ScratchGround.Testing.Windows.Tests.csproj" />
+  <Project Path="ScratchGround.Mcp/ScratchGround.Mcp.csproj" />
+  <Project Path="ScratchGround.Mcp.Tests/ScratchGround.Mcp.Tests.csproj" />
   <Project Path="ScratchGround.Tests/ScratchGround.Tests.csproj" />
   <Project Path="ScratchGround.Benchmarks/ScratchGround.Benchmarks.csproj" />
   <Folder Name="/Fixtures/">

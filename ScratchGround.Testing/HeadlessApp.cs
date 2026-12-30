@@ -177,7 +177,7 @@ public sealed class HeadlessApp : UiApp
     {
         page.GainFocus();
         page.Key(key, down, repeat, modifiers);
-        if (down && (modifiers & ~UiModifiers.Shift) == 0 && TextFor(key, modifiers == UiModifiers.Shift) is { } text)
+        if (down && (modifiers & ~UiModifiers.Shift) == 0 && BrowserKeys.TextFor(key, modifiers == UiModifiers.Shift) is { } text)
         {
             page.Text(text);
         }
@@ -285,13 +285,4 @@ public sealed class HeadlessApp : UiApp
             context.Dispose();
         }
     }
-
-    private static string? TextFor(UiKey key, bool shift) => key switch
-    {
-        UiKey.Space => " ",
-        >= UiKey.A and <= UiKey.Z => ((char)((shift ? 'A' : 'a') + (key - UiKey.A))).ToString(),
-        // Shift and a digit type a sign that depends on the keyboard's layout, so leave it to TypeAsync.
-        >= UiKey.D0 and <= UiKey.D9 when !shift => ((char)('0' + (key - UiKey.D0))).ToString(),
-        _ => null
-    };
 }

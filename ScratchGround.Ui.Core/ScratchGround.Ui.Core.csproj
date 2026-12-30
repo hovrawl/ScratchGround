@@ -71,6 +71,8 @@
     <InternalsVisibleTo Include="ScratchGround.Testing" />
     <InternalsVisibleTo Include="ScratchGround.Testing.Browser" />
     <InternalsVisibleTo Include="ScratchGround.Testing.Windows" />
+    <InternalsVisibleTo Include="ScratchGround.Mcp" />
+    <InternalsVisibleTo Include="ScratchGround.Mcp.Tests" />
     <InternalsVisibleTo Include="ScratchGround.Tests" />
     <InternalsVisibleTo Include="ScratchGround.Benchmarks" />
   </ItemGroup>

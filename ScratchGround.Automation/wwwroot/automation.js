@@ -7,3 +7,13 @@ export function attach(name, ask) {
     const automation = (root.automation ??= { apps: {} });
     automation.apps[name] = { ask };
 }
+
+// Which tool on this computer to connect to, when the page's address says so.
+export function connection() {
+    return new URLSearchParams(globalThis.location?.search ?? "").get("scratchground");
+}
+
+// The canvas as it is, as a base64 PNG.
+export function picture(canvasId) {
+    return document.getElementById(canvasId)?.toDataURL("image/png").split(",")[1] ?? null;
+}

@@ -116,35 +116,7 @@ public sealed class WindowsApp : UiApp
 
     internal override string PictureSet => "windows";
 
-    internal override Task PointerAsync(PointerStep step) => InputAsync(step.ToInput());
-
-    internal override Task WheelAsync(float x, float y, int delta, bool horizontal, UiModifiers modifiers) =>
-        InputAsync(new AutomatedInput(AutomatedInputKind.Wheel) { X = x, Y = y, WheelDelta = delta, IsHorizontal = horizontal }
-            .Holding(modifiers));
-
-    internal override Task KeyAsync(UiKey key, bool down, bool repeat, UiModifiers modifiers) =>
-        InputAsync(new AutomatedInput(down ? AutomatedInputKind.KeyDown : AutomatedInputKind.KeyUp) { Key = key, IsRepeat = repeat }
-            .Holding(modifiers));
-
-    internal override async Task TypeCharacterAsync(string character)
-    {
-        (UiKey? key, bool shift) = KeyFor(character);
-        if (key is null)
-        {
-            await InputAsync(new AutomatedInput(AutomatedInputKind.Text) { Text = character });
-            return;
-        }
-
-        UiModifiers modifiers = shift ? UiModifiers.Shift : UiModifiers.None;
-        await KeyAsync(key.Value, down: true, repeat: false, modifiers);
-        await KeyAsync(key.Value, down: false, repeat: false, modifiers);
-    }
-
-    internal override Task SetSizeAsync(float width, float height) =>
-        InputAsync(new AutomatedInput(AutomatedInputKind.Resize) { X = width, Y = height });
-
-    internal override Task ChangeColorSchemeAsync(UiColorScheme scheme) =>
-        InputAsync(new AutomatedInput(AutomatedInputKind.ColorScheme) { ColorScheme = scheme });
+    internal override Task InputAsync(AutomatedInput input) => OnThreadAsync(at => at.Automate(input));
 
     internal override Task PassAsync(double seconds) =>
         seconds <= 0 ? Task.CompletedTask : UnlessEndedAsync(Task.Delay(TimeSpan.FromSeconds(seconds)));
@@ -183,8 +155,6 @@ public sealed class WindowsApp : UiApp
         });
         return png;
     }
-
-    private Task InputAsync(AutomatedInput input) => OnThreadAsync(at => at.Automate(input));
 
     private Task OnThreadAsync(Action<WindowsUiHost> action)
     {

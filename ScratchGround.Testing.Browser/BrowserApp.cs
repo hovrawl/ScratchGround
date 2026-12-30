@@ -27,7 +27,7 @@ namespace ScratchGround.Testing;
 public sealed class BrowserApp : UiApp
 {
     // One browser of each kind for the whole run. Each app gets a context of its own, which is what keeps tests apart.
-    private static readonly ConcurrentDictionary<BrowserKind, Lazy<Task<IBrowser>>> Browsers = new();
+    private static readonly ConcurrentDictionary<(BrowserKind Kind, bool Show), Lazy<Task<IBrowser>>> Browsers = new();
 
     // Waits for the frames an input leads to, then reads the last one. The first two always pass: an input can lead to a
     // frame that asks for another, and a resize is only noticed at the end of a frame. An animating app always wants
@@ -87,7 +87,8 @@ public sealed class BrowserApp : UiApp
             throw new DirectoryNotFoundException($"There is no published app at {Path.GetFullPath(options.Site)}: it has no index.html.");
         }
 
-        IBrowser browser = await Browsers.GetOrAdd(options.Browser, kind => new Lazy<Task<IBrowser>>(() => LaunchAsync(kind))).Value;
+        IBrowser browser = await Browsers.GetOrAdd((options.Browser, options.Show),
+            wanted => new Lazy<Task<IBrowser>>(() => LaunchAsync(wanted.Kind, wanted.Show))).Value;
         IBrowserContext context = await browser.NewContextAsync(new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize { Width = options.Width, Height = options.Height },
@@ -223,7 +224,7 @@ public sealed class BrowserApp : UiApp
 
     private string CanvasSelector => $"canvas[id={JsonSerializer.Serialize(options.CanvasId)}]";
 
-    private static async Task<IBrowser> LaunchAsync(BrowserKind kind)
+    private static async Task<IBrowser> LaunchAsync(BrowserKind kind, bool show)
     {
         IPlaywright playwright = await Playwright.CreateAsync();
         IBrowserType type = kind switch
@@ -232,7 +233,7 @@ public sealed class BrowserApp : UiApp
             BrowserKind.WebKit => playwright.Webkit,
             _ => playwright.Chromium
         };
-        return await type.LaunchAsync();
+        return await type.LaunchAsync(new BrowserTypeLaunchOptions { Headless = !show });
     }
 
     private static ColorScheme Scheme(UiColorScheme scheme) => scheme switch

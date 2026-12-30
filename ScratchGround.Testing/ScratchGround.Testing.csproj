@@ -32,6 +32,8 @@
     <InternalsVisibleTo Include="ScratchGround.Testing.Browser" />
     <InternalsVisibleTo Include="ScratchGround.Testing.Windows" />
     <InternalsVisibleTo Include="ScratchGround.Testing.Tests" />
+    <InternalsVisibleTo Include="ScratchGround.Mcp" />
+    <InternalsVisibleTo Include="ScratchGround.Mcp.Tests" />
   </ItemGroup>
 
 </Project>

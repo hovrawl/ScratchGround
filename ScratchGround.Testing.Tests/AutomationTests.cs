@@ -62,8 +62,8 @@ public class AutomationTests
         await using HeadlessApp app = HeadlessApp.Start(() => new DemoCanvas("app", "a test"));
         AutomationSession session = Session(app);
 
-        Assert.Contains("\"error\"", session.Answer("{\"op\":\"fly\"}"));
-        Assert.Contains("\"error\"", session.Answer("not json"));
+        Assert.Contains("\"error\"", session.Read("{\"op\":\"fly\"}"));
+        Assert.Contains("\"error\"", session.Read("not json"));
     }
 
     private static AutomationSession Session(HeadlessApp app)
@@ -73,7 +73,7 @@ public class AutomationTests
         return session!;
     }
 
-    private static ElementFrame Sent(HeadlessApp app, string op) => Parse(Session(app).Answer($$"""{"op":"{{op}}"}"""));
+    private static ElementFrame Sent(HeadlessApp app, string op) => Parse(Session(app).Read($$"""{"op":"{{op}}"}"""));
 
     private static ElementFrame Read(HeadlessApp app, string op)
     {
@@ -81,7 +81,7 @@ public class AutomationTests
         AutomationSession session = Session(app);
         app.ResizeAsync(181, 260).GetAwaiter().GetResult();
         app.ResizeAsync(180, 260).GetAwaiter().GetResult();
-        return Parse(session.Answer($$"""{"op":"{{op}}"}"""));
+        return Parse(session.Read($$"""{"op":"{{op}}"}"""));
     }
 
     private static ElementFrame Parse(string answer) =>

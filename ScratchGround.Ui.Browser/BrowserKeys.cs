@@ -16,6 +16,17 @@ internal static class BrowserKeys
     internal static string ToCode(UiKey key) =>
         Build().First(pair => pair.Value == key).Key;
 
+    /// <summary>What a key types, for the keys that type the same on every keyboard with Latin letters; otherwise
+    /// null.</summary>
+    internal static string? TextFor(UiKey key, bool shift) => key switch
+    {
+        UiKey.Space => " ",
+        >= UiKey.A and <= UiKey.Z => ((char)((shift ? 'A' : 'a') + (key - UiKey.A))).ToString(),
+        // Shift and a digit type a sign that depends on the keyboard's layout, so leave it to TypeAsync.
+        >= UiKey.D0 and <= UiKey.D9 when !shift => ((char)('0' + (key - UiKey.D0))).ToString(),
+        _ => null
+    };
+
     private static IEnumerable<KeyValuePair<string, UiKey>> Build()
     {
         for (char letter = 'A'; letter <= 'Z'; letter++)

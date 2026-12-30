@@ -2561,3 +2561,22 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
   and `AppIdsForSingleInstanceAreChecked`, once each) wait for background work; they now give it 30 seconds instead of 5.
 - **Limits**: file dialogs can't be answered; no fingers or pens, because the host takes a mouse.
 - **Next**: the MCP server.
+
+## UX testing 4: MCP server (2026-12-30, branch testing/headless)
+
+- **What changed**: `ScratchGround.Mcp` is an MCP server that lets an assistant start, read, use and picture an app: `tree`,
+  `inspect`, `tap`, `drag`, `type`, `wait`, `screenshot`, `overflow`, `log` and the rest. `docs/mcp.md` says how to set it up.
+- **How**: it uses the same steps as the tests (`UiApp`). A web app it starts runs in Playwright. A Windows app, or a page or
+  window somebody has open, connects to the server: `UiAutomation.AttachAsync` opens a WebSocket to a port on the same
+  computer when the environment variable or page address gives it one, with a token made up for that run.
+- **Safety**: an app opens no port and connects nowhere but its own computer; the server starts only what
+  `scratchground-apps.json` lists; a Release build that references `ScratchGround.Automation` fails unless it is built with
+  `-p:UiAutomation=true`.
+- **The Designer** attaches in Debug builds, so an assistant can use it. Its Release build has none of this.
+- **Checked** (GitHub Actions): a real MCP client over the protocol on Linux; the web demo started in Chromium; a page
+  opened outside the server; the desktop Designer on Windows, started, used and pictured.
+- **Not checked**: with an assistant's own app rather than the test's MCP client.
+- **Left out** of the first plan: frame timings, use from a plain command line, and connecting a headless test to the server.
+- **Limits**: an app that connects itself has no two-finger gestures, and a page can't be resized. A page has to come from
+  this computer, or the browser may refuse the connection.
+- **Next**: roles and names.

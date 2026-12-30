@@ -338,6 +338,12 @@ public sealed class BrowserUiHost : IDisposable
             case AutomatedInputKind.KeyDown or AutomatedInputKind.KeyUp:
                 HandleFocus(true);
                 HandleKey(input.Kind == AutomatedInputKind.KeyDown, BrowserKeys.ToCode(input.Key), input.IsRepeat, modifiers);
+                if (input.Kind == AutomatedInputKind.KeyDown && !input.Control && !input.Alt && !input.Meta &&
+                    BrowserKeys.TextFor(input.Key, input.Shift) is { } typed)
+                {
+                    HandleText(typed);
+                }
+
                 break;
             case AutomatedInputKind.Text:
                 HandleFocus(true);

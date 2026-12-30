@@ -21,6 +21,9 @@ public sealed record BrowserOptions(string Site, string CanvasId)
     /// <summary>Which browser. Fingers and pens need Chromium.</summary>
     public BrowserKind Browser { get; init; } = BrowserKind.Chromium;
 
+    /// <summary>Whether the browser shows on the desktop, to watch.</summary>
+    public bool Show { get; init; }
+
     /// <summary>The page to open within the site, with any query, such as <c>?mode=demo</c>.</summary>
     public string Page { get; init; } = "";
 

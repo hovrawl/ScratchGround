@@ -55,6 +55,10 @@ internal sealed class DesignerWindow : WindowsUiWindow
         }
     }
 
+#if UI_AUTOMATION
+    protected override void OnStarted() => _ = ScratchGround.Automation.UiAutomation.AttachAsync(this);
+
+#endif
     protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) =>
         scene.Describe(ui, windowState.IsMaximized, layout);
 

@@ -31,6 +31,7 @@ jobs:
         with:
           dotnet-version: 11.0.x
       - run: dotnet test ScratchGround.Testing.Tests --configuration Release
+      - run: dotnet test ScratchGround.Mcp.Tests --configuration Release --filter "Needs!=browser&Needs!=windows"
 
   # The same steps in a real Chromium, with pictures. The pictures kept beside the tests were made on this image; see
   # the job after it for changing them.
@@ -43,6 +44,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/prepare-browser-tests
       - run: dotnet test ScratchGround.Testing.Browser.Tests -c Release --no-build
+      - run: dotnet test ScratchGround.Mcp.Tests -c Release --filter Needs=browser
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -65,6 +67,8 @@ jobs:
       # One project at a time; see the windows job.
       - run: dotnet build ScratchGround.Testing.Windows.Tests -c Release -maxcpucount:1
       - run: dotnet test ScratchGround.Testing.Windows.Tests -c Release --no-build
+      - run: dotnet build ScratchGround.Designer -c Release -maxcpucount:1 -p:UiAutomation=true
+      - run: dotnet test ScratchGround.Mcp.Tests -c Release -maxcpucount:1 --filter Needs=windows
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

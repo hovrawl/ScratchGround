@@ -18,6 +18,14 @@
     <ProjectReference Include="..\ScratchGround.Kit.Windows\ScratchGround.Kit.Windows.csproj" />
   </ItemGroup>
 
+  <!-- Build with -p:UiAutomation=true to let ScratchGround.Mcp use the Designer. -->
+  <PropertyGroup Condition="'$(UiAutomation)' == 'true'">
+    <DefineConstants>$(DefineConstants);UI_AUTOMATION</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UiAutomation)' == 'true'">
+    <ProjectReference Include="..\ScratchGround.Automation\ScratchGround.Automation.csproj" />
+  </ItemGroup>
+
   <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
       <_Parameter1>ScratchGround.Tests</_Parameter1>

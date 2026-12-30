@@ -331,12 +331,13 @@ public abstract class UiApp : IAsyncDisposable
             throw Failure(string.Join('\n', findings.Select(Describe).Prepend("Content doesn't fit.")));
         }
 
-        static string Describe(LayoutOverflow finding) => string.Create(CultureInfo.InvariantCulture,
-            $"{string.Join(", ", finding.Elements.Select(element => UiTree.Name(element.Path)))} " +
-            $"{(finding.Grade == LayoutOverflowGrade.Warning ? "is cut off by" : "goes past")} " +
-            $"{(finding.Container is { } container ? UiTree.Name(container.Path) : "the viewport")} " +
-            $"by {finding.Amount:0.##}, {(finding.Axis == LayoutAxis.Horizontal ? "sideways" : "up or down")}.");
     }
+
+    internal static string Describe(LayoutOverflow finding) => string.Create(CultureInfo.InvariantCulture,
+        $"{string.Join(", ", finding.Elements.Select(element => UiTree.Name(element.Path)))} " +
+        $"{(finding.Grade == LayoutOverflowGrade.Warning ? "is cut off by" : "goes past")} " +
+        $"{(finding.Container is { } container ? UiTree.Name(container.Path) : "the viewport")} " +
+        $"by {finding.Amount:0.##}, {(finding.Axis == LayoutAxis.Horizontal ? "sideways" : "up or down")}.");
 
     /// <summary>A picture of the app as its host drew it.</summary>
     /// <returns>A PNG.</returns>
@@ -429,12 +430,39 @@ public abstract class UiApp : IAsyncDisposable
 
     // What each place an app runs has to supply. Internal, so only ScratchGround's own packages add places.
 
-    internal abstract Task PointerAsync(PointerStep step);
-    internal abstract Task WheelAsync(float x, float y, int delta, bool horizontal, UiModifiers modifiers);
-    internal abstract Task KeyAsync(UiKey key, bool down, bool repeat, UiModifiers modifiers);
-    internal abstract Task TypeCharacterAsync(string character);
-    internal abstract Task SetSizeAsync(float width, float height);
-    internal abstract Task ChangeColorSchemeAsync(UiColorScheme scheme);
+    /// <summary>Hands the app's host one piece of input. An app that takes all its input this way needs none of the
+    /// next six.</summary>
+    internal virtual Task InputAsync(AutomatedInput input) => throw new NotSupportedException();
+
+    internal virtual Task PointerAsync(PointerStep step) => InputAsync(step.ToInput());
+
+    internal virtual Task WheelAsync(float x, float y, int delta, bool horizontal, UiModifiers modifiers) =>
+        InputAsync(new AutomatedInput(AutomatedInputKind.Wheel) { X = x, Y = y, WheelDelta = delta, IsHorizontal = horizontal }
+            .Holding(modifiers));
+
+    internal virtual Task KeyAsync(UiKey key, bool down, bool repeat, UiModifiers modifiers) =>
+        InputAsync(new AutomatedInput(down ? AutomatedInputKind.KeyDown : AutomatedInputKind.KeyUp) { Key = key, IsRepeat = repeat }
+            .Holding(modifiers));
+
+    internal virtual async Task TypeCharacterAsync(string character)
+    {
+        (UiKey? key, bool shift) = KeyFor(character);
+        if (key is null)
+        {
+            await InputAsync(new AutomatedInput(AutomatedInputKind.Text) { Text = character });
+            return;
+        }
+
+        UiModifiers modifiers = shift ? UiModifiers.Shift : UiModifiers.None;
+        await KeyAsync(key.Value, down: true, repeat: false, modifiers);
+        await KeyAsync(key.Value, down: false, repeat: false, modifiers);
+    }
+
+    internal virtual Task SetSizeAsync(float width, float height) =>
+        InputAsync(new AutomatedInput(AutomatedInputKind.Resize) { X = width, Y = height });
+
+    internal virtual Task ChangeColorSchemeAsync(UiColorScheme scheme) =>
+        InputAsync(new AutomatedInput(AutomatedInputKind.ColorScheme) { ColorScheme = scheme });
 
     /// <summary>Lets time pass.</summary>
     internal abstract Task PassAsync(double seconds);
@@ -542,7 +570,7 @@ public abstract class UiApp : IAsyncDisposable
             text.Append("\n\nReport: ").Append(report);
         }
 
-        return new UiTestException(text.ToString(), inner);
+        return new UiTestException(message, text.ToString(), inner);
     }
 
     /// <summary>The key a character is on, where every keyboard with Latin letters agrees.</summary>
