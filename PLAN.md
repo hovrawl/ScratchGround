@@ -2480,3 +2480,16 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
   accepts, the bake list edits, a style found through the repository root, and the working copy's style folders).
   The browser Designer builds. **Not checked**: opening a repository from GitHub in the browser Designer (it needs a
   token and a browser), the panel by eye.
+
+## Painted styles D4: pan and zoom the Style gallery (2026-12-30, branch style/10-gallery-pan-zoom)
+
+- **Why**: the zoom buttons, a pinch and a one-finger drag moved the scene canvas's view, which the Style gallery
+  ignored, so nothing on screen moved (reported from a phone or iPad).
+- **What changed**: `StyleStudioGallery` keeps its own zoom and pan, lays the gallery out once at 100% and moves and
+  scales it with `PreviewComposer.TransformCommand`, keeping its origin on the screen's pixel grid. Frames and lettering
+  are painted again at the zoomed density in steps (1, 1.5, 2, 3, 4, 6x). `DesignerScene` sends drags, pinches, the
+  wheel and the zoom buttons to the gallery while the Style tab shows (`CanvasPanBy`, `CanvasZoomAt`, `CanvasZoomBy`),
+  and a press on the gallery only pans (before, a finger lifted there could select an element of the hidden scene).
+- **Checked**: 3 new tests, the touch one at computer, iPad and iPhone sizes (drag, pinch about the midpoint, zoom
+  buttons, back to 100%, scene view untouched), Ctrl+wheel and wheel, sharper repaint when zoomed. Full suite 1375 of
+  1378 (the same 3 as main). **Not checked**: a real pinch in Safari; the browser Designer only deploys from main.

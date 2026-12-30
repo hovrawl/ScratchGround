@@ -684,6 +684,14 @@ internal sealed partial class DesignerScene : IDisposable
             {
                 float xDips = input.X;
                 float yDips = input.Y;
+                if (ShowStyleStudio)
+                {
+                    // The Style gallery has nothing to press or select, and the scene under it isn't shown: a press
+                    // there only pans (a mouse or one finger) once it moves.
+                    BeginPreviewPan(input, immediately: false);
+                    return blurred;
+                }
+
                 if (ShowShapeStudio)
                 {
                     CustomShapeSpec? activeShape = GetSelectedShape();
@@ -871,18 +879,18 @@ internal sealed partial class DesignerScene : IDisposable
                             // 12% a wheel notch, in proportion for the small steps of a trackpad pinch (which
                             // browsers and Windows send as Ctrl+wheel), about the point under the pointer.
                             float factor = MathF.Pow(1.12f, Math.Clamp(input.WheelDelta / 120f, -4f, 4f));
-                            previewComposer.ZoomAt(factor, input.X, input.Y);
-                            statusMessage = $"Zoom: {(int)MathF.Round(previewComposer.Zoom * 100f)}%";
+                            CanvasZoomAt(factor, input.X, input.Y);
+                            statusMessage = $"Zoom: {(int)MathF.Round(CanvasZoom * 100f)}%";
                         }
                         else if (input.Shift || input.HorizontalWheel)
                         {
                             float panDips = (input.WheelDelta / 120f) * 28f;
-                            previewComposer.PanBy(input.HorizontalWheel ? -panDips : panDips, 0f);
+                            CanvasPanBy(input.HorizontalWheel ? -panDips : panDips, 0f);
                         }
                         else
                         {
                             float panDips = (input.WheelDelta / 120f) * 28f;
-                            previewComposer.PanBy(0f, panDips);
+                            CanvasPanBy(0f, panDips);
                         }
                         return true;
                     }
@@ -1608,12 +1616,17 @@ internal sealed partial class DesignerScene : IDisposable
                 Redo();
                 break;
             case "zoom-in":
-                previewComposer.ZoomBy(1.15f);
-                statusMessage = $"Zoom: {(int)MathF.Round(previewComposer.Zoom * 100f)}%";
+                CanvasZoomBy(1.15f);
+                statusMessage = $"Zoom: {(int)MathF.Round(CanvasZoom * 100f)}%";
                 break;
             case "zoom-out":
-                previewComposer.ZoomBy(1f / 1.15f);
-                statusMessage = $"Zoom: {(int)MathF.Round(previewComposer.Zoom * 100f)}%";
+                CanvasZoomBy(1f / 1.15f);
+                statusMessage = $"Zoom: {(int)MathF.Round(CanvasZoom * 100f)}%";
+                break;
+            case "zoom-reset" or "zoom-fit" when ShowStyleStudio:
+                // The gallery is laid out at the viewport's width, so 100% is also the whole of it in view.
+                styleGallery.ResetView();
+                statusMessage = "Style gallery back to 100%.";
                 break;
             case "zoom-reset":
                 previewComposer.ResetView();
@@ -3535,7 +3548,7 @@ internal sealed partial class DesignerScene : IDisposable
 
             DescribeIconButton(ui, "zoom-out", DesignerIcon.Minus, "Zoom out", "zoom-out");
             // On a phone the zoom button fits the whole artboard instead of going back to 100%.
-            DescribeSmallButton(ui, "zoom-rst", $"{(int)MathF.Round(previewComposer.Zoom * 100f)}%", narrow ? "zoom-fit" : "zoom-reset", 48);
+            DescribeSmallButton(ui, "zoom-rst", $"{(int)MathF.Round(CanvasZoom * 100f)}%", narrow ? "zoom-fit" : "zoom-reset", 48);
             DescribeIconButton(ui, "zoom-in", DesignerIcon.Plus, "Zoom in", "zoom-in");
 
             using (ui.OpenElement("anim-readout", new ElementOptions

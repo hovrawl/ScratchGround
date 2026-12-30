@@ -130,7 +130,7 @@ internal sealed partial class DesignerScene
                 runtimeState.PressedElementPath = null;
                 goto case PointerGesture.Panning;
             case PointerGesture.Panning:
-                previewComposer.PanBy(input.X - gestureLastX, input.Y - gestureLastY);
+                CanvasPanBy(input.X - gestureLastX, input.Y - gestureLastY);
                 gestureLastX = input.X;
                 gestureLastY = input.Y;
                 return true;
@@ -177,7 +177,7 @@ internal sealed partial class DesignerScene
             gesture = PointerGesture.None;
             pendingTouchSelection = null;
             runtimeState.PressedElementPath = null;
-            pinching = input.ElementPath is { } path && previewComposer.LastViewportBounds.Width > 0 &&
+            pinching = input.ElementPath is { } path && (previewComposer.LastViewportBounds.Width > 0 || ShowStyleStudio) &&
                 input.PresentedFrame?.Elements.FirstOrDefault(element => element.Path == path)?.Id ==
                 PreviewComposer.ViewportElementId && !ShowShapeStudio && !ShowSourceEditor;
             pinchLastX = input.X;
@@ -190,11 +190,11 @@ internal sealed partial class DesignerScene
             return false;
         }
 
-        previewComposer.PanBy(input.X - pinchLastX, input.Y - pinchLastY);
-        previewComposer.ZoomAt(input.Scale, input.X, input.Y);
+        CanvasPanBy(input.X - pinchLastX, input.Y - pinchLastY);
+        CanvasZoomAt(input.Scale, input.X, input.Y);
         pinchLastX = input.X;
         pinchLastY = input.Y;
-        statusMessage = $"Zoom: {(int)MathF.Round(previewComposer.Zoom * 100f)}%";
+        statusMessage = $"Zoom: {(int)MathF.Round(CanvasZoom * 100f)}%";
         return true;
     }
 

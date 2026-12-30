@@ -85,6 +85,46 @@ internal sealed partial class DesignerScene
     private void RememberPixelScale(UiViewport viewport) =>
         shellPixelScale = viewport.IsKnown && viewport.Scale > 0 && float.IsFinite(viewport.Scale) ? viewport.Scale : 1;
 
+    // The canvas's zoom and pan go to the Style gallery while it shows, and to the scene preview otherwise, so the zoom
+    // buttons, the wheel, a drag and a pinch move whichever is on screen.
+    private float CanvasZoom => ShowStyleStudio ? styleGallery.Zoom : previewComposer.Zoom;
+
+    private void CanvasPanBy(float dx, float dy)
+    {
+        if (ShowStyleStudio)
+        {
+            styleGallery.PanBy(dx, dy);
+        }
+        else
+        {
+            previewComposer.PanBy(dx, dy);
+        }
+    }
+
+    private void CanvasZoomAt(float factor, float x, float y)
+    {
+        if (ShowStyleStudio)
+        {
+            styleGallery.ZoomAt(factor, x, y);
+        }
+        else
+        {
+            previewComposer.ZoomAt(factor, x, y);
+        }
+    }
+
+    private void CanvasZoomBy(float factor)
+    {
+        if (ShowStyleStudio)
+        {
+            styleGallery.ZoomBy(factor);
+        }
+        else
+        {
+            previewComposer.ZoomBy(factor);
+        }
+    }
+
     private ElementFrame ComposeStyleStudio(ElementFrame withEditors) =>
         styleGallery.ComposeIntoViewport(withEditors, Preview.PreviewComposer.ViewportElementId, styleStudio, shellPixelScale);
 
