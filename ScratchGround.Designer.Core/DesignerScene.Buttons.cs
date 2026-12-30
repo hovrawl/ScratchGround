@@ -63,57 +63,8 @@ internal sealed partial class DesignerScene
         _ => DesignerIcon.Widgets
     };
 
-    private const int MinHierarchyRows = 3;
-    private const int MaxHierarchyRows = 10;
-    private int hierarchyRowsFit = MaxHierarchyRows;
-    private bool hierarchyRowsSettling;
-
-    // Beside the preview the hierarchy draws a set number of rows and scrolls by row. Taller (touch) rows or a short
-    // window can push the side panel past the bottom of the page, so after layout this counts the rows that fit and,
-    // if that differs, describes the frame once more. It settles in one extra frame.
-    private void FitHierarchyRows(ElementFrame frame)
-    {
-        hierarchyRowsSettling = false;
-        if (portraitShell || shellViewportHeight <= 0 ||
-            frame.Elements.FirstOrDefault(e => e.Id == "hierarchy-panel") is not { } panel)
-        {
-            return;
-        }
-
-        float step = ControlHeight + 6;
-        float pageBottom = 0;
-        float panelContentBottom = panel.Bounds.Y;
-        foreach (ArrangedElement element in frame.Elements)
-        {
-            pageBottom = MathF.Max(pageBottom, element.Bounds.Bottom);
-            if (element.Path.StartsWith(panel.Path + "/", StringComparison.Ordinal))
-            {
-                panelContentBottom = MathF.Max(panelContentBottom, element.Bounds.Bottom);
-            }
-        }
-
-        int shown = HierarchyRowsShown;
-        int fit = shown;
-        float overflow = pageBottom - shellViewportHeight;
-        if (overflow > 0.5f)
-        {
-            fit = shown - (int)MathF.Ceiling(overflow / step);
-        }
-        else if (shown < MaxHierarchyRows && lastVisibleTreeRowCount > shown)
-        {
-            fit = shown + (int)MathF.Floor((panel.Bounds.Bottom - panelContentBottom) / step);
-        }
-
-        fit = Math.Clamp(fit, MinHierarchyRows, MaxHierarchyRows);
-        if (fit != Math.Clamp(hierarchyRowsFit, MinHierarchyRows, MaxHierarchyRows))
-        {
-            hierarchyRowsFit = fit;
-            hierarchyRowsSettling = true;
-        }
-    }
-
     // Keeps frames coming while a tapped button's press layer fades out.
-    private bool ShellNeedsFrames => flashButtonPath is not null || hierarchyRowsSettling;
+    private bool ShellNeedsFrames => flashButtonPath is not null;
 
     // The name of the button under the pointer or finger, for the status bar.
     private string? ButtonHint

@@ -160,8 +160,6 @@ internal sealed partial class DesignerScene : IDisposable
     private DrawRect? hierarchyPanelBounds;
     private readonly List<VisibleHierarchyRowInfo> visibleHierarchyRowInfos = [];
     private readonly List<RenderedHierarchyRow> renderedHierarchyRows = [];
-    private int hierarchyScrollRow;
-    private int lastVisibleTreeRowCount;
     private string? dragCandidatePath;
     private string? dragCurrentPath;
     private string dragLabel = string.Empty;
@@ -222,8 +220,6 @@ internal sealed partial class DesignerScene : IDisposable
     internal void MarkUnsaved() => isDirty = true;
 
     internal DocumentHistory History => history;
-
-    internal int HierarchyScrollRow => hierarchyScrollRow;
 
     internal bool IsDraggingHierarchyNode => isDraggingHierarchyNode;
 
@@ -379,7 +375,7 @@ internal sealed partial class DesignerScene : IDisposable
     public bool HasFocusedTextEditor => editing.HasFocusedEditor;
 
     public bool HasActiveAnimations =>
-        animationEngine.HasActiveAnimations || sourceCheckPending || SheetScrollMoving || ShellNeedsFrames ||
+        animationEngine.HasActiveAnimations || sourceCheckPending || PanelScrollMoving || ShellNeedsFrames ||
         NoticesNeedFrames;
 
     public IReadOnlyList<ElementDescription> Describe(bool isMaximized, ITextLayoutMeasurer measurer)
@@ -435,10 +431,9 @@ internal sealed partial class DesignerScene : IDisposable
     public ElementFrame PresentFrame(ElementFrame arrangedFrame)
     {
         ArgumentNullException.ThrowIfNull(arrangedFrame);
-        MeasureSheetScroll(arrangedFrame);
-        FitHierarchyRows(arrangedFrame);
+        MeasurePanelScrolls(arrangedFrame);
         RememberThemeButton(arrangedFrame);
-        return AppendSheetScrollThumb(PaintShellButtons(PresentArrangedFrame(arrangedFrame)));
+        return AppendPanelThumbs(PaintShellButtons(PresentArrangedFrame(arrangedFrame)));
     }
 
     private ElementFrame PresentArrangedFrame(ElementFrame arrangedFrame)
@@ -452,7 +447,12 @@ internal sealed partial class DesignerScene : IDisposable
         viewportPath = arrangedFrame.Elements.SingleOrDefault(element => element.Id == PreviewComposer.ViewportElementId)?.Path;
         ArrangedElement? hierarchyPanel = arrangedFrame.Elements.SingleOrDefault(element => element.Id == "hierarchy-panel");
         hierarchyPanelPath = hierarchyPanel?.Path;
-        hierarchyPanelBounds = hierarchyPanel?.Bounds;
+        // The tree takes its own height inside the panel's body; the drop area is the body, so the room under the last row
+        // counts as inside.
+        hierarchyPanelBounds = hierarchyPanel is null
+            ? null
+            : arrangedFrame.Elements.FirstOrDefault(element => element.Id is SheetBodyId or LeftBodyId or RightBodyId &&
+                  hierarchyPanel.Path.StartsWith(element.Path + "/", StringComparison.Ordinal))?.Bounds ?? hierarchyPanel.Bounds;
         renderedHierarchyRows.Clear();
         renderedDockTabPaths.Clear();
         Dictionary<string, ArrangedElement> byId = new(StringComparer.Ordinal);
@@ -590,10 +590,10 @@ internal sealed partial class DesignerScene : IDisposable
             return true;
         }
 
-        // The portrait sheet sees a finger first, so dragging anywhere on its panel scrolls it.
-        if (HandleSheetScroll(input))
+        // The panels see a finger first, so dragging anywhere on one that scrolls moves it.
+        if (HandlePanelScroll(input))
         {
-            // A drag that scrolls the sheet is not a press of the button it started on.
+            // A drag that scrolls a panel is not a press of the button it started on.
             if (input.Kind == UiInputKind.PointerMoved)
             {
                 pressedButtonPath = null;
@@ -904,19 +904,6 @@ internal sealed partial class DesignerScene : IDisposable
                             float panDips = (input.WheelDelta / 120f) * 28f;
                             CanvasPanBy(0f, panDips);
                         }
-                        return true;
-                    }
-                }
-                else if (hierarchyPanelPath is not null &&
-                         input.ElementPath is not null &&
-                         input.ElementPath.StartsWith(hierarchyPanelPath, StringComparison.Ordinal))
-                {
-                    int delta = input.WheelDelta > 0 ? -1 : (input.WheelDelta < 0 ? 1 : 0);
-                    int maxScroll = Math.Max(0, lastVisibleTreeRowCount - HierarchyRowsShown);
-                    int nextScroll = Math.Clamp(hierarchyScrollRow + delta, 0, maxScroll);
-                    if (nextScroll != hierarchyScrollRow)
-                    {
-                        hierarchyScrollRow = nextScroll;
                         return true;
                     }
                 }
@@ -1827,7 +1814,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         animationEngine.Advance(document, elapsedSeconds, deltaSeconds);
         AdvanceSourceCheck(elapsedSeconds);
-        AdvanceSheetScroll(elapsedSeconds);
+        AdvancePanelScrolls(elapsedSeconds);
         AdvanceButtonFlash();
         AdvanceNotices();
     }
@@ -1956,13 +1943,11 @@ internal sealed partial class DesignerScene : IDisposable
         if (collapsedPaths.Count > 0)
         {
             collapsedPaths.Clear();
-            hierarchyScrollRow = 0;
             statusMessage = "Expanded all hierarchy nodes.";
             return;
         }
 
         CollectCollapsiblePaths(document.RootNodes, string.Empty, collapsedPaths);
-        hierarchyScrollRow = 0;
         statusMessage = "Collapsed all parent nodes.";
     }
 
@@ -2643,7 +2628,7 @@ internal sealed partial class DesignerScene : IDisposable
             {
                 using (ui.OpenElement("welcome-title", new ElementOptions
                 {
-                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(26) },
+                    Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(26) },
                     Text = new ElementText("Welcome to ScratchGround Designer", TitleStyle, Foreground)
                 })) { }
 
@@ -2680,7 +2665,7 @@ internal sealed partial class DesignerScene : IDisposable
                 {
                     using (ui.OpenElement("welcome-start-hdr", new ElementOptions
                     {
-                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
+                        Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
                         Text = new ElementText("GET STARTED", HeadingStyle, Muted)
                     })) { }
 
@@ -2726,7 +2711,7 @@ internal sealed partial class DesignerScene : IDisposable
                 {
                     using (ui.OpenElement("welcome-recent-hdr", new ElementOptions
                     {
-                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
+                        Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
                         Text = new ElementText($"RECENT PROJECTS ({recentProjects.Count})", HeadingStyle, Muted)
                     })) { }
 
@@ -2771,13 +2756,13 @@ internal sealed partial class DesignerScene : IDisposable
                                 {
                                     using (ui.OpenElement("name", new ElementOptions
                                     {
-                                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(14) },
+                                        Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(14) },
                                         Text = new ElementText(entry.Name, SmallStyle, Foreground)
                                     })) { }
 
                                     using (ui.OpenElement("path", new ElementOptions
                                     {
-                                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(12) },
+                                        Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(12) },
                                         Text = new ElementText(entry.ProjectPath, MonoStyle, Muted)
                                     })) { }
                                 }
@@ -2866,7 +2851,13 @@ internal sealed partial class DesignerScene : IDisposable
             Border = new ElementBorder(PanelBorder, 1, 8)
         }))
         {
-            // Rows wider than the panel are cut at its edge rather than widening the whole shell.
+            if (active is { } header)
+            {
+                DescribeDockPanelHeader(ui, header);
+            }
+
+            // The header and the tabs stay put; what is between them scrolls when it's taller than the room.
+            StartAtTop(SideScroll(side), active);
             using (ui.OpenElement($"{panelId}-body", new ElementOptions
             {
                 Layout = new ElementLayout(ElementDirection.Column, Gap: 6)
@@ -2874,7 +2865,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Width = ElementSize.Grow,
                     Height = ElementSize.Grow
                 },
-                Clip = new ElementClip(Horizontal: true, Vertical: false)
+                Clip = SideScroll(side).Clip()
             }))
             {
                 if (active is { } activePanel)
@@ -2885,7 +2876,7 @@ internal sealed partial class DesignerScene : IDisposable
                 {
                     using (ui.OpenElement($"{panelId}-empty", new ElementOptions
                     {
-                        Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(40) },
+                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
                         Text = new ElementText("No panels docked here. Right-click a tab on the other rail to move it here.", BodyStyle, Muted, Wrap: true)
                     })) { }
                 }
@@ -2925,7 +2916,7 @@ internal sealed partial class DesignerScene : IDisposable
     {
         if (portraitShell)
         {
-            DescribeSmallButton(ui, $"dock-collapse-{panel}", "Hide", SheetToggleAction, 44);
+            DescribeIconButton(ui, $"dock-collapse-{panel}", DesignerIcon.ChevronDown, "Hide the panels", SheetToggleAction, quiet: true);
             return;
         }
 
@@ -2956,7 +2947,7 @@ internal sealed partial class DesignerScene : IDisposable
             {
                 using (ui.OpenElement($"{railId}-empty", new ElementOptions
                 {
-                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
+                    Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(20) },
                     Text = new ElementText($"{side} Rail (empty)", SmallStyle, Muted)
                 })) { }
                 return;
@@ -2993,30 +2984,64 @@ internal sealed partial class DesignerScene : IDisposable
         }
     }
 
-    private void DescribeDockPanelContent(UiBuilder ui, DockPanelId panel)
+    // A panel's name, with its own header buttons and the one that collapses the panel. Beside the canvas it stays above
+    // the scrolling body; in the portrait sheet, where room is short, it scrolls with it.
+    private void DescribeDockPanelHeader(UiBuilder ui, DockPanelId panel)
     {
-        if (panel == DockPanelId.Hierarchy)
-        {
-            DescribeHierarchyPanel(ui);
-            return;
-        }
-
         using (ui.OpenElement($"dock-hdr-row-{panel}", new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight)
+                Height = ElementSize.Fixed(ControlHeight),
+                AlignY = ElementAlign.Center
             }
         }))
         {
-            using (ui.OpenElement($"dock-hdr-{panel}", new ElementOptions
+            DescribeHeading(ui, $"dock-hdr-{panel}", GetDockPanelHeaderTitle(panel));
+            if (panel == DockPanelId.Hierarchy)
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                Text = new ElementText(GetDockPanelHeaderTitle(panel), HeadingStyle, Muted)
-            })) { }
+                DescribeIconButton(ui, "btn-fold-all", collapsedPaths.Count > 0 ? DesignerIcon.ExpandAll : DesignerIcon.CollapseAll,
+                    collapsedPaths.Count > 0 ? "Expand all" : "Collapse all", "tree-toggle-all", quiet: true);
+            }
 
             DescribeDockCollapseButton(ui, panel);
+        }
+    }
+
+    // The width a panel has to describe itself in, for rows that name their icons only when there's room.
+    private float PanelRoom(DockPanelId panel) => portraitShell ? SheetWidth : DockWidth(dockPanelSides[panel]);
+
+    // A section's name. In a row with buttons it takes the spare width and sits level with them (the row centres it).
+    private void DescribeHeading(UiBuilder ui, string id, string text, DrawColor? color = null)
+    {
+        using (ui.OpenElement(id, new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
+            Text = new ElementText(text, HeadingStyle, color ?? Muted)
+        })) { }
+    }
+
+    private void DescribeDockPanelContent(UiBuilder ui, DockPanelId panel)
+    {
+        // Rows of buttons share the panel's width.
+        fillPanelRows = true;
+        try
+        {
+            DescribeDockPanelBody(ui, panel);
+        }
+        finally
+        {
+            fillPanelRows = false;
+        }
+    }
+
+    private void DescribeDockPanelBody(UiBuilder ui, DockPanelId panel)
+    {
+        if (panel == DockPanelId.Hierarchy)
+        {
+            DescribeHierarchyPanel(ui);
+            return;
         }
 
         switch (panel)
@@ -3064,31 +3089,11 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Column, Gap: 6)
             {
                 Width = ElementSize.Grow,
-                // In the portrait sheet the whole panel scrolls, so it takes its own height.
-                Height = portraitShell ? ElementSize.Fit : ElementSize.Grow
+                // The panel's body scrolls, so the tree takes its own height.
+                Height = ElementSize.Fit
             }
         }))
         {
-            using (ui.OpenElement("hierarchy-header-row", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                }
-            }))
-            {
-                using (ui.OpenElement("hierarchy-header", new ElementOptions
-                {
-                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                    Text = new ElementText("HIERARCHY", HeadingStyle, Muted)
-                })) { }
-
-                DescribeIconButton(ui, "btn-fold-all", collapsedPaths.Count > 0 ? DesignerIcon.ExpandAll : DesignerIcon.CollapseAll,
-                    collapsedPaths.Count > 0 ? "Expand all" : "Collapse all", "tree-toggle-all", quiet: true);
-                DescribeDockCollapseButton(ui, DockPanelId.Hierarchy);
-            }
-
             using (ui.OpenElement("hierarchy-actions", new ElementOptions
             {
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
@@ -3099,7 +3104,7 @@ internal sealed partial class DesignerScene : IDisposable
             }))
             {
                 // Icons first; names beside them as the panel widens.
-                float room = portraitShell ? SheetWidth : DockWidth(dockPanelSides[DockPanelId.Hierarchy]);
+                float room = PanelRoom(DockPanelId.Hierarchy);
                 string? Name(string name, float from) => room >= from ? name : null;
                 DescribeIconButton(ui, "btn-add-child", DesignerIcon.AddChild, "Add child", "node-add-child", Name("Child", 300), grow: true);
                 DescribeIconButton(ui, "btn-add-sib", DesignerIcon.AddSibling, "Add sibling", "node-add-sibling", Name("Sibling", 300), grow: true);
@@ -3128,17 +3133,11 @@ internal sealed partial class DesignerScene : IDisposable
 
             List<HierarchyTreeEntry> visibleRows = [];
             CollectVisibleHierarchyRows(document.RootNodes, string.Empty, 0, [], visibleRows);
-            lastVisibleTreeRowCount = visibleRows.Count;
-            int maxVisibleRows = HierarchyRowsShown;
-            hierarchyScrollRow = Math.Clamp(hierarchyScrollRow, 0, Math.Max(0, visibleRows.Count - maxVisibleRows));
-
-            int endRow = Math.Min(visibleRows.Count, hierarchyScrollRow + maxVisibleRows);
             visibleHierarchyRowInfos.Clear();
-            int rowCounter = 0;
-            for (int r = hierarchyScrollRow; r < endRow; r++)
+            for (int r = 0; r < visibleRows.Count; r++)
             {
                 HierarchyTreeEntry row = visibleRows[r];
-                string rowContainerId = $"tree-row-{rowCounter++}";
+                string rowContainerId = $"tree-row-{r}";
                 visibleHierarchyRowInfos.Add(new VisibleHierarchyRowInfo(
                     row.Path,
                     rowContainerId,
@@ -3146,15 +3145,6 @@ internal sealed partial class DesignerScene : IDisposable
                     row.IsLastSibling,
                     row.AncestorHasNextSibling));
                 DescribeHierarchyRow(ui, row.Node, row.Path, row.SiblingIndex, row.Depth, rowContainerId);
-            }
-
-            if (visibleRows.Count > maxVisibleRows)
-            {
-                using (ui.OpenElement("tree-scroll-hint", new ElementOptions
-                {
-                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
-                    Text = new ElementText($"Showing {hierarchyScrollRow + 1}-{endRow} of {visibleRows.Count} (scroll)", CaptionStyle, Muted)
-                })) { }
             }
 
             DescribeStatesAndOverlaysSection(ui);
@@ -3168,15 +3158,12 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight)
+                Height = ElementSize.Fixed(ControlHeight),
+                AlignY = ElementAlign.Center
             }
         }))
         {
-            using (ui.OpenElement("states-title", new ElementOptions
-            {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                Text = new ElementText("STATES", HeadingStyle, Muted)
-            })) { }
+            DescribeHeading(ui, "states-title", "STATES");
 
             DescribeIconButton(ui, "btn-add-state", DesignerIcon.Plus, "Add a true/false state", "state-add-bool", "Bool");
             DescribeIconButton(ui, "btn-reset-state", DesignerIcon.Restart, "Reset states", "state-reset");
@@ -3204,15 +3191,12 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight)
+                Height = ElementSize.Fixed(ControlHeight),
+                AlignY = ElementAlign.Center
             }
         }))
         {
-            using (ui.OpenElement("overlays-title", new ElementOptions
-            {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                Text = new ElementText("OVERLAYS", HeadingStyle, Muted)
-            })) { }
+            DescribeHeading(ui, "overlays-title", "OVERLAYS");
 
             DescribeIconButton(ui, "btn-add-overlay", DesignerIcon.Plus, "Add a popup", "overlay-add", "Popup");
         }
@@ -3522,7 +3506,8 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Padding: 6, Gap: 6)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight + 12)
+                Height = ElementSize.Fixed(ControlHeight + 12),
+                AlignY = ElementAlign.Center
             },
             Background = new ElementBackground(ChromeSurface, 8),
             Border = new ElementBorder(PanelBorder, 1, 8),
@@ -3567,10 +3552,11 @@ internal sealed partial class DesignerScene : IDisposable
 
             using (ui.OpenElement("anim-readout", new ElementOptions
             {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
+                Layout = new ElementLayout
                 {
                     Width = ElementSize.Grow with { Shrink = true },
-                    Height = ElementSize.Grow
+                    Height = ElementSize.Fit,
+                    Sides = new ElementPadding(6, 0, 0, 0)
                 },
                 Text = new ElementText(
                     IsNarrowShell
@@ -3622,7 +3608,8 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(30)
+                    Height = ElementSize.Fixed(30),
+                    AlignY = ElementAlign.Center
                 },
                 Background = new ElementBackground(InputSurface, 5),
                 Border = new ElementBorder(AccentBorder, 1, 5)
@@ -3630,11 +3617,11 @@ internal sealed partial class DesignerScene : IDisposable
             {
                 using (ui.OpenElement("lbl", new ElementOptions
                 {
-                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                    Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
                     Text = new ElementText($"{selectedWidget.DeclaringType}.{selectedWidget.MethodName}", MonoStyle, Foreground)
                 })) { }
 
-                DescribeSmallButton(ui, "btn-edit-w", "Edit Into ->", "widget-edit-selected", 92, AccentFill);
+                DescribeSmallButton(ui, "btn-edit-w", "Edit Into ->", "widget-edit-selected", 92, AccentFill, beside: true);
             }
         }
 
@@ -3763,13 +3750,14 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(ControlHeight)
+                        Height = ElementSize.Fixed(ControlHeight),
+                        AlignY = ElementAlign.Center
                     }
                 }))
                 {
                     using (ui.OpenElement("lbl", new ElementOptions
                     {
-                        Layout = new ElementLayout { Width = ElementSize.Fixed(62), Height = ElementSize.Grow },
+                        Layout = new ElementLayout { Width = ElementSize.Fixed(62), Height = ElementSize.Fit },
                         Text = new ElementText("Find Cmd", BodyStyle, Muted)
                     })) { }
 
@@ -4104,7 +4092,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         using (ui.OpenElement("studio-summary", new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(20) },
             Text = new ElementText(summary, CaptionStyle, Foreground)
         })) { }
 
@@ -4120,7 +4108,8 @@ internal sealed partial class DesignerScene : IDisposable
             DescribeIconButton(ui, "st-add", DesignerIcon.Plus, "Add an animation track", "anim-add", "Track", grow: true);
             DescribeSmallButton(ui, "st-ease", "Easing", "studio-cycle-easing", 54);
             DescribeToggleButton(ui, "st-kf", "Curve", "studio-toggle-keyframes", track?.Keyframes is { Count: > 0 }, 52);
-            DescribeIconButton(ui, "st-surf", DesignerIcon.Plus, "Add a surface animation", "studio-add-surface", "Surface",
+            DescribeIconButton(ui, "st-surf", DesignerIcon.Plus, "Add a surface animation", "studio-add-surface",
+                    PanelRoom(DockPanelId.Animation) >= 250 ? "Surface" : null,
                     fill: AccentFill, grow: true);
         }
 
@@ -4153,7 +4142,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         using (ui.OpenElement("studio-surface-info", new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
             Text = new ElementText($"Tracks: {document.Animations.Count}  |  Custom: {document.CustomAnimations.Count}  |  Surface: {document.SurfaceAnimations.Count}", CaptionStyle, Muted)
         })) { }
 
@@ -4161,7 +4150,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             using (ui.OpenElement("st-ca-hdr", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
                 Text = new ElementText("Attached Custom Animations", SmallStyle, Muted)
             })) { }
             for (int i = 0; i < Math.Min(4, document.CustomAnimations.Count); i++)
@@ -4172,13 +4161,14 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(ControlHeight)
+                        Height = ElementSize.Fixed(ControlHeight),
+                        AlignY = ElementAlign.Center
                     }
                 }))
                 {
                     using (ui.OpenElement("lbl", new ElementOptions
                     {
-                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
+                        Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
                         Text = new ElementText($"{custom.DeclaringType}.{custom.MemberName} -> {custom.TargetPath}", MonoStyle, Foreground)
                     })) { }
 
@@ -4191,7 +4181,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             using (ui.OpenElement("st-pa-hdr", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
                 Text = new ElementText($"Project [UiAnimation] ({projectWorkspace.Animations.Count})", SmallStyle, Muted)
             })) { }
             for (int i = 0; i < Math.Min(5, projectWorkspace.Animations.Count); i++)
@@ -4202,17 +4192,18 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(ControlHeight)
+                        Height = ElementSize.Fixed(ControlHeight),
+                        AlignY = ElementAlign.Center
                     }
                 }))
                 {
                     using (ui.OpenElement("lbl", new ElementOptions
                     {
-                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(20) },
+                        Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
                         Text = new ElementText($"{projAnim.DisplayName} [{projAnim.Kind}]", MonoStyle, Muted)
                     })) { }
 
-                    DescribeSmallButton(ui, "att", "Attach", $"studio-attach-custom:{i}", 54, AccentFill);
+                    DescribeSmallButton(ui, "att", "Attach", $"studio-attach-custom:{i}", 54, AccentFill, beside: true);
                 }
             }
         }
@@ -4270,7 +4261,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             using (ui.OpenElement($"code-line-{i}", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
+                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(16) },
                 Text = new ElementText(previewLines[i], MonoStyle, Muted)
             })) { }
         }
@@ -4301,7 +4292,7 @@ internal sealed partial class DesignerScene : IDisposable
     {
         using (ui.OpenElement("sizes-current", new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
             Text = new ElementText($"Artboard {document.Artboard.Width:0}x{document.Artboard.Height:0}", BodyStyle, Foreground)
         })) { }
 
@@ -4340,7 +4331,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         using (ui.OpenElement("sizes-findings-hdr", new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
             Text = new ElementText("At this size", HeadingStyle, Muted)
         })) { }
 
@@ -4349,7 +4340,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             using (ui.OpenElement("sizes-fits", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
                 Text = new ElementText("Everything fits.", SmallStyle, Muted)
             })) { }
             return;
@@ -4379,14 +4370,15 @@ internal sealed partial class DesignerScene : IDisposable
             Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
             {
                 Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight)
+                Height = ElementSize.Fixed(ControlHeight),
+                AlignY = ElementAlign.Center
             }
         }))
         {
             DescribeIconButton(ui, "btn-act-add", DesignerIcon.Plus, "Add action", "action-create", "Add action", fill: AccentFill);
             using (ui.OpenElement("act-count", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
                 Text = new ElementText($"Scene: {document.Actions.Count} | Proj: {projectWorkspace?.EffectiveActions.Count ?? 0}", CaptionStyle, Muted)
             })) { }
         }
@@ -4438,7 +4430,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             using (ui.OpenElement("act-empty", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(36) },
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
                 Text = new ElementText("Add an action above to generate [UiAction] constants and optional typed argument records.", BodyStyle, Muted, Wrap: true)
             })) { }
             return;
@@ -4451,7 +4443,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         using (ui.OpenElement("act-preview", new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(30) },
+            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
             Text = new ElementText(recordPreview, MonoStyle, AccentBorder, Wrap: true)
         })) { }
 
@@ -4485,13 +4477,14 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
+                    Height = ElementSize.Fixed(ControlHeight),
+                    AlignY = ElementAlign.Center
                 }
             }))
             {
                 using (ui.OpenElement("lbl", new ElementOptions
                 {
-                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                    Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
                     Text = new ElementText($"{arg.TypeName} {arg.Name}", MonoStyle, Foreground)
                 })) { }
 
@@ -4789,8 +4782,16 @@ internal sealed partial class DesignerScene : IDisposable
 
     // A button's width: its natural width when there's room, narrower (its label cut short) when a row runs out of
     // room, so a narrow window squeezes buttons instead of pushing panels off the edge.
-    private static ElementSize ButtonWidth(float width) =>
+    private static ElementSize NaturalWidth(float width) =>
         ElementSize.Grow with { Min = Math.Min(width, 24), Max = width, Shrink = true };
+
+    // Set while a panel describes itself: the buttons of a row share the panel's width evenly, so every row ends at the
+    // panel's edge whatever its width. A button beside a name or a field is beside: true and keeps its natural width.
+    private bool fillPanelRows;
+
+    private ElementSize ButtonWidth(float width, bool beside) => fillPanelRows && !beside
+        ? ElementSize.Grow with { Min = 24, Shrink = true }
+        : NaturalWidth(width);
 
     private void DescribeSmallButton(
         UiBuilder ui,
@@ -4799,13 +4800,14 @@ internal sealed partial class DesignerScene : IDisposable
         string action,
         float width,
         DrawColor? fill = null,
-        string? name = null)
+        string? name = null,
+        bool beside = false)
     {
         using (ui.OpenElement(id, new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
             {
-                Width = ButtonWidth(width),
+                Width = ButtonWidth(width, beside),
                 Height = ElementSize.Fixed(ControlHeight),
                 AlignX = ElementAlign.Center,
                 AlignY = ElementAlign.Center
@@ -4827,13 +4829,14 @@ internal sealed partial class DesignerScene : IDisposable
         string action,
         bool active,
         float width,
-        string? name = null)
+        string? name = null,
+        bool beside = false)
     {
         using (ui.OpenElement(id, new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
             {
-                Width = ButtonWidth(width),
+                Width = ButtonWidth(width, beside),
                 Height = ElementSize.Fixed(ControlHeight),
                 AlignX = ElementAlign.Center,
                 AlignY = ElementAlign.Center
@@ -5234,7 +5237,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             using (ui.OpenElement("sh-proj-hdr", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
+                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(16) },
                 Text = new ElementText($"PROJECT SHAPES ({projectWorkspace.Shapes.Count})", HeadingStyle, Muted)
             })) { }
 
@@ -5262,8 +5265,8 @@ internal sealed partial class DesignerScene : IDisposable
                         Text = new ElementText(ps.DisplayName, MonoStyle, Foreground)
                     })) { }
 
-                    DescribeSmallButton(ui, $"sh-proj-att-{i}", "Attach", $"shape-attach-project:{i}", 52, AccentFill);
-                    DescribeSmallButton(ui, $"sh-proj-ed-{i}", "Edit", $"shape-open-project:{i}", 42);
+                    DescribeSmallButton(ui, $"sh-proj-att-{i}", "Attach", $"shape-attach-project:{i}", 52, AccentFill, beside: true);
+                    DescribeSmallButton(ui, $"sh-proj-ed-{i}", "Edit", $"shape-open-project:{i}", 42, beside: true);
                 }
             }
         }
@@ -5328,7 +5331,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         using (ui.OpenElement("tb-builtins-hdr", new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
             Text = new ElementText("BUILT-IN TEMPLATES", HeadingStyle, Muted)
         })) { }
 
@@ -5365,7 +5368,7 @@ internal sealed partial class DesignerScene : IDisposable
             : $"APP WIDGETS ({discoveredWidgets.Count} from {Path.GetFileName(lastScannedWidgetSource)})";
         using (ui.OpenElement("tb-app-hdr", new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
             Text = new ElementText(appHeader, HeadingStyle, Muted)
         })) { }
 
@@ -5373,7 +5376,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             using (ui.OpenElement("tb-empty", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(36) },
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
                 Text = new ElementText("Decorate reusable UiBuilder methods with [UiWidget] and click Scan Project.", BodyStyle, Muted, Wrap: true)
             })) { }
             return;
@@ -5407,7 +5410,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Interaction = new ElementInteraction($"widget-insert:{w.Id}", 4)
                 })) { }
 
-                DescribeSmallButton(ui, $"tb-w-edit-{i}", "Edit", $"widget-edit:{w.Id}", 44, AccentFill);
+                DescribeSmallButton(ui, $"tb-w-edit-{i}", "Edit", $"widget-edit:{w.Id}", 44, AccentFill, beside: true);
             }
         }
     }
@@ -5550,7 +5553,6 @@ internal sealed partial class DesignerScene : IDisposable
         codeClassName = widget.DeclaringTypeName;
         isDirty = false;
         collapsedPaths.Clear();
-        hierarchyScrollRow = 0;
         history.Reset(document, selectedNodePath);
         runtimeState.ResetToInitial(document);
         runtimeState.SyncModelSchema(activeProjectModel);
@@ -5739,7 +5741,6 @@ internal sealed partial class DesignerScene : IDisposable
         codeClassName = session.ParentCodeClassName;
         mode = session.ParentMode;
         collapsedPaths.Clear();
-        hierarchyScrollRow = 0;
         history.Reset(document, selectedNodePath);
         runtimeState.ResetToInitial(document);
         runtimeState.SyncModelSchema(activeProjectModel);
@@ -5869,7 +5870,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             using (ui.OpenElement("wd-sig", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(20) },
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
                 Text = new ElementText($"{session.Widget.DeclaringTypeName}.{session.Widget.MethodName}({FormatWidgetParams(session.Widget)})", MonoStyle, Foreground)
             })) { }
 
@@ -5878,7 +5879,7 @@ internal sealed partial class DesignerScene : IDisposable
                 : "Inferred helper (Save & Close adds [UiWidget])";
             using (ui.OpenElement("wd-attr-note", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(16) },
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
                 Text = new ElementText(badgeNote, SmallStyle, Muted)
             })) { }
 
@@ -5921,7 +5922,8 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Padding: 5, Gap: 6)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(30)
+                    Height = ElementSize.Fixed(30),
+                    AlignY = ElementAlign.Center
                 },
                 Background = new ElementBackground(InputSurface, 5),
                 Border = new ElementBorder(AccentBorder, 1, 5)
@@ -5929,11 +5931,11 @@ internal sealed partial class DesignerScene : IDisposable
             {
                 using (ui.OpenElement("lbl", new ElementOptions
                 {
-                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
+                    Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
                     Text = new ElementText(selectedNestedWidget.MethodName, MonoStyle, Foreground)
                 })) { }
 
-                DescribeSmallButton(ui, "wd-edit-into", "Edit Into ->", "widget-edit-selected", 92, AccentFill);
+                DescribeSmallButton(ui, "wd-edit-into", "Edit Into ->", "widget-edit-selected", 92, AccentFill, beside: true);
             }
 
             WidgetImportResult? selectedImport = ResolveSelectedWidgetImport(out _);
@@ -5945,19 +5947,16 @@ internal sealed partial class DesignerScene : IDisposable
                     Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
                     {
                         Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(ControlHeight)
+                        Height = ElementSize.Fixed(ControlHeight),
+                        AlignY = ElementAlign.Center
                     }
                 }))
                 {
-                    using (ui.OpenElement("wd-wmock-hdr", new ElementOptions
-                    {
-                        Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                        Text = new ElementText($"WIDGET MOCK: {selectedWidgetModel.Name}", HeadingStyle, AccentBorder)
-                    })) { }
+                    DescribeHeading(ui, "wd-wmock-hdr", $"WIDGET MOCK: {selectedWidgetModel.Name}", AccentBorder);
 
                     if (selectedNestedWidget.MockValues is { Count: > 0 })
                     {
-                        DescribeSmallButton(ui, "wd-mock-reset", "Reset", "widget-mock-reset", 54);
+                        DescribeSmallButton(ui, "wd-mock-reset", "Reset", "widget-mock-reset", 54, beside: true);
                     }
                 }
 
@@ -5994,7 +5993,7 @@ internal sealed partial class DesignerScene : IDisposable
                 : $"SCENE MODEL MOCK DATA: {activeProjectModel.Name}";
             using (ui.OpenElement("wd-model-hdr", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
                 Text = new ElementText(paramLabel, HeadingStyle, AccentBorder)
             })) { }
 
@@ -6024,7 +6023,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             using (ui.OpenElement("wd-no-model", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(36) },
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
                 Text = new ElementText("No model parameters detected for this widget. Edit its visual hierarchy directly in the canvas.", BodyStyle, Muted, Wrap: true)
             })) { }
         }
@@ -6456,7 +6455,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             using (ui.OpenElement("proj-empty", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(54) },
+                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
                 Text = new ElementText("Open a ScratchGround.Ui .csproj to browse its Windows, Scenes, Models, Widgets, Shapes, and Animations, and save changes back to C#.", BodyStyle, Muted, Wrap: true)
             })) { }
             return;
@@ -6464,7 +6463,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         using (ui.OpenElement("proj-summary", new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
             Text = new ElementText(
                 $"{projectWorkspace.ProjectName} | W:{projectWorkspace.Windows.Count} V:{projectWorkspace.Scenes.Count} M:{projectWorkspace.Models.Count} Act:{projectWorkspace.EffectiveActions.Count}",
                 MonoStyle,
@@ -6519,7 +6518,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         using (ui.OpenElement("proj-scenes-hdr", new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(16) },
             Text = new ElementText($"VIEWS / SCENES ({projectWorkspace.Scenes.Count})", HeadingStyle, Muted)
         })) { }
 
@@ -6547,7 +6546,7 @@ internal sealed partial class DesignerScene : IDisposable
         IReadOnlyList<ProjectModelDescriptor> bindableModels = projectWorkspace.Models.Where(m => !m.IsEnum).ToArray();
         using (ui.OpenElement("proj-models-hdr", new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(16) },
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(16) },
             Text = new ElementText($"DOMAIN MODELS ({bindableModels.Count})", HeadingStyle, Muted)
         })) { }
 
@@ -6577,17 +6576,14 @@ internal sealed partial class DesignerScene : IDisposable
                 Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
                 {
                     Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
+                    Height = ElementSize.Fixed(ControlHeight),
+                    AlignY = ElementAlign.Center
                 }
             }))
             {
-                using (ui.OpenElement("proj-props-hdr", new ElementOptions
-                {
-                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                    Text = new ElementText($"MODEL: {activeProjectModel.Name}", HeadingStyle, Muted)
-                })) { }
+                DescribeHeading(ui, "proj-props-hdr", $"MODEL: {activeProjectModel.Name}");
 
-                DescribeSmallButton(ui, "proj-edit-mocks", "Edit Mocks", "dock-tab:WidgetData", 76, AccentFill);
+                DescribeSmallButton(ui, "proj-edit-mocks", "Edit Mocks", "dock-tab:WidgetData", 76, AccentFill, beside: true);
             }
 
             for (int i = 0; i < activeProjectModel.Properties.Count && i < 6; i++)
@@ -6618,11 +6614,11 @@ internal sealed partial class DesignerScene : IDisposable
 
                     if (p.Kind == ModelPropertyKind.Collection)
                     {
-                        DescribeSmallButton(ui, $"proj-prop-bind-{i}", "Repeat", $"project-bind-repeat:{p.Name}", 54, AccentFill);
+                        DescribeSmallButton(ui, $"proj-prop-bind-{i}", "Repeat", $"project-bind-repeat:{p.Name}", 54, AccentFill, beside: true);
                     }
                     else
                     {
-                        DescribeSmallButton(ui, $"proj-prop-bind-{i}", "Bind", $"project-bind-prop:{p.Name}", 46, AccentFill);
+                        DescribeSmallButton(ui, $"proj-prop-bind-{i}", "Bind", $"project-bind-prop:{p.Name}", 46, AccentFill, beside: true);
                     }
                 }
             }
@@ -7037,7 +7033,6 @@ internal sealed partial class DesignerScene : IDisposable
         codeClassName = "GeneratedScene";
         isDirty = false;
         collapsedPaths.Clear();
-        hierarchyScrollRow = 0;
         history.Reset(document, null);
         runtimeState.ResetToInitial(document);
         animationEngine.Reset(document, runtimeState);
@@ -7058,7 +7053,6 @@ internal sealed partial class DesignerScene : IDisposable
         showWelcomeScreen = false;
         dockContextMenu = null;
         collapsedPaths.Clear();
-        hierarchyScrollRow = 0;
         history.Reset(document, selectedNodePath);
         runtimeState.ResetToInitial(document);
         animationEngine.Reset(document, runtimeState);
@@ -7081,7 +7075,6 @@ internal sealed partial class DesignerScene : IDisposable
         showWelcomeScreen = false;
         dockContextMenu = null;
         collapsedPaths.Clear();
-        hierarchyScrollRow = 0;
         history.Reset(document, selectedNodePath);
         runtimeState.ResetToInitial(document);
         animationEngine.Reset(document, runtimeState);
@@ -7148,6 +7141,13 @@ internal sealed partial class DesignerScene : IDisposable
                 }
             }
 
+            // The tree scrolls, so its guide lines are cut at the panel's edges like the rows. The dragged row's label isn't.
+            if (extra.Count > 0 && hierarchyPanelBounds is { } treeArea)
+            {
+                extra.Insert(0, new PushClipCommand(treeArea));
+                extra.Add(new PopClipCommand());
+            }
+
             if (isDraggingHierarchyNode)
             {
                 string pillText = isDragOutsideHierarchy ? $"Cancel: {dragLabel}" : dragLabel;
@@ -7176,13 +7176,6 @@ internal sealed partial class DesignerScene : IDisposable
         if (extra.Count == 0)
         {
             return frame;
-        }
-
-        // In the portrait sheet the tree scrolls, so its guide lines are cut at the sheet's edges like the rows.
-        if (portraitShell && frame.Elements.FirstOrDefault(element => element.Id == SheetBodyId) is { } sheetBody)
-        {
-            extra.Insert(0, new PushClipCommand(sheetBody.Bounds));
-            extra.Add(new PopClipCommand());
         }
 
         List<DrawCommand> commands = new(frame.Commands.Count + extra.Count);

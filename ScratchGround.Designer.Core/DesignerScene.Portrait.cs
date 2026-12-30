@@ -10,14 +10,6 @@ internal sealed partial class DesignerScene
 {
     internal const string SheetResizeAction = "sheet-resize";
     internal const string SheetToggleAction = "sheet-toggle";
-    private const string SheetBodyId = "bottom-sheet-body";
-
-    // The sheet's body scrolls up and down: by a finger or pen dragging it (and flinging), and by the wheel.
-    private readonly ScrollArea sheetScroll = new(
-        ElementAddress.Root("designer-shell").Child("workspace").Child("bottom-sheet").Child(SheetBodyId));
-    private DockPanelId? sheetScrollPanel;
-    // Set when the sheet's offset moved after the frame was arranged, so the host draws once more.
-    private bool sheetRemeasure;
 
     // Under this width the top bar takes two rows and the sheet's tabs wrap onto more than one row.
     private const float NarrowShellWidth = 600;
@@ -79,18 +71,6 @@ internal sealed partial class DesignerScene
     }
 
     internal void SetSheetHeight(float? height) => sheetHeight = height;
-
-    /// <summary>How many hierarchy rows are drawn at once: up to ten beside the preview, as many as the side panel has
-    /// room for, and all of them in the portrait sheet, which scrolls.</summary>
-    internal int HierarchyRowsShown
-    {
-        get
-        {
-            // In the portrait sheet every row is drawn and the sheet scrolls them.
-            // Beside the preview, up to ten rows, fewer when the side panel has no room for them (FitHierarchyRows).
-            return portraitShell ? int.MaxValue / 2 : Math.Clamp(hierarchyRowsFit, MinHierarchyRows, MaxHierarchyRows);
-        }
-    }
 
     private int SheetTabRows
     {
@@ -167,84 +147,6 @@ internal sealed partial class DesignerScene
         statusMessage = null;
     }
 
-    internal float SheetScrollOffset => sheetScroll.Offset;
-
-    internal bool CanScrollSheet => portraitShell && !sheetCollapsed && sheetScroll.CanScroll;
-
-    private bool SheetScrollMoving => sheetRemeasure || portraitShell && sheetScroll.IsFlinging;
-
-    // A finger or pen dragging the sheet's body scrolls it, and the wheel over it does too. Once a drag starts it
-    // takes the press away from whatever it began on: a hierarchy row isn't dragged and a field isn't edited.
-    private bool HandleSheetScroll(UiInputEvent input)
-    {
-        if (!portraitShell || sheetCollapsed || gesture != PointerGesture.None)
-        {
-            return false;
-        }
-
-        if (input.Kind == UiInputKind.PointerWheel)
-        {
-            return IsInSheetBody(input) && sheetScroll.Wheel(input, 40);
-        }
-
-        bool wasDragging = sheetScroll.IsDragging;
-        if (!sheetScroll.HandleTouch(input))
-        {
-            return false;
-        }
-
-        if (!wasDragging && sheetScroll.IsDragging)
-        {
-            if (dragCandidatePath is not null)
-            {
-                ClearHierarchyDragState();
-                suppressNextSelectNode = true;
-            }
-
-            editing.Blur();
-            runtimeState.PressedElementPath = null;
-        }
-
-        return true;
-    }
-
-    private bool IsInSheetBody(UiInputEvent input) =>
-        input.ElementPath is { } path && input.PresentedFrame?.Elements.FirstOrDefault(element => element.Id == SheetBodyId) is { } body &&
-        path.StartsWith(body.Path, StringComparison.Ordinal);
-
-    private void MeasureSheetScroll(ElementFrame frame)
-    {
-        if (portraitShell && !sheetCollapsed && sheetScroll.Measure(frame))
-        {
-            sheetRemeasure = true;
-        }
-    }
-
-    private void AdvanceSheetScroll(double elapsedSeconds)
-    {
-        sheetRemeasure = false;
-        if (portraitShell && sheetScroll.IsFlinging)
-        {
-            sheetScroll.Advance(elapsedSeconds);
-        }
-    }
-
-    // A thin thumb at the sheet's right edge while its panel is taller than the sheet.
-    private ElementFrame AppendSheetScrollThumb(ElementFrame frame)
-    {
-        if (!portraitShell || sheetCollapsed || sheetScroll.ThumbBounds(frame, width: 4) is not { } thumb ||
-            frame.Elements.FirstOrDefault(element => element.Id == SheetBodyId) is not { } body)
-        {
-            return frame;
-        }
-
-        return frame with
-        {
-            Commands = [.. frame.Commands, new RoundedRectangleCommand(thumb, 2, Muted with { A = 0.55f })],
-            CommandSources = [.. frame.CommandSources, new DrawCommandSource(body.Path)]
-        };
-    }
-
     // On a tablet or phone (any window short of the expanded size class) the first time a scene, or a new artboard
     // size, is shown, the preview zooms out if the artboard is larger than it, so the whole artboard is in view. After
     // that the zoom is the user's. It never zooms in, and a wide desktop window starts at 100%.
@@ -259,7 +161,7 @@ internal sealed partial class DesignerScene
 
         fittedPreviewKey = key;
         // The zoom readout was described before the fit, so draw once more.
-        sheetRemeasure |= previewComposer.FitIfLarger(viewport.Bounds, document.Artboard);
+        panelsRemeasure |= previewComposer.FitIfLarger(viewport.Bounds, document.Artboard);
     }
 
     private void DescribePortraitWorkspace(UiBuilder ui)
@@ -301,13 +203,7 @@ internal sealed partial class DesignerScene
                 return;
             }
 
-            // A different panel starts at its top.
-            if (active != sheetScrollPanel)
-            {
-                sheetScrollPanel = active;
-                sheetScroll.Model.ScrollTo(0);
-            }
-
+            StartAtTop(sheetScroll, active);
             using (ui.OpenElement(SheetBodyId, new ElementOptions
             {
                 Layout = new ElementLayout(ElementDirection.Column, Gap: 6)
@@ -320,6 +216,7 @@ internal sealed partial class DesignerScene
             {
                 if (active is { } panel)
                 {
+                    DescribeDockPanelHeader(ui, panel);
                     DescribeDockPanelContent(ui, panel);
                 }
             }

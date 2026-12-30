@@ -116,14 +116,15 @@ public sealed class DesignerButtonFeedbackTests
     {
         using var scene = new DesignerScene { TouchSizes = true };
         scene.TouchSizes = touch;
-        // The first frames settle the hierarchy's row count and fit the artboard; then nothing more is due.
+        // The first frames measure the panels and fit the artboard; then nothing more is due.
         Present(scene, 1180, 820);
         scene.AdvanceAnimations(1);
         Present(scene, 1180, 820);
         scene.AdvanceAnimations(2);
         ElementFrame frame = Present(scene, 1180, 820);
         Assert.False(scene.HasActiveAnimations);
-        Assert.All(frame.Elements, e => Assert.True(e.Bounds.Bottom <= 820.5f, $"{e.Id} ends at {e.Bounds.Bottom}"));
+        // What is inside a panel's body scrolls.
+        Assert.All(frame.Elements.Where(e => !e.Path.Contains("-dock-panel-body/", StringComparison.Ordinal)), e => Assert.True(e.Bounds.Bottom <= 820.5f, $"{e.Id} ends at {e.Bounds.Bottom}"));
     }
 
     [Fact]

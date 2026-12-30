@@ -362,7 +362,7 @@ internal sealed partial class DesignerScene
     {
         using (ui.OpenElement("style-file", new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
             Text = new ElementText(styleStudio.DisplayName + (styleStudio.IsDirty ? " (changed)" : string.Empty), BodyStyle, Foreground)
         })) { }
 
@@ -467,7 +467,7 @@ internal sealed partial class DesignerScene
         {
             using (ui.OpenElement($"style-font-{i}", new ElementOptions
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
                 Text = new ElementText($"{font.Name}: {font.File} ({font.License})", SmallStyle,
                     font.License == "unknown" ? Muted : Foreground)
             })) { }
@@ -530,7 +530,7 @@ internal sealed partial class DesignerScene
     {
         using (ui.OpenElement(id, new ElementOptions
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(18) },
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
             Text = new ElementText(text, HeadingStyle, Muted)
         })) { }
     }
