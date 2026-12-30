@@ -143,6 +143,8 @@ public sealed class HeadlessApp : UiApp
         return ValueTask.CompletedTask;
     }
 
+    internal BrowserUiCanvas Canvas => canvas;
+
     /// <summary>Does something with the app on its own thread.</summary>
     internal void Use(Action<IUiAutomationHost> action) => context.Run(() => action(canvas));
 

@@ -2580,3 +2580,20 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
 - **Limits**: an app that connects itself has no two-finger gestures, and a page can't be resized. A page has to come from
   this computer, or the browser may refuse the connection.
 - **Next**: roles and names.
+
+## UX testing 5: roles and names (2026-12-30, branch testing/headless)
+
+- **What changed**: `ElementOptions.Semantics` says what an element is and what to call it (`ElementSemantics`, `UiRole`,
+  `UiStates`). Tests find elements with `app.GetByRole(UiRole.Button, "Close")`, an assistant with `role=button:Close`, and
+  `tree` and `inspect` show them.
+- **How**: nothing has to be given for the common cases. An interaction makes a button named by the text in it, editable text
+  a text box with its value and focus, text is text, and a scrolling clip a scroll area. The rest is optional data on the
+  element. It isn't used for drawing or layout.
+- **Kit and Designer**: Kit buttons, pills, menus, the palette and dialogs give theirs, and `KitButton.Name` names an icon-only
+  one. The Designer's icon buttons use the name they already had for the status bar.
+- **Fixed on the way**: the first tap with a finger could miss its button in the Designer. Touch makes the buttons bigger,
+  and that moved them while the finger was still down. The size now changes when the finger lifts.
+- **Checked**: headless tests on Linux and Windows, over the MCP connection, and the public API lists.
+- **Not done**: screen readers. This is the data they need, but a Windows UI Automation provider and a mirror in the page
+  still wait on decisions in the accessibility note (`docs/research/accessibility.md` on draft PR 25).
+- **Next**: Nathan's review of the branch.

@@ -8,7 +8,8 @@ internal static class UiTree
 {
     /// <summary>
     /// The elements that have a name, text or an action, one a line, indented under each other:
-    /// <c>name [action] "text" x,y widthxheight</c>. Unnamed containers are left out.
+    /// <c>id [action] "text" role "name" (states) x,y widthxheight</c>. The role part is there for an
+    /// editor and where the app gives one. Unnamed containers are left out.
     /// </summary>
     internal static string Write(ElementFrame frame, string? under = null)
     {
@@ -50,6 +51,21 @@ internal static class UiTree
                 text.Append(" \"").Append(content.Replace("\n", "\\n", StringComparison.Ordinal)).Append('"');
             }
 
+            // That a button is a button is plain from its action.
+            if (Semantics.Known(element) is not null && Semantics.Of(frame, element) is { } semantics)
+            {
+                text.Append(' ').Append(Role(semantics.Role));
+                if (semantics.Name is { } name && name != content)
+                {
+                    text.Append(" \"").Append(name.Replace("\n", "\\n", StringComparison.Ordinal)).Append('"');
+                }
+
+                if (semantics.States != UiStates.None)
+                {
+                    text.Append(" (").Append(States(semantics.States)).Append(')');
+                }
+            }
+
             DrawRect bounds = element.Bounds;
             text.Append(CultureInfo.InvariantCulture, $" {bounds.X:0.#},{bounds.Y:0.#} {bounds.Width:0.#}x{bounds.Height:0.#}");
             if (Visible(frame, element) is null)
@@ -62,6 +78,24 @@ internal static class UiTree
 
         return text.ToString().TrimEnd('\n');
     }
+
+    /// <summary>A role as people write it: <c>radio button</c>.</summary>
+    internal static string Role(UiRole role) => role switch
+    {
+        UiRole.CheckBox => "checkbox",
+        UiRole.RadioButton => "radio button",
+        UiRole.TabList => "tab list",
+        UiRole.ListItem => "list item",
+        UiRole.TreeItem => "tree item",
+        UiRole.MenuItem => "menu item",
+        UiRole.TextBox => "text box",
+        UiRole.ProgressBar => "progress bar",
+        UiRole.StatusBar => "status bar",
+        UiRole.ScrollArea => "scroll area",
+        _ => role.ToString().ToLowerInvariant()
+    };
+
+    internal static string States(UiStates states) => states.ToString().ToLowerInvariant();
 
     /// <summary>What an element itself shows: its label, or the text in its editor.</summary>
     internal static string? TextOf(ArrangedElement element) =>

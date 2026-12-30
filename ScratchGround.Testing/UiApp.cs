@@ -73,6 +73,13 @@ public abstract class UiApp : IAsyncDisposable
     /// <returns>The element, looked up again each time it is used.</returns>
     public UiElement GetByAction(string action) => UiElement.ByAction(this, null, action);
 
+    /// <summary>Finds an element by what it is and what it is called, as a screen reader would.</summary>
+    /// <param name="role">What it is. An element with an action is a <see cref="UiRole.Button"/> unless the app says
+    /// otherwise; see <see cref="ElementSemantics"/>.</param>
+    /// <param name="name">What it is called: the name the app gives it, or the text in it. Null for any.</param>
+    /// <returns>The element, looked up again each time it is used.</returns>
+    public UiElement GetByRole(UiRole role, string? name = null) => UiElement.ByRole(this, null, role, name);
+
     /// <summary>Lets time pass for the app: on its own clock when headless, and in real time in a live app.</summary>
     /// <param name="seconds">How long, in seconds.</param>
     /// <returns>A task that completes when it is done.</returns>
@@ -310,8 +317,9 @@ public abstract class UiApp : IAsyncDisposable
     public Task SetColorSchemeAsync(UiColorScheme scheme) =>
         StepAsync($"{scheme} colour scheme", () => ChangeColorSchemeAsync(scheme));
 
-    /// <summary>The elements on screen that have a name, text or an action, one a line and indented under each other, as
-    /// <c>name [action] "text" x,y widthxheight</c>.</summary>
+    /// <summary>The elements on screen that have an id, text or an action, one a line and indented under each other, as
+    /// <c>id [action] "text" role "name" (states) x,y widthxheight</c>. The role part is there for
+    /// an editor and where the app gives one.</summary>
     /// <returns>The tree as text.</returns>
     public string Tree() => UiTree.Write(Frame);
 

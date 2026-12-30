@@ -48,15 +48,16 @@ as the [tests](testing.md) do, on the app's real host.
 | `wait`, `resize`, `color_scheme` | Wait for text, change the window's size, switch between light and dark |
 | `screenshot` | A picture of the app or of one element |
 
-An element is named by its id (`save`), its text (`text=Save`) or its action (`action=pick:3`), one inside another with `>`
-(`list > remove`), and one of several with a number from 0 (`remove[1]`).
+An element is named by its id (`save`), its text (`text=Save`), its action (`action=pick:3`) or what it is and is called
+(`role=button:Save`). One inside another goes with `>` (`list > remove`), and one of several with a number from 0
+(`remove[1]`). `tree` and `inspect` say what an element is where the app [gives a role](ui/describing-ui.md#roles-and-names).
 
 ## An app you already have open
 
 Ask the assistant for `apps`: the answer has an address part for a page (`?scratchground=...`) and an environment variable for
 a program (`SCRATCHGROUND_AUTOMATION=...`). Load the page or run the program with it and the app connects. The assistant then
 uses it from inside, so your own mouse stays yours. Two fingers at once aren't possible this way, and a page can't be
-resized.
+resized. The page has to come from this computer, as from `dotnet run`: a browser may stop a page from anywhere else.
 
 ## What keeps it safe
 

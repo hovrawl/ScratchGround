@@ -459,6 +459,7 @@
   ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementFloating] get_Floating()
   ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementImage] get_Image()
   ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementInteraction] get_Interaction()
+  ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementSemantics] get_Semantics()
   ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementSharedTexture] get_SharedTexture()
   ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementText] get_Text()
   ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.UiCursor] get_Cursor()
@@ -473,6 +474,7 @@
   ScratchGround.ElementOptions :: Method Void set_Interaction(System.Nullable`1[ScratchGround.ElementInteraction])
   ScratchGround.ElementOptions :: Method Void set_Layout(ScratchGround.ElementLayout)
   ScratchGround.ElementOptions :: Method Void set_PaintAspects(System.Collections.Generic.IReadOnlyList`1[ScratchGround.IElementPaintAspect])
+  ScratchGround.ElementOptions :: Method Void set_Semantics(System.Nullable`1[ScratchGround.ElementSemantics])
   ScratchGround.ElementOptions :: Method Void set_SharedTexture(System.Nullable`1[ScratchGround.ElementSharedTexture])
   ScratchGround.ElementOptions :: Method Void set_Text(System.Nullable`1[ScratchGround.ElementText])
   ScratchGround.ElementOptions :: Property ScratchGround.ElementLayout Layout
@@ -484,6 +486,7 @@
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementFloating] Floating
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementImage] Image
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementInteraction] Interaction
+  ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementSemantics] Semantics
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementSharedTexture] SharedTexture
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementText] Text
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.UiCursor] Cursor
@@ -512,6 +515,26 @@
   ScratchGround.ElementPresentation :: Method ScratchGround.ElementFrame Apply(ScratchGround.ElementFrame, System.ReadOnlySpan`1[ScratchGround.SubtreeTransform])
   ScratchGround.ElementPresentation :: Method ScratchGround.ElementFrame MapSubtreeToBounds(ScratchGround.ElementFrame, System.String, ScratchGround.DrawRect)
   ScratchGround.ElementPresentation :: Method ScratchGround.ElementFrame TranslateSubtree(ScratchGround.ElementFrame, System.String, Single, Single)
+  ScratchGround.ElementSemantics :: Constructor Void .ctor(ScratchGround.UiRole, System.String, ScratchGround.UiStates, System.String)
+  ScratchGround.ElementSemantics :: Method Boolean Equals(ScratchGround.ElementSemantics)
+  ScratchGround.ElementSemantics :: Method Boolean Equals(System.Object)
+  ScratchGround.ElementSemantics :: Method Boolean op_Equality(ScratchGround.ElementSemantics, ScratchGround.ElementSemantics)
+  ScratchGround.ElementSemantics :: Method Boolean op_Inequality(ScratchGround.ElementSemantics, ScratchGround.ElementSemantics)
+  ScratchGround.ElementSemantics :: Method Int32 GetHashCode()
+  ScratchGround.ElementSemantics :: Method ScratchGround.UiRole get_Role()
+  ScratchGround.ElementSemantics :: Method ScratchGround.UiStates get_States()
+  ScratchGround.ElementSemantics :: Method System.String ToString()
+  ScratchGround.ElementSemantics :: Method System.String get_Name()
+  ScratchGround.ElementSemantics :: Method System.String get_Value()
+  ScratchGround.ElementSemantics :: Method Void Deconstruct(ScratchGround.UiRole ByRef, System.String ByRef, ScratchGround.UiStates ByRef, System.String ByRef)
+  ScratchGround.ElementSemantics :: Method Void set_Name(System.String)
+  ScratchGround.ElementSemantics :: Method Void set_Role(ScratchGround.UiRole)
+  ScratchGround.ElementSemantics :: Method Void set_States(ScratchGround.UiStates)
+  ScratchGround.ElementSemantics :: Method Void set_Value(System.String)
+  ScratchGround.ElementSemantics :: Property ScratchGround.UiRole Role
+  ScratchGround.ElementSemantics :: Property ScratchGround.UiStates States
+  ScratchGround.ElementSemantics :: Property System.String Name
+  ScratchGround.ElementSemantics :: Property System.String Value
   ScratchGround.ElementSharedTexture :: Constructor Void .ctor(ScratchGround.SharedTextureFrame)
   ScratchGround.ElementSharedTexture :: Method Boolean Equals(ScratchGround.ElementSharedTexture)
   ScratchGround.ElementSharedTexture :: Method Boolean Equals(System.Object)
@@ -1803,6 +1826,32 @@
   ScratchGround.UiPointerKind :: Field ScratchGround.UiPointerKind Mouse
   ScratchGround.UiPointerKind :: Field ScratchGround.UiPointerKind Pen
   ScratchGround.UiPointerKind :: Field ScratchGround.UiPointerKind Touch
+  ScratchGround.UiRole :: Field Int32 value__
+  ScratchGround.UiRole :: Field ScratchGround.UiRole Button
+  ScratchGround.UiRole :: Field ScratchGround.UiRole CheckBox
+  ScratchGround.UiRole :: Field ScratchGround.UiRole Dialog
+  ScratchGround.UiRole :: Field ScratchGround.UiRole Group
+  ScratchGround.UiRole :: Field ScratchGround.UiRole Heading
+  ScratchGround.UiRole :: Field ScratchGround.UiRole Image
+  ScratchGround.UiRole :: Field ScratchGround.UiRole Link
+  ScratchGround.UiRole :: Field ScratchGround.UiRole List
+  ScratchGround.UiRole :: Field ScratchGround.UiRole ListItem
+  ScratchGround.UiRole :: Field ScratchGround.UiRole Menu
+  ScratchGround.UiRole :: Field ScratchGround.UiRole MenuItem
+  ScratchGround.UiRole :: Field ScratchGround.UiRole None
+  ScratchGround.UiRole :: Field ScratchGround.UiRole ProgressBar
+  ScratchGround.UiRole :: Field ScratchGround.UiRole RadioButton
+  ScratchGround.UiRole :: Field ScratchGround.UiRole ScrollArea
+  ScratchGround.UiRole :: Field ScratchGround.UiRole Slider
+  ScratchGround.UiRole :: Field ScratchGround.UiRole StatusBar
+  ScratchGround.UiRole :: Field ScratchGround.UiRole Switch
+  ScratchGround.UiRole :: Field ScratchGround.UiRole Tab
+  ScratchGround.UiRole :: Field ScratchGround.UiRole TabList
+  ScratchGround.UiRole :: Field ScratchGround.UiRole Text
+  ScratchGround.UiRole :: Field ScratchGround.UiRole TextBox
+  ScratchGround.UiRole :: Field ScratchGround.UiRole Toolbar
+  ScratchGround.UiRole :: Field ScratchGround.UiRole Tree
+  ScratchGround.UiRole :: Field ScratchGround.UiRole TreeItem
   ScratchGround.UiSceneAttribute :: Constructor Void .ctor(System.String)
   ScratchGround.UiSceneAttribute :: Method System.String get_Description()
   ScratchGround.UiSceneAttribute :: Method System.String get_Name()
@@ -1843,6 +1892,14 @@
   ScratchGround.UiSizeClasses :: Property ScratchGround.UiSizeClasses Default
   ScratchGround.UiSizeClasses :: Property Single ExpandedFrom
   ScratchGround.UiSizeClasses :: Property Single MediumFrom
+  ScratchGround.UiStates :: Field Int32 value__
+  ScratchGround.UiStates :: Field ScratchGround.UiStates Checked
+  ScratchGround.UiStates :: Field ScratchGround.UiStates Collapsed
+  ScratchGround.UiStates :: Field ScratchGround.UiStates Disabled
+  ScratchGround.UiStates :: Field ScratchGround.UiStates Expanded
+  ScratchGround.UiStates :: Field ScratchGround.UiStates Focused
+  ScratchGround.UiStates :: Field ScratchGround.UiStates None
+  ScratchGround.UiStates :: Field ScratchGround.UiStates Selected
   ScratchGround.UiViewAttribute :: Constructor Void .ctor(System.String)
   ScratchGround.UiViewAttribute :: Method System.String get_Description()
   ScratchGround.UiViewAttribute :: Method System.String get_Name()
@@ -2461,7 +2518,9 @@ type enum ScratchGround.UiInputKind
 type enum ScratchGround.UiKey
 type enum ScratchGround.UiPointerButton
 type enum ScratchGround.UiPointerKind
+type enum ScratchGround.UiRole
 type enum ScratchGround.UiSizeClass
+type enum ScratchGround.UiStates
 type enum ScratchGround.WindowsUiBorderStyle
 type enum ScratchGround.WindowsUiInputKind
 type enum ScratchGround.WindowsUiKey
@@ -2558,6 +2617,7 @@ type struct ScratchGround.ElementImage
 type struct ScratchGround.ElementInteraction
 type struct ScratchGround.ElementLayout
 type struct ScratchGround.ElementPadding
+type struct ScratchGround.ElementSemantics
 type struct ScratchGround.ElementSharedTexture
 type struct ScratchGround.ElementSize
 type struct ScratchGround.ElementText

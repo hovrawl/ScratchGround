@@ -53,6 +53,22 @@ public sealed class ServerTests
     }
 
     [Fact]
+    public async Task AnElementIsNamedByWhatItIs()
+    {
+        await using Session session = await Session.StartAsync();
+        Assert.Contains("Clicked 1 time", await session.CallAsync("tap", ("target", "role=button:Clicked 0 times")));
+        await session.CallAsync("type", ("text", "Ada"), ("into", "name"), ("replace", true));
+
+        // Being an editor, its value and that it has the keyboard are known without the app saying so.
+        string field = await session.CallAsync("inspect", ("target", "role=text box[0]"));
+        Assert.Contains("role: text box", field);
+        Assert.Contains("value: Ada", field);
+        Assert.Contains("state: focused", field);
+        Assert.Contains("\"Ada\" text box (focused)", await session.CallAsync("tree"));
+        Assert.Contains("'knob' isn't a role", await session.FailAsync("tap", ("target", "role=knob")));
+    }
+
+    [Fact]
     public async Task WaitingSaysWhatNeverCame()
     {
         await using Session session = await Session.StartAsync();

@@ -4,7 +4,7 @@ namespace ScratchGround.Automation;
 
 /// <summary>
 /// A frame as JSON, and back. It carries what finding, reading, hit testing and overflow checks need from each element:
-/// where it is, its text, its action, how it clips, floats and pads. Colours, images and draw commands stay behind, so the
+/// where it is, its text, its action, what it is and is called, how it clips, floats and pads. Colours, images and draw commands stay behind, so the
 /// frame that comes out can be searched and hit tested but not drawn.
 /// </summary>
 internal static class FrameWire
@@ -41,9 +41,19 @@ internal static class FrameWire
                 writer.WriteString("text", text);
             }
 
-            if (options.EditableText is not null)
+            if (Semantics.Known(element) is { } semantics)
             {
-                writer.WriteBoolean("editable", true);
+                writer.WriteNumber("role", (int)semantics.Role);
+                writer.WriteNumber("states", (int)semantics.States);
+                if (semantics.Name is not null)
+                {
+                    writer.WriteString("name", semantics.Name);
+                }
+
+                if (semantics.Value is not null)
+                {
+                    writer.WriteString("value", semantics.Value);
+                }
             }
 
             if (options.Interaction is { } interaction)
@@ -113,6 +123,7 @@ internal static class FrameWire
             {
                 Layout = new ElementLayout { Sides = new ElementPadding(padding[0], padding[1], padding[2], padding[3]) },
                 Text = String(item, "text") is { } text ? new ElementText(text, AnyStyle, default) : null,
+                Semantics = SemanticsOf(item),
                 Interaction = String(item, "action") is { } action ? new ElementInteraction(action, Number(item, "hitRadius")) : null,
                 Background = item.TryGetProperty("radius", out JsonElement radius) ? new ElementBackground(default, radius.GetSingle()) : null,
                 Floating = item.TryGetProperty("floating", out JsonElement floating)
@@ -134,6 +145,10 @@ internal static class FrameWire
         return new ElementFrame(new DrawRect(0, 0, json.GetProperty("width").GetSingle(), json.GetProperty("height").GetSingle()),
             [], elements);
     }
+
+    private static ElementSemantics? SemanticsOf(JsonElement item) => item.TryGetProperty("role", out JsonElement role)
+        ? new ElementSemantics((UiRole)role.GetInt32(), String(item, "name"), (UiStates)item.GetProperty("states").GetInt32(), String(item, "value"))
+        : null;
 
     private static void WriteUnlessZero(Utf8JsonWriter writer, string name, float value)
     {
