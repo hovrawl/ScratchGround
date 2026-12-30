@@ -67,6 +67,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="ScratchGround.Ui" />
     <InternalsVisibleTo Include="ScratchGround.Ui.Browser" />
+    <InternalsVisibleTo Include="ScratchGround.Testing" />
     <InternalsVisibleTo Include="ScratchGround.Tests" />
     <InternalsVisibleTo Include="ScratchGround.Benchmarks" />
   </ItemGroup>

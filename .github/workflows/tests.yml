@@ -1,0 +1,59 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'testing/**'
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+
+jobs:
+  # Click-through tests with no window or browser. They need nothing from Windows, so they answer first.
+  headless:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - run: dotnet test ScratchGround.Testing.Tests --configuration Release
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      # The reference layout in ScratchGround.Tests uses Hovrawl.Clay.Net, and GitHub Packages asks for a token even for a
+      # public package.
+      - name: Authenticate GitHub Packages NuGet source
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+        run: |
+          $token = if ($env:PACKAGES_TOKEN) { $env:PACKAGES_TOKEN } else { $env:GITHUB_TOKEN }
+          dotnet nuget update source github-hovrawl `
+            --username "${{ github.actor }}" `
+            --password $token `
+            --store-password-in-clear-text `
+            --configfile nuget.config
+
+      - run: dotnet test ScratchGround.Tests --configuration Release

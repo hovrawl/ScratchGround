@@ -12,6 +12,10 @@ internal static class BrowserKeys
     internal static UiKey? FromCode(string? code) =>
         code is not null && Codes.TryGetValue(code, out UiKey key) ? key : null;
 
+    /// <summary>The <c>code</c> of the main key that gives <paramref name="key"/>: the first one listed below.</summary>
+    internal static string ToCode(UiKey key) =>
+        Build().First(pair => pair.Value == key).Key;
+
     private static IEnumerable<KeyValuePair<string, UiKey>> Build()
     {
         for (char letter = 'A'; letter <= 'Z'; letter++)

@@ -11,6 +11,8 @@
   <Project Path="ScratchGround.Designer/ScratchGround.Designer.csproj" />
   <Project Path="ScratchGround.Designer.Web/ScratchGround.Designer.Web.csproj" />
   <Project Path="ScratchGround.Designer.Agent/ScratchGround.Designer.Agent.csproj" />
+  <Project Path="ScratchGround.Testing/ScratchGround.Testing.csproj" />
+  <Project Path="ScratchGround.Testing.Tests/ScratchGround.Testing.Tests.csproj" />
   <Project Path="ScratchGround.Tests/ScratchGround.Tests.csproj" />
   <Project Path="ScratchGround.Benchmarks/ScratchGround.Benchmarks.csproj" />
   <Folder Name="/Fixtures/">

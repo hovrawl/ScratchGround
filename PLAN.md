@@ -2493,3 +2493,24 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
 - **Checked**: 3 new tests, the touch one at computer, iPad and iPhone sizes (drag, pinch about the midpoint, zoom
   buttons, back to 100%, scene view untouched), Ctrl+wheel and wheel, sharper repaint when zoomed. Full suite 1375 of
   1378 (the same 3 as main). **Not checked**: a real pinch in Safari; the browser Designer only deploys from main.
+
+## UX testing 1: headless test package (2026-12-30, branch testing/headless)
+
+- **What changed**: `ScratchGround.Testing` runs a `BrowserUiCanvas` with no window or browser. `HeadlessApp` starts it,
+  finds elements by id, address, text or action, taps, types, drags, pinches, scrolls and resizes, and moves the clock.
+  A failed step lists the steps before it and the elements on screen. Guide: `docs/testing.md`.
+- **How**: `BrowserUiHost` now reaches the page through `BrowserPage` (`BrowserPage.cs`, internal). `JsBrowserPage` is the
+  real one and calls the same `BrowserInterop` methods as before; `HeadlessPage` in the new package stands in for it and
+  sends the events `scratchground.js` sends. So tests run the host's own press, capture, focus and frame code, and no
+  copy of it exists. The public API of the browser host is unchanged.
+- **Tests**: `ScratchGround.Testing.Tests` (net11.0, any system) covers the driver, the web demo and the Designer's touch
+  gestures. `.github/workflows/tests.yml` runs it on Linux and `ScratchGround.Tests` on Windows, on every pull request.
+- **Decided**: no extra renderer for tests. Pictures come from real hosts: Playwright for browser apps, Windows for
+  Windows apps.
+- **Found by it, not fixed here**: (1) in the Designer on a phone, scrolling the sheet with a finger that starts on a
+  hierarchy row moves that element in the scene (a skipped test in `DesignerTouchTests` shows it); (2) in the web demo, a
+  sideways wheel over the swatches never scrolls them, because `DemoCanvas` looks for `/swatches/` in a path that reads
+  `/n8:swatches/`; (3) in the web demo, the focused field stays behind an on-screen keyboard, because
+  `ScrollArea.EnsureVisible` counts the covered part of the page as in view.
+- **Not checked**: the browser host in a real browser after the `BrowserPage` change; the package is not published.
+- **Next**: browser tests with pictures (Playwright, the driver's tree handed to the page, picture comparison).

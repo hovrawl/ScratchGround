@@ -107,6 +107,9 @@ public abstract class BrowserUiCanvas : IDisposable
         }
     }
 
+    /// <summary>The host, for ScratchGround.Testing, which mounts the canvas on a stand-in for the page.</summary>
+    internal BrowserUiHost CanvasHost => Host;
+
     internal void InvokeDescribe(UiBuilder ui, ITextLayoutMeasurer layout) => Describe(ui, layout);
     internal void InvokeActivate(ArrangedElement element) => OnActivate(element);
     internal bool InvokeInput(UiInputEvent input) => OnInput(input);
