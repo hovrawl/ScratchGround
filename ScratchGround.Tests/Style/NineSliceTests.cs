@@ -244,4 +244,41 @@ public sealed class NineSliceTests
     private static bool Inside(DrawRect inner, DrawRect outer) =>
         inner.X >= outer.X - 1e-3f && inner.Y >= outer.Y - 1e-3f && inner.Right <= outer.Right + 1e-3f &&
         inner.Bottom <= outer.Bottom + 1e-3f;
+
+    [Fact]
+    public void PiecesMeetOnWholeScreenPixelsAtFractionalPositions()
+    {
+        // Each piece is its own picture; at a fractional pixel its edges go soft and a faint line shows between two
+        // tiles. Snapping puts every edge on the screen's pixel grid, so tiles meet exactly.
+        StyleAtlas atlas = StyleAtlas.Bake(StyleDocument.Starter); // scales 1 and 2
+        StyleFrameKey key = StyleDocument.Starter.FrameKeys().First(k => k.Recipe == StyleRecipeKind.Button);
+        foreach (float screen in new[] { 1f, 1.5f, 2f, 3f })
+        {
+            Assert.True(atlas.TryGetFrame(key, screen, out SlicedFrame frame));
+            Assert.Equal(screen, frame.PixelScale);
+            var images = frame.Commands(new DrawRect(10.37f, 4.5f, 151.3f, frame.NaturalSize.Height))
+                .OfType<ImageCommand>().Select(c => c.Bounds).ToList();
+            foreach (DrawRect r in images)
+            {
+                foreach (float edge in new[] { r.X, r.Y, r.Right, r.Bottom })
+                {
+                    Assert.Equal(MathF.Round(edge * screen), edge * screen, 3);
+                }
+            }
+
+            // Along the top row, the left end, then each repeated tile starts where the one before it ended (the last
+            // tile runs on under a clip, and the right end sits on top of it).
+            var row = images.Where(r => r.Y == images[0].Y).OrderBy(r => r.X).ToList();
+            DrawRect rightEnd = row.MaxBy(r => r.Right);
+            row.Remove(rightEnd);
+            Assert.True(row.Count >= 3);
+            for (int i = 1; i < row.Count; i++)
+            {
+                Assert.Equal(row[i - 1].Right, row[i].X, 3);
+            }
+
+            Assert.True(row[^1].Right >= rightEnd.X);
+        }
+    }
 }
+

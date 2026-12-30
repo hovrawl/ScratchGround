@@ -2413,3 +2413,18 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
 - **Checks:** 79 style tests pass on Linux. Not checked: running the tool as an installed .NET tool, or in the
   Guild's build (G1 does that).
 - Next: the Guild's G1 (adopt the style on one test screen behind a switch).
+
+## Painted styles: frames snap to screen pixels (2026-12-30, branch style/6-pixel-snap)
+
+- **What changed**: `SlicedFrame.Commands` moves every piece's edges (and the clips around repeated tiles) to the
+  nearest whole screen pixel. `SlicedFrame.PixelScale` says which screen: it starts as the frame's own scale, and
+  `StyleAtlas.TryGetFrame(key, scale)` returns the frame for `scale` (cached, sharing the same piece images).
+  `ForPixelScale` makes one by hand.
+- **Why**: in the Adventurers Guild, a small button centred over the hero landed on a half pixel, and the browser drew
+  each repeated 12 px tile with soft edges, so faint vertical lines showed between tiles. Medium buttons on whole pixels
+  were fine.
+- **Files**: `ScratchGround.Style/Frames/SlicedFrame.cs`, `Frames/StyleAtlas.cs`, `docs/style.md`,
+  `ScratchGround.Tests/Style/NineSliceTests.cs` (a button at fractional bounds on 1x, 1.5x, 2x and 3x screens: every
+  edge on the pixel grid, tiles abutting).
+- **Checked**: the 88 style tests pass. **Not checked**: a 1.5x or 3x screen by eye, where the frame is drawn from
+  the 2x pictures scaled.
