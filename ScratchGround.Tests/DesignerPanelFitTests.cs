@@ -29,9 +29,41 @@ public sealed class DesignerPanelFitTests
 
     [Theory]
     [MemberData(nameof(Sizes))]
+    public void EveryPanelStaysInsideThePageAndItselfWithAProjectOpen(float width, float height, bool touch)
+    {
+        string folder = Directory.CreateTempSubdirectory("sg-panel-fit").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "Library.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+            File.WriteAllText(Path.Combine(folder, "LibraryWidgetsWithAnUnusuallyLongFileName.cs"), """
+                public sealed record BookOnALongShelf(string TitleOfTheBookAsPrinted, int NumberOfPagesInTheBook, bool HasBeenRead);
+                public static class LibraryWidgets
+                {
+                    [UiWidget] public static void BookCardWithCoverAndTitle(UiBuilder ui, string id, string titleOfTheBook, BookOnALongShelf model) { }
+                    [UiAction] public const string OpenTheBookThatWasPickedMostRecently = "open-the-book-that-was-picked-most-recently";
+                }
+                """);
+            using var scene = new DesignerScene { TouchSizes = touch };
+            Assert.True(scene.OpenProject(folder));
+            scene.Activate("project-bind-model:BookOnALongShelf");
+            CheckEveryPanel(scene, width, height);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Sizes))]
     public void EveryPanelStaysInsideThePageAndItself(float width, float height, bool touch)
     {
         using var scene = new DesignerScene { TouchSizes = touch };
+        CheckEveryPanel(scene, width, height);
+    }
+
+    private static void CheckEveryPanel(DesignerScene scene, float width, float height)
+    {
         List<string> outside = [];
         foreach (DockPanelId panel in Enum.GetValues<DockPanelId>())
         {
@@ -48,7 +80,7 @@ public sealed class DesignerPanelFitTests
             }
         }
 
-        Assert.Empty(outside);
+        Assert.True(outside.Count == 0, string.Join("\n", outside));
     }
 
     [Theory]
@@ -104,6 +136,33 @@ public sealed class DesignerPanelFitTests
         DrawRect body = Element(frame, "left-dock-panel-body").Bounds;
         DrawRect row = frame.Elements.First(e => e.Options.Interaction?.Action == "select-node:root/item-59").Bounds;
         Assert.True(row.Y >= body.Y - 0.5f && row.Bottom <= body.Bottom + 0.5f, $"{row} in {body}");
+    }
+
+    [Fact]
+    public void ALongListShowsEveryRow()
+    {
+        using var scene = new DesignerScene();
+        scene.ActivateDockPanel(DockPanelId.Shape);
+        for (int i = 0; i < 12; i++)
+        {
+            scene.Activate("shape-add-star");
+        }
+
+        ElementFrame frame = Present(scene, 1280, 780);
+        Assert.Equal(12, frame.Elements.Count(e => e.Options.Interaction?.Action.StartsWith("shape-select:", StringComparison.Ordinal) == true));
+    }
+
+    [Fact]
+    public void TheWelcomeScreenScrollsWhenItIsTallerThanThePage()
+    {
+        using var scene = new DesignerScene(startOnWelcomeScreen: true) { TouchSizes = true };
+        ElementFrame frame = Present(scene, 844, 390);
+        ArrangedElement last = Element(frame, "w-open-sample");
+        Assert.True(last.Bounds.Bottom > Element(frame, "welcome-screen").Bounds.Bottom);
+
+        scene.HandleInput(Input(UiInputKind.PointerWheel, frame, last.Path, 200, 200, UiPointerKind.Mouse) with { WheelDelta = -1200 });
+        frame = Present(scene, 844, 390);
+        Assert.True(Element(frame, "w-open-sample").Bounds.Bottom <= Element(frame, "welcome-screen").Bounds.Bottom);
     }
 
     private static UiInputEvent Input(UiInputKind kind, ElementFrame frame, string path, float x, float y, UiPointerKind pointer) =>

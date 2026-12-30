@@ -2513,10 +2513,8 @@ internal sealed partial class DesignerScene : IDisposable
             if (!showWelcomeScreen)
             {
                 string badgeText = IsEditingWidget && ActiveEditedWidget is { } editedWidget
-                    ? $"[Widget] {editedWidget.MethodName}({FormatWidgetParams(editedWidget)}){(isDirty ? "*" : string.Empty)}"
-                    : portraitShell
-                        ? $"{document.Name}{(isDirty ? "*" : string.Empty)}"
-                        : $"{document.Name}{(isDirty ? "*" : string.Empty)} ({document.Artboard.Width:0}x{document.Artboard.Height:0})";
+                    ? $"{editedWidget.MethodName}({FormatWidgetParams(editedWidget)}){(isDirty ? "*" : string.Empty)}"
+                    : $"{document.Name}{(isDirty ? "*" : string.Empty)}";
                 using (ui.OpenElement("scene-badge", new ElementOptions
                 {
                     Layout = new ElementLayout { Width = ElementSize.Fit with { Shrink = true }, Height = ElementSize.Fit },
@@ -2541,8 +2539,8 @@ internal sealed partial class DesignerScene : IDisposable
             if (shellSize != UiSizeClass.Compact && !portraitShell)
             {
                 DescribeDivider(ui, "div-presets");
-                DescribeSmallButton(ui, "preset-640", "640x420", "preset:640x420", 66);
-                DescribeSmallButton(ui, "preset-800", "800x600", "preset:800x600", 66);
+                DescribeIconButton(ui, "btn-size", DesignerIcon.Devices, "The artboard's size, and other sizes to try", "dock-tab:Sizes",
+                    $"{document.Artboard.Width:0}x{document.Artboard.Height:0}");
             }
         }
 
@@ -2566,11 +2564,11 @@ internal sealed partial class DesignerScene : IDisposable
         float Width(float natural) => grow ? 400 : natural;
         if (IsEditingWidget)
         {
-            DescribeSmallButton(ui, "btn-widget-save", "Save & Back", "widget-save-close", Width(86), AccentFill);
+            DescribeSmallButton(ui, "btn-widget-save", "Save and back", "widget-save-close", Width(94), AccentFill);
             DescribeSmallButton(ui, "btn-widget-back", "Back", "widget-close", Width(44));
             if (widgetEditStack.Count > 1)
             {
-                DescribeSmallButton(ui, "btn-widget-root", "Root", "widget-root", Width(44));
+                DescribeSmallButton(ui, "btn-widget-root", "To the scene", "widget-root", Width(84));
             }
         }
         else
@@ -2602,200 +2600,6 @@ internal sealed partial class DesignerScene : IDisposable
                     Width(Math.Max(46, shellAction.Label.Length * 7 + 18)));
             }
         }
-    }
-
-    private void DescribeWelcomeScreen(UiBuilder ui)
-    {
-        using (ui.OpenElement("welcome-screen", new ElementOptions
-        {
-            Layout = new ElementLayout(ElementDirection.Column, Padding: IsNarrowShell ? 14 : 24, Gap: IsNarrowShell ? 12 : 16)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Grow
-            },
-            Background = new ElementBackground(ViewportSurface, 8),
-            Border = new ElementBorder(PanelBorder, 1, 8)
-        }))
-        {
-            using (ui.OpenElement("welcome-header", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Column, Gap: 4)
-                {
-                    Width = ElementSize.Grow,
-                    Height = portraitShell ? ElementSize.Fit : ElementSize.Fixed(54)
-                }
-            }))
-            {
-                using (ui.OpenElement("welcome-title", new ElementOptions
-                {
-                    Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(26) },
-                    Text = new ElementText("Welcome to ScratchGround Designer", TitleStyle, Foreground)
-                })) { }
-
-                using (ui.OpenElement("welcome-subtitle", new ElementOptions
-                {
-                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = portraitShell ? ElementSize.Fit : ElementSize.Fixed(20) },
-                    Text = new ElementText(openProjectActions.Count == 0
-                        ? "Open a ScratchGround .csproj project, load a saved scene, or start from a clean blank canvas."
-                        : "Open a ScratchGround project, load a saved scene, or start from a clean blank canvas.", BodyStyle, Muted,
-                        Wrap: portraitShell)
-                })) { }
-            }
-
-            // In portrait the two cards stack: getting started on top, recent projects below.
-            using (ui.OpenElement("welcome-columns", new ElementOptions
-            {
-                Layout = new ElementLayout(portraitShell ? ElementDirection.Column : ElementDirection.Row, Gap: IsNarrowShell ? 12 : 16)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Grow
-                }
-            }))
-            {
-                using (ui.OpenElement("welcome-actions-card", new ElementOptions
-                {
-                    Layout = new ElementLayout(ElementDirection.Column, Padding: 16, Gap: 10)
-                    {
-                        Width = portraitShell ? ElementSize.Grow : ElementSize.Fixed(320),
-                        Height = portraitShell ? ElementSize.Fit : ElementSize.Grow
-                    },
-                    Background = new ElementBackground(PanelSurface, 8),
-                    Border = new ElementBorder(PanelBorder, 1, 8)
-                }))
-                {
-                    using (ui.OpenElement("welcome-start-hdr", new ElementOptions
-                    {
-                        Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
-                        Text = new ElementText("GET STARTED", HeadingStyle, Muted)
-                    })) { }
-
-                    if (openProjectActions.Count == 0)
-                    {
-                        DescribeWelcomeActionButton(ui, "w-open-proj", "Open Project (.csproj)", "project-open", AccentFill, AccentBorder);
-                    }
-                    else
-                    {
-                        for (int i = 0; i < openProjectActions.Count; i++)
-                        {
-                            DesignerShellAction open = openProjectActions[i];
-                            DescribeWelcomeActionButton(ui, $"w-open-proj-{i}", open.Label, open.Action,
-                                i == 0 ? AccentFill : ButtonSurface, i == 0 ? AccentBorder : ControlBorder);
-                        }
-                    }
-
-                    DescribeWelcomeActionButton(ui, "w-open-scene", "Open Scene (.sgscene.json)", "file-open", ButtonSurface, ControlBorder);
-                    DescribeWelcomeActionButton(ui, "w-new-blank", "New Blank Scene", "welcome-new-blank", ButtonSurface, ControlBorder);
-                    DescribeWelcomeActionButton(ui, "w-open-sample", "Open Starter Sample", "welcome-open-sample", ButtonSurface, ControlBorder);
-
-                    using (ui.OpenElement("welcome-tip", new ElementOptions
-                    {
-                        Layout = portraitShell
-                            ? new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit }
-                            : new ElementLayout { Width = ElementSize.Fixed(280), Height = ElementSize.Fixed(44) },
-                        Text = new ElementText(portraitShell
-                            ? "Tip: the panels share a sheet below the preview. Drag its grip to resize it, or tap the grip to hide it."
-                            : "Tip: drag a side panel's edge to resize it, or collapse it for more preview room.", BodyStyle, Muted, Wrap: true)
-                    })) { }
-                }
-
-                using (ui.OpenElement("welcome-recent-card", new ElementOptions
-                {
-                    Layout = new ElementLayout(ElementDirection.Column, Padding: 16, Gap: 8)
-                    {
-                        Width = ElementSize.Grow,
-                        Height = ElementSize.Grow
-                    },
-                    Background = new ElementBackground(PanelSurface, 8),
-                    Border = new ElementBorder(PanelBorder, 1, 8)
-                }))
-                {
-                    using (ui.OpenElement("welcome-recent-hdr", new ElementOptions
-                    {
-                        Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
-                        Text = new ElementText($"RECENT PROJECTS ({recentProjects.Count})", HeadingStyle, Muted)
-                    })) { }
-
-                    if (recentProjects.Count == 0)
-                    {
-                        using (ui.OpenElement("welcome-recent-empty", new ElementOptions
-                        {
-                            Layout = portraitShell
-                                ? new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit }
-                                : new ElementLayout { Width = ElementSize.Fixed(360), Height = ElementSize.Fixed(40) },
-                            Text = new ElementText(openProjectActions.Count == 0
-                                ? "No recent projects yet. Click 'Open Project (.csproj)' to load a ScratchGround application."
-                                : $"No recent projects yet. Use '{openProjectActions[0].Label}' to load a ScratchGround application.",
-                                BodyStyle, Muted, Wrap: true)
-                        })) { }
-                    }
-                    else
-                    {
-                        for (int i = 0; i < recentProjects.Count && i < 8; i++)
-                        {
-                            RecentProjectEntry entry = recentProjects[i];
-                            using (ui.OpenElement($"welcome-recent-row-{i}", new ElementOptions
-                            {
-                                Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
-                                {
-                                    Width = ElementSize.Grow,
-                                    Height = ElementSize.Fixed(38)
-                                }
-                            }))
-                            {
-                                using (ui.OpenElement($"welcome-recent-open-{i}", new ElementOptions
-                                {
-                                    Layout = new ElementLayout(ElementDirection.Column, Padding: 6, Gap: 2)
-                                    {
-                                        Width = ElementSize.Grow,
-                                        Height = ElementSize.Grow
-                                    },
-                                    Background = new ElementBackground(ButtonSurface, 6),
-                                    Border = new ElementBorder(ControlBorder, 1, 6),
-                                    Interaction = new ElementInteraction($"recent-open:{i}", 6)
-                                }))
-                                {
-                                    using (ui.OpenElement("name", new ElementOptions
-                                    {
-                                        Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(14) },
-                                        Text = new ElementText(entry.Name, SmallStyle, Foreground)
-                                    })) { }
-
-                                    using (ui.OpenElement("path", new ElementOptions
-                                    {
-                                        Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(12) },
-                                        Text = new ElementText(entry.ProjectPath, MonoStyle, Muted)
-                                    })) { }
-                                }
-
-                                DescribeIconButton(ui, $"welcome-recent-rm-{i}", DesignerIcon.Close, "Remove from recent projects", $"recent-remove:{i}");
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private void DescribeWelcomeActionButton(
-        UiBuilder ui,
-        string id,
-        string label,
-        string action,
-        DrawColor fill,
-        DrawColor border)
-    {
-        using (ui.OpenElement(id, new ElementOptions
-        {
-            Layout = new ElementLayout(ElementDirection.Row, Padding: 10)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(36)
-            },
-            Background = new ElementBackground(fill, 6),
-            Border = new ElementBorder(border, 1, 6),
-            Text = new ElementText(label, BodyStyle, theme.On(fill)),
-            Interaction = new ElementInteraction(action, 6)
-        })) { }
     }
 
     private void DescribeWorkspace(UiBuilder ui)
@@ -2865,7 +2669,7 @@ internal sealed partial class DesignerScene : IDisposable
                     Width = ElementSize.Grow,
                     Height = ElementSize.Grow
                 },
-                Clip = SideScroll(side).Clip()
+                Clip = SideScroll(side).Clip(horizontal: false)
             }))
             {
                 if (active is { } activePanel)
@@ -3165,7 +2969,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             DescribeHeading(ui, "states-title", "STATES");
 
-            DescribeIconButton(ui, "btn-add-state", DesignerIcon.Plus, "Add a true/false state", "state-add-bool", "Bool");
+            DescribeIconButton(ui, "btn-add-state", DesignerIcon.Plus, "Add a true/false state", "state-add-bool", "State");
             DescribeIconButton(ui, "btn-reset-state", DesignerIcon.Restart, "Reset states", "state-reset");
         }
 
@@ -3173,17 +2977,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             SceneStateVariable state = document.States[i];
             string val = runtimeState.GetValue(state.Name) ?? state.InitialValue;
-            using (ui.OpenElement($"state-row-{i}", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                },
-                Text = new ElementText($"{state.Name} = {val}", MonoStyle, Foreground),
-                Interaction = new ElementInteraction($"toggle-state:{state.Name}", 5),
-                PaintAspects = [TextButtonName]
-            })) { }
+            DescribeListRow(ui, $"state-row-{i}", state.Name, $"toggle-state:{state.Name}", detail: val, name: "Try the next value");
         }
 
         using (ui.OpenElement("overlays-header-row", new ElementOptions
@@ -3196,7 +2990,7 @@ internal sealed partial class DesignerScene : IDisposable
             }
         }))
         {
-            DescribeHeading(ui, "overlays-title", "OVERLAYS");
+            DescribeHeading(ui, "overlays-title", "POPUPS");
 
             DescribeIconButton(ui, "btn-add-overlay", DesignerIcon.Plus, "Add a popup", "overlay-add", "Popup");
         }
@@ -3206,19 +3000,8 @@ internal sealed partial class DesignerScene : IDisposable
             SceneOverlay overlay = document.Overlays[i];
             bool active = string.Equals(selectedOverlayId, overlay.Id, StringComparison.Ordinal) ||
                           runtimeState.IsOverlayVisible(overlay);
-            using (ui.OpenElement($"overlay-row-{i}", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                },
-                Background = active ? new ElementBackground(AccentFill, 5) : null,
-                Border = active ? new ElementBorder(AccentBorder, 1, 5) : null,
-                Text = new ElementText($"{overlay.Id} -> {overlay.Anchor.TargetNodeId ?? "fixed"}", MonoStyle, active ? OnAccent : Foreground),
-                Interaction = new ElementInteraction($"select-overlay:{overlay.Id}", 5),
-                PaintAspects = [TextButtonName]
-            })) { }
+            DescribeListRow(ui, $"overlay-row-{i}", overlay.Id, $"select-overlay:{overlay.Id}", active,
+                overlay.Anchor.TargetNodeId is { } target ? $"at {target}" : "fixed place");
         }
     }
 
@@ -3485,15 +3268,15 @@ internal sealed partial class DesignerScene : IDisposable
 
             if (SceneDocumentMutations.FindNodeByPath(document, selectedNodePath)?.Widget is { } nestedWidget)
             {
-                DescribeSmallButton(ui, "wb-edit-into", $"Edit Into ->", "widget-edit-selected", 88, AccentFill);
+                DescribeIconButton(ui, "wb-edit-into", DesignerIcon.ArrowRight, "Edit inside this widget", "widget-edit-selected", "Edit inside");
             }
 
-            DescribeSmallButton(ui, "wb-save-back", "Save & Back", "widget-save-close", 82, AccentFill);
-            DescribeSmallButton(ui, "wb-back", "Back", "widget-close", 42);
+            DescribeSmallButton(ui, "wb-back", "Back", "widget-close", 42, name: "Go back without saving this widget");
+            DescribeSmallButton(ui, "wb-save-back", "Save and back", "widget-save-close", 90, AccentFill);
             if (widgetEditStack.Count > 1)
             {
-                DescribeSmallButton(ui, "wb-save-all", "Save All", "widget-save-all", 62, AccentFill);
-                DescribeSmallButton(ui, "wb-root", "Root", "widget-root", 42);
+                DescribeSmallButton(ui, "wb-root", "To the scene", "widget-root", 84, name: "Go back to the scene without saving");
+                DescribeSmallButton(ui, "wb-save-all", "Save all", "widget-save-all", 62, AccentFill, name: "Save every widget and go back to the scene");
             }
         }
     }
@@ -3514,42 +3297,20 @@ internal sealed partial class DesignerScene : IDisposable
             Clip = new ElementClip(Horizontal: true, Vertical: false)
         }))
         {
-            string? Transport(string label) => shellSize == UiSizeClass.Expanded ? label : null;
             string playName = animationEngine.IsPlaying ? "Pause" : "Play";
+            bool narrow = IsNarrowShell;
             DescribeIconButton(ui, "anim-play", animationEngine.IsPlaying ? DesignerIcon.Pause : DesignerIcon.Play, playName,
-                "anim-play-pause", Transport(playName), active: animationEngine.IsPlaying);
-            DescribeIconButton(ui, "anim-rst", DesignerIcon.Restart, "Back to the start", "anim-reset", Transport("Reset"));
-            DescribeIconButton(ui, "anim-lp", DesignerIcon.Loop, "Loop", "anim-loop", Transport("Loop"), active: animationEngine.Loop);
-            // The fine scrub steps go first when the preview is narrow; the Animation Studio has them too.
-            if (shellSize == UiSizeClass.Expanded)
+                "anim-play-pause", shellSize == UiSizeClass.Expanded ? playName : null, active: animationEngine.IsPlaying);
+            DescribeIconButton(ui, "anim-rst", DesignerIcon.Restart, "Back to the start", "anim-reset");
+            // On a phone the bar keeps play, start, loop and zoom; the Animation panel has the rest.
+            if (!narrow)
             {
                 DescribeIconButton(ui, "anim-b", DesignerIcon.StepBack, "Back 50 ms", "anim-scrub-back");
-                DescribeSmallButton(ui, "anim-0", "0%", "anim-scrub-0", 36);
-                DescribeSmallButton(ui, "anim-50", "50%", "anim-scrub-50", 40);
-            }
-
-            // On a phone the bar keeps play, reset, loop and zoom; the Animation Studio has the scrub steps and +Anim.
-            bool narrow = IsNarrowShell;
-            if (!narrow)
-            {
-                DescribeSmallButton(ui, "anim-100", "100%", "anim-scrub-100", 46);
-            }
-
-            if (shellSize == UiSizeClass.Expanded)
-            {
                 DescribeIconButton(ui, "anim-f", DesignerIcon.StepForward, "Forward 50 ms", "anim-scrub-fwd");
+                DescribeIconButton(ui, "anim-100", DesignerIcon.SkipToEnd, "Go to the end", "anim-scrub-100");
             }
 
-            if (!narrow)
-            {
-                DescribeIconButton(ui, "anim-new", DesignerIcon.Plus, "Add an animation track", "anim-add", "Track");
-            }
-
-            DescribeIconButton(ui, "zoom-out", DesignerIcon.Minus, "Zoom out", "zoom-out");
-            // On a phone the zoom button fits the whole artboard instead of going back to 100%.
-            DescribeSmallButton(ui, "zoom-rst", $"{(int)MathF.Round(CanvasZoom * 100f)}%", narrow ? "zoom-fit" : "zoom-reset", 48);
-            DescribeIconButton(ui, "zoom-in", DesignerIcon.Plus, "Zoom in", "zoom-in");
-
+            DescribeIconButton(ui, "anim-lp", DesignerIcon.Loop, "Loop", "anim-loop", active: animationEngine.Loop);
             using (ui.OpenElement("anim-readout", new ElementOptions
             {
                 Layout = new ElementLayout
@@ -3558,13 +3319,20 @@ internal sealed partial class DesignerScene : IDisposable
                     Height = ElementSize.Fit,
                     Sides = new ElementPadding(6, 0, 0, 0)
                 },
-                Text = new ElementText(
-                    IsNarrowShell
-                        ? $"{animationEngine.ScrubTimeSeconds:0.00}/{maxDur:0.00}s"
-                        : $"t = {animationEngine.ScrubTimeSeconds:0.00}s / {maxDur:0.00}s  ({document.Animations.Count} tracks)",
-                    MonoStyle,
-                    Muted)
+                Text = new ElementText($"{animationEngine.ScrubTimeSeconds:0.00} / {maxDur:0.00} s", MonoStyle, Muted)
             })) { }
+
+            if (!narrow)
+            {
+                DescribeIconButton(ui, "anim-new", DesignerIcon.Plus, "Add an animation track", "anim-add", "Track");
+                DescribeDivider(ui, "div-zoom");
+            }
+
+            DescribeIconButton(ui, "zoom-out", DesignerIcon.Minus, "Zoom out", "zoom-out");
+            // On a phone the zoom button fits the whole artboard instead of going back to 100%.
+            DescribeSmallButton(ui, "zoom-rst", $"{(int)MathF.Round(CanvasZoom * 100f)}%", narrow ? "zoom-fit" : "zoom-reset", 48,
+                name: narrow ? "Fit the artboard" : "Back to 100%");
+            DescribeIconButton(ui, "zoom-in", DesignerIcon.Plus, "Zoom in", "zoom-in");
         }
     }
 
@@ -3586,252 +3354,6 @@ internal sealed partial class DesignerScene : IDisposable
         document = document with { Animations = [.. document.Animations, track] };
         selectedAnimationTrackId = track.Id;
         statusMessage = $"Added animation '{track.Id}' on '{target}'.";
-    }
-
-    private void DescribeInspectorBody(UiBuilder ui)
-    {
-        SceneNode? selected = SceneDocumentMutations.FindNodeByPath(document, selectedNodePath);
-        if (selected is null)
-        {
-            DescribeEditorRow(ui, "row-aw", "Artboard W", "artboard-w");
-            DescribeEditorRow(ui, "row-ah", "Artboard H", "artboard-h");
-            DescribeEditorRow(ui, "row-abg", "Artboard BG", "artboard-bg");
-            return;
-        }
-
-        DescribeEditorRow(ui, "row-id", "ID", "node-id");
-
-        if (selected.Widget is { } selectedWidget)
-        {
-            using (ui.OpenElement("row-widget-edit", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 4)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(30),
-                    AlignY = ElementAlign.Center
-                },
-                Background = new ElementBackground(InputSurface, 5),
-                Border = new ElementBorder(AccentBorder, 1, 5)
-            }))
-            {
-                using (ui.OpenElement("lbl", new ElementOptions
-                {
-                    Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
-                    Text = new ElementText($"{selectedWidget.DeclaringType}.{selectedWidget.MethodName}", MonoStyle, Foreground)
-                })) { }
-
-                DescribeSmallButton(ui, "btn-edit-w", "Edit Into ->", "widget-edit-selected", 92, AccentFill, beside: true);
-            }
-        }
-
-            using (ui.OpenElement("row-layout-toggles", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                }
-            }))
-            {
-                DescribeSmallButton(ui, "btn-dir", $"Dir: {selected.Layout.Direction}", "prop-toggle-dir", 90);
-                DescribeSmallButton(ui, "btn-w", $"W: {selected.Layout.Width.Mode}", "prop-cycle-w", 90);
-                DescribeSmallButton(ui, "btn-h", $"H: {selected.Layout.Height.Mode}", "prop-cycle-h", 90);
-            }
-
-            if (selected.Layout.Width.Mode is ElementSizeMode.Fixed or ElementSizeMode.Percent)
-            {
-                DescribeEditorRow(ui, "row-wval",
-                    selected.Layout.Width.Mode == ElementSizeMode.Fixed ? "Width px" : "Width %", "width-val");
-            }
-
-            if (selected.Layout.Width.Mode != ElementSizeMode.Fixed)
-            {
-                DescribeEditorRow(ui, "row-wmin", "Width min", "width-min");
-                DescribeEditorRow(ui, "row-wmax", "Width max", "width-max");
-            }
-
-            if (selected.Layout.Height.Mode is ElementSizeMode.Fixed or ElementSizeMode.Percent)
-            {
-                DescribeEditorRow(ui, "row-hval",
-                    selected.Layout.Height.Mode == ElementSizeMode.Fixed ? "Height px" : "Height %", "height-val");
-            }
-
-            if (selected.Layout.Height.Mode != ElementSizeMode.Fixed)
-            {
-                DescribeEditorRow(ui, "row-hmin", "Height min", "height-min");
-                DescribeEditorRow(ui, "row-hmax", "Height max", "height-max");
-            }
-
-            using (ui.OpenElement("row-align-toggles", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                }
-            }))
-            {
-                DescribeSmallButton(ui, "btn-ax", $"X: {selected.Layout.AlignX}", "prop-cycle-alignx", 90);
-                DescribeSmallButton(ui, "btn-ay", $"Y: {selected.Layout.AlignY}", "prop-cycle-aligny", 90);
-                DescribeToggleButton(ui, "tog-shrink", "Shrink W", "prop-toggle-wshrink", selected.Layout.Width.Shrink, 90);
-            }
-
-            DescribeEditorRow(ui, "row-aspect", "Aspect", "aspect-ratio");
-            DescribeEditorRow(ui, "row-pad", "Padding", "padding");
-            using (ui.OpenElement("row-sides-toggle", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                }
-            }))
-            {
-                DescribeToggleButton(ui, "tog-sides", "Each side", "prop-toggle-sides", selected.Layout.Sides is not null, 90);
-            }
-
-            if (selected.Layout.Sides is not null)
-            {
-                DescribeEditorRow(ui, "row-padl", "Pad left", "pad-left");
-                DescribeEditorRow(ui, "row-padt", "Pad top", "pad-top");
-                DescribeEditorRow(ui, "row-padr", "Pad right", "pad-right");
-                DescribeEditorRow(ui, "row-padb", "Pad bottom", "pad-bottom");
-            }
-
-            DescribeEditorRow(ui, "row-gap", "Gap", "gap");
-
-            using (ui.OpenElement("row-aspect-toggles", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                }
-            }))
-            {
-                DescribeToggleButton(ui, "tog-bg", "BG", "prop-toggle-bg", selected.Background is not null, 64);
-                DescribeToggleButton(ui, "tog-bd", "Border", "prop-toggle-border", selected.Border is not null, 68);
-                DescribeToggleButton(ui, "tog-tx", "Text", "prop-toggle-text", selected.Text is not null, 64);
-                DescribeToggleButton(ui, "tog-in", "Click", "prop-toggle-interaction", selected.Interaction is not null, 68);
-            }
-
-            if (selected.Background is not null)
-            {
-                DescribeEditorRow(ui, "row-bgc", "BG Hex", "bg-color");
-                DescribeEditorRow(ui, "row-bgr", "BG Radius", "bg-radius");
-            }
-
-            if (selected.Border is not null)
-            {
-                DescribeEditorRow(ui, "row-bdc", "Border Hex", "border-color");
-                DescribeEditorRow(ui, "row-bdw", "Border W", "border-width");
-                DescribeEditorRow(ui, "row-bdr", "Border Rad", "border-radius");
-            }
-
-            if (selected.Text is not null)
-            {
-                DescribeEditorRow(ui, "row-tx", "Text", "text-content");
-                DescribeEditorRow(ui, "row-txb", "Bind Prop", "text-binding");
-                DescribeEditorRow(ui, "row-tf", "Font", "text-font");
-                DescribeEditorRow(ui, "row-ts", "Size", "text-size");
-                DescribeEditorRow(ui, "row-tw", "Weight", "text-weight");
-                DescribeEditorRow(ui, "row-tc", "Color Hex", "text-color");
-                DescribeToggleButton(ui, "tog-wrap", selected.Text.Wrap ? "Wrap: ON" : "Wrap: OFF", "prop-toggle-wrap", selected.Text.Wrap, 96);
-            }
-
-            if (selected.Interaction is not null)
-            {
-                DescribeEditorRow(ui, "row-act", "Action", "action");
-                DescribeEditorRow(ui, "row-ar", "Hit Radius", "action-radius");
-
-                using (ui.OpenElement("row-act-search", new ElementOptions
-                {
-                    Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                    {
-                        Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(ControlHeight),
-                        AlignY = ElementAlign.Center
-                    }
-                }))
-                {
-                    using (ui.OpenElement("lbl", new ElementOptions
-                    {
-                        Layout = new ElementLayout { Width = ElementSize.Fixed(62), Height = ElementSize.Fit },
-                        Text = new ElementText("Find Cmd", BodyStyle, Muted)
-                    })) { }
-
-                    using (ui.OpenElement("inp", new ElementOptions
-                    {
-                        Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
-                        {
-                            Width = ElementSize.Grow,
-                            Height = ElementSize.Grow
-                        },
-                        Background = new ElementBackground(InputSurface, 4),
-                        Border = new ElementBorder(editing.FocusedEditorId == "action-search" ? AccentBorder : ControlBorder, 1, 4),
-                        EditableText = editing.Snapshot("action-search"),
-                        Interaction = new ElementInteraction($"{DesignerEditing.ActionPrefix}action-search", 4)
-                    })) { }
-
-                    DescribeIconButton(ui, "btn-act-quick", DesignerIcon.Plus, "New action", "action-quick-create", "New", fill: AccentFill);
-                }
-
-                IReadOnlyList<ActionDefinitionSpec> filteredActions = SearchAvailableActions(actionSearchQuery);
-                int matchLimit = Math.Min(4, filteredActions.Count);
-                for (int i = 0; i < matchLimit; i++)
-                {
-                    ActionDefinitionSpec act = filteredActions[i];
-                    bool isCurrent = string.Equals(selected.Interaction.Action, act.ActionKey, StringComparison.Ordinal) ||
-                                     string.Equals(selected.Interaction.Action, act.Name, StringComparison.Ordinal);
-                    string argTag = act.EffectiveArguments.Count > 0 ? $" ({act.EffectiveArguments.Count}a)" : string.Empty;
-                    string srcTag = string.IsNullOrWhiteSpace(act.DeclaringType) ? string.Empty : $" [{act.DeclaringType}]";
-                    using (ui.OpenElement($"act-pick-{i}", new ElementOptions
-                    {
-                        Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
-                        {
-                            Width = ElementSize.Grow,
-                            Height = ElementSize.Fixed(ControlHeight)
-                        },
-                        Background = isCurrent ? new ElementBackground(AccentFill, 4) : null,
-                        Border = isCurrent ? new ElementBorder(AccentBorder, 1, 4) : null,
-                        Text = new ElementText($"{act.Name} -> {act.ActionKey}{argTag}{srcTag}", MonoStyle, isCurrent ? OnAccent : Foreground),
-                        Interaction = new ElementInteraction($"assign-action:{act.ActionKey}", 4),
-                        PaintAspects = [TextButtonName]
-                    })) { }
-                }
-
-                ActionDefinitionSpec? assignedDef = FindActionDefinition(selected.Interaction.Action);
-                if (assignedDef is not null && assignedDef.EffectiveArguments.Count > 0)
-                {
-                    for (int a = 0; a < assignedDef.EffectiveArguments.Count && a < 4; a++)
-                    {
-                        ActionArgumentSpec arg = assignedDef.EffectiveArguments[a];
-                        DescribeEditorRow(ui, $"row-abind-{a}", $"{arg.Name}:{arg.TypeName}", $"action-bind:{arg.Name}");
-                    }
-                }
-            }
-
-            DescribeEditorRow(ui, "row-rep-col", "Repeat Col", "repeat-collection");
-            if (selected.Repeat is not null)
-            {
-                DescribeEditorRow(ui, "row-rep-cnt", "Repeat #", "repeat-count");
-            }
-
-            using (ui.OpenElement("row-extended-aspects", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                }
-            }))
-            {
-                DescribeToggleButton(ui, "tog-ed", "Input", "prop-toggle-editable", selected.EditableText is not null, 58);
-                DescribeToggleButton(ui, "tog-img", "Image", "prop-toggle-image", selected.Image is not null, 58);
-                DescribeIconButton(ui, "btn-hov", DesignerIcon.Plus, "Add a hover style", "prop-add-hover", "Hover", grow: true);
-                DescribeIconButton(ui, "btn-prs", DesignerIcon.Plus, "Add a pressed style", "prop-add-press", "Press", grow: true);
-            }
     }
 
     private AnimationTrackSpec? GetSelectedAnimationTrack() =>
@@ -4106,11 +3628,12 @@ internal sealed partial class DesignerScene : IDisposable
         }))
         {
             DescribeIconButton(ui, "st-add", DesignerIcon.Plus, "Add an animation track", "anim-add", "Track", grow: true);
-            DescribeSmallButton(ui, "st-ease", "Easing", "studio-cycle-easing", 54);
-            DescribeToggleButton(ui, "st-kf", "Curve", "studio-toggle-keyframes", track?.Keyframes is { Count: > 0 }, 52);
+            DescribeSmallButton(ui, "st-ease", "Easing", "studio-cycle-easing", 54, name: "Next easing for the track");
+            DescribeToggleButton(ui, "st-kf", "Curve", "studio-toggle-keyframes", track?.Keyframes is { Count: > 0 }, 52,
+                name: "Shape the track with keyframes");
             DescribeIconButton(ui, "st-surf", DesignerIcon.Plus, "Add a surface animation", "studio-add-surface",
                     PanelRoom(DockPanelId.Animation) >= 250 ? "Surface" : null,
-                    fill: AccentFill, grow: true);
+                    grow: true);
         }
 
         using (ui.OpenElement("studio-kf-actions", new ElementOptions
@@ -4124,7 +3647,7 @@ internal sealed partial class DesignerScene : IDisposable
         {
             DescribeIconButton(ui, "st-kf-add", DesignerIcon.Plus, "Add a keyframe", "studio-kf-add", "Key", grow: true);
             DescribeIconButton(ui, "st-kf-del", DesignerIcon.Minus, "Remove the keyframe", "studio-kf-del", "Key", grow: true);
-            DescribeSmallButton(ui, "st-kf-ease", "Key Ease", "studio-kf-ease", 72);
+            DescribeSmallButton(ui, "st-kf-ease", "Key easing", "studio-kf-ease", 72, name: "Next easing for the keyframe");
         }
 
         // Multi-track timeline view
@@ -4140,36 +3663,17 @@ internal sealed partial class DesignerScene : IDisposable
             Border = new ElementBorder(PanelBorder, 1, 6)
         })) { }
 
-        using (ui.OpenElement("studio-surface-info", new ElementOptions
-        {
-            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
-            Text = new ElementText($"Tracks: {document.Animations.Count}  |  Custom: {document.CustomAnimations.Count}  |  Surface: {document.SurfaceAnimations.Count}", CaptionStyle, Muted)
-        })) { }
-
         if (document.CustomAnimations.Count > 0)
         {
-            using (ui.OpenElement("st-ca-hdr", new ElementOptions
+            DescribeSection(ui, "st-ca-hdr", $"ATTACHED ({document.CustomAnimations.Count})");
+            foreach ((int i, CustomAnimationAttachmentSpec custom) in document.CustomAnimations.Index())
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
-                Text = new ElementText("Attached Custom Animations", SmallStyle, Muted)
-            })) { }
-            for (int i = 0; i < Math.Min(4, document.CustomAnimations.Count); i++)
-            {
-                CustomAnimationAttachmentSpec custom = document.CustomAnimations[i];
-                using (ui.OpenElement($"st-ca-{i}", new ElementOptions
-                {
-                    Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                    {
-                        Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(ControlHeight),
-                        AlignY = ElementAlign.Center
-                    }
-                }))
+                using (OpenButtonRow(ui, $"st-ca-{i}"))
                 {
                     using (ui.OpenElement("lbl", new ElementOptions
                     {
                         Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
-                        Text = new ElementText($"{custom.DeclaringType}.{custom.MemberName} -> {custom.TargetPath}", MonoStyle, Foreground)
+                        Text = new ElementText($"{custom.MemberName} on {custom.TargetPath}", SmallStyle, Foreground)
                     })) { }
 
                     DescribeIconButton(ui, "rm", DesignerIcon.Close, "Detach", $"studio-detach-custom:{custom.Id}");
@@ -4177,35 +3681,17 @@ internal sealed partial class DesignerScene : IDisposable
             }
         }
 
-        if (projectWorkspace is not null && projectWorkspace.Animations.Count > 0)
+        if (projectWorkspace is null || projectWorkspace.Animations.Count == 0)
         {
-            using (ui.OpenElement("st-pa-hdr", new ElementOptions
-            {
-                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
-                Text = new ElementText($"Project [UiAnimation] ({projectWorkspace.Animations.Count})", SmallStyle, Muted)
-            })) { }
-            for (int i = 0; i < Math.Min(5, projectWorkspace.Animations.Count); i++)
-            {
-                ProjectAnimationDescriptor projAnim = projectWorkspace.Animations[i];
-                using (ui.OpenElement($"st-pa-{i}", new ElementOptions
-                {
-                    Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                    {
-                        Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(ControlHeight),
-                        AlignY = ElementAlign.Center
-                    }
-                }))
-                {
-                    using (ui.OpenElement("lbl", new ElementOptions
-                    {
-                        Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
-                        Text = new ElementText($"{projAnim.DisplayName} [{projAnim.Kind}]", MonoStyle, Muted)
-                    })) { }
+            return;
+        }
 
-                    DescribeSmallButton(ui, "att", "Attach", $"studio-attach-custom:{i}", 54, AccentFill, beside: true);
-                }
-            }
+        DescribeSection(ui, "st-pa-hdr", $"IN THE PROJECT ({projectWorkspace.Animations.Count})");
+        for (int i = 0; i < projectWorkspace.Animations.Count; i++)
+        {
+            ProjectAnimationDescriptor animation = projectWorkspace.Animations[i];
+            DescribeListRow(ui, $"st-pa-{i}", animation.DisplayName, $"studio-attach-custom:{i}", detail: animation.Kind.ToString(),
+                icon: DesignerIcon.Plus, name: "Attach this animation to the selected element");
         }
     }
 
@@ -4213,59 +3699,42 @@ internal sealed partial class DesignerScene : IDisposable
     {
         DescribeEditorRow(ui, "row-cns", "Namespace", "code-ns");
         DescribeEditorRow(ui, "row-ccls", "Class", "code-class");
-        DescribeToggleButton(
-            ui,
-            "tog-target",
-            document.TargetKind == ViewTargetKind.Window ? "Target: WindowsUiWindow" : "Target: Scene Class",
-            "code-toggle-target-kind",
-            document.TargetKind == ViewTargetKind.Window,
-            210);
+        DescribeToggleButton(ui, "tog-target", "Make it a window", "code-toggle-target-kind",
+            document.TargetKind == ViewTargetKind.Window, 210, name: "Off, the class is a scene that a window or page hosts");
         if (document.TargetKind == ViewTargetKind.Scene)
         {
-            DescribeToggleButton(
-                ui,
-                "tog-win",
-                includeWindowWrapper ? "WindowsUiWindow Wrapper: ON" : "WindowsUiWindow Wrapper: OFF",
-                "code-toggle-wrapper",
-                includeWindowWrapper,
-                220);
-        }
-        DescribeToggleButton(
-            ui,
-            "tog-partial",
-            usePartialSplit ? "Partial Split (.Designer.cs): ON" : "Partial Split (.Designer.cs): OFF",
-            "code-toggle-partial",
-            usePartialSplit,
-            230);
-
-        using (ui.OpenElement("code-actions", new ElementOptions
-        {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight)
-            }
-        }))
-        {
-            DescribeSmallButton(ui, "btn-copy-cs", "Copy C#", "code-copy", 80, AccentFill);
-            DescribeSmallButton(ui, "btn-exp-cs", "Export .cs", "export-cs", 88);
+            DescribeToggleButton(ui, "tog-win", "Add a window to show it", "code-toggle-wrapper", includeWindowWrapper, 220,
+                name: "Adds a WindowsUiWindow that hosts the scene");
         }
 
-        string[] previewLines = GenerateCSharpCode()
-            .Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Split('\n')
-            .Take(18)
-            .ToArray();
+        DescribeToggleButton(ui, "tog-partial", "Split into .Designer.cs", "code-toggle-partial", usePartialSplit, 230,
+            name: "Keeps the generated part away from the code you write");
 
-        for (int i = 0; i < previewLines.Length; i++)
+        using (OpenButtonRow(ui, "code-actions"))
+        {
+            DescribeIconButton(ui, "btn-copy-cs", DesignerIcon.Copy, "Copy the C#", "code-copy", "Copy", fill: AccentFill, grow: true);
+            DescribeIconButton(ui, "btn-exp-cs", DesignerIcon.Save, "Export a .cs file", "export-cs", "Export", grow: true);
+        }
+
+        string[] lines = GenerateCSharpCode().Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n').Split('\n');
+        int shown = Math.Min(lines.Length, CodePreviewLines);
+        for (int i = 0; i < shown; i++)
         {
             using (ui.OpenElement($"code-line-{i}", new ElementOptions
             {
                 Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(16) },
-                Text = new ElementText(previewLines[i], MonoStyle, Muted)
+                Text = new ElementText(lines[i], MonoStyle, Muted)
             })) { }
         }
+
+        if (lines.Length > shown)
+        {
+            DescribeNote(ui, "code-more", $"{Count(lines.Length - shown, "more line")}. Copy or export to see it all.");
+        }
     }
+
+    // Enough to check what the settings did; the rest is a copy away.
+    private const int CodePreviewLines = 60;
 
     internal void CheckArtboardSizes()
     {
@@ -4290,174 +3759,118 @@ internal sealed partial class DesignerScene : IDisposable
 
     private void DescribeSizesPanel(UiBuilder ui)
     {
-        using (ui.OpenElement("sizes-current", new ElementOptions
+        using (OpenButtonRow(ui, "sizes-actions"))
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
-            Text = new ElementText($"Artboard {document.Artboard.Width:0}x{document.Artboard.Height:0}", BodyStyle, Foreground)
-        })) { }
+            DescribeIconButton(ui, "btn-sizes-check", DesignerIcon.Check, "See which sizes the scene fits", "sizes-check", "Check all",
+                fill: AccentFill, grow: true);
+            DescribeSmallButton(ui, "btn-artboard-swap", "Rotate", "artboard-swap", 52, name: "Swap the artboard's width and height");
+            DescribeToggleButton(ui, "btn-overflow-toggle", "Outlines", "overflow-toggle", previewComposer.ShowOverflow, 96,
+                name: "Outline what doesn't fit");
+        }
 
         for (int i = 0; i < ArtboardPresets.All.Count; i++)
         {
             ArtboardPreset preset = ArtboardPresets.All[i];
             bool current = document.Artboard.Width == preset.Width && document.Artboard.Height == preset.Height;
-            DescribeToggleButton(ui, $"sizes-preset-{i}", $"{preset.Name} {preset.Label}", preset.Action, current, 280);
-        }
-
-        using (ui.OpenElement("sizes-actions", new ElementOptions
-        {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 6) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight) }
-        }))
-        {
-            DescribeSmallButton(ui, "btn-artboard-swap", "Turn", "artboard-swap", 52);
-            DescribeToggleButton(ui, "btn-overflow-toggle", previewComposer.ShowOverflow ? "Outlines: ON" : "Outlines: OFF",
-                "overflow-toggle", previewComposer.ShowOverflow, 96);
-            DescribeSmallButton(ui, "btn-sizes-check", "Check sizes", "sizes-check", 86, AccentFill);
-        }
-
-        if (lastSizeCheck is { } results)
-        {
-            for (int i = 0; i < results.Count; i++)
+            SizeCheckResult? result = lastSizeCheck?.FirstOrDefault(checkedSize => checkedSize.Preset == preset);
+            string detail = result switch
             {
-                SizeCheckResult result = results[i];
-                string summary = result.Error is not null
-                    ? "layout error"
-                    : result.Overflows == 0 && result.Warnings == 0
-                        ? "fits"
-                        : $"{result.Overflows} overflow, {result.Warnings} warning";
-                DescribeSmallButton(ui, $"sizes-result-{i}", $"{result.Preset.Label}: {summary}", result.Preset.Action, 280,
-                    result.Error is not null || result.Overflows > 0 ? OverflowFill : result.Warnings > 0 ? WarningFill : null);
-            }
+                null => preset.Label,
+                { Error: not null } => $"{preset.Label}, layout error",
+                { Overflows: 0, Warnings: 0 } => $"{preset.Label}, fits",
+                { Warnings: 0 } => $"{preset.Label}, {result.Overflows} too big",
+                { Overflows: 0 } => $"{preset.Label}, {result.Warnings} cut off",
+                _ => $"{preset.Label}, {result.Overflows} too big, {result.Warnings} cut off"
+            };
+            DescribeListRow(ui, $"sizes-preset-{i}", preset.Name, preset.Action, current, detail,
+                fill: result is null ? null
+                    : result.Error is not null || result.Overflows > 0 ? OverflowFill
+                    : result.Warnings > 0 ? WarningFill : null);
         }
 
-        using (ui.OpenElement("sizes-findings-hdr", new ElementOptions
-        {
-            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
-            Text = new ElementText("At this size", HeadingStyle, Muted)
-        })) { }
-
+        DescribeSection(ui, "sizes-findings-hdr", $"AT {document.Artboard.Width:0}x{document.Artboard.Height:0}");
         IReadOnlyList<LayoutOverflow> findings = previewComposer.LastOverflow;
         if (findings.Count == 0)
         {
-            using (ui.OpenElement("sizes-fits", new ElementOptions
-            {
-                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
-                Text = new ElementText("Everything fits.", SmallStyle, Muted)
-            })) { }
+            DescribeNote(ui, "sizes-fits", "Everything fits.");
             return;
         }
 
-        for (int i = 0; i < findings.Count && i < 6; i++)
+        for (int i = 0; i < findings.Count; i++)
         {
             LayoutOverflow finding = findings[i];
             ArrangedElement first = finding.Elements[0];
             string? logical = previewComposer.LogicalPathOf(first);
-            string name = first.Id ?? logical ?? "(anonymous)";
-            string where = finding.Container?.Id ?? "artboard";
-            string axis = finding.Axis == LayoutAxis.Horizontal ? "wide" : "tall";
-            string grade = finding.Grade == LayoutOverflowGrade.Overflow ? "Overflow" : "Cut off";
+            string name = first.Id ?? logical ?? "(no id)";
             string more = finding.Elements.Count > 1 ? $" +{finding.Elements.Count - 1}" : string.Empty;
-            string label = $"{grade}: {name}{more} is {finding.Amount:0} too {axis} for {where}";
-            DescribeSmallButton(ui, $"sizes-finding-{i}", label, logical is null ? "sizes-check" : $"sizes-select:{logical}", 280,
-                finding.Grade == LayoutOverflowGrade.Overflow ? OverflowFill : WarningFill);
+            bool overflow = finding.Grade == LayoutOverflowGrade.Overflow;
+            string axis = finding.Axis == LayoutAxis.Horizontal ? "wide" : "tall";
+            DescribeListRow(ui, $"sizes-finding-{i}", name + more, logical is null ? "sizes-check" : $"sizes-select:{logical}",
+                detail: overflow ? $"{finding.Amount:0} too {axis}" : $"{finding.Amount:0} cut off", fill: overflow ? OverflowFill : WarningFill,
+                name: $"{name} is {finding.Amount:0} too {axis} for {finding.Container?.Id ?? "the artboard"}");
         }
     }
 
     private void DescribeActionsPanel(UiBuilder ui)
     {
-        DescribeEditorRow(ui, "row-new-act", "New Action", "new-action-name");
-        using (ui.OpenElement("act-create-row", new ElementOptions
+        using (OpenFieldRow(ui, "row-new-act", "New action"))
         {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight),
-                AlignY = ElementAlign.Center
-            }
-        }))
-        {
-            DescribeIconButton(ui, "btn-act-add", DesignerIcon.Plus, "Add action", "action-create", "Add action", fill: AccentFill);
-            using (ui.OpenElement("act-count", new ElementOptions
-            {
-                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
-                Text = new ElementText($"Scene: {document.Actions.Count} | Proj: {projectWorkspace?.EffectiveActions.Count ?? 0}", CaptionStyle, Muted)
-            })) { }
+            DescribeField(ui, "inp", "new-action-name");
+            DescribeIconButton(ui, "btn-act-add", DesignerIcon.Plus, "Add the action", "action-create", fill: AccentFill);
         }
 
-        IReadOnlyList<ActionDefinitionSpec> allActions = GetAllAvailableActions();
-        for (int i = 0; i < allActions.Count && i < 8; i++)
+        IReadOnlyList<ActionDefinitionSpec> all = GetAllAvailableActions();
+        for (int i = 0; i < all.Count; i++)
         {
-            ActionDefinitionSpec act = allActions[i];
-            bool isSelected = string.Equals(selectedActionKey, act.ActionKey, StringComparison.Ordinal);
-            bool isSceneOwned = string.IsNullOrWhiteSpace(act.DeclaringType);
-            string badge = act.EffectiveArguments.Count > 0 ? $" ({act.EffectiveArguments.Count}a)" : string.Empty;
-            string src = isSceneOwned ? string.Empty : $" [{act.DeclaringType}]";
-
-            using (ui.OpenElement($"act-row-{i}", new ElementOptions
+            ActionDefinitionSpec act = all[i];
+            bool sceneOwned = string.IsNullOrWhiteSpace(act.DeclaringType);
+            string arguments = act.EffectiveArguments.Count > 0 ? Count(act.EffectiveArguments.Count, "argument") : string.Empty;
+            string detail = sceneOwned ? arguments : arguments.Length > 0 ? $"{act.DeclaringType}, {arguments}" : act.DeclaringType!;
+            using (OpenButtonRow(ui, $"act-row-{i}"))
             {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                }
-            }))
-            {
-                using (ui.OpenElement("sel", new ElementOptions
-                {
-                    Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
-                    {
-                        Width = ElementSize.Grow,
-                        Height = ElementSize.Grow
-                    },
-                    Background = isSelected ? new ElementBackground(AccentFill, 4) : null,
-                    Border = isSelected ? new ElementBorder(AccentBorder, 1, 4) : null,
-                    Text = new ElementText($"{act.Name}{badge}{src}", MonoStyle, isSelected ? OnAccent : Foreground),
-                    Interaction = new ElementInteraction($"action-select:{act.ActionKey}", 4),
-                    PaintAspects = [TextButtonName]
-                })) { }
-
-                if (isSceneOwned)
+                DescribeListRow(ui, "sel", act.Name, $"action-select:{act.ActionKey}",
+                    string.Equals(selectedActionKey, act.ActionKey, StringComparison.Ordinal), detail, DesignerIcon.Bolt);
+                if (sceneOwned)
                 {
                     DescribeIconButton(ui, "del", DesignerIcon.Trash, "Delete action", $"action-delete:{act.ActionKey}", fill: DangerSurface);
                 }
             }
         }
 
-        ActionDefinitionSpec? selectedAct = document.Actions.FirstOrDefault(
+        ActionDefinitionSpec? selected = document.Actions.FirstOrDefault(
             a => string.Equals(a.ActionKey, selectedActionKey, StringComparison.Ordinal))
             ?? document.Actions.FirstOrDefault();
-
-        if (selectedAct is null)
+        if (selected is null)
         {
-            using (ui.OpenElement("act-empty", new ElementOptions
-            {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
-                Text = new ElementText("Add an action above to generate [UiAction] constants and optional typed argument records.", BodyStyle, Muted, Wrap: true)
-            })) { }
+            DescribeNote(ui, "act-empty", "An action is what an element sends when it's clicked. Each one you add here gets a constant in the C#.");
             return;
         }
 
-        selectedActionKey = selectedAct.ActionKey;
-        string recordPreview = selectedAct.EffectiveArguments.Count > 0
-            ? $"record {selectedAct.PayloadRecordName}({string.Join(", ", selectedAct.EffectiveArguments.Select(a => $"{a.TypeName} {a.Name}"))})"
-            : $"const string {selectedAct.Name} = \"{selectedAct.ActionKey}\"";
-
-        using (ui.OpenElement("act-preview", new ElementOptions
+        selectedActionKey = selected.ActionKey;
+        DescribeSection(ui, "act-args-hdr", $"{selected.Name.ToUpperInvariant()} ARGUMENTS");
+        for (int i = 0; i < selected.EffectiveArguments.Count; i++)
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
-            Text = new ElementText(recordPreview, MonoStyle, AccentBorder, Wrap: true)
-        })) { }
-
-        DescribeEditorRow(ui, "row-arg-n", "Arg Name", "action-arg-name");
-        DescribeEditorRow(ui, "row-arg-t", "Arg Type", "action-arg-type");
-
-        using (ui.OpenElement("act-arg-types", new ElementOptions
-        {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+            ActionArgumentSpec argument = selected.EffectiveArguments[i];
+            using (OpenButtonRow(ui, $"act-arg-row-{i}"))
             {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight)
+                using (ui.OpenElement("lbl", new ElementOptions
+                {
+                    Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
+                    Text = new ElementText($"{argument.TypeName} {argument.Name}", MonoStyle, Foreground)
+                })) { }
+
+                DescribeIconButton(ui, "rm", DesignerIcon.Close, "Remove argument", $"action-remove-arg:{i}");
             }
-        }))
+        }
+
+        using (OpenFieldRow(ui, "row-arg-n", "Name"))
+        {
+            DescribeField(ui, "inp", "action-arg-name");
+            DescribeIconButton(ui, "at-add", DesignerIcon.Plus, "Add the argument", "action-add-arg", fill: AccentFill);
+        }
+
+        DescribeEditorRow(ui, "row-arg-t", "Type", "action-arg-type");
+        using (OpenButtonRow(ui, "act-arg-types"))
         {
             DescribeSmallButton(ui, "at-str", "string", "action-arg-type:string", 48);
             DescribeSmallButton(ui, "at-int", "int", "action-arg-type:int", 34);
@@ -4466,31 +3879,16 @@ internal sealed partial class DesignerScene : IDisposable
             {
                 DescribeSmallButton(ui, "at-mod", activeProjectModel.Name, $"action-arg-type:{activeProjectModel.Name}", 78);
             }
-            DescribeIconButton(ui, "at-add", DesignerIcon.Plus, "Add argument", "action-add-arg", "Arg", fill: AccentFill);
         }
 
-        for (int i = 0; i < selectedAct.EffectiveArguments.Count; i++)
+        DescribeSection(ui, "act-preview-hdr", "IN C#");
+        using (ui.OpenElement("act-preview", new ElementOptions
         {
-            ActionArgumentSpec arg = selectedAct.EffectiveArguments[i];
-            using (ui.OpenElement($"act-arg-row-{i}", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight),
-                    AlignY = ElementAlign.Center
-                }
-            }))
-            {
-                using (ui.OpenElement("lbl", new ElementOptions
-                {
-                    Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
-                    Text = new ElementText($"{arg.TypeName} {arg.Name}", MonoStyle, Foreground)
-                })) { }
-
-                DescribeIconButton(ui, "rm", DesignerIcon.Close, "Remove argument", $"action-remove-arg:{i}", fill: DangerSurface);
-            }
-        }
+            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
+            Text = new ElementText(selected.EffectiveArguments.Count > 0
+                ? $"record {selected.PayloadRecordName}({string.Join(", ", selected.EffectiveArguments.Select(a => $"{a.TypeName} {a.Name}"))})"
+                : $"const string {selected.Name} = \"{selected.ActionKey}\"", MonoStyle, Muted, Wrap: true)
+        })) { }
     }
 
     internal IReadOnlyList<ActionDefinitionSpec> GetAllAvailableActions()
@@ -4728,35 +4126,9 @@ internal sealed partial class DesignerScene : IDisposable
 
     private void DescribeEditorRow(UiBuilder ui, string id, string label, string editorId)
     {
-        using (ui.OpenElement(id, new ElementOptions
+        using (OpenFieldRow(ui, id, label))
         {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight),
-                AlignY = ElementAlign.Center
-            }
-        }))
-        {
-            // A field's name is interface text and sits level with the middle of its field.
-            using (ui.OpenElement("lbl", new ElementOptions
-            {
-                Layout = new ElementLayout { Width = ElementSize.Fixed(82), Height = ElementSize.Fit },
-                Text = new ElementText(label, BodyStyle, Muted)
-            })) { }
-
-            using (ui.OpenElement("inp", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Grow
-                },
-                Background = new ElementBackground(InputSurface, 4),
-                Border = new ElementBorder(editing.FocusedEditorId == editorId ? AccentBorder : ControlBorder, 1, 4),
-                EditableText = editing.Snapshot(editorId),
-                Interaction = new ElementInteraction($"{DesignerEditing.ActionPrefix}{editorId}", 4)
-            })) { }
+            DescribeField(ui, "inp", editorId);
         }
     }
 
@@ -4765,7 +4137,7 @@ internal sealed partial class DesignerScene : IDisposable
         int nodeCount = CountNodes(document.RootNodes);
         string statusText = previewComposer.LastError is not null
             ? $"Layout error: {previewComposer.LastError}"
-            : ButtonHint ?? statusMessage ?? (showWelcomeScreen ? "Ready" : null) ?? $"Nodes: {nodeCount}  |  Artboard: {document.Artboard.Width:0}x{document.Artboard.Height:0}  |  Selected: {selectedNodePath ?? "none"}";
+            : ButtonHint ?? statusMessage ?? (showWelcomeScreen ? "Ready" : null) ?? $"{Count(nodeCount, "element")}. {(selectedNodePath is null ? "Nothing selected" : $"Selected {selectedNodePath}")}.";
 
         using (ui.OpenElement("status-bar", new ElementOptions
         {
@@ -5104,7 +4476,7 @@ internal sealed partial class DesignerScene : IDisposable
         ActivateDockPanel(DockPanelId.Shape);
         isDirty = true;
         history.Record(document, selectedNodePath);
-        statusMessage = $"Imported project shape '{shape.Name}' ({shape.EffectiveLayers.Count} layer(s)) into Shape Studio.";
+        statusMessage = $"Imported project shape '{shape.Name}' ({Count(shape.EffectiveLayers.Count, "layer")}).";
         return true;
     }
 
@@ -5184,90 +4556,46 @@ internal sealed partial class DesignerScene : IDisposable
             }
         }))
         {
-            DescribeSmallButton(ui, "sh-attach", "Attach Node", "shape-attach-node", 94, AccentFill);
-            DescribeSmallButton(ui, "sh-detach", "Detach", "shape-detach-node", 68);
-            DescribeSmallButton(ui, "sh-copy", "Copy C#", "shape-copy-cs", 104);
+            DescribeSmallButton(ui, "sh-attach", "Attach", "shape-attach-node", 94, name: "Draw this shape in the selected element");
+            DescribeSmallButton(ui, "sh-detach", "Detach", "shape-detach-node", 68, name: "Take the shape off the selected element");
+            DescribeIconButton(ui, "sh-copy", DesignerIcon.Copy, "Copy the shape's C#", "shape-copy-cs", "C#", grow: true);
         }
 
-        for (int i = 0; i < document.Shapes.Count && i < 6; i++)
+        for (int i = 0; i < document.Shapes.Count; i++)
         {
-            CustomShapeSpec s = document.Shapes[i];
-            bool isSel = active is not null && string.Equals(s.Id, active.Id, StringComparison.Ordinal);
-            using (ui.OpenElement($"sh-item-{i}", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                },
-                Background = isSel ? new ElementBackground(AccentFill, 4) : null,
-                Border = isSel ? new ElementBorder(AccentBorder, 1, 4) : null,
-                Text = new ElementText($"{s.Name} ({s.EffectiveLayers.Count}L)", SmallStyle, isSel ? OnAccent : Foreground),
-                Interaction = new ElementInteraction($"shape-select:{s.Id}", 4),
-                PaintAspects = [TextButtonName]
-            })) { }
+            CustomShapeSpec shape = document.Shapes[i];
+            DescribeListRow(ui, $"sh-item-{i}", shape.Name, $"shape-select:{shape.Id}",
+                active is not null && string.Equals(shape.Id, active.Id, StringComparison.Ordinal),
+                Count(shape.EffectiveLayers.Count, "layer"), DesignerIcon.Shapes);
         }
 
         if (active is not null)
         {
-            for (int i = 0; i < active.EffectiveLayers.Count && i < 6; i++)
+            DescribeSection(ui, "sh-layers-hdr", "LAYERS");
+            for (int i = 0; i < active.EffectiveLayers.Count; i++)
             {
                 ShapeLayerSpec layer = active.EffectiveLayers[i];
-                bool isSel = i == shapeStudio.SelectedLayerIndex;
-                string info = layer.Kind == ShapeLayerKind.Ellipse
-                    ? $"Layer {i}: Ellipse ({layer.Id})"
-                    : $"Layer {i}: Path {layer.EffectiveSegments.Count}seg ({(layer.IsClosed ? "Closed" : "Open")})";
-                using (ui.OpenElement($"sh-layer-{i}", new ElementOptions
-                {
-                    Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
-                    {
-                        Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(ControlHeight)
-                    },
-                    Background = isSel ? new ElementBackground(AccentFill, 4) : null,
-                    Border = isSel ? new ElementBorder(AccentBorder, 1, 4) : null,
-                    Text = new ElementText(info, MonoStyle, isSel ? OnAccent : Foreground),
-                    Interaction = new ElementInteraction($"shape-layer-select:{i}", 4),
-                    PaintAspects = [TextButtonName]
-                })) { }
+                DescribeListRow(ui, $"sh-layer-{i}", $"{i + 1}. {(layer.Kind == ShapeLayerKind.Ellipse ? "Oval" : "Path")}",
+                    $"shape-layer-select:{i}", i == shapeStudio.SelectedLayerIndex,
+                    layer.Kind == ShapeLayerKind.Ellipse
+                        ? layer.Id
+                        : $"{Count(layer.EffectiveSegments.Count, "segment")}, {(layer.IsClosed ? "closed" : "open")}");
             }
         }
 
-        if (projectWorkspace is not null && projectWorkspace.Shapes.Count > 0)
+        if (projectWorkspace is null || projectWorkspace.Shapes.Count == 0)
         {
-            using (ui.OpenElement("sh-proj-hdr", new ElementOptions
-            {
-                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(16) },
-                Text = new ElementText($"PROJECT SHAPES ({projectWorkspace.Shapes.Count})", HeadingStyle, Muted)
-            })) { }
+            return;
+        }
 
-            for (int i = 0; i < projectWorkspace.Shapes.Count && i < 6; i++)
+        DescribeSection(ui, "sh-proj-hdr", $"IN THE PROJECT ({projectWorkspace.Shapes.Count})");
+        for (int i = 0; i < projectWorkspace.Shapes.Count; i++)
+        {
+            using (OpenButtonRow(ui, $"sh-proj-row-{i}"))
             {
-                ProjectShapeDescriptor ps = projectWorkspace.Shapes[i];
-                using (ui.OpenElement($"sh-proj-row-{i}", new ElementOptions
-                {
-                    Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                    {
-                        Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(ControlHeight)
-                    }
-                }))
-                {
-                    using (ui.OpenElement($"sh-proj-lbl-{i}", new ElementOptions
-                    {
-                        Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
-                        {
-                            Width = ElementSize.Grow,
-                            Height = ElementSize.Grow
-                        },
-                        Background = new ElementBackground(InputSurface, 3),
-                        Border = new ElementBorder(PanelBorder, 1, 3),
-                        Text = new ElementText(ps.DisplayName, MonoStyle, Foreground)
-                    })) { }
-
-                    DescribeSmallButton(ui, $"sh-proj-att-{i}", "Attach", $"shape-attach-project:{i}", 52, AccentFill, beside: true);
-                    DescribeSmallButton(ui, $"sh-proj-ed-{i}", "Edit", $"shape-open-project:{i}", 42, beside: true);
-                }
+                DescribeListRow(ui, $"sh-proj-lbl-{i}", projectWorkspace.Shapes[i].DisplayName, $"shape-attach-project:{i}",
+                    icon: DesignerIcon.Plus, name: "Draw this shape in the selected element");
+                DescribeIconButton(ui, $"sh-proj-ed-{i}", DesignerIcon.Pencil, "Edit this shape", $"shape-open-project:{i}");
             }
         }
     }
@@ -5284,8 +4612,8 @@ internal sealed partial class DesignerScene : IDisposable
         SyncPreviewWidgetResolver();
         lastScannedWidgetSource = path;
         statusMessage = found.Count > 0
-            ? $"Discovered {found.Count} [UiWidget] method(s) in '{Path.GetFileName(path)}'."
-            : $"No [UiWidget] methods found in '{Path.GetFileName(path)}'.";
+            ? $"Found {Count(found.Count, "widget")} in {Path.GetFileName(path)}."
+            : $"No [UiWidget] methods in {Path.GetFileName(path)}.";
         return found.Count;
     }
 
@@ -5317,100 +4645,45 @@ internal sealed partial class DesignerScene : IDisposable
 
     private void DescribeToolboxPanel(UiBuilder ui)
     {
-        using (ui.OpenElement("tb-scan-row", new ElementOptions
-        {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight)
-            }
-        }))
-        {
-            DescribeSmallButton(ui, "tb-scan", "Scan Project [UiWidget]...", "widgets-scan-project", 276, AccentFill);
-        }
-
-        using (ui.OpenElement("tb-builtins-hdr", new ElementOptions
-        {
-            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
-            Text = new ElementText("BUILT-IN TEMPLATES", HeadingStyle, Muted)
-        })) { }
-
-        using (ui.OpenElement("tb-tpl-row1", new ElementOptions
-        {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight)
-            }
-        }))
+        DescribeSection(ui, "tb-builtins-hdr", "BUILT IN");
+        using (OpenButtonRow(ui, "tb-tpl-row1"))
         {
             DescribeIconButton(ui, "tb-btn", DesignerIcon.Plus, "Add a button", "tpl:Button", "Button", grow: true);
             DescribeIconButton(ui, "tb-card", DesignerIcon.Plus, "Add a card", "tpl:Card", "Card", grow: true);
             DescribeIconButton(ui, "tb-bar", DesignerIcon.Plus, "Add a toolbar", "tpl:Toolbar", "Toolbar", grow: true);
         }
 
-        using (ui.OpenElement("tb-tpl-row2", new ElementOptions
-        {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight)
-            }
-        }))
+        using (OpenButtonRow(ui, "tb-tpl-row2"))
         {
             DescribeIconButton(ui, "tb-inp", DesignerIcon.Plus, "Add an input", "tpl:InputField", "Input", grow: true);
             DescribeIconButton(ui, "tb-dd", DesignerIcon.Plus, "Add a dropdown menu", "tpl:DropdownOverlay", "Menu", grow: true);
             DescribeIconButton(ui, "tb-mod", DesignerIcon.Plus, "Add a modal", "tpl:ModalOverlay", "Modal", grow: true);
         }
 
-        string appHeader = lastScannedWidgetSource is null
-            ? "APP WIDGETS (0 scanned)"
-            : $"APP WIDGETS ({discoveredWidgets.Count} from {Path.GetFileName(lastScannedWidgetSource)})";
-        using (ui.OpenElement("tb-app-hdr", new ElementOptions
+        DescribeSection(ui, "tb-app-hdr", lastScannedWidgetSource is null
+            ? "YOUR WIDGETS"
+            : $"FROM {Path.GetFileName(lastScannedWidgetSource).ToUpperInvariant()} ({discoveredWidgets.Count})");
+        using (OpenButtonRow(ui, "tb-scan-row"))
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
-            Text = new ElementText(appHeader, HeadingStyle, Muted)
-        })) { }
+            DescribeIconButton(ui, "tb-scan", DesignerIcon.Folder, "Look through a project for widgets", "widgets-scan-project",
+                "Find widgets", fill: discoveredWidgets.Count == 0 ? AccentFill : null, grow: true);
+        }
 
         if (discoveredWidgets.Count == 0)
         {
-            using (ui.OpenElement("tb-empty", new ElementOptions
-            {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
-                Text = new ElementText("Decorate reusable UiBuilder methods with [UiWidget] and click Scan Project.", BodyStyle, Muted, Wrap: true)
-            })) { }
+            DescribeNote(ui, "tb-empty", "Mark a method that takes a UiBuilder with [UiWidget] and it shows here.");
             return;
         }
 
-        for (int i = 0; i < discoveredWidgets.Count && i < 12; i++)
+        for (int i = 0; i < discoveredWidgets.Count; i++)
         {
-            WidgetDescriptor w = discoveredWidgets[i];
-            string tag = w.IsExplicitAttribute ? "[UiWidget]" : "[Helper]";
-            string paramHint = w.Parameters.Count > 0 ? $" ({FormatWidgetParams(w)})" : string.Empty;
-            string label = $"{tag} {w.DisplayName}{paramHint}";
-            using (ui.OpenElement($"tb-w-row-{i}", new ElementOptions
+            WidgetDescriptor widget = discoveredWidgets[i];
+            using (OpenButtonRow(ui, $"tb-w-row-{i}"))
             {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                }
-            }))
-            {
-                using (ui.OpenElement($"tb-w-{i}", new ElementOptions
-                {
-                    Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
-                    {
-                        Width = ElementSize.Grow,
-                        Height = ElementSize.Grow
-                    },
-                    Background = new ElementBackground(ButtonSurface, 4),
-                    Border = new ElementBorder(ControlBorder, 1, 4),
-                    Text = new ElementText(label, SmallStyle, Foreground),
-                    Interaction = new ElementInteraction($"widget-insert:{w.Id}", 4)
-                })) { }
-
-                DescribeSmallButton(ui, $"tb-w-edit-{i}", "Edit", $"widget-edit:{w.Id}", 44, AccentFill, beside: true);
+                DescribeListRow(ui, $"tb-w-{i}", widget.DisplayName, $"widget-insert:{widget.Id}", detail: FormatWidgetParams(widget),
+                    icon: DesignerIcon.Plus,
+                    name: widget.IsExplicitAttribute ? $"Add {widget.DisplayName}" : $"Add {widget.DisplayName} (a helper with no [UiWidget])");
+                DescribeIconButton(ui, $"tb-w-edit-{i}", DesignerIcon.Pencil, "Edit this widget", $"widget-edit:{widget.Id}");
             }
         }
     }
@@ -5571,7 +4844,7 @@ internal sealed partial class DesignerScene : IDisposable
         string modelNote = activeProjectModel is not null
             ? (imported.ModelParameterName is not null
                 ? $" (model: {activeProjectModel.Name} {imported.ModelParameterName})"
-                : $" ({activeProjectModel.Properties.Count} param(s))")
+                : $" ({Count(activeProjectModel.Properties.Count, "parameter")})")
             : string.Empty;
         statusMessage = $"Editing widget {widget.DeclaringTypeName}.{widget.MethodName}{modelNote}.";
         return true;
@@ -5632,12 +4905,10 @@ internal sealed partial class DesignerScene : IDisposable
             return false;
         }
 
-        int levelsPopped = 0;
         WidgetEditSession? restored = null;
         while (widgetEditStack.Count > targetLevel)
         {
             restored = widgetEditStack.Pop();
-            levelsPopped++;
         }
 
         if (restored is null)
@@ -5646,9 +4917,7 @@ internal sealed partial class DesignerScene : IDisposable
         }
 
         RestoreWidgetEditParent(restored);
-        statusMessage = targetLevel == 0
-            ? $"Returned to root '{document.Name}' without saving ({levelsPopped} widget level(s) closed)."
-            : $"Returned to widget '{document.Name}' without saving ({levelsPopped} level(s) up).";
+        statusMessage = $"Back to {document.Name} without saving.";
         return true;
     }
 
@@ -5696,7 +4965,7 @@ internal sealed partial class DesignerScene : IDisposable
         if (savedNames.Count > 0)
         {
             RefreshProject();
-            statusMessage = $"Saved {savedNames.Count} widget(s) ({string.Join(", ", savedNames)}) and returned to '{document.Name}'.";
+            statusMessage = $"Saved {string.Join(", ", savedNames)}. Back to {document.Name}.";
         }
         else
         {
@@ -5871,161 +5140,72 @@ internal sealed partial class DesignerScene : IDisposable
             using (ui.OpenElement("wd-sig", new ElementOptions
             {
                 Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
-                Text = new ElementText($"{session.Widget.DeclaringTypeName}.{session.Widget.MethodName}({FormatWidgetParams(session.Widget)})", MonoStyle, Foreground)
+                Text = new ElementText($"{session.Widget.DeclaringTypeName}.{session.Widget.MethodName}({FormatWidgetParams(session.Widget)})",
+                    MonoStyle, Foreground, Wrap: true)
             })) { }
 
-            string badgeNote = session.Widget.IsExplicitAttribute
-                ? "Decorated with [UiWidget]"
-                : "Inferred helper (Save & Close adds [UiWidget])";
-            using (ui.OpenElement("wd-attr-note", new ElementOptions
+            if (!session.Widget.IsExplicitAttribute)
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
-                Text = new ElementText(badgeNote, SmallStyle, Muted)
-            })) { }
-
-            using (ui.OpenElement("wd-actions", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                }
-            }))
-            {
-                DescribeSmallButton(ui, "wd-save", "Save & Back", "widget-save-close", 132, AccentFill);
-                DescribeSmallButton(ui, "wd-back", "Back", "widget-close", 132);
-            }
-
-            if (widgetEditStack.Count > 1)
-            {
-                using (ui.OpenElement("wd-actions-nested", new ElementOptions
-                {
-                    Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
-                    {
-                        Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(ControlHeight)
-                    }
-                }))
-                {
-                    DescribeSmallButton(ui, "wd-save-all", "Save All -> Root", "widget-save-all", 132, AccentFill);
-                    DescribeSmallButton(ui, "wd-root", "Skip to Root", "widget-root", 132);
-                }
+                DescribeNote(ui, "wd-attr-note", "Saving adds [UiWidget] to this method.");
             }
         }
 
-        bool renderedAnyMockSection = false;
+        bool anyData = false;
         SceneNode? selectedNode = SceneDocumentMutations.FindNodeByPath(document, selectedNodePath);
-        if (selectedNode?.Widget is { } selectedNestedWidget)
+        if (selectedNode?.Widget is { } selectedWidget)
         {
-            using (ui.OpenElement("wd-selected-widget", new ElementOptions
+            DescribeWidgetReference(ui, "wd-selected-widget", selectedWidget.MethodName, "wd-edit-into");
+            if (ResolveSelectedWidgetImport(out _)?.BoundModel is { Properties.Count: > 0 } widgetModel)
             {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: 5, Gap: 6)
+                anyData = true;
+                using (OpenButtonRow(ui, "wd-wmock-hdr-row"))
                 {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(30),
-                    AlignY = ElementAlign.Center
-                },
-                Background = new ElementBackground(InputSurface, 5),
-                Border = new ElementBorder(AccentBorder, 1, 5)
-            }))
-            {
-                using (ui.OpenElement("lbl", new ElementOptions
-                {
-                    Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
-                    Text = new ElementText(selectedNestedWidget.MethodName, MonoStyle, Foreground)
-                })) { }
-
-                DescribeSmallButton(ui, "wd-edit-into", "Edit Into ->", "widget-edit-selected", 92, AccentFill, beside: true);
-            }
-
-            WidgetImportResult? selectedImport = ResolveSelectedWidgetImport(out _);
-            if (selectedImport?.BoundModel is { Properties.Count: > 0 } selectedWidgetModel)
-            {
-                renderedAnyMockSection = true;
-                using (ui.OpenElement("wd-wmock-hdr-row", new ElementOptions
-                {
-                    Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
+                    DescribeHeading(ui, "wd-wmock-hdr", $"{widgetModel.Name.ToUpperInvariant()} IN THIS WIDGET");
+                    if (selectedWidget.MockValues is { Count: > 0 })
                     {
-                        Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(ControlHeight),
-                        AlignY = ElementAlign.Center
-                    }
-                }))
-                {
-                    DescribeHeading(ui, "wd-wmock-hdr", $"WIDGET MOCK: {selectedWidgetModel.Name}", AccentBorder);
-
-                    if (selectedNestedWidget.MockValues is { Count: > 0 })
-                    {
-                        DescribeSmallButton(ui, "wd-mock-reset", "Reset", "widget-mock-reset", 54, beside: true);
+                        DescribeIconButton(ui, "wd-mock-reset", DesignerIcon.Undo, "Go back to the default samples", "widget-mock-reset", "Reset");
                     }
                 }
 
-                for (int i = 0; i < selectedWidgetModel.Properties.Count && i < 12; i++)
-                {
-                    ProjectModelProperty prop = selectedWidgetModel.Properties[i];
-                    if (prop.Kind == ModelPropertyKind.Bool)
-                    {
-                        string val = GetEffectiveWidgetMockValue(selectedNestedWidget, prop);
-                        bool isTrue = string.Equals(val, "true", StringComparison.OrdinalIgnoreCase);
-                        DescribeToggleButton(
-                            ui,
-                            $"wd-wmock-bool-{i}",
-                            $"{prop.Name}: {(isTrue ? "true" : "false")}",
-                            $"widget-mock-toggle:{prop.Name}",
-                            isTrue,
-                            276);
-                    }
-                    else
-                    {
-                        DescribeEditorRow(ui, $"wd-wmock-prop-{i}", prop.Name, $"widget-mock:{prop.Name}");
-                    }
-                }
+                DescribeSampleRows(ui, widgetModel, "wd-wmock-bool", "wd-wmock-prop", "widget-mock",
+                    property => GetEffectiveWidgetMockValue(selectedWidget, property));
             }
         }
 
         if (activeProjectModel is { Properties.Count: > 0 })
         {
-            renderedAnyMockSection = true;
-            string paramLabel = IsEditingWidget
-                ? (ActiveWidgetModelParameterName is { } pName
-                    ? $"MODEL INTENT: {activeProjectModel.Name} ({pName})"
-                    : $"WIDGET PARAMETERS: {activeProjectModel.Name}")
-                : $"SCENE MODEL MOCK DATA: {activeProjectModel.Name}";
-            using (ui.OpenElement("wd-model-hdr", new ElementOptions
-            {
-                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
-                Text = new ElementText(paramLabel, HeadingStyle, AccentBorder)
-            })) { }
-
-            for (int i = 0; i < activeProjectModel.Properties.Count && i < 12; i++)
-            {
-                ProjectModelProperty prop = activeProjectModel.Properties[i];
-                if (prop.Kind == ModelPropertyKind.Bool)
-                {
-                    string val = runtimeState.GetModelValue(prop.Name) ?? prop.DefaultSampleValue;
-                    bool isTrue = string.Equals(val, "true", StringComparison.OrdinalIgnoreCase);
-                    DescribeToggleButton(
-                        ui,
-                        $"wd-bool-{i}",
-                        $"{prop.Name}: {(isTrue ? "true" : "false")}",
-                        $"model-sample-toggle:{prop.Name}",
-                        isTrue,
-                        276);
-                }
-                else
-                {
-                    DescribeEditorRow(ui, $"wd-prop-{i}", prop.Name, $"model-sample:{prop.Name}");
-                }
-            }
+            anyData = true;
+            string model = activeProjectModel.Name.ToUpperInvariant();
+            DescribeSection(ui, "wd-model-hdr", !IsEditingWidget
+                ? $"{model} IN THE SCENE"
+                : ActiveWidgetModelParameterName is { } parameter ? $"{model} {parameter}" : $"{model} PARAMETERS");
+            DescribeSampleRows(ui, activeProjectModel, "wd-bool", "wd-prop", "model-sample",
+                property => runtimeState.GetModelValue(property.Name) ?? property.DefaultSampleValue);
         }
 
-        if (!renderedAnyMockSection)
+        if (!anyData)
         {
-            using (ui.OpenElement("wd-no-model", new ElementOptions
+            DescribeNote(ui, "wd-no-model", "This widget takes no model, so there's no sample data to set.");
+        }
+    }
+
+    // A model's sample values: a field for each property, or a toggle for a true/false one.
+    private void DescribeSampleRows(UiBuilder ui, ProjectModelDescriptor model, string toggleId, string fieldId, string editor,
+        Func<ProjectModelProperty, string> value)
+    {
+        for (int i = 0; i < model.Properties.Count; i++)
+        {
+            ProjectModelProperty property = model.Properties[i];
+            if (property.Kind == ModelPropertyKind.Bool)
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
-                Text = new ElementText("No model parameters detected for this widget. Edit its visual hierarchy directly in the canvas.", BodyStyle, Muted, Wrap: true)
-            })) { }
+                bool isTrue = string.Equals(value(property), "true", StringComparison.OrdinalIgnoreCase);
+                DescribeToggleButton(ui, $"{toggleId}-{i}", property.Name, $"{editor}-toggle:{property.Name}", isTrue, 276,
+                    name: isTrue ? "True. Press for false" : "False. Press for true");
+            }
+            else
+            {
+                DescribeEditorRow(ui, $"{fieldId}-{i}", property.Name, $"{editor}:{property.Name}");
+            }
         }
     }
 
@@ -6078,18 +5258,18 @@ internal sealed partial class DesignerScene : IDisposable
                 liveAssemblyHost.Unload();
             }
 
-            string liveNote = liveAssemblyHost.IsLoaded ? ", live DLL loaded" : string.Empty;
+            string liveNote = liveAssemblyHost.IsLoaded ? ", with its built widgets" : string.Empty;
             if (projectWorkspace.Scenes.Count == 1)
             {
                 string singleSceneName = projectWorkspace.Scenes[0].Name;
                 if (OpenProjectScene(singleSceneName))
                 {
-                    statusMessage = $"Loaded project '{projectWorkspace.ProjectName}' and opened '{singleSceneName}' ({projectWorkspace.Models.Count} model(s), {projectWorkspace.Widgets.Count} widget(s), {projectWorkspace.Shapes.Count} shape(s){liveNote}).";
+                    statusMessage = $"Opened {singleSceneName} from {projectWorkspace.ProjectName}{liveNote}.";
                     return true;
                 }
             }
 
-            statusMessage = $"Loaded project '{projectWorkspace.ProjectName}': {projectWorkspace.Scenes.Count} scene(s), {projectWorkspace.Models.Count} model(s), {projectWorkspace.Widgets.Count} widget(s), {projectWorkspace.Shapes.Count} shape(s){liveNote}.";
+            statusMessage = $"Opened {projectWorkspace.ProjectName}{liveNote}. Pick one of its {Count(projectWorkspace.Scenes.Count, "scene")} to edit.";
             return true;
         }
         catch (Exception ex)
@@ -6103,7 +5283,7 @@ internal sealed partial class DesignerScene : IDisposable
     {
         if (projectWorkspace is null)
         {
-            statusMessage = "Open a .csproj first before refreshing.";
+            statusMessage = "Open a project first.";
             return false;
         }
 
@@ -6130,7 +5310,7 @@ internal sealed partial class DesignerScene : IDisposable
                 liveAssemblyHost.Unload();
             }
 
-            statusMessage = $"Refreshed '{projectWorkspace.ProjectName}' ({projectWorkspace.Scenes.Count} scene(s), {projectWorkspace.Models.Count} model(s){(liveAssemblyHost.IsLoaded ? ", live DLL" : "")}).";
+            statusMessage = $"Read {projectWorkspace.ProjectName} again{(liveAssemblyHost.IsLoaded ? ", with its built widgets" : "")}.";
             sourceFilesDirectory = null;
             SyncSourceWithDisk();
             return true;
@@ -6368,7 +5548,7 @@ internal sealed partial class DesignerScene : IDisposable
     {
         if (projectWorkspace is null)
         {
-            statusMessage = "Open a .csproj first.";
+            statusMessage = "Open a project first.";
             return;
         }
 
@@ -6392,7 +5572,7 @@ internal sealed partial class DesignerScene : IDisposable
     {
         if (projectWorkspace is null)
         {
-            statusMessage = "Open a .csproj first.";
+            statusMessage = "Open a project first.";
             return;
         }
 
@@ -6410,7 +5590,7 @@ internal sealed partial class DesignerScene : IDisposable
     {
         if (projectWorkspace is null)
         {
-            statusMessage = "Open a .csproj first.";
+            statusMessage = "Open a project first.";
             return;
         }
 
@@ -6424,7 +5604,7 @@ internal sealed partial class DesignerScene : IDisposable
     {
         if (projectWorkspace is null)
         {
-            statusMessage = "Open a .csproj first.";
+            statusMessage = "Open a project first.";
             return;
         }
 
@@ -6437,190 +5617,109 @@ internal sealed partial class DesignerScene : IDisposable
 
     private void DescribeProjectPanel(UiBuilder ui)
     {
-        using (ui.OpenElement("proj-top-row", new ElementOptions
-        {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight)
-            }
-        }))
-        {
-            DescribeSmallButton(ui, "proj-open", openProjectActions.Count == 0 ? "Open .csproj" : "Open…", "project-open", 92, AccentFill);
-            DescribeSmallButton(ui, "proj-refresh", "Refresh", "project-refresh", 66);
-            DescribeSmallButton(ui, "proj-save", "Save -> Proj", "project-save", 110, AccentFill);
-        }
-
         if (projectWorkspace is null)
         {
-            using (ui.OpenElement("proj-empty", new ElementOptions
+            using (OpenButtonRow(ui, "proj-top-row"))
             {
-                Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fit },
-                Text = new ElementText("Open a ScratchGround.Ui .csproj to browse its Windows, Scenes, Models, Widgets, Shapes, and Animations, and save changes back to C#.", BodyStyle, Muted, Wrap: true)
-            })) { }
+                DescribeIconButton(ui, "proj-open", DesignerIcon.Folder, "Open a project", "project-open", "Open a project",
+                    fill: AccentFill, grow: true);
+            }
+
+            DescribeNote(ui, "proj-empty",
+                "Open a ScratchGround project to see its scenes, models, widgets, shapes and animations, and to save changes back to its C#.");
             return;
         }
 
-        using (ui.OpenElement("proj-summary", new ElementOptions
+        using (OpenButtonRow(ui, "proj-top-row"))
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
-            Text = new ElementText(
-                $"{projectWorkspace.ProjectName} | W:{projectWorkspace.Windows.Count} V:{projectWorkspace.Scenes.Count} M:{projectWorkspace.Models.Count} Act:{projectWorkspace.EffectiveActions.Count}",
-                MonoStyle,
-                Foreground)
+            DescribeIconButton(ui, "proj-open", DesignerIcon.Folder, "Open another project", "project-open", "Open", grow: true);
+            DescribeIconButton(ui, "proj-refresh", DesignerIcon.Loop, "Read the project again", "project-refresh", "Refresh", grow: true);
+            DescribeIconButton(ui, "proj-save", DesignerIcon.Save, "Save this scene into the project", "project-save", "Save",
+                fill: AccentFill, grow: true);
+        }
+
+        using (ui.OpenElement("proj-name", new ElementOptions
+        {
+            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fit },
+            Text = new ElementText(projectWorkspace.ProjectName, TitleStyle, Foreground)
         })) { }
+        DescribeNote(ui, "proj-summary",
+            $"{Count(projectWorkspace.Windows.Count, "window")}, {Count(projectWorkspace.Scenes.Count, "scene")}, " +
+            $"{Count(projectWorkspace.Models.Count, "model")}, {Count(projectWorkspace.EffectiveActions.Count, "action")}");
 
-        using (ui.OpenElement("proj-mode-row", new ElementOptions
+        using (OpenButtonRow(ui, "proj-mode-row"))
         {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight)
-            }
-        }))
-        {
-            string modeLabel = writeBackMode == ProjectWriteBackMode.PartialDesignerSplit
-                ? "Write: Partial .Designer.cs"
-                : "Write: Direct AST Rewrite";
-            DescribeToggleButton(ui, "proj-mode", modeLabel, "project-toggle-mode", writeBackMode == ProjectWriteBackMode.DirectAstRewrite, 276);
+            DescribeToggleButton(ui, "proj-mode", "Edit scene files in place", "project-toggle-mode",
+                writeBackMode == ProjectWriteBackMode.DirectAstRewrite, 276,
+                name: "Off, a save goes into a .Designer.cs file beside the scene");
         }
 
-        using (ui.OpenElement("proj-live-row", new ElementOptions
+        using (OpenButtonRow(ui, "proj-live-row"))
         {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight)
-            }
-        }))
-        {
-            DescribeToggleButton(ui, "proj-watch", autoWatchProject ? "Watch: On" : "Watch: Off", "project-toggle-watch", autoWatchProject, 108);
-            string liveLabel = !liveAssemblyPreviewEnabled
-                ? "Live DLL: Off"
-                : (liveAssemblyHost.IsLoaded ? "Live DLL: Active" : "Live DLL: Unbuilt");
-            DescribeToggleButton(ui, "proj-live", liveLabel, "project-toggle-live", liveAssemblyPreviewEnabled && liveAssemblyHost.IsLoaded, 164);
+            DescribeToggleButton(ui, "proj-watch", "Watch files", "project-toggle-watch", autoWatchProject, 108,
+                name: "Reload when the project's files change");
+            DescribeToggleButton(ui, "proj-live", "Live widgets", "project-toggle-live",
+                liveAssemblyPreviewEnabled && liveAssemblyHost.IsLoaded, 164,
+                name: liveAssemblyPreviewEnabled && !liveAssemblyHost.IsLoaded
+                    ? "Waiting for a build of the project; widgets show from their source until then"
+                    : "Preview widgets by running the project's built code");
         }
 
-        using (ui.OpenElement("proj-new-row", new ElementOptions
+        DescribeSection(ui, "proj-new", "NEW");
+        using (OpenButtonRow(ui, "proj-new-row"))
         {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight)
-            }
-        }))
-        {
-            DescribeIconButton(ui, "proj-new-sc", DesignerIcon.Plus, "New scene", "project-new-scene", "Scene");
-            DescribeIconButton(ui, "proj-new-wn", DesignerIcon.Plus, "New window", "project-new-window", "Window");
-            DescribeIconButton(ui, "proj-new-sh", DesignerIcon.Plus, "New shape", "project-new-shape", "Shape");
-            DescribeIconButton(ui, "proj-new-an", DesignerIcon.Plus, "New animation", "project-new-anim", "Animation");
+            DescribeIconButton(ui, "proj-new-sc", DesignerIcon.Plus, "New scene", "project-new-scene", "Scene", grow: true);
+            DescribeIconButton(ui, "proj-new-wn", DesignerIcon.Plus, "New window", "project-new-window", "Window", grow: true);
         }
 
-        using (ui.OpenElement("proj-scenes-hdr", new ElementOptions
+        using (OpenButtonRow(ui, "proj-new-row2"))
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(16) },
-            Text = new ElementText($"VIEWS / SCENES ({projectWorkspace.Scenes.Count})", HeadingStyle, Muted)
-        })) { }
-
-        for (int i = 0; i < projectWorkspace.Scenes.Count && i < 6; i++)
-        {
-            ProjectSceneDescriptor sc = projectWorkspace.Scenes[i];
-            bool isActive = activeProjectScene is not null && string.Equals(activeProjectScene.Name, sc.Name, StringComparison.Ordinal);
-            string kindTag = sc.IsWindow ? "[Win]" : "[Scn]";
-            string tag = sc.SidecarJsonPath is not null ? "[JSON]" : "[AST]";
-            using (ui.OpenElement($"proj-sc-{i}", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                },
-                Background = isActive ? new ElementBackground(AccentFill, 4) : null,
-                Border = isActive ? new ElementBorder(AccentBorder, 1, 4) : null,
-                Text = new ElementText($"{kindTag}{tag} {sc.Name}", SmallStyle, isActive ? OnAccent : Foreground),
-                Interaction = new ElementInteraction($"project-open-scene:{sc.Name}", 4),
-                PaintAspects = [TextButtonName]
-            })) { }
+            DescribeIconButton(ui, "proj-new-sh", DesignerIcon.Plus, "New shape", "project-new-shape", "Shape", grow: true);
+            DescribeIconButton(ui, "proj-new-an", DesignerIcon.Plus, "New animation", "project-new-anim", "Animation", grow: true);
         }
 
-        IReadOnlyList<ProjectModelDescriptor> bindableModels = projectWorkspace.Models.Where(m => !m.IsEnum).ToArray();
-        using (ui.OpenElement("proj-models-hdr", new ElementOptions
+        DescribeSection(ui, "proj-scenes-hdr", $"SCENES ({projectWorkspace.Scenes.Count})");
+        for (int i = 0; i < projectWorkspace.Scenes.Count; i++)
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(16) },
-            Text = new ElementText($"DOMAIN MODELS ({bindableModels.Count})", HeadingStyle, Muted)
-        })) { }
-
-        for (int i = 0; i < bindableModels.Count && i < 4; i++)
-        {
-            ProjectModelDescriptor m = bindableModels[i];
-            bool isBound = activeProjectModel is not null && string.Equals(activeProjectModel.FullName, m.FullName, StringComparison.Ordinal);
-            using (ui.OpenElement($"proj-mod-{i}", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight)
-                },
-                Background = isBound ? new ElementBackground(AccentFill, 4) : null,
-                Border = isBound ? new ElementBorder(AccentBorder, 1, 4) : null,
-                Text = new ElementText($"{m.Name} ({m.Properties.Count}p)", MonoStyle, isBound ? OnAccent : Foreground),
-                Interaction = new ElementInteraction($"project-bind-model:{m.Name}", 4),
-                PaintAspects = [TextButtonName]
-            })) { }
+            ProjectSceneDescriptor scene = projectWorkspace.Scenes[i];
+            bool active = activeProjectScene is not null && string.Equals(activeProjectScene.Name, scene.Name, StringComparison.Ordinal);
+            DescribeListRow(ui, $"proj-sc-{i}", scene.Name, $"project-open-scene:{scene.Name}", active,
+                scene.SidecarJsonPath is not null ? "JSON" : "C#", scene.IsWindow ? DesignerIcon.Screen : DesignerIcon.Widgets,
+                name: scene.IsWindow ? $"Open the window {scene.Name}" : $"Open the scene {scene.Name}");
         }
 
-        if (activeProjectModel is not null && activeProjectModel.Properties.Count > 0)
+        IReadOnlyList<ProjectModelDescriptor> models = projectWorkspace.Models.Where(m => !m.IsEnum).ToArray();
+        DescribeSection(ui, "proj-models-hdr", $"MODELS ({models.Count})");
+        for (int i = 0; i < models.Count; i++)
         {
-            using (ui.OpenElement("proj-props-hdr-row", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
-                {
-                    Width = ElementSize.Grow,
-                    Height = ElementSize.Fixed(ControlHeight),
-                    AlignY = ElementAlign.Center
-                }
-            }))
-            {
-                DescribeHeading(ui, "proj-props-hdr", $"MODEL: {activeProjectModel.Name}");
+            ProjectModelDescriptor model = models[i];
+            bool bound = activeProjectModel is not null && string.Equals(activeProjectModel.FullName, model.FullName, StringComparison.Ordinal);
+            DescribeListRow(ui, $"proj-mod-{i}", model.Name, $"project-bind-model:{model.Name}", bound,
+                model.Properties.Count == 1 ? "1 property" : $"{model.Properties.Count} properties", name: "Use this model in the scene");
+        }
 
-                DescribeSmallButton(ui, "proj-edit-mocks", "Edit Mocks", "dock-tab:WidgetData", 76, AccentFill, beside: true);
-            }
+        if (activeProjectModel is not { Properties.Count: > 0 })
+        {
+            return;
+        }
 
-            for (int i = 0; i < activeProjectModel.Properties.Count && i < 6; i++)
+        using (OpenButtonRow(ui, "proj-props-hdr-row"))
+        {
+            DescribeHeading(ui, "proj-props-hdr", activeProjectModel.Name.ToUpperInvariant());
+            DescribeIconButton(ui, "proj-edit-mocks", DesignerIcon.Pencil, "Edit the model's sample data", "dock-tab:WidgetData", "Sample data");
+        }
+
+        for (int i = 0; i < activeProjectModel.Properties.Count; i++)
+        {
+            ProjectModelProperty property = activeProjectModel.Properties[i];
+            using (OpenButtonRow(ui, $"proj-prop-row-{i}"))
             {
-                ProjectModelProperty p = activeProjectModel.Properties[i];
-                string val = runtimeState.GetModelValue(p.Name) ?? p.DefaultSampleValue;
-                using (ui.OpenElement($"proj-prop-row-{i}", new ElementOptions
-                {
-                    Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-                    {
-                        Width = ElementSize.Grow,
-                        Height = ElementSize.Fixed(ControlHeight)
-                    }
-                }))
-                {
-                    using (ui.OpenElement($"proj-prop-val-{i}", new ElementOptions
-                    {
-                        Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
-                        {
-                            Width = ElementSize.Grow,
-                            Height = ElementSize.Grow
-                        },
-                        Background = new ElementBackground(InputSurface, 3),
-                        Border = new ElementBorder(ControlBorder, 1, 3),
-                        Text = new ElementText($"{p.Name}: {val}", MonoStyle, Foreground),
-                        Interaction = new ElementInteraction($"project-sample-cycle:{p.Name}", 3)
-                    })) { }
-
-                    if (p.Kind == ModelPropertyKind.Collection)
-                    {
-                        DescribeSmallButton(ui, $"proj-prop-bind-{i}", "Repeat", $"project-bind-repeat:{p.Name}", 54, AccentFill, beside: true);
-                    }
-                    else
-                    {
-                        DescribeSmallButton(ui, $"proj-prop-bind-{i}", "Bind", $"project-bind-prop:{p.Name}", 46, AccentFill, beside: true);
-                    }
-                }
+                DescribeListRow(ui, $"proj-prop-val-{i}", property.Name, $"project-sample-cycle:{property.Name}",
+                    detail: runtimeState.GetModelValue(property.Name) ?? property.DefaultSampleValue, name: "Try another sample value");
+                bool collection = property.Kind == ModelPropertyKind.Collection;
+                DescribeSmallButton(ui, $"proj-prop-bind-{i}", collection ? "Repeat" : "Bind",
+                    collection ? $"project-bind-repeat:{property.Name}" : $"project-bind-prop:{property.Name}", 54, beside: true,
+                    name: collection ? "Repeat the selected element for each item" : "Show this in the selected element's text");
             }
         }
     }
@@ -6983,13 +6082,13 @@ internal sealed partial class DesignerScene : IDisposable
     private static string GetDockTabLabel(DockPanelId panel) => panel switch
     {
         DockPanelId.Hierarchy => "Tree",
-        DockPanelId.Project => "Proj",
+        DockPanelId.Project => "Project",
         DockPanelId.Widgets => "Widgets",
-        DockPanelId.Actions => "Acts",
+        DockPanelId.Actions => "Actions",
         DockPanelId.Inspector => "Inspect",
-        DockPanelId.WidgetData => "Widget",
-        DockPanelId.Animation => "Anim",
-        DockPanelId.Shape => "Shape",
+        DockPanelId.WidgetData => "Data",
+        DockPanelId.Animation => "Animate",
+        DockPanelId.Shape => "Shapes",
         DockPanelId.Code => "Code",
         DockPanelId.Sizes => "Sizes",
         DockPanelId.Style => "Style",
@@ -7000,17 +6099,17 @@ internal sealed partial class DesignerScene : IDisposable
     private static string GetDockPanelHeaderTitle(DockPanelId panel) => panel switch
     {
         DockPanelId.Hierarchy => "HIERARCHY",
-        DockPanelId.Project => "PROJECT WORKSPACE",
-        DockPanelId.Widgets => "WIDGET TOOLBOX",
+        DockPanelId.Project => "PROJECT",
+        DockPanelId.Widgets => "WIDGETS",
         DockPanelId.Actions => "ACTIONS",
         DockPanelId.Inspector => "INSPECTOR",
-        DockPanelId.WidgetData => "WIDGET MODEL & TEST DATA",
-        DockPanelId.Animation => "ANIMATION STUDIO",
-        DockPanelId.Shape => "SHAPE STUDIO",
-        DockPanelId.Code => "C# CODE EXPORT",
-        DockPanelId.Sizes => "SIZES & OVERFLOW",
-        DockPanelId.Style => "STYLE STUDIO",
-        DockPanelId.Source => "PROJECT SOURCE",
+        DockPanelId.WidgetData => "SAMPLE DATA",
+        DockPanelId.Animation => "ANIMATION",
+        DockPanelId.Shape => "SHAPES",
+        DockPanelId.Code => "C# CODE",
+        DockPanelId.Sizes => "SIZES",
+        DockPanelId.Style => "STYLE",
+        DockPanelId.Source => "SOURCE FILES",
         _ => panel.ToString().ToUpperInvariant()
     };
 

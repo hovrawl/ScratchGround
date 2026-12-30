@@ -27,7 +27,6 @@ public readonly record struct ShapeHandleRef(int LayerIndex, int SegmentIndex, S
 public sealed class ShapeStudioCanvas
 {
     private static readonly TextStyle TitleStyle = new("Segoe UI", 12, 600);
-    private static readonly TextStyle HintStyle = new("Segoe UI", 11, 400);
 
     private DesignerTheme look = DesignerTheme.Dark;
 
@@ -73,8 +72,8 @@ public sealed class ShapeStudioCanvas
         LastCanvasRect = canvas;
 
         string headerText = shape is null
-            ? "Shape Studio — Create or select a custom shape"
-            : $"Shape Studio: {shape.Name} ({shape.EffectiveLayers.Count} layer(s))  •  Tool: {ActiveTool}  •  Snap: {(SnapToGrid ? "ON" : "OFF")}";
+            ? "Add a star, wave or circle to start a shape"
+            : $"{shape.Name}  •  {shape.EffectiveLayers.Count} {(shape.EffectiveLayers.Count == 1 ? "layer" : "layers")}";
         commands.Add(new TextBoxCommand(
             headerText,
             TitleStyle,
@@ -95,15 +94,6 @@ public sealed class ShapeStudioCanvas
             {
                 DrawLayerHandles(commands, canvas, shape.EffectiveLayers[SelectedLayerIndex], SelectedLayerIndex);
             }
-        }
-        else
-        {
-            commands.Add(new TextBoxCommand(
-                "Use the Shape toolbar to add a preset or blank vector shape.",
-                HintStyle,
-                new DrawRect(canvas.X + 16f, canvas.Y + canvas.Height * 0.45f, Math.Max(0f, canvas.Width - 32f), 24f),
-                Wrap: false,
-                look.Kit.Muted));
         }
 
         commands.Add(new RoundedBorderCommand(canvas, 6f, 1.5f, look.Shape.CanvasBorder));

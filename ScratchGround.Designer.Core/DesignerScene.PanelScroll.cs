@@ -39,6 +39,7 @@ internal sealed partial class DesignerScene
     {
         if (showWelcomeScreen)
         {
+            yield return welcomeScroll;
             yield break;
         }
 

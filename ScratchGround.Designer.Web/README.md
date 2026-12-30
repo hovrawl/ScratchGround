@@ -41,7 +41,7 @@ project (`.csproj`, when there is more than one). The project's folder is copied
 `.props` and `.targets` files up to 1 MB, skipping `bin`, `obj`, `.git`, `.vs` and `node_modules`. Everything the
 desktop Designer does with a project works from there, except live preview from a built DLL (nothing is built).
 
-- **Save** writes the scene into the project's files here (as Save -> Proj does). Nothing goes to GitHub.
+- **Save** writes the scene into the project's files here (as Save in the Project panel does). Nothing goes to GitHub.
 - **Commit…** lists every file that differs from GitHub (added, modified, deleted) with a diff, and asks for a message
   and a branch. Committing to the same branch first checks that GitHub hasn't changed those files since you opened
   the project; if it has, nothing is sent, and you can commit to a new branch instead. A new branch name starts a

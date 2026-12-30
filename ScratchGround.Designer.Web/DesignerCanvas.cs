@@ -59,8 +59,8 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
             shellActions: [new DesignerShellAction("Commit…", CommitAction, DesignerIcon.Commit)],
             openProjectActions:
             [
-                new DesignerShellAction("Open from GitHub", OpenGitHubAction),
-                new DesignerShellAction("Open from the Designer agent", OpenAgentAction)
+                new DesignerShellAction("Open from GitHub", OpenGitHubAction, DesignerIcon.Commit),
+                new DesignerShellAction("Open from the Designer agent", OpenAgentAction, DesignerIcon.Devices)
             ]);
         scene.TouchSizes = WebFiles.IsTouchFirst();
         scene.ThemePreference = Enum.TryParse(WebFiles.ThemeGet(), out KitThemePreference chosen) ? chosen : KitThemePreference.System;

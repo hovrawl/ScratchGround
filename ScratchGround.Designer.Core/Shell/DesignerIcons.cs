@@ -35,6 +35,7 @@ internal enum DesignerIcon
     Loop,
     StepBack,
     StepForward,
+    SkipToEnd,
     Pencil,
     Eye,
     Tree,
@@ -44,6 +45,7 @@ internal enum DesignerIcon
     Source,
     Code,
     Sliders,
+    Droplet,
     Curve,
     Shapes,
     Minimize,
@@ -225,12 +227,14 @@ internal static class DesignerIcons
                 p.Poly(5.5f, 8.75f, 3.25f, 11, 5.5f, 13.25f);
                 break;
             case DesignerIcon.StepBack:
-                p.Line(4, 3.5f, 4, 12.5f);
-                p.Poly(11.5f, 3.5f, 7, 8, 11.5f, 12.5f);
+                p.Poly(10, 4, 6, 8, 10, 12);
                 break;
             case DesignerIcon.StepForward:
-                p.Line(12, 3.5f, 12, 12.5f);
-                p.Poly(4.5f, 3.5f, 9, 8, 4.5f, 12.5f);
+                p.Poly(6, 4, 10, 8, 6, 12);
+                break;
+            case DesignerIcon.SkipToEnd:
+                p.Line(12.5f, 3, 12.5f, 13);
+                p.Solid(3.25f, 3, 10.5f, 8, 3.25f, 13);
                 break;
             case DesignerIcon.Pencil:
                 p.Closed(10.75f, 2.25f, 13.75f, 5.25f, 5.5f, 13.5f, 2.5f, 13.5f, 2.5f, 10.5f);
@@ -279,6 +283,10 @@ internal static class DesignerIcons
                 p.Line(1.5f, 11.5f, 3.75f, 11.5f);
                 p.Circle(6, 11.5f, 2.25f);
                 p.Line(8.25f, 11.5f, 14.5f, 11.5f);
+                break;
+            case DesignerIcon.Droplet:
+                p.Figure(8, 1.5f).Cubic(5.5f, 4.75f, 3.25f, 7.25f, 3.25f, 9.75f).Cubic(3.25f, 12.5f, 5.25f, 14.5f, 8, 14.5f)
+                    .Cubic(10.75f, 14.5f, 12.75f, 12.5f, 12.75f, 9.75f).Cubic(12.75f, 7.25f, 10.5f, 4.75f, 8, 1.5f).Close();
                 break;
             case DesignerIcon.Curve:
                 p.Poly(1.75f, 1.75f, 1.75f, 14.25f, 14.25f, 14.25f);
