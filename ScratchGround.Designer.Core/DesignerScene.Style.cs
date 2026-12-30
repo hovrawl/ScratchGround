@@ -127,7 +127,7 @@ internal sealed partial class DesignerScene
 
     private ElementFrame ComposeStyleStudio(ElementFrame withEditors) =>
         styleGallery.ComposeIntoViewport(withEditors, Preview.PreviewComposer.ViewportElementId, styleStudio, shellPixelScale,
-            theme);
+            theme, currentMeasurer);
 
     private void SyncStyleFields()
     {
@@ -181,7 +181,7 @@ internal sealed partial class DesignerScene
         if (action == "style-rescan")
         {
             styleFilesFolder = null;
-            Notify($"Found {StyleFiles.Count} style file(s).");
+            Notify($"Found {Count(StyleFiles.Count, "style file")}.");
             return true;
         }
 
@@ -380,17 +380,17 @@ internal sealed partial class DesignerScene
         IReadOnlyList<string> files = StyleFiles;
         if (files.Count > 0)
         {
-            DescribeStyleHeading(ui, "style-files-hdr", $"STYLE FILES ({files.Count})");
+            DescribeSection(ui, "style-files-hdr", $"STYLE FILES ({files.Count})");
             string root = styleFilesFolder ?? string.Empty;
-            for (int i = 0; i < files.Count && i < 8; i++)
+            for (int i = 0; i < files.Count; i++)
             {
                 bool open = string.Equals(files[i], styleStudio.FilePath, StringComparison.Ordinal);
                 string shown = root.Length > 0 ? Path.GetRelativePath(root, files[i]).Replace('\\', '/') : Path.GetFileName(files[i]);
-                DescribeToggleButton(ui, $"style-file-{i}", shown, $"style-open:{i}", open, 280, name: "Open this style");
+                DescribeListRow(ui, $"style-file-{i}", shown, $"style-open:{i}", open, name: "Open this style");
             }
         }
 
-        DescribeStyleHeading(ui, "style-roles-hdr", "COLOURS");
+        DescribeSection(ui, "style-roles-hdr", "COLOURS");
         for (int row = 0; row < 2; row++)
         {
             using (ui.OpenElement($"style-roles-{row}", new ElementOptions
@@ -407,29 +407,14 @@ internal sealed partial class DesignerScene
         }
 
         StyleRoleColors colors = styleStudio.Document.Theme.Palette[styleStudio.SelectedRole];
-        using (ui.OpenElement("style-swatches", new ElementOptions
-        {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 4) { Width = ElementSize.Grow, Height = ElementSize.Fixed(14) }
-        }))
-        {
-            foreach ((string tone, DrawColor color) in new[] { ("light", colors.Light), ("base", colors.Base), ("dark", colors.Dark) })
-            {
-                using (ui.OpenElement($"style-swatch-{tone}", new ElementOptions
-                {
-                    Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                    Background = new ElementBackground(color, 3)
-                })) { }
-            }
-        }
-
-        DescribeEditorRow(ui, "style-row-light", "Light", StyleFieldPrefix + StyleStudio.ColorField(styleStudio.SelectedRole, "light"));
-        DescribeEditorRow(ui, "style-row-base", "Base", StyleFieldPrefix + StyleStudio.ColorField(styleStudio.SelectedRole, "base"));
-        DescribeEditorRow(ui, "style-row-dark", "Dark", StyleFieldPrefix + StyleStudio.ColorField(styleStudio.SelectedRole, "dark"));
+        DescribeColorRow(ui, "style-row-light", "Light", StyleFieldPrefix + StyleStudio.ColorField(styleStudio.SelectedRole, "light"), colors.Light);
+        DescribeColorRow(ui, "style-row-base", "Base", StyleFieldPrefix + StyleStudio.ColorField(styleStudio.SelectedRole, "base"), colors.Base);
+        DescribeColorRow(ui, "style-row-dark", "Dark", StyleFieldPrefix + StyleStudio.ColorField(styleStudio.SelectedRole, "dark"), colors.Dark);
         DescribeEditorRow(ui, "style-row-outline", "Outline", StyleFieldPrefix + "outline");
 
         DescribeStyleLetteringSection(ui);
 
-        DescribeStyleHeading(ui, "style-shape-hdr", "SHAPE, LIGHT AND SIZES");
+        DescribeSection(ui, "style-shape-hdr", "SHAPE, LIGHT AND SIZES");
         foreach ((string id, string label, _, _) in StyleStudio.NumberFields)
         {
             DescribeStyleNumberRow(ui, id, label);
@@ -440,7 +425,7 @@ internal sealed partial class DesignerScene
 
     private void DescribeStyleLetteringSection(UiBuilder ui)
     {
-        DescribeStyleHeading(ui, "style-text-hdr", "LETTERING");
+        DescribeSection(ui, "style-text-hdr", "LETTERING");
         IReadOnlyList<StyleGlyphSetEntry> sets = styleStudio.Lettering;
         for (int i = 0; i < sets.Count; i++)
         {
@@ -462,45 +447,49 @@ internal sealed partial class DesignerScene
 
         DescribeIconButton(ui, "style-text-add", DesignerIcon.Plus, "Add lettering", "style-text-add", "Lettering", grow: true);
 
-        DescribeStyleHeading(ui, "style-fonts-hdr", "FONTS");
+        if (styleStudio.Fonts.Count > 0 || StyleFontFiles.Count > 0)
+        {
+            DescribeSection(ui, "style-fonts-hdr", "FONTS");
+        }
+
         foreach ((StyleFontEntry font, int i) in styleStudio.Fonts.Select((f, i) => (f, i)))
         {
             using (ui.OpenElement($"style-font-{i}", new ElementOptions
             {
                 Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
-                Text = new ElementText($"{font.Name}: {font.File} ({font.License})", SmallStyle,
+                Text = new ElementText($"{font.Name}, {(font.License == "unknown" ? "licence unknown" : font.License)}", SmallStyle,
                     font.License == "unknown" ? Muted : Foreground)
             })) { }
         }
 
         IReadOnlyList<string> fontFiles = StyleFontFiles;
         string root = styleStudio.Folder ?? StyleSearchRoot() ?? string.Empty;
-        for (int i = 0; i < fontFiles.Count && i < 6; i++)
+        for (int i = 0; i < fontFiles.Count; i++)
         {
             string shown = root.Length > 0 ? Path.GetRelativePath(root, fontFiles[i]).Replace('\\', '/') : Path.GetFileName(fontFiles[i]);
-            DescribeSmallButton(ui, $"style-font-file-{i}", "Use " + shown, $"style-font:{i}", 280, name: "Use this font in the style");
+            DescribeListRow(ui, $"style-font-file-{i}", shown, $"style-font:{i}", icon: DesignerIcon.Plus, name: "Use this font in the style");
         }
 
         IReadOnlyList<string> pictures = StyleReferenceFiles;
         if (pictures.Count > 0)
         {
-            DescribeStyleHeading(ui, "style-refs-hdr", "COMPARE WITH");
-            DescribeToggleButton(ui, "style-ref-none", "No picture", "style-ref:none", styleStudio.ReferencePath is null, 280);
-            for (int i = 0; i < pictures.Count && i < 6; i++)
+            DescribeSection(ui, "style-refs-hdr", "COMPARE WITH");
+            DescribeListRow(ui, "style-ref-none", "No picture", "style-ref:none", styleStudio.ReferencePath is null);
+            for (int i = 0; i < pictures.Count; i++)
             {
                 string shown = root.Length > 0 ? Path.GetRelativePath(root, pictures[i]).Replace('\\', '/') : Path.GetFileName(pictures[i]);
-                DescribeToggleButton(ui, $"style-ref-{i}", shown, $"style-ref:{i}",
-                    string.Equals(pictures[i], styleStudio.ReferencePath, StringComparison.Ordinal), 280, name: "Show beside the frames");
+                DescribeListRow(ui, $"style-ref-{i}", shown, $"style-ref:{i}",
+                    string.Equals(pictures[i], styleStudio.ReferencePath, StringComparison.Ordinal), name: "Show beside the frames");
             }
         }
     }
 
     private void DescribeStyleBakeSection(UiBuilder ui)
     {
-        DescribeStyleHeading(ui, "style-bake-hdr", $"BAKE ({styleStudio.Document.FrameKeys().Count} FRAMES AT {string.Join(", ", styleStudio.Document.Scales.Select(k => k + "x"))})");
+        DescribeSection(ui, "style-bake-hdr", $"BAKED FRAMES ({styleStudio.Document.FrameKeys().Count})");
         DescribeToggleButton(ui, "style-bake-toggle",
-            styleStudio.BakeOnSave ? $"Bake on save: {Path.GetFileName(styleStudio.AtlasPath ?? "the .sgatlas")}" : "Bake on save: off",
-            "style-bake-toggle", styleStudio.BakeOnSave, 280, name: "Also bake the atlas beside the style when saving");
+            "Bake on save", "style-bake-toggle", styleStudio.BakeOnSave, 280,
+            name: $"Also bake {Path.GetFileName(styleStudio.AtlasPath ?? "the .sgatlas")} beside the style when saving");
         IReadOnlyList<StyleFrameEntry> list = styleStudio.BakeList;
         for (int i = 0; i < list.Count; i++)
         {
@@ -526,43 +515,11 @@ internal sealed partial class DesignerScene
     private void DescribeStyleNumberEditor(UiBuilder ui, string id, string label, string editorId) =>
         DescribeEditorRow(ui, id, label, editorId);
 
-    private void DescribeStyleHeading(UiBuilder ui, string id, string text)
-    {
-        using (ui.OpenElement(id, new ElementOptions
-        {
-            Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
-            Text = new ElementText(text, HeadingStyle, Muted)
-        })) { }
-    }
-
     private void DescribeStyleNumberRow(UiBuilder ui, string id, string label)
     {
-        using (ui.OpenElement($"style-num-{id}", new ElementOptions
+        using (OpenFieldRow(ui, $"style-num-{id}", label))
         {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight),
-                AlignY = ElementAlign.Center
-            }
-        }))
-        {
-            using (ui.OpenElement("lbl", new ElementOptions
-            {
-                Layout = new ElementLayout { Width = ElementSize.Fixed(82), Height = ElementSize.Fit },
-                Text = new ElementText(label, BodyStyle, Muted)
-            })) { }
-
-            string editorId = StyleFieldPrefix + id;
-            using (ui.OpenElement("inp", new ElementOptions
-            {
-                Layout = new ElementLayout(ElementDirection.Row, Padding: 4) { Width = ElementSize.Grow, Height = ElementSize.Grow },
-                Background = new ElementBackground(InputSurface, 4),
-                Border = new ElementBorder(editing.FocusedEditorId == editorId ? AccentBorder : ControlBorder, 1, 4),
-                EditableText = editing.Snapshot(editorId),
-                Interaction = new ElementInteraction($"{DesignerEditing.ActionPrefix}{editorId}", 4)
-            })) { }
-
+            DescribeField(ui, "inp", StyleFieldPrefix + id);
             DescribeIconButton(ui, "down", DesignerIcon.Minus, $"Less {label.ToLowerInvariant()}", $"style-nudge:{id}:-1");
             DescribeIconButton(ui, "up", DesignerIcon.Plus, $"More {label.ToLowerInvariant()}", $"style-nudge:{id}:1");
         }

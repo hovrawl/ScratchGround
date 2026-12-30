@@ -1,4 +1,5 @@
 using ScratchGround;
+using ScratchGround.Designer.Shell;
 using ScratchGround.Designer.Source;
 
 namespace ScratchGround.Designer;
@@ -12,8 +13,8 @@ internal sealed partial class DesignerScene
     internal const string SourceFilterId = "source-filter";
 
     // Files listed in the panel at once; the filter narrows a longer list.
-    private const int SourceListRows = 14;
-    private const int SourceProblemRows = 8;
+    private const int SourceListRows = 200;
+    private const int SourceProblemRows = 50;
     private const double SourceCheckDelaySeconds = 0.5;
 
     private IReadOnlyList<string> sourceFiles = [];
@@ -130,7 +131,7 @@ internal sealed partial class DesignerScene
         RefreshProject();
         statusMessage = sourceProblems.Count == 0
             ? $"Saved '{saved}'."
-            : $"Saved '{saved}' with {sourceProblems.Count} syntax error(s).";
+            : $"Saved '{saved}' with {Count(sourceProblems.Count, "syntax error")}.";
         SourceFileSaved?.Invoke(fullPath);
         return true;
     }
@@ -299,7 +300,7 @@ internal sealed partial class DesignerScene
             case "source-rescan":
                 sourceFilesDirectory = null;
                 int count = EnsureSourceFiles().Count;
-                statusMessage = $"Found {count} C# file(s).";
+                statusMessage = $"Found {Count(count, "C# file")}.";
                 return true;
             default:
                 return false;
@@ -342,22 +343,11 @@ internal sealed partial class DesignerScene
             DescribeSourceProblems(ui);
         }
 
-        using (ui.OpenElement("source-files-hdr", new ElementOptions
+        using (OpenFieldRow(ui, "row-source-filter", "Find"))
         {
-            Layout = new ElementLayout(ElementDirection.Row, Gap: 6)
-            {
-                Width = ElementSize.Grow,
-                Height = ElementSize.Fixed(ControlHeight),
-                AlignY = ElementAlign.Center
-            }
-        }))
-        {
-            DescribeHeading(ui, "lbl", "FILES");
-
-            DescribeSmallButton(ui, "btn-source-rescan", "Rescan", "source-rescan", 60, beside: true);
+            DescribeField(ui, "inp", SourceFilterId);
+            DescribeIconButton(ui, "btn-source-rescan", DesignerIcon.Loop, "Look for files again", "source-rescan");
         }
-
-        DescribeEditorRow(ui, "row-source-filter", "Find", SourceFilterId);
 
         IReadOnlyList<string> files = EnsureSourceFiles();
         List<string> shown = Source.SourceFiles.Filter(files, sourceFilter).Take(SourceListRows + 1).ToList();
@@ -375,7 +365,7 @@ internal sealed partial class DesignerScene
         {
             string file = shown[i];
             bool current = string.Equals(file, sourceRelativePath, StringComparison.Ordinal);
-            DescribeSourceRow(ui, $"source-file-{i}", file, $"source-open:{file}", current ? AccentFill : null);
+            DescribeListRow(ui, $"source-file-{i}", file, $"source-open:{file}", current, icon: DesignerIcon.Source);
         }
 
         if (shown.Count > SourceListRows)
@@ -394,7 +384,7 @@ internal sealed partial class DesignerScene
             ? "Checking…"
             : sourceProblems.Count == 0
                 ? "No syntax errors."
-                : $"{sourceProblems.Count} syntax error(s)";
+                : $"{Count(sourceProblems.Count, "syntax error")}";
         using (ui.OpenElement("source-problems-hdr", new ElementOptions
         {
             Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(18) },
@@ -404,22 +394,9 @@ internal sealed partial class DesignerScene
         for (int i = 0; i < sourceProblems.Count && i < SourceProblemRows; i++)
         {
             SourceProblem problem = sourceProblems[i];
-            DescribeSourceRow(ui, $"source-problem-{i}", $"{problem.Line}:{problem.Column}  {problem.Message}",
-                $"source-goto:{i}", OverflowFill);
+            DescribeListRow(ui, $"source-problem-{i}", problem.Message, $"source-goto:{i}", detail: $"line {problem.Line}", fill: OverflowFill,
+                name: $"Go to line {problem.Line}, column {problem.Column}");
         }
-    }
-
-    private void DescribeSourceRow(UiBuilder ui, string id, string label, string action, DrawColor? fill)
-    {
-        using (ui.OpenElement(id, new ElementOptions
-        {
-            Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight) },
-            Background = new ElementBackground(fill ?? ButtonSurface, 5),
-            Border = new ElementBorder(ControlBorder, 1, 5),
-            Clip = new ElementClip(Horizontal: true, Vertical: false),
-            Text = new ElementText(label, MonoStyle, theme.On(fill ?? ButtonSurface)),
-            Interaction = new ElementInteraction(action, 5)
-        })) { }
     }
 
     // The code editor, in the centre in place of the preview: a bar with the file, the caret's place and the
@@ -428,7 +405,7 @@ internal sealed partial class DesignerScene
     {
         string text = editing.Text(SourceEditorId);
         (int line, int column) = Source.SourceFiles.LineColumn(text, editing.CaretIndex(SourceEditorId));
-        string problems = sourceProblems.Count == 0 ? "no errors" : $"{sourceProblems.Count} error(s)";
+        string problems = sourceProblems.Count == 0 ? "no errors" : $"{Count(sourceProblems.Count, "error")}";
         using (ui.OpenElement("source-bar", new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 6)

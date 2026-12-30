@@ -172,17 +172,21 @@ public sealed class DesignerResponsiveShellTests
     }
 
     [Fact]
-    public void NarrowerWindowsUseNarrowerPanelsAndDropSomeButtons()
+    public void NarrowerWindowsUseNarrowerPanelsAndDropSomeLabels()
     {
         using var scene = new DesignerScene();
         ElementFrame wide = Arrange(scene, 1600, 900);
         Assert.Equal(UiSizeClass.Expanded, scene.ShellSize);
         Assert.Equal(300, Assert.Single(wide.Elements, e => e.Id == "left-dock-panel").Bounds.Width, 1);
-        Assert.Contains(wide.Elements, e => e.Id == "anim-b");
+        Assert.Contains(wide.Elements, IsPlayLabel);
 
         ElementFrame tablet = Arrange(scene, 1180, 820);
         Assert.Equal(UiSizeClass.Medium, scene.ShellSize);
         Assert.Equal(270, Assert.Single(tablet.Elements, e => e.Id == "left-dock-panel").Bounds.Width, 1);
-        Assert.DoesNotContain(tablet.Elements, e => e.Id == "anim-b");
+        Assert.DoesNotContain(tablet.Elements, IsPlayLabel);
+        Assert.Contains(tablet.Elements, e => e.Id == "anim-b");
+
+        static bool IsPlayLabel(ArrangedElement element) =>
+            element.Options.Text?.Content == "Play" && element.Path.Contains("anim-play", StringComparison.Ordinal);
     }
 }

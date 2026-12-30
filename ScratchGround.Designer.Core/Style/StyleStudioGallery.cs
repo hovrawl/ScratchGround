@@ -128,10 +128,12 @@ internal sealed class StyleStudioGallery
     /// <param name="studio">The style.</param>
     /// <param name="pixelScale">The screen's pixels per logical unit.</param>
     /// <param name="theme">The Designer's theme, for the pane behind the frames and the captions; dark when not given.</param>
+    /// <param name="text">Measures the names on frames drawn without the style's lettering, to centre them.</param>
     /// <returns>The frame with the gallery drawn over the viewport.</returns>
     internal ElementFrame ComposeIntoViewport(ElementFrame shellFrame, string viewportElementId, StyleStudio studio,
-        float pixelScale, DesignerTheme? theme = null)
+        float pixelScale, DesignerTheme? theme = null, ITextMeasurer? text = null)
     {
+        measurer = text;
         ArrangedElement? viewport = shellFrame.Elements.FirstOrDefault(e => e.Id == viewportElementId);
         if (viewport is null)
         {
@@ -142,6 +144,8 @@ internal sealed class StyleStudioGallery
         IReadOnlyList<DrawCommand> commands = Commands(viewport.Bounds, studio, pixelScale, theme);
         return Splice(shellFrame, viewport, commands);
     }
+
+    private ITextMeasurer? measurer;
 
     /// <summary>The gallery's draw commands for a viewport.</summary>
     internal IReadOnlyList<DrawCommand> Commands(DrawRect viewport, StyleStudio studio, float pixelScale,
@@ -169,7 +173,7 @@ internal sealed class StyleStudioGallery
         c.AddRange(gallery.Select(command => Preview.PreviewComposer.TransformCommand(command, ox, oy, Zoom, Zoom)));
         c.Add(new PopClipCommand());
         string zoom = MathF.Abs(Zoom - 1) < 0.005f ? string.Empty : $"  •  {MathF.Round(Zoom * 100):0}%";
-        c.Add(new TextBoxCommand($"Style Studio: {studio.DisplayName}{(studio.IsDirty ? " (changed)" : string.Empty)}  •  {role}{zoom}",
+        c.Add(new TextBoxCommand($"{studio.DisplayName}{(studio.IsDirty ? " (changed)" : string.Empty)}  •  {role}{zoom}",
             TitleStyle, new DrawRect(viewport.X + 16, viewport.Y + 8, MathF.Max(0, viewport.Width - 32), 20), false, look.Kit.Foreground));
         c.Add(new PopClipCommand());
         return c;
@@ -359,7 +363,7 @@ internal sealed class StyleStudioGallery
         return y + 22;
     }
 
-    private static float Button(List<DrawCommand> c, SlicedFrame frame, float x, float y, float width, string text,
+    private float Button(List<DrawCommand> c, SlicedFrame frame, float x, float y, float width, string text,
         BakedGlyphSet? label)
     {
         var bounds = new DrawRect(x, y, width, frame.NaturalSize.Height);
@@ -368,7 +372,7 @@ internal sealed class StyleStudioGallery
         return x + width + 14;
     }
 
-    private static void Label(List<DrawCommand> c, string text, BakedGlyphSet? label, DrawRect bounds)
+    private void Label(List<DrawCommand> c, string text, BakedGlyphSet? label, DrawRect bounds)
     {
         if (label is not null)
         {
@@ -376,8 +380,11 @@ internal sealed class StyleStudioGallery
             return;
         }
 
-        c.Add(new TextBoxCommand(text, LabelStyle, new DrawRect(bounds.X, bounds.Y + bounds.Height / 2 - 9, bounds.Width, 18),
-            false, LabelColor));
+        float inset = measurer is null
+            ? 0
+            : MathF.Max(0, (bounds.Width - measurer.Measure(text, LabelStyle).Width) / 2);
+        c.Add(new TextBoxCommand(text, LabelStyle,
+            new DrawRect(bounds.X + inset, bounds.Y + bounds.Height / 2 - 9, bounds.Width - inset, 18), false, LabelColor));
     }
 
     private SlicedFrame Frame(StyleFrameKey key, StyleTheme theme, float paintScale, float pixelScale)

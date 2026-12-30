@@ -211,7 +211,7 @@ internal sealed partial class DesignerScene
                     Width = ElementSize.Grow,
                     Height = ElementSize.Grow
                 },
-                Clip = sheetScroll.Clip()
+                Clip = sheetScroll.Clip(horizontal: false)
             }))
             {
                 if (active is { } panel)
