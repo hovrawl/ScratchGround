@@ -18,6 +18,30 @@ private static readonly TextStyle Heading = new("Segoe UI", 20, Weight: 600);
 > 1 to 999 throws `ArgumentOutOfRangeException` later, while measuring or drawing, which closes the window. Rule
 > SGUI007 catches constant values; check computed sizes yourself.
 
+### Fonts the app ships
+
+A family that isn't installed falls back to a system font without a warning, so ship any font the user's computer may
+not have. On Windows, pass the font files' bytes in the host's options and name the family as usual:
+
+```csharp
+var options = new WindowsUiHostOptions("App", bounds)
+{
+    Fonts = [File.ReadAllBytes("fonts/Fredoka-Medium.ttf"), File.ReadAllBytes("fonts/Fredoka-Bold.ttf")]
+};
+
+private static readonly TextStyle Body = new("Fredoka", 14, Weight: 500);
+```
+
+- The family is the font's typographic one ("Fredoka", not "Fredoka Medium"); `Weight` picks between its files, or the
+  nearest one there is. A variable font works as one file.
+- A family found here wins over an installed one of the same name. Every other family, and any character the font
+  doesn't have, still comes from the system.
+- Nothing is installed on the computer. The bytes can come from anywhere, such as an embedded resource, and are copied
+  when `Run` starts. Bytes that aren't a font throw an `ArgumentException` there that says which one.
+- It needs Windows 10 version 1703 or later. Check that the font's licence lets you ship it.
+
+In the browser the page loads fonts with CSS instead; see [the browser host](browser-host.md#text).
+
 ## Labels with ElementText
 
 `ElementText(Content, Style, Color, Wrap = false, CacheBitmap = false, Runs = null)` draws text in the element's

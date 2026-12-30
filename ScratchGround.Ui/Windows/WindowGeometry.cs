@@ -377,6 +377,20 @@ public sealed record WindowsUiHostOptions
     public TextLineBreaking LineBreaking { get; init; } = TextLineBreaking.Native;
 
     /// <summary>
+    /// Fonts the app ships, each the bytes of one .ttf or .otf file; empty (the default) for the system's fonts only.
+    /// </summary>
+    /// <remarks>
+    /// Name a font's family in <see cref="TextStyle.Family"/> as usual: a family found here wins over an installed one
+    /// of the same name, and any other family still comes from the system. Files of one family add up, so ship one per
+    /// weight (or a variable font) and pick with <see cref="TextStyle.Weight"/>. Nothing is installed on the user's
+    /// computer. The bytes are copied when <see cref="WindowsUiHost.Run"/> starts, which throws an
+    /// <see cref="ArgumentException"/> naming the font if one can't be read, or a
+    /// <see cref="PlatformNotSupportedException"/> before Windows 10 version 1703. Set it with an object initializer:
+    /// <c>new WindowsUiHostOptions("App", bounds) { Fonts = [File.ReadAllBytes("Fredoka.ttf")] }</c>.
+    /// </remarks>
+    public IReadOnlyList<ReadOnlyMemory<byte>> Fonts { get; init; } = [];
+
+    /// <summary>
     /// Draws the window's elements' aspects, including the app's own <see cref="IElementPaintAspect"/> data; null (the
     /// default) draws only the built-in ones.
     /// </summary>
