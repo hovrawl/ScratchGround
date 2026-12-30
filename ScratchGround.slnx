@@ -5,6 +5,7 @@
   <Project Path="ScratchGround.Ui.Analyzers/ScratchGround.Ui.Analyzers.csproj" />
   <Project Path="ScratchGround.Kit/ScratchGround.Kit.csproj" />
   <Project Path="ScratchGround.Kit.Windows/ScratchGround.Kit.Windows.csproj" />
+  <Project Path="ScratchGround.Style/ScratchGround.Style.csproj" />
   <Project Path="ScratchGround.Designer.Core/ScratchGround.Designer.Core.csproj" />
   <Project Path="ScratchGround.Designer/ScratchGround.Designer.csproj" />
   <Project Path="ScratchGround.Designer.Web/ScratchGround.Designer.Web.csproj" />

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Generated frames for a drawn ("storybook") look: a signed distance painter that paints buttons, panels and badges
+       into PixelImages. Depends only on ScratchGround.Ui.Core and has no host or platform code, so it runs in the
+       Windows host, the browser host, the Designer and tests alike. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <RootNamespace>ScratchGround.Style</RootNamespace>
+    <PackageId>ScratchGround.Style</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>hovrawl</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Description>Painted frames for ScratchGround: a signed distance painter for outlined, gradient, glossy and halftone shapes, drawn into PixelImages with no host or platform code.</Description>
+    <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Ui.Core\ScratchGround.Ui.Core.csproj" />
+  </ItemGroup>
+
+</Project>
