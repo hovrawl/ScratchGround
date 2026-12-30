@@ -23,6 +23,7 @@ namespace ScratchGround;
 /// </remarks>
 public sealed class BrowserUiHost : IDisposable
 {
+    private const int AutomatedPointerId = 1_000_000;
     private static int nextId;
 
     private readonly FrameCore core = new();
@@ -304,6 +305,49 @@ public sealed class BrowserUiHost : IDisposable
                 return false;
             default:
                 return false;
+        }
+    }
+
+    /// <summary>Handles input that didn't come from the page, for tools that use a running app.</summary>
+    internal void Automate(in AutomatedInput input)
+    {
+        // The page's own pointers have small ids. One it doesn't know can't be captured there, which is harmless.
+        int pointerId = AutomatedPointerId + input.PointerId;
+        int modifiers = (input.Shift ? 1 : 0) | (input.Control ? 2 : 0) | (input.Alt ? 4 : 0) | (input.Meta ? 8 : 0);
+        int button = input.Button switch { UiPointerButton.Middle => 1, UiPointerButton.Secondary => 2, _ => 0 };
+        switch (input.Kind)
+        {
+            case AutomatedInputKind.PointerMove:
+                HandlePointer(0, input.X, input.Y, -1, (int)input.Pointer, pointerId, modifiers);
+                break;
+            case AutomatedInputKind.PointerDown:
+                HandleFocus(true);
+                HandlePointer(1, input.X, input.Y, button, (int)input.Pointer, pointerId, modifiers);
+                break;
+            case AutomatedInputKind.PointerUp:
+                HandlePointer(2, input.X, input.Y, button, (int)input.Pointer, pointerId, modifiers);
+                break;
+            case AutomatedInputKind.PointerCancel:
+                HandlePointer(4, -1, -1, 0, (int)input.Pointer, pointerId, modifiers);
+                break;
+            case AutomatedInputKind.Wheel:
+                // What a browser reports for that many notches: 100 pixels each, down and right being positive.
+                HandleWheel(input.X, input.Y, input.IsHorizontal ? input.WheelDelta / 1.2 : 0,
+                    input.IsHorizontal ? 0 : -input.WheelDelta / 1.2, 0, modifiers);
+                break;
+            case AutomatedInputKind.KeyDown or AutomatedInputKind.KeyUp:
+                HandleFocus(true);
+                HandleKey(input.Kind == AutomatedInputKind.KeyDown, BrowserKeys.ToCode(input.Key), input.IsRepeat, modifiers);
+                break;
+            case AutomatedInputKind.Text:
+                HandleFocus(true);
+                HandleText(input.Text ?? "");
+                break;
+            case AutomatedInputKind.ColorScheme:
+                HandleAppearance(input.ColorScheme switch { UiColorScheme.Light => 1, UiColorScheme.Dark => 2, _ => 0 });
+                break;
+            default:
+                throw new NotSupportedException("The page decides how big its canvas is.");
         }
     }
 

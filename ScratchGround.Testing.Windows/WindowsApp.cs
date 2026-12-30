@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ScratchGround.Automation;
 
 namespace ScratchGround.Testing;
 
@@ -40,7 +41,7 @@ public sealed class WindowsApp : UiApp
                 using WindowsUiWindow window = createWindow();
                 WindowsUiHost created = window.WindowHost;
                 created.WatchArranged(drawn => arranged = drawn);
-                created.StartAutomation(options.ColorScheme).ContinueWith(_ => started.TrySetResult(created), TaskScheduler.Default);
+                created.TakeOver(options.ColorScheme).ContinueWith(_ => started.TrySetResult(created), TaskScheduler.Default);
                 window.Run();
                 ended.TrySetResult();
             }
@@ -115,33 +116,22 @@ public sealed class WindowsApp : UiApp
 
     internal override string PictureSet => "windows";
 
-    internal override Task PointerAsync(PointerStep step)
-    {
-        if (step.Kind != UiPointerKind.Mouse || step.Action == PointerAction.Cancel)
-        {
-            throw new NotSupportedException(
-                "ScratchGround's Windows host takes a mouse: Windows turns fingers and pens into one before it sees them.");
-        }
-
-        return OnThreadAsync(at => at.AutomateMouse(Pixels(step.X), Pixels(step.Y), step.Button,
-            step.Action switch { PointerAction.Down => true, PointerAction.Up => false, _ => null },
-            step.Modifiers.HasFlag(UiModifiers.Shift), step.Modifiers.HasFlag(UiModifiers.Control), step.Modifiers.HasFlag(UiModifiers.Alt)));
-    }
+    internal override Task PointerAsync(PointerStep step) => InputAsync(step.ToInput());
 
     internal override Task WheelAsync(float x, float y, int delta, bool horizontal, UiModifiers modifiers) =>
-        OnThreadAsync(at => at.AutomateWheel(Pixels(x), Pixels(y), delta, horizontal, modifiers.HasFlag(UiModifiers.Shift),
-            modifiers.HasFlag(UiModifiers.Control), modifiers.HasFlag(UiModifiers.Alt)));
+        InputAsync(new AutomatedInput(AutomatedInputKind.Wheel) { X = x, Y = y, WheelDelta = delta, IsHorizontal = horizontal }
+            .Holding(modifiers));
 
     internal override Task KeyAsync(UiKey key, bool down, bool repeat, UiModifiers modifiers) =>
-        OnThreadAsync(at => at.AutomateKey(key, down, repeat, modifiers.HasFlag(UiModifiers.Shift),
-            modifiers.HasFlag(UiModifiers.Control), modifiers.HasFlag(UiModifiers.Alt)));
+        InputAsync(new AutomatedInput(down ? AutomatedInputKind.KeyDown : AutomatedInputKind.KeyUp) { Key = key, IsRepeat = repeat }
+            .Holding(modifiers));
 
     internal override async Task TypeCharacterAsync(string character)
     {
         (UiKey? key, bool shift) = KeyFor(character);
         if (key is null)
         {
-            await OnThreadAsync(at => at.AutomateText(character));
+            await InputAsync(new AutomatedInput(AutomatedInputKind.Text) { Text = character });
             return;
         }
 
@@ -150,13 +140,11 @@ public sealed class WindowsApp : UiApp
         await KeyAsync(key.Value, down: false, repeat: false, modifiers);
     }
 
-    internal override Task SetSizeAsync(float width, float height) => OnThreadAsync(at =>
-    {
-        ScreenPixelRect now = at.Bounds;
-        at.SetBounds(new ScreenPixelRect(now.X, now.Y, Pixels(width), Pixels(height)), at.Dpi);
-    });
+    internal override Task SetSizeAsync(float width, float height) =>
+        InputAsync(new AutomatedInput(AutomatedInputKind.Resize) { X = width, Y = height });
 
-    internal override Task ChangeColorSchemeAsync(UiColorScheme scheme) => OnThreadAsync(at => at.AutomateAppearance(scheme));
+    internal override Task ChangeColorSchemeAsync(UiColorScheme scheme) =>
+        InputAsync(new AutomatedInput(AutomatedInputKind.ColorScheme) { ColorScheme = scheme });
 
     internal override Task PassAsync(double seconds) =>
         seconds <= 0 ? Task.CompletedTask : UnlessEndedAsync(Task.Delay(TimeSpan.FromSeconds(seconds)));
@@ -190,13 +178,13 @@ public sealed class WindowsApp : UiApp
         byte[]? png = null;
         await OnThreadAsync(at =>
         {
-            byte[] rgba = at.AutomatedPicture(out int width, out int height);
+            (int width, int height, byte[] rgba) = at.AutomatedPicture();
             png = new Png(width, height, rgba).Encode();
         });
         return png;
     }
 
-    private int Pixels(float dips) => (int)MathF.Round(dips * host!.Dpi / 96f);
+    private Task InputAsync(AutomatedInput input) => OnThreadAsync(at => at.Automate(input));
 
     private Task OnThreadAsync(Action<WindowsUiHost> action)
     {

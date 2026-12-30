@@ -192,6 +192,9 @@ public abstract class WindowsUiWindow : IDisposable, IUiAutomationHost
     bool IUiAutomationHost.IsFramePending => Host.IsFramePending;
     Exception? IUiAutomationHost.StoppedBy => Host.StoppedBy;
     void IUiAutomationHost.WatchArranged(Action<ElementFrame>? arranged) => Host.WatchArranged(arranged);
+    Task IUiAutomationHost.AutomateAsync(Action action) => Host.AutomateAsync(action);
+    void IUiAutomationHost.Automate(in AutomatedInput input) => Host.Automate(input);
+    (int Width, int Height, byte[] Rgba)? IUiAutomationHost.DrawPicture() => Host.AutomatedPicture();
 
     internal WindowsUiHostCallbacks CreateCallbacks() => new()
     {

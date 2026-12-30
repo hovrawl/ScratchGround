@@ -589,7 +589,27 @@ internal enum PointerAction
 }
 
 internal readonly record struct PointerStep(PointerAction Action, float X, float Y, UiPointerKind Kind, int Id,
-    UiPointerButton Button = UiPointerButton.Primary, UiModifiers Modifiers = UiModifiers.None);
+    UiPointerButton Button = UiPointerButton.Primary, UiModifiers Modifiers = UiModifiers.None)
+{
+    internal AutomatedInput ToInput() => new AutomatedInput(Action switch
+    {
+        PointerAction.Down => AutomatedInputKind.PointerDown,
+        PointerAction.Up => AutomatedInputKind.PointerUp,
+        PointerAction.Cancel => AutomatedInputKind.PointerCancel,
+        _ => AutomatedInputKind.PointerMove
+    }) { X = X, Y = Y, Pointer = Kind, PointerId = Id, Button = Button }.Holding(Modifiers);
+}
+
+internal static class AutomatedInputModifiers
+{
+    internal static AutomatedInput Holding(this AutomatedInput input, UiModifiers modifiers) => input with
+    {
+        Shift = modifiers.HasFlag(UiModifiers.Shift),
+        Control = modifiers.HasFlag(UiModifiers.Control),
+        Alt = modifiers.HasFlag(UiModifiers.Alt),
+        Meta = modifiers.HasFlag(UiModifiers.Meta)
+    };
+}
 
 /// <summary>One step of a test, for its report.</summary>
 internal sealed class UiStep(string name)

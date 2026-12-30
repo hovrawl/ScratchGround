@@ -69,6 +69,7 @@ These run in the browser, so you can try them now. They are early builds.
 | `ScratchGround.Style` | Painted frames for a drawn look: a signed distance painter for outlined, gradient, glossy, dotted and shadowed shapes, drawn into `PixelImage`s. Platform neutral; nothing else depends on it. |
 | `ScratchGround.Testing` | Tests for apps with no window or browser: the browser host on a stand-in for the page, a clock the test moves, and a driver that finds elements and taps, types, drags and scrolls. Not published yet. |
 | `ScratchGround.Testing.Browser` | The same tests in a real browser, through Playwright, with pictures. Not published yet. |
+| `ScratchGround.Testing.Windows` | The same tests in a Windows app's own window, with pictures. Not published yet. |
 | `ScratchGround.Automation` | Lets tests and tools read a running app. For debug and test builds. Not published yet. |
 | `ScratchGround.Kit.Windows` | The Kit's Windows half: window state and resize edges, card windows on their own thread, single instance, start with Windows, a tray icon and summon animations. |
 | `ScratchGround.Templates` | `dotnet new scratchground-app`: a Windows window, a browser page or both, with the UI in a scene class or inline. See [templates](templates/README.md). |
@@ -145,6 +146,7 @@ preview, shapes, animations and C# code generation. It runs on Windows (`Scratch
 | [ScratchGround.Style](ScratchGround.Style/), [ScratchGround.Style.Bake](ScratchGround.Style.Bake/) | The painted-style package and its bake command |
 | [ScratchGround.Testing](ScratchGround.Testing/), [ScratchGround.Testing.Tests](ScratchGround.Testing.Tests/) | Click-through tests with no window or browser ([guide](docs/testing.md)) |
 | [ScratchGround.Testing.Browser](ScratchGround.Testing.Browser/), [ScratchGround.Testing.Browser.Tests](ScratchGround.Testing.Browser.Tests/), [ScratchGround.Automation](ScratchGround.Automation/) | The same in a real browser, with pictures |
+| [ScratchGround.Testing.Windows](ScratchGround.Testing.Windows/), [ScratchGround.Testing.Windows.Tests](ScratchGround.Testing.Windows.Tests/) | The same in a Windows app's own window |
 | [templates](templates/) | The `dotnet new` templates |
 | [ScratchGround.Ui.Analyzers](ScratchGround.Ui.Analyzers/) | The SGUI build rules, shipped inside `ScratchGround.Ui.Core` |
 | [ScratchGround.Designer](ScratchGround.Designer/), [Designer.Core](ScratchGround.Designer.Core/), [Designer.Web](ScratchGround.Designer.Web/), [Designer.Agent](ScratchGround.Designer.Agent/) | The Designer |

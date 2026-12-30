@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 
-namespace ScratchGround.Testing;
+namespace ScratchGround.Automation;
 
 /// <summary>A picture as rows of RGBA bytes, and the little of the PNG format needed to keep one: 8 bits a channel, with
 /// or without alpha, not interlaced. That is what browsers and the Windows host write.</summary>

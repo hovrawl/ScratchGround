@@ -2542,3 +2542,22 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
 - **Seen once**: `ProjectFileWatcher_DebouncesChangesAndAutoRefreshesDesignerScene` timed out in one run on Windows and passed
   in the others. It waits 5 seconds for a file change; not related to this work, and left alone.
 - **Next**: Windows tests with pictures.
+
+## UX testing 3: Windows tests with pictures (2026-12-30, branch testing/headless)
+
+- **What changed**: `ScratchGround.Testing.Windows` runs a Windows app's own window in a test, with the same steps as the
+  headless and browser apps and with pictures. The app needs no changes. The tests run a small window and the desktop
+  Designer.
+- **How**: `WindowsUiHost.Automation.cs` gives a test a way onto the window's thread (a posted message, so work waits its
+  turn behind input and frames), input as window messages, and a picture of the frame on screen drawn into a bitmap. Key
+  presses go through `TranslateMessage`, so they type what the keyboard's layout says.
+- **On a computer in use**: once a test takes a window over, the desk's own mouse, keyboard, focus and theme changes are
+  left out, and drawing uses WARP, so results don't depend on who is at the computer or its graphics card. None of this
+  runs in an app no test has taken over; `WindowsGraphicsDevice` still uses the graphics card there.
+- **Core**: `IUiAutomationHost` now also takes input (`AutomatedInput`) and gives pictures, for both hosts.
+- **Checked** (GitHub Actions, windows-2025): taps, hover, wheel, typing (with accents and an emoji), Ctrl+Shift+S, resizing,
+  an animation, an app that throws, renaming an element in the Designer from the keyboard, no overflow in the Designer
+  with DirectWrite's own text widths, and five pictures. `ScratchGround.Tests` passes on Windows with the host changes.
+- **Not checked**: other scales than 100%, and a graphics card, which these tests leave out on purpose.
+- **Limits**: file dialogs can't be answered; no fingers or pens, because the host takes a mouse.
+- **Next**: the MCP server.

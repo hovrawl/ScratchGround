@@ -361,7 +361,7 @@ public sealed unsafe partial class WindowsUiHost : IDisposable
             BuildAndDraw(describe);
             callbacks?.Started?.Invoke();
             SynchronizeAnimationTimer();
-            automationReady?.TrySetResult();
+            takenOver?.TrySetResult();
 
             MSG message = default;
             while (true)
@@ -1537,18 +1537,15 @@ public sealed unsafe partial class WindowsUiHost : IDisposable
     {
         try
         {
-            if (automationReady is not null)
+            if (message == PInvoke.WM_APP + AutomationMessageOffset)
             {
-                if (message == PInvoke.WM_APP + AutomationMessageOffset)
-                {
-                    RunAutomatedWork();
-                    return default;
-                }
+                RunAutomatedWork();
+                return default;
+            }
 
-                if (!automating && IsDeskInput(message))
-                {
-                    return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
-                }
+            if (takenOver is not null && !automating && IsDeskInput(message))
+            {
+                return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
             }
 
             if (message == PInvoke.WM_CLOSE)
@@ -2332,7 +2329,8 @@ public sealed unsafe partial class WindowsUiHost : IDisposable
 
     private void TrackMouseLeave(HWND hwnd)
     {
-        if (trackingMouseLeave)
+        // Windows would report at once that its own mouse isn't here.
+        if (trackingMouseLeave || automating)
         {
             return;
         }

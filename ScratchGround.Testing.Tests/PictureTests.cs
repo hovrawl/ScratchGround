@@ -1,3 +1,4 @@
+using ScratchGround.Automation;
 using ScratchGround.Testing;
 using ScratchGround.Web.Scenes;
 using Xunit;
