@@ -402,6 +402,10 @@ internal sealed partial class DesignerScene : IDisposable
         shellViewportWidth = ui.Viewport.Width;
         shellViewportHeight = ui.Viewport.Height;
         portraitShell = ui.Viewport.IsKnown && ui.Viewport.IsPortrait;
+        if (!showWelcomeScreen)
+        {
+            RefreshProjectPieces();
+        }
 
         using (ui.OpenElement("designer-shell", new ElementOptions
         {
@@ -424,6 +428,7 @@ internal sealed partial class DesignerScene : IDisposable
             }
             DescribeStatusBar(ui);
             DescribeThemeMenu(ui);
+            DescribePiecePicker(ui);
             DescribeNoticesAndLoader(ui);
         }
     }
@@ -433,6 +438,7 @@ internal sealed partial class DesignerScene : IDisposable
         ArgumentNullException.ThrowIfNull(arrangedFrame);
         MeasurePanelScrolls(arrangedFrame);
         RememberThemeButton(arrangedFrame);
+        RememberPaintedButton(arrangedFrame);
         return AppendPanelThumbs(PaintShellButtons(PresentArrangedFrame(arrangedFrame)));
     }
 
@@ -535,6 +541,8 @@ internal sealed partial class DesignerScene : IDisposable
         runtimeState.SyncWithDocument(document);
         FitPreviewOnOpen(withEditors);
 
+        previewComposer.Pieces = projectPieces;
+        previewComposer.PixelScale = shellPixelScale;
         ElementFrame presented = previewComposer.PresentFrame(
             withEditors,
             document,
@@ -585,6 +593,7 @@ internal sealed partial class DesignerScene : IDisposable
 
     private bool HandleShellInput(UiInputEvent input)
     {
+        NotePickerPress(input);
         if (HandleThemeMenuInput(input))
         {
             return true;
@@ -599,6 +608,12 @@ internal sealed partial class DesignerScene : IDisposable
                 pressedButtonPath = null;
             }
 
+            return true;
+        }
+
+        // A press on the popup goes nowhere else: its tiles act when the press lifts.
+        if (IsPiecePickerOpen && input.Kind == UiInputKind.PointerDown)
+        {
             return true;
         }
 
@@ -1031,7 +1046,7 @@ internal sealed partial class DesignerScene : IDisposable
             return;
         }
 
-        if (HandleNoticeAction(action) || HandleThemeAction(action))
+        if (HandleNoticeAction(action) || HandleThemeAction(action) || HandlePaintedAction(action))
         {
             return;
         }
@@ -4910,6 +4925,7 @@ internal sealed partial class DesignerScene : IDisposable
             return false;
         }
 
+        SaveUsedPieces(document);
         RestoreWidgetEditParent(widgetEditStack.Pop());
         RefreshProject();
         RebindWidgetEditStackDescriptors();
@@ -4989,6 +5005,7 @@ internal sealed partial class DesignerScene : IDisposable
                 }
 
                 savedNames.Add(session.Widget.MethodName);
+                SaveUsedPieces(document);
             }
 
             RestoreWidgetEditParent(widgetEditStack.Pop());
@@ -5512,6 +5529,7 @@ internal sealed partial class DesignerScene : IDisposable
         }
 
         isDirty = false;
+        SaveUsedPieces(document);
         RefreshProject();
         activeProjectScene = projectWorkspace?.FindScene(
             activeProjectScene?.Name ?? CSharpSceneGenerator.SanitizeTypeName(document.Name));

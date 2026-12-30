@@ -3,7 +3,9 @@ using ScratchGround.Designer.Model;
 using ScratchGround.Designer.Project;
 using ScratchGround.Designer.Runtime;
 using ScratchGround.Designer.Shell;
+using ScratchGround.Designer.Style;
 using ScratchGround.Designer.Widgets;
+using ScratchGround.Style;
 
 namespace ScratchGround.Designer.Preview;
 
@@ -13,6 +15,35 @@ internal sealed record ComposedOverlay(
     float OffsetX,
     float OffsetY,
     IReadOnlyDictionary<string, string> ClayPathToLogicalPath);
+
+/// <summary>Draws what a scene's elements are painted with, sharp at the canvas's zoom.</summary>
+internal sealed class PreviewPainter : StyleAspectRenderer
+{
+    private static readonly DrawColor Missing = new(0.98f, 0.70f, 0.22f, 0.95f);
+
+    internal ProjectPieces? Pieces { get; set; }
+
+    internal float Density { get; set; } = 1;
+
+    public override IReadOnlyList<DrawCommand> CreateBackgroundCommands(ArrangedElement element)
+    {
+        IReadOnlyList<DrawCommand> commands = base.CreateBackgroundCommands(element);
+        if (element.Options.PaintAspects.OfType<PaintedSpecAspect>().FirstOrDefault() is not { } painted)
+        {
+            return commands;
+        }
+
+        if (Pieces?.Find(painted.Painted) is not { } found)
+        {
+            return [.. commands, new RoundedBorderCommand(element.Bounds, 0, 1, Missing)];
+        }
+
+        // Painted in steps, so a pinch doesn't paint everything again at every zoom it passes through.
+        float density = Math.Clamp(MathF.Ceiling(Density * 2) / 2, 0.5f, 4);
+        SlicedFrame? frame = found.Source.Painted.Frame(found.Piece.Name, element.Bounds.Width, element.Bounds.Height, density);
+        return frame is null ? commands : [.. commands, .. frame.ForPixelScale(MathF.Max(Density, 0.1f)).Commands(element.Bounds)];
+    }
+}
 
 internal sealed class PreviewComposer : IDisposable
 {
@@ -32,6 +63,7 @@ internal sealed class PreviewComposer : IDisposable
 
     // The Designer's own marks over the artboard take its theme; what the scene draws never does.
     private DesignerTheme look = DesignerTheme.Dark;
+    private readonly PreviewPainter painter = new();
     private UiLayout? layoutAdapter;
     private ITextLayoutMeasurer? layoutMeasurer;
     private Dictionary<string, string> clayPathToLogicalPath = new(StringComparer.Ordinal);
@@ -40,6 +72,16 @@ internal sealed class PreviewComposer : IDisposable
     private List<ComposedOverlay> lastOverlays = [];
     private float lastScaleX = 1f;
     private float lastScaleY = 1f;
+
+    /// <summary>The project's pieces, which painted elements are drawn with.</summary>
+    internal ProjectPieces? Pieces
+    {
+        get => painter.Pieces;
+        set => painter.Pieces = value;
+    }
+
+    /// <summary>The screen's pixels per logical unit.</summary>
+    internal float PixelScale { get; set; } = 1;
 
     public const float MinZoom = 0.25f;
     public const float MaxZoom = 3.0f;
@@ -328,6 +370,9 @@ internal sealed class PreviewComposer : IDisposable
             effectiveScaleY = Zoom * sp.ScaleY;
         }
 
+        // On whole pixels, so the parts of a painted piece meet without a hairline between them.
+        float pixels = MathF.Max(PixelScale, 0.5f);
+        artboardRect = artboardRect with { X = MathF.Round(artboardRect.X * pixels) / pixels, Y = MathF.Round(artboardRect.Y * pixels) / pixels };
         LastArtboardRect = artboardRect;
         lastScaleX = effectiveScaleX;
         lastScaleY = effectiveScaleY;
@@ -342,6 +387,7 @@ internal sealed class PreviewComposer : IDisposable
 
         try
         {
+            painter.Density = Zoom * PixelScale;
             LastLiveWidgetCount = 0;
             LastLiveAspectCommandCount = 0;
             UiLayout adapter = EnsureAdapter(measurer);
@@ -681,7 +727,7 @@ internal sealed class PreviewComposer : IDisposable
         }
 
         layoutAdapter?.Dispose();
-        layoutAdapter = new UiLayout(measurer);
+        layoutAdapter = new UiLayout(measurer, painter);
         layoutMeasurer = measurer;
         return layoutAdapter;
     }

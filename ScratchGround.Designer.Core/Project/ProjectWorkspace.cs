@@ -108,6 +108,9 @@ public sealed record ProjectWorkspace(
     IReadOnlyList<string> Diagnostics,
     IReadOnlyList<ProjectActionDescriptor>? Actions = null)
 {
+    /// <summary>Whether the project references ScratchGround.Style, which draws painted elements.</summary>
+    internal bool ReferencesScratchGroundStyle { get; init; }
+
     public IReadOnlyList<ProjectActionDescriptor> EffectiveActions => Actions ?? Array.Empty<ProjectActionDescriptor>();
     public ProjectModelDescriptor? FindModel(string? nameOrFullName)
     {
@@ -207,7 +210,7 @@ public static class ProjectWorkspaceLoader
         string projectName = Path.GetFileNameWithoutExtension(fullPath);
         string rootNamespace = projectName;
         string targetFramework = "net11.0-windows";
-        bool referencesUi = false;
+        bool referencesUi = false, referencesStyle = false;
         var diagnostics = new List<string>();
 
         try
@@ -232,6 +235,9 @@ public static class ProjectWorkspaceLoader
                     targetFramework = tfm;
                 }
 
+                referencesStyle = root.Descendants()
+                    .Any(el => el.Name.LocalName is "ProjectReference" or "PackageReference" &&
+                               el.Attribute("Include")?.Value.Contains("ScratchGround.Style", StringComparison.OrdinalIgnoreCase) == true);
                 referencesUi = root.Descendants("ProjectReference")
                     .Concat(root.Descendants("PackageReference"))
                     .Any(el =>
@@ -254,7 +260,7 @@ public static class ProjectWorkspaceLoader
             rootNamespace,
             targetFramework,
             referencesUi,
-            diagnostics);
+            diagnostics) with { ReferencesScratchGroundStyle = referencesStyle };
     }
 
     public static ProjectWorkspace LoadFromDirectory(string directoryPath)

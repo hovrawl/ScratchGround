@@ -37,6 +37,12 @@ internal sealed partial class DesignerScene
 
     private IEnumerable<ScrollArea> ShownScrollAreas()
     {
+        if (IsPiecePickerOpen)
+        {
+            yield return pickerScroll;
+            yield break;
+        }
+
         if (showWelcomeScreen)
         {
             yield return welcomeScroll;

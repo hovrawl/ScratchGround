@@ -137,11 +137,13 @@ internal sealed partial class DesignerScene
         {
             DescribeToggleButton(ui, "tog-bg", "Fill", "prop-toggle-bg", selected.Background is not null, 64);
             DescribeToggleButton(ui, "tog-bd", "Border", "prop-toggle-border", selected.Border is not null, 68);
-            DescribeToggleButton(ui, "tog-tx", "Text", "prop-toggle-text", selected.Text is not null, 64);
+            DescribeToggleButton(ui, PaintedButtonId, "Painted", "painted-toggle", selected.Painted is not null, 68,
+                name: "One of your pieces, drawn behind it");
         }
 
         using (OpenButtonRow(ui, "row-extended-aspects"))
         {
+            DescribeToggleButton(ui, "tog-tx", "Text", "prop-toggle-text", selected.Text is not null, 64);
             DescribeToggleButton(ui, "tog-in", "Click", "prop-toggle-interaction", selected.Interaction is not null, 68,
                 name: "Sends an action when it's clicked");
             DescribeToggleButton(ui, "tog-ed", "Input", "prop-toggle-editable", selected.EditableText is not null, 58,
@@ -160,6 +162,11 @@ internal sealed partial class DesignerScene
             DescribeColorRow(ui, "row-bdc", "Border colour", "border-color", border.Color.ToDrawColor());
             DescribeEditorRow(ui, "row-bdw", "Border width", "border-width");
             DescribeEditorRow(ui, "row-bdr", "Border corner", "border-radius");
+        }
+
+        if (selected.Painted is { } painted)
+        {
+            DescribeInspectorPainted(ui, painted);
         }
 
         if (selected.Text is { } text)

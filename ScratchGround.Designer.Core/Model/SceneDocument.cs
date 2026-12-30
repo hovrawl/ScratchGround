@@ -327,12 +327,22 @@ public sealed record ProjectShapeAttachmentSpec(
     string? Namespace = null,
     string DisplayName = "");
 
+/// <summary>One of a style's pieces, drawn behind an element (docs/style.md).</summary>
+/// <param name="Style">The style's name, <c>game</c> for <c>game.sgstyle.json</c>; empty for any that has the piece.</param>
+/// <param name="Piece">The piece's name.</param>
+/// <param name="Code">The C# it was read from, when the Designer didn't write it, to write back as it was.</param>
+public sealed record PaintedSpec(string Style, string Piece, string? Code = null);
+
+/// <summary>Carries a scene's painted element to the preview, whose renderer looks its piece up.</summary>
+internal sealed record PaintedSpecAspect(PaintedSpec Painted) : IElementPaintAspect;
+
 public sealed record SceneNode
 {
     public string? Id { get; init; }
     public LayoutSpec Layout { get; init; } = new();
     public BackgroundSpec? Background { get; init; }
     public BorderSpec? Border { get; init; }
+    public PaintedSpec? Painted { get; init; }
     public TextSpec? Text { get; init; }
     public string? TextBindingProperty { get; init; }
     public RepeaterBindingSpec? Repeat { get; init; }
@@ -352,7 +362,8 @@ public sealed record SceneNode
         Background = Background?.ToElementBackground(),
         Border = Border?.ToElementBorder(),
         Text = ResolveDisplayText(),
-        Interaction = Interaction?.ToElementInteraction()
+        Interaction = Interaction?.ToElementInteraction(),
+        PaintAspects = Painted is null ? [] : [new PaintedSpecAspect(Painted)]
     };
 
     private ElementText? ResolveDisplayText()

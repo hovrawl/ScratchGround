@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using ScratchGround;
 using ScratchGround.Designer.Model;
+using ScratchGround.Style;
 
 namespace ScratchGround.Designer.Project;
 
@@ -203,7 +204,10 @@ internal sealed class LiveProjectAssemblyHost : IDisposable
     public IReadOnlyList<DrawCommand> RenderElementAspects(ArrangedElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        if (aspectRenderers.Count == 0 || element.Options.PaintAspects.Count == 0)
+        // The preview draws ScratchGround.Style's aspects itself, behind the element's text.
+        IElementPaintAspect[] own = [.. element.Options.PaintAspects.Where(aspect =>
+            aspect is not PaintedSpecAspect && aspect.GetType().Assembly != typeof(StylePieceAspect).Assembly)];
+        if (aspectRenderers.Count == 0 || own.Length == 0)
         {
             return Array.Empty<DrawCommand>();
         }
@@ -213,7 +217,7 @@ internal sealed class LiveProjectAssemblyHost : IDisposable
             Options = new ElementOptions
             {
                 Layout = element.Options.Layout,
-                PaintAspects = element.Options.PaintAspects
+                PaintAspects = own
             }
         };
 
@@ -585,7 +589,9 @@ internal sealed class LiveProjectAssemblyHost : IDisposable
 
             // Always share ScratchGround.Ui and BCL/framework assemblies with the default context
             // so UiBuilder, IElementPaintAspect, ElementAspectRenderer, and DrawCommand share identity.
+            // ScratchGround.Style is shared so the preview draws its aspects.
             if (string.Equals(name, "ScratchGround.Ui", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "ScratchGround.Style", StringComparison.OrdinalIgnoreCase) ||
                 name.StartsWith("System.", StringComparison.OrdinalIgnoreCase) ||
                 name.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(name, "netstandard", StringComparison.OrdinalIgnoreCase) ||
