@@ -19,6 +19,7 @@ read the page for what you are building.
 | [Drawing and custom aspects](ui/drawing-and-custom-aspects.md) | Drawing commands, custom painting, images and shared GPU textures |
 | [What can go wrong](ui/pitfalls.md) | A window closes unexpectedly, or before a large layout |
 | [The app kit](kit.md) | You want ready-made themes (light, dark, Catppuccin), type scales or icons, without writing your own |
+| [Painted styles](style.md) | You want a drawn look (outlined glossy buttons, dotted panels, badges) generated from numbers with `ScratchGround.Style` |
 | [Build rules](analyzers.md) | You see an SGUI error, or want to change a rule's severity |
 | [Performance checks](performance/README.md) | Measuring speed and memory before and after a change to the library or a host |
 
@@ -37,6 +38,7 @@ Every project folder has a README.md: [ScratchGround.Ui](../ScratchGround.Ui/REA
 [ScratchGround.Ui.Mac](../ScratchGround.Ui.Mac/README.md) and [ScratchGround.Ui.Ios](../ScratchGround.Ui.Ios/README.md)
 (stubs for planned hosts),
 [ScratchGround.Kit](../ScratchGround.Kit/README.md), [ScratchGround.Kit.Windows](../ScratchGround.Kit.Windows/README.md),
+[ScratchGround.Style](../ScratchGround.Style/README.md),
 [ScratchGround.Ui.Analyzers](../ScratchGround.Ui.Analyzers/README.md),
 [ScratchGround.Designer](../ScratchGround.Designer/README.md), [ScratchGround.Designer.Core](../ScratchGround.Designer.Core/README.md), [ScratchGround.Designer.Web](../ScratchGround.Designer.Web/README.md), [ScratchGround.Designer.Agent](../ScratchGround.Designer.Agent/README.md), [ScratchGround.Tests](../ScratchGround.Tests/README.md),
 and each fixture under [Fixtures](../Fixtures/). The example apps have their own repository, [ScratchGround.Apps](https://github.com/hovrawl/ScratchGround.Apps).

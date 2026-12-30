@@ -2292,3 +2292,28 @@ Also on that branch: Safari on iPad numbers pointers with large negative ids (se
 "no pointer" as -1 with `>= 0` checks, so `CapturePointer` never captured and `ReleaseCapture` never released there.
 The pointer-id fields in `BrowserUiHost` are now `int?`. (The Adventurers Guild had the same -1 bug in its own finger
 routing; that's what broke two-hand touch on Nathan's iPad.)
+
+## Painted styles S1: the distance painter (2026-12-30, branch style/1-distance-painter)
+
+First of the storybook-look checkpoints (plan in the Adventurers Guild repository, `docs/ui/storybook-ui.md` and
+`docs/ui/checkpoints.md`, branch `docs/storybook-ui`). Nathan chose a new package rather than the Kit.
+
+- New package `ScratchGround.Style` (`net11.0`, references only `ScratchGround.Ui.Core`, AOT and trim safe, in the
+  solution, own README).
+- `Distance/ShapeDistance.cs`: exact signed distances for box, rounded box, pill, circle, chamfered box, slanted box
+  (parallelogram) and diamond. `Distance/DistanceField.cs`: `StyleShape` (kind, radius, chamfer, slant; rounds any
+  kind by shrink-and-grow; every shape fills its box), `DistanceField` (with `Offset`) and `ShapeField`.
+- `Painting/PaintBuffer.cs`: premultiplied float RGBA, `Blend` (source over), `Composite`, `ToPremultipliedBgra`,
+  `ToPixelImage` (colour byte never above alpha). `Painting/PaintLayers.cs`: `Coverage` (edge, soft edge, band,
+  smoothstep) and the layers `Fill`, `Outline`, `VerticalGradient`, `InnerRim`, `Gloss`, `Dots` (`DotGrid`), `Shadow`.
+- Docs: new `docs/style.md` (the idea, each layer's rule, the buffer, costs), linked from `docs/README.md` and the
+  root README; picture `docs/ui/style-button-steps.png`.
+- Tests (`ScratchGround.Tests/Style/`): distances exact at known points; chamfer, slant (both ways) and diamond match
+  a brute-force polygon distance; every kind fills its box; "over" maths; edges antialias over about a pixel; the
+  outline band; shadow offset; dots grow toward the fade end; identical bytes for identical calls; output passes
+  `PixelImage`'s premultiplied check. A small PNG writer lives in the tests (`StyleArtefacts.cs`, zlib from the base
+  library) and writes `artifacts/style/button-steps.png` (git-ignored).
+- **Checks:** package builds with no warnings; 22 style tests pass on Linux. The full suite is as main (1280 of
+  1283 then; the WIC decoder test is Windows-only and the two public API snapshots already differed on main).
+  Not checked: drawing a painted image in the Windows or browser host (nothing here draws one yet; S3 adds the aspect).
+- Next: S2, the theme and recipes.
