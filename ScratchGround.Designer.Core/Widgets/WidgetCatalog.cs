@@ -27,6 +27,9 @@ public sealed record WidgetDescriptor(
     string UiBuilderParameterName = "ui",
     bool IsStatic = true)
 {
+    /// <summary>What the method calls the id its caller gives it, or null when it takes none.</summary>
+    public string? IdParameterName { get; init; }
+
     public SceneNode CreateSceneNode(string? nodeId = null)
     {
         var args = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -188,6 +191,7 @@ public static class WidgetCatalogScanner
 
             bool acceptsUiBuilder = false;
             bool acceptsId = false;
+            string? idParamName = null;
             string uiBuilderParamName = "ui";
             var parameters = new List<WidgetParameterDescriptor>();
 
@@ -211,6 +215,7 @@ public static class WidgetCatalogScanner
                      string.Equals(paramName, "elementId", StringComparison.OrdinalIgnoreCase)))
                 {
                     acceptsId = true;
+                    idParamName = paramName;
                     continue;
                 }
 
@@ -241,7 +246,7 @@ public static class WidgetCatalogScanner
                 sourceFilePath,
                 isExplicit,
                 uiBuilderParamName,
-                isStatic));
+                isStatic) { IdParameterName = idParamName });
         }
 
         return results;

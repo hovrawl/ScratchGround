@@ -294,7 +294,8 @@ internal sealed class PreviewWidgetResolver
         string trimmed = raw.Trim();
         if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"')
         {
-            return trimmed[1..^1];
+            return trimmed.Contains('\\') && Microsoft.CodeAnalysis.CSharp.SyntaxFactory.ParseExpression(trimmed) is
+                Microsoft.CodeAnalysis.CSharp.Syntax.LiteralExpressionSyntax { Token.Value: string text } ? text : trimmed[1..^1];
         }
 
         if (trimmed is "true" or "false")

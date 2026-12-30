@@ -287,6 +287,16 @@ What the Designer does with it:
 `Find widgets` in the Widgets panel scans the folder of any `.csproj` or `.cs` file for widgets without
 opening the project.
 
+### Save an element as a widget
+
+Select an element and press **Save as a widget** at the bottom of the Inspector. It is written to
+`Widgets/<Name>Widget.cs` in your project as a `[UiWidget]` method, painted and laid out as it is, and the scene uses the
+widget in its place. Each text in it becomes a parameter with what it says now as its default, so every use can say
+something else: they are listed under **In this one** in the Inspector.
+
+An element that depends on its scene can't be saved this way yet: one with hover, pressed or other state styles, a
+condition, text from a model, or a shape drawn in that scene's Shape Studio.
+
 ### Edit a widget's own layout
 
 Select a widget node and choose `Edit inside` to open the widget method itself as a scene. Nested widgets can be

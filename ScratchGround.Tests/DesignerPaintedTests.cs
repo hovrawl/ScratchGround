@@ -117,6 +117,65 @@ public sealed class DesignerPaintedTests : IDisposable
     }
 
     [Fact]
+    public void AnElementIsSavedAsAWidgetWhoseTextsAreItsOwnInEachUse()
+    {
+        using DesignerScene scene = Open();
+        Present(scene);
+        scene.Activate("painted-use:0:0");
+        ElementFrame before = Present(scene);
+        scene.Activate("widget-make");
+        SceneNode use = Node(scene);
+        Assert.Equal("PrimaryCard", use.Widget?.MethodName);
+        string[] texts = [.. use.Widget!.Arguments!.Keys];
+        Assert.Equal(["cardHeading", "cardBody"], texts);
+
+        // It looks as it did, painted and all, and says something else when told to.
+        Assert.Equal(Drawn(before), Drawn(Present(scene)));
+        scene.ApplyInspectorField("widget-arg:cardHeading", "Shop \"open\"");
+        Assert.Equal("\"Shop \\\"open\\\"\"", Node(scene).Widget!.Arguments!["cardHeading"]);
+        Assert.Contains("Shop \"open\"", Drawn(Present(scene)));
+        Assert.True(scene.SaveActiveSceneToProject(), scene.StatusMessage);
+
+        string Widget() => File.ReadAllText(Path.Combine(root, "Widgets", "PrimaryCardWidget.cs"));
+        void Compiles()
+        {
+            string designer = Directory.GetFiles(root, "*.Designer.cs", SearchOption.AllDirectories).Single();
+            using CompiledAssemblyHandle handle = RoslynCompileHarness.CompileAndLoad("WidgetScene", ("GamePieces.cs", File.ReadAllText(Path.Combine(root, "GamePieces.cs"))),
+                ("W.cs", Widget()), ("Scene.Designer.cs", File.ReadAllText(designer)), ("Scene.cs", File.ReadAllText(designer.Replace(".Designer.cs", ".cs"))));
+        }
+
+        Compiles();
+
+        // Edited in the Designer and saved, it still takes its id and its texts.
+        scene.Activate("select-node:root/content-row/primary-card");
+        scene.Activate("widget-edit-selected");
+        Assert.Contains(PaintedPiecesCode.In(scene.Document), painted => painted.Piece == "Slanted");
+        scene.Activate("prop-cycle-alignx");
+        scene.Activate("widget-save-close");
+        Assert.Contains("ui.OpenElement(id,", Widget());
+        Assert.Contains("new ElementText(cardHeading,", Widget());
+        Assert.Contains("GamePieces.Slanted(ui)", Widget());
+        Compiles();
+
+        // What depends on the scene can't leave it.
+        scene.Activate("select-node:root/content-row/status-card");
+        scene.Activate("prop-add-hover");
+        scene.Activate("widget-make");
+        Assert.Null(SceneDocumentMutations.FindNodeByPath(scene.Document, "root/content-row/status-card")!.Widget);
+    }
+
+    private static string Drawn(ElementFrame frame)
+    {
+        DrawRect within = frame.Elements.First(e => e.Id == PreviewComposer.ViewportElementId).Bounds;
+        return string.Join("\n", frame.Commands.Select(c => c switch
+        {
+            TextBoxCommand t when t.Bounds.X >= within.X && t.Bounds.Right <= within.Right && t.Bounds.Y >= within.Y => $"{t.Text} {t.Bounds}",
+            ImageCommand i when i.Bounds.X >= within.X && i.Bounds.Right <= within.Right && i.Bounds.Y >= within.Y => $"image {i.Bounds}",
+            _ => null
+        }).OfType<string>());
+    }
+
+    [Fact]
     public void NamesBecomeDifferentMembersThatFindTheirPieceAgain()
     {
         StylePiece box = PieceTemplates.All[0];

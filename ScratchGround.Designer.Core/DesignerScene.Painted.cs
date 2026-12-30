@@ -20,6 +20,8 @@ internal sealed partial class DesignerScene
     private readonly ProjectPieces projectPieces = new();
     private readonly ScrollArea pickerScroll = new(ElementAddress.Root("designer-shell").Child(ScratchGround.Kit.KitPopups.CardId).Child(PickerBodyId));
     private DrawRect paintedButtonBounds;
+    // The project last told what painted scenes need, so it's said once.
+    private string? toldOfStylePackage;
     // The press that closed the popup was on the button that opens it, so its lift doesn't open it again.
     private bool pickerPressClosed;
 
@@ -193,8 +195,9 @@ internal sealed partial class DesignerScene
             return;
         }
 
-        if (!projectWorkspace.ReferencesScratchGroundStyle)
+        if (!projectWorkspace.ReferencesScratchGroundStyle && toldOfStylePackage != projectWorkspace.ProjectDirectory)
         {
+            toldOfStylePackage = projectWorkspace.ProjectDirectory;
             Notify("This scene is painted, so the project needs the ScratchGround.Style package, and its host a StyleAspectRenderer.");
         }
     }
