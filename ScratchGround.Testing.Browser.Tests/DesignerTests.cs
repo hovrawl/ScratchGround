@@ -15,7 +15,8 @@ public sealed class DesignerTests
     [Fact]
     public async Task AFingerScrollsThePhonesSheetWithoutMovingARow()
     {
-        await using BrowserApp app = await OpenSampleAsync(Apps.Designer with { Width = 390, Height = 844, PixelRatio = 3 });
+        await using BrowserApp app = await OpenSampleAsync(Apps.Designer with { Width = 390, Height = 844, PixelRatio = 3 },
+            UiPointerKind.Touch);
         UiElement row = app.GetByAction("select-node:root/toolbar");
         float before = row.Bounds.Y;
         await app.Get("bottom-sheet-body").GetByText("toolbar", exact: false).DragByAsync(0, -90, UiPointerKind.Touch);
@@ -45,10 +46,11 @@ public sealed class DesignerTests
         await app.AssertPictureAsync("designer-phone");
     }
 
-    private static async Task<BrowserApp> OpenSampleAsync(BrowserOptions options)
+    // The Designer makes its rows taller once it has been touched, so a test that uses a finger has to from the start.
+    private static async Task<BrowserApp> OpenSampleAsync(BrowserOptions options, UiPointerKind kind = UiPointerKind.Mouse)
     {
         BrowserApp app = await BrowserApp.StartAsync(options);
-        await app.GetByAction("welcome-open-sample").TapAsync();
+        await app.GetByAction("welcome-open-sample").TapAsync(kind);
         await app.SettleAsync();
         return app;
     }
