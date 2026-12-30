@@ -14,7 +14,7 @@ internal sealed class SmallWindow() : WindowsUiWindow(
                {
                    Layout = new ElementLayout(ElementDirection.Column)
                    {
-                       Width = ElementSize.Grow, Height = ElementSize.Grow, Padding = 16, ChildGap = 8
+                       Width = ElementSize.Grow, Height = ElementSize.Grow, Padding = 16, Gap = 8
                    },
                    Background = new ElementBackground(ui.Appearance.ColorScheme == UiColorScheme.Dark
                        ? new DrawColor(.1f, .1f, .12f)
