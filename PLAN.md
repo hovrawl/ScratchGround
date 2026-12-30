@@ -2341,3 +2341,26 @@ First of the storybook-look checkpoints (plan in the Adventurers Guild repositor
   recipe, role and state painting. Artefacts `artifacts/style/recipes.png` and `starter.sgstyle.json`.
 - **Checks:** 40 style tests pass on Linux; no warnings in the package. Not checked: the look in a host (S3).
 - Next: S3, slicing, the atlas and the aspect.
+
+## Painted styles S3: nine slices, the atlas and aspects (2026-12-30, branch style/3-nine-slice)
+
+- `Frames/SlicedFrame.cs`: `NineSlice` (pure geometry: `SourcePieces`, `Place` with stretching or repeating, clips
+  for the last repeat, corners shrinking in proportion below their size) and `SlicedFrame` (nine `PixelImage`
+  pieces, `Commands(bounds)` grown by the outset, `ContentBounds`, `NaturalSize`).
+- `Frames/StyleAtlas.cs`: `StyleAtlas` (`Bake` from a style file, `Pack`, `TryGetFrame` with nearest-denser choice
+  and cached cut frames, `Write`/`ToBytes`/`Read` in the documented "SGAT" format: header, entry table, zlib
+  premultiplied pixels) and `StyleAtlasEntry`.
+- `Frames/StyleAspects.cs`: `StylePathShape`, `StylePaths` (slanted band, diamond, speech bubble with tail),
+  `StyleFrameAspect`, `StyleMeterAspect`, `StylePathAspect` (`FromTheme`) and `StyleAspectRenderer`.
+- `Distance/PolygonField.cs`: distance to straight edges, `FromFigures` and `Flatten` (lines and Bezier curves).
+- Tests: piece rectangles, placement at many sizes (incl. smaller than the corners and fractional), repeating with
+  clips across and both ways, commands grown by the outset with balanced clips and reused piece images, whole badges,
+  atlas round trip (byte for byte), no overlap, atlas frames equal fresh painting, nearest-denser scale choice,
+  damaged and newer atlases refused, renderer order, meter clip and NaN fraction, path shapes inside their bounds,
+  speech bubble tail. A software command rasterizer in the tests (`CommandRasterizer.cs`) draws image, path,
+  rectangle, border and clip commands for the pictures.
+- Pictures: `docs/ui/style-gallery.png` (the component set through layout and the renderer) and
+  `docs/ui/style-five-sizes.png`; artefacts also write `artifacts/style/gallery.sgatlas`.
+- **Checks:** 62 style tests pass on Linux, no warnings in the package. Not checked: drawing in the Windows or
+  browser host, on a device, or the image command count's cost on an iPad. Text labels wait for S4.
+- Next: S4, glyph baking with StbTrueTypeSharp (Nathan approved the dependency on 2026-12-30).

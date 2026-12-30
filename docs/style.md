@@ -9,6 +9,8 @@ This page grows with the package. It covers, in order:
 
 1. [The distance painter](#the-distance-painter): how a shape becomes a picture.
 2. [Themes, recipes and the style file](#themes-recipes-and-the-style-file): what to paint, from which numbers.
+3. [Drawing frames: slices, the atlas and aspects](#drawing-frames-slices-the-atlas-and-aspects): how painted frames
+   reach the screen at any size.
 
 ## The distance painter
 
@@ -173,3 +175,78 @@ A file from a newer format version is refused rather than half read.
 
 `StyleDocument.FrameKeys()` expands each line into one key per state and size. `StyleDocument.Starter` is a starting
 file with one line per component.
+
+## Drawing frames: slices, the atlas and aspects
+
+![The first component set: a panel with a slanted header, three buttons, tabs, badges, a meter, a ribbon, a speech bubble and pressed and disabled buttons](ui/style-gallery.png)
+
+Above: the first component set, drawn from a baked atlas through `StyleAspectRenderer` and layout, rendered headless
+by the tests at 2x. Labels come with glyph baking (S4).
+
+### Nine slices
+
+`SlicedFrame` cuts a `PaintedFrame` into a 3 by 3 grid at its slice insets, one `PixelImage` per piece (an
+`ImageCommand` always draws a whole image). `Commands(bounds)` returns the image commands for a component at any
+size:
+
+1. The bounds are grown by the frame's outset, so the shadow falls outside the component as it did when painted.
+2. Corners are drawn at their own size (pixels divided by the frame's scale).
+3. The pieces between them fill the rest: **repeated** at their own size where the frame tiles (the last repeat is
+   cut off by a clip), stretched where it doesn't.
+4. When the bounds are smaller than two corners, the corners shrink in proportion and the middle disappears, so a frame
+   never draws outside its bounds.
+
+![Frames at five widths: buttons, tabs, ribbons, bars and panels from 30 to 240 units wide](ui/style-five-sizes.png)
+
+The geometry alone is `NineSlice.Place`, which the tests check at many sizes. Keep one `SlicedFrame` per frame and
+reuse it: the piece images are the same instances every frame, so the host uploads them once.
+
+### The atlas
+
+`StyleAtlas.Bake(document)` paints every frame a style file lists, at each of its scales, and packs them into one
+page (tallest first, in rows). `Write` saves it in a small binary format, documented on the class: a header, a table
+of entries (key, scale, slicing, position, slices, outset, content padding, tiling) and the page's premultiplied
+pixels compressed with zlib. It is not a PNG on purpose: PNG has no premultiplied form, the table travels with the
+pixels, and reading needs nothing but the base library. `Read` refuses a file that is cut short, damaged or from a
+newer version.
+
+`TryGetFrame(key, scale)` returns a frame cut and ready to draw: the one painted for that scale, else the nearest
+denser one, else the densest. A denser frame is drawn smaller, which looks right; a less dense one would look soft.
+
+### Aspects
+
+Give the host (or a `UiLayout`) a `StyleAspectRenderer` and put aspects on elements:
+
+| Aspect | Draws |
+| --- | --- |
+| `StyleFrameAspect(frame)` | A baked frame sized to the element |
+| `StyleMeterAspect(track, fill, fraction)` | A track frame, and a fill frame clipped to the first `fraction` of it |
+| `StylePathAspect` | A path shape with a hard shadow copy, a fill and an outline: `SlantedBand`, `SpeechBubble`, `Diamond` |
+
+They draw after the element's own background and before its image, text and children.
+
+```csharp
+StyleAtlas atlas = StyleAtlas.Read(File.ReadAllBytes("guild.sgatlas"));
+atlas.TryGetFrame(new StyleFrameKey(StyleRecipeKind.Button, StyleRole.AccentGreen, StyleState.Normal,
+    StyleSizeClass.Medium), scale: 2, out SlicedFrame primary);
+
+using (ui.OpenElement("begin", new ElementOptions
+{
+    Layout = new() { Width = ElementSize.Fixed(160), Height = ElementSize.Fixed(44) },
+    PaintAspects = [new StyleFrameAspect(primary)],
+}))
+{
+}
+```
+
+Shapes whose outline changes with their size (a header band's slant, a bubble's tail) are **paths**, not pictures:
+`StylePaths` builds their figures, and `PolygonField` can also turn figures into a distance field to paint them.
+
+### Limits
+
+- A meter's fill is clipped by a rectangle, so its slanted end is cut straight where it stops.
+- Path shapes have a hard shadow (an offset copy), not a soft one, and a flat fill: the host can't draw gradients.
+- Repeating a piece draws one image per repeat. A 400 by 300 panel at 2x is about 30 image commands; measure on a
+  real device before filling a screen with them.
+- Repeated pieces meet at fractional logical positions when the host's scale differs from the frame's; draw frames
+  at the density they were baked for where you can.
