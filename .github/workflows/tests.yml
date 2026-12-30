@@ -51,11 +51,40 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The desktop Designer in its own window, with pictures. Drawn by the processor, so they don't depend on a graphics card.
+  windows-apps:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      SCRATCHGROUND_REPORTS: ${{ github.workspace }}/artifacts/reports
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      # One project at a time; see the windows job.
+      - run: dotnet build ScratchGround.Testing.Windows.Tests -c Release -maxcpucount:1
+      - run: dotnet test ScratchGround.Testing.Windows.Tests -c Release --no-build
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: windows-reports
+          path: artifacts/reports
+          if-no-files-found: ignore
+          retention-days: 7
+
   # When a look changes on purpose: put [pictures] in a commit's message, and this takes new pictures of what changed and
   # commits them to the branch, for the pull request to show. Never on main.
   pictures:
     if: github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[pictures]')
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            tests: ScratchGround.Testing.Browser.Tests
+          - os: windows-2025
+            tests: ScratchGround.Testing.Windows.Tests
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
       contents: write
@@ -64,13 +93,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/prepare-browser-tests
-      - run: dotnet test ScratchGround.Testing.Browser.Tests -c Release --no-build --filter Pictures=yes
+        if: runner.os == 'Linux'
+      - uses: actions/setup-dotnet@v4
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: 11.0.x
+      - run: dotnet build ${{ matrix.tests }} -c Release -maxcpucount:1
+      - run: dotnet test ${{ matrix.tests }} -c Release --no-build --filter Pictures=yes
       - name: Commit what changed
+        shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add ScratchGround.Testing.Browser.Tests/Pictures
-          git diff --cached --quiet || { git commit -m "Update the browser pictures"; git push; }
+          git add ${{ matrix.tests }}/Pictures
+          git diff --cached --quiet && exit 0
+          git commit -m "Update the pictures of ${{ matrix.tests }}"
+          # The other system's pictures may have gone in meanwhile.
+          git pull --rebase
+          git push
 
   windows:
     runs-on: windows-latest

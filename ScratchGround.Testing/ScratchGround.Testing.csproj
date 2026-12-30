@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ScratchGround.Testing.Browser" />
+    <InternalsVisibleTo Include="ScratchGround.Testing.Windows" />
     <InternalsVisibleTo Include="ScratchGround.Testing.Tests" />
   </ItemGroup>
 

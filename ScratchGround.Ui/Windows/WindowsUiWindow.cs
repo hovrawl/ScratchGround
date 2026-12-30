@@ -101,7 +101,7 @@ namespace ScratchGround;
 /// }
 /// </code>
 /// </example>
-public abstract class WindowsUiWindow : IDisposable
+public abstract class WindowsUiWindow : IDisposable, IUiAutomationHost
 {
     private bool hasRun;
     private bool disposed;
@@ -181,6 +181,17 @@ public abstract class WindowsUiWindow : IDisposable
             throw new AggregateException("One or more application window resources could not be disposed.", failures);
         }
     }
+
+    /// <summary>The host, for tests and tools.</summary>
+    internal WindowsUiHost WindowHost => Host;
+
+    string IUiAutomationHost.AutomationName => Host.AutomationName;
+    ElementFrame? IUiAutomationHost.PresentedFrame => Host.PresentedFrame;
+    float IUiAutomationHost.PixelScale => Host.Dpi / 96f;
+    bool IUiAutomationHost.IsAnimating => Host.IsAnimating;
+    bool IUiAutomationHost.IsFramePending => Host.IsFramePending;
+    Exception? IUiAutomationHost.StoppedBy => Host.StoppedBy;
+    void IUiAutomationHost.WatchArranged(Action<ElementFrame>? arranged) => Host.WatchArranged(arranged);
 
     internal WindowsUiHostCallbacks CreateCallbacks() => new()
     {

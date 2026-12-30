@@ -545,6 +545,18 @@ public abstract class UiApp : IAsyncDisposable
         return new UiTestException(text.ToString(), inner);
     }
 
+    /// <summary>The key a character is on, where every keyboard with Latin letters agrees.</summary>
+    internal static (UiKey? Key, bool Shift) KeyFor(string character) => character switch
+    {
+        "\n" => (UiKey.Enter, false),
+        "\t" => (UiKey.Tab, false),
+        " " => (UiKey.Space, false),
+        [>= 'a' and <= 'z'] => (UiKey.A + (character[0] - 'a'), false),
+        [>= 'A' and <= 'Z'] => (UiKey.A + (character[0] - 'A'), true),
+        [>= '0' and <= '9'] => (UiKey.D0 + (character[0] - '0'), false),
+        _ => (null, false)
+    };
+
     internal static string Point(float x, float y) => string.Create(CultureInfo.InvariantCulture, $"{x:0.#},{y:0.#}");
 }
 

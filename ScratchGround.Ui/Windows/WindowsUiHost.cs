@@ -42,7 +42,7 @@ namespace ScratchGround;
 /// rethrown from it with its original stack trace.
 /// </para>
 /// </remarks>
-public sealed unsafe class WindowsUiHost : IDisposable
+public sealed unsafe partial class WindowsUiHost : IDisposable
 {
     private const uint AnimationTimerId = 1;
     private const uint InvalidateMessageOffset = 1;
@@ -328,7 +328,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         this.activate = activate;
         this.callbacks = callbacks;
         callbackFailure = null;
-        appearance = WindowsUiSystem.ReadAppearance();
+        appearance = automatedAppearance ?? WindowsUiSystem.ReadAppearance();
         running = true;
         clock.Restart();
         int exitCode = 0;
@@ -353,7 +353,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
                 window,
                 PInvoke.WM_APP + CompositorTickMessageOffset,
                 PInvoke.WM_APP + CompositorFallbackMessageOffset);
-            devices = new WindowsGraphicsDevice();
+            devices = new WindowsGraphicsDevice(softwareRendering);
             text = new WindowsTextService(options.LineBreaking);
             renderer = new WindowsCommandRenderer(devices, text);
             frameCore.SetUpLayout(text, options.LayoutCapacity, options.AspectRenderer);
@@ -361,6 +361,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
             BuildAndDraw(describe);
             callbacks?.Started?.Invoke();
             SynchronizeAnimationTimer();
+            automationReady?.TrySetResult();
 
             MSG message = default;
             while (true)
@@ -1536,6 +1537,20 @@ public sealed unsafe class WindowsUiHost : IDisposable
     {
         try
         {
+            if (automationReady is not null)
+            {
+                if (message == PInvoke.WM_APP + AutomationMessageOffset)
+                {
+                    RunAutomatedWork();
+                    return default;
+                }
+
+                if (!automating && IsDeskInput(message))
+                {
+                    return PInvoke.DefWindowProc(hwnd, message, wParam, lParam);
+                }
+            }
+
             if (message == PInvoke.WM_CLOSE)
             {
                 if (!PInvoke.DestroyWindow(hwnd))
@@ -2451,7 +2466,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         float width = FrameCore.ToDips(bounds.Width, dpi);
         float height = FrameCore.ToDips(bounds.Height, dpi);
         ElementFrame frame = frameCore.Arrange(builder, bounds.Width, bounds.Height, dpi,
-            callbacks?.PresentFrame);
+            arrangedWatcher is null ? callbacks?.PresentFrame : PresentWatchedFrame);
         frameStats?.MarkArranged();
         bool hadPendingAtlas = renderer?.HasPendingAtlasWork == true;
         bool focusChanged = activeChrome.HasFocusAwareBorder && renderedWindowActive != windowActive;
@@ -2707,7 +2722,7 @@ public sealed unsafe class WindowsUiHost : IDisposable
         devices?.Dispose();
         devices = null;
 
-        devices = new WindowsGraphicsDevice();
+        devices = new WindowsGraphicsDevice(softwareRendering);
         renderer = new WindowsCommandRenderer(devices, text!);
         BuildCompositionTree();
     }

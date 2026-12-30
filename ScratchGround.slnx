@@ -16,6 +16,8 @@
   <Project Path="ScratchGround.Testing.Browser/ScratchGround.Testing.Browser.csproj" />
   <Project Path="ScratchGround.Testing.Browser.Tests/ScratchGround.Testing.Browser.Tests.csproj" />
   <Project Path="ScratchGround.Testing.Tests/ScratchGround.Testing.Tests.csproj" />
+  <Project Path="ScratchGround.Testing.Windows/ScratchGround.Testing.Windows.csproj" />
+  <Project Path="ScratchGround.Testing.Windows.Tests/ScratchGround.Testing.Windows.Tests.csproj" />
   <Project Path="ScratchGround.Tests/ScratchGround.Tests.csproj" />
   <Project Path="ScratchGround.Benchmarks/ScratchGround.Benchmarks.csproj" />
   <Folder Name="/Fixtures/">
