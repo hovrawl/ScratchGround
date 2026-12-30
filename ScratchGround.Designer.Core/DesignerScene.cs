@@ -5855,7 +5855,11 @@ internal sealed partial class DesignerScene : IDisposable
         {
             float dx = xDips - dragStartX;
             float dy = yDips - dragStartY;
-            if (MathF.Sqrt(dx * dx + dy * dy) < 4f)
+            // A finger may be about to scroll the panel, which starts at 10 units. Until then the row stays put, so a
+            // scroll never moves it; past that, the panel has let the finger go (it fits, or the drag is sideways).
+            bool mouseMoved = MathF.Sqrt(dx * dx + dy * dy) >= 4f;
+            bool pastScroll = MathF.Max(MathF.Abs(dx), MathF.Abs(dy)) >= 10f;
+            if (input.PointerKind == UiPointerKind.Mouse ? !mouseMoved : !pastScroll)
             {
                 return false;
             }

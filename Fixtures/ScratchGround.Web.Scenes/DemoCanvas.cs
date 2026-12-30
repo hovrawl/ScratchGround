@@ -77,7 +77,10 @@ public sealed class DemoCanvas : BrowserUiCanvas
             if (inset > 0 && focusedEditor is { } focusedId &&
                 elements.FirstOrDefault(element => element.Id == focusedId) is { } focusedElement)
             {
-                remeasure |= state.Page.EnsureVisible(arrangedFrame, focusedElement);
+                // The page reaches down behind the keyboard, so ask for that much room below the editor too.
+                DrawRect bounds = focusedElement.Bounds;
+                remeasure |= state.Page.EnsureVisible(arrangedFrame,
+                    focusedElement with { Bounds = bounds with { Height = bounds.Height + inset } });
             }
         }
 
@@ -169,7 +172,7 @@ public sealed class DemoCanvas : BrowserUiCanvas
         {
             // A sideways wheel (or Shift and the wheel) over the swatches scrolls them; any other wheel the editors
             // didn't take scrolls the page.
-            bool overSwatches = input.ElementPath?.Contains("/swatches/", StringComparison.Ordinal) == true;
+            bool overSwatches = IsOver(state.SwatchesNarrow, input) || IsOver(state.SwatchesWide, input);
             bool strip = overSwatches &&
                          (state.SwatchesNarrow.Wheel(input) | state.SwatchesWide.Wheel(input));
             changed |= strip || state.Page.Wheel(input);
@@ -193,6 +196,10 @@ public sealed class DemoCanvas : BrowserUiCanvas
         state.SwatchesNarrow.Advance(elapsedSeconds);
         state.SwatchesWide.Advance(elapsedSeconds);
     }
+
+    private static bool IsOver(ScrollArea area, UiInputEvent input) =>
+        input.PresentedFrame?.FindElement(area.Viewport)?.Bounds is { } bounds &&
+        input.X >= bounds.X && input.X < bounds.Right && input.Y >= bounds.Y && input.Y < bounds.Bottom;
 
     private bool HandleEditors(UiInputEvent input)
     {

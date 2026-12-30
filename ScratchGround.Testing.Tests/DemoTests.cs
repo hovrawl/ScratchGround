@@ -122,6 +122,33 @@ public sealed class DemoTests
         Assert.Contains("Picked: Colour 12", app.Get("status").Text);
     }
 
+    [Theory]
+    [InlineData(390, 480)]
+    [InlineData(800, 480)]
+    public async Task ASidewaysWheelOverTheSwatchesScrollsThemAndNotThePage(float width, float height)
+    {
+        await using var app = Start(new HeadlessOptions(width, height));
+        float title = app.Get("title").Bounds.Y;
+        float before = app.Get("swatch-0").Bounds.X;
+        await app.Get("swatch-2").WheelAsync(120, horizontal: true);
+        Assert.True(app.Get("swatch-0").Bounds.X < before);
+        await app.Get("swatch-11").ScrollIntoViewAsync();
+        Assert.True(app.Get("swatch-11").IsVisible);
+        Assert.Equal(title, app.Get("title").Bounds.Y);
+    }
+
+    [Fact]
+    public async Task ThePageScrollsAFieldAboveThePhonesKeyboard()
+    {
+        await using var app = Start(Phone);
+        await app.Get("notes").ScrollIntoViewAsync();
+        await app.Get("notes").TapAsync(UiPointerKind.Touch);
+        await app.SetKeyboardHeightAsync(260);
+        await app.SettleAsync();
+        DrawRect notes = app.Get("notes").Bounds;
+        Assert.True(notes.Y >= 0 && notes.Bottom <= 480 - 260 + 0.5f, app.Tree());
+    }
+
     [Fact]
     public async Task ScrollingToAnElementTurnsTheWheelOverThePage()
     {

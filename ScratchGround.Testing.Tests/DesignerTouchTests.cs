@@ -87,9 +87,9 @@ public sealed class DesignerTouchTests
         Assert.False(scene.IsDraggingHierarchyNode);
     }
 
-    // A row starts to move after 4 units and the sheet starts to scroll after 10, so a finger that moves a little at a
-    // time, as fingers do, moves the element before it scrolls. ScratchGround.Tests misses it because its finger jumps.
-    [Fact(Skip = "Known fault: scrolling the sheet by a row moves that element in the scene.")]
+    // A finger moves a little at a time, so it passes the 4 units that start a row's drag with a mouse before the 10 that
+    // start a scroll.
+    [Fact]
     public async Task ScrollingThePhonesSheetByARowLeavesTheSceneAlone()
     {
         DesignerScene scene = null!;
@@ -99,6 +99,17 @@ public sealed class DesignerTouchTests
         await app.SettleAsync();
         Assert.Equal(selected, scene.SelectedNodePath);
         Assert.True(app.GetByAction("select-node:root/toolbar").Exists, app.Tree());
+        Assert.False(scene.IsDirty);
+    }
+
+    [Fact]
+    public async Task AMouseStillDragsARowToAnotherPlace()
+    {
+        DesignerScene scene = null!;
+        await using var app = Start(created => scene = created, Computer);
+        await app.GetByAction("select-node:root/toolbar").DragToAsync(app.GetByAction("select-node:root/content-row/status-card"));
+        Assert.True(scene.IsDirty);
+        Assert.False(app.GetByAction("select-node:root/toolbar").Exists);
     }
 
     private static HeadlessApp Start(Action<DesignerScene> created, HeadlessOptions options)

@@ -2505,15 +2505,16 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
   copy of it exists. The public API of the browser host is unchanged.
 - **Tests**: `ScratchGround.Testing.Tests` (net11.0, any system) covers the driver, the web demo and the Designer's touch
   gestures. `.github/workflows/tests.yml` runs it on Linux and `ScratchGround.Tests` on Windows, on every pull request.
-- **Checked** (GitHub Actions on this branch): 40 pass and 1 is skipped on Linux; all 1445 of `ScratchGround.Tests` pass
+- **Checked** (GitHub Actions on this branch): 40 passed on Linux with 1 skipped (the Designer fault below); all 1445 of `ScratchGround.Tests` pass
   on Windows, after two tests that assumed Linux paths and line endings were corrected and the API snapshots took in
   `MultiTouch` and `PointerId`, merged earlier without them.
 - **Decided**: no extra renderer for tests. Pictures come from real hosts: Playwright for browser apps, Windows for
   Windows apps.
-- **Found by it, not fixed here**: (1) in the Designer on a phone, scrolling the sheet with a finger that starts on a
-  hierarchy row moves that element in the scene (a skipped test in `DesignerTouchTests` shows it); (2) in the web demo, a
-  sideways wheel over the swatches never scrolls them, because `DemoCanvas` looks for `/swatches/` in a path that reads
-  `/n8:swatches/`; (3) in the web demo, the focused field stays behind an on-screen keyboard, because
-  `ScrollArea.EnsureVisible` counts the covered part of the page as in view.
+- **Found by it and fixed next**: (1) in the Designer on a phone, scrolling the sheet with a finger that starts on a
+  hierarchy row moved that element in the scene; a finger now has to pass the scroll distance before a row moves; (2) in
+  the web demo, a sideways wheel over the swatches never scrolled them, because `DemoCanvas` looked for `/swatches/` in a
+  path that reads `/n8:swatches/`; (3) in the web demo, the focused field stayed behind an on-screen keyboard, because
+  `ScrollArea.EnsureVisible` counts the covered part of the page as in view. `DemoCanvas` in ScratchGround.Apps has the
+  same two fixes on the branch testing/demo-faults.
 - **Not checked**: the browser host in a real browser after the `BrowserPage` change; the package is not published.
 - **Next**: browser tests with pictures (Playwright, the driver's tree handed to the page, picture comparison).

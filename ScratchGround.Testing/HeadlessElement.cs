@@ -184,26 +184,30 @@ public sealed class HeadlessElement
             ArrangedElement element = Find();
             float middleX = element.Bounds.X + element.Bounds.Width / 2, middleY = element.Bounds.Y + element.Bounds.Height / 2;
 
-            // The outermost area that hides it first, so an inner one is itself in view before it is scrolled.
-            DrawRect? area = element.ClipAncestors.Select(path => app.Frame.FindElement(path)?.Bounds)
-                .Append(app.Frame.Viewport)
-                .FirstOrDefault(clip => clip is { } c && !(middleX >= c.X && middleX < c.Right && middleY >= c.Y && middleY < c.Bottom));
-            if (area is not { } hides)
+            DrawRect screen = app.Frame.Viewport;
+            List<ArrangedElement> clips = element.ClipAncestors.Select(path => app.Frame.FindElement(path)).OfType<ArrangedElement>().ToList();
+            bool above = clips.Select(clip => clip.Bounds).Append(screen).Any(area => middleY < area.Y);
+            bool below = clips.Select(clip => clip.Bounds).Append(screen).Any(area => middleY >= area.Bottom);
+            bool left = clips.Select(clip => clip.Bounds).Append(screen).Any(area => middleX < area.X);
+            bool right = clips.Select(clip => clip.Bounds).Append(screen).Any(area => middleX >= area.Right);
+            if (!above && !below && !left && !right)
             {
                 return;
             }
 
+            // Up and down first, then sideways. Of several areas that scroll that way, the outermost one hiding it goes
+            // first, so an inner one is itself in view before it is scrolled.
+            bool vertical = above || below;
+            List<ArrangedElement> scrollers = clips.Where(clip =>
+                clip.Options.Clip is { } options && (vertical ? options.ScrollsY : options.ScrollsX)).ToList();
+            DrawRect hides = (scrollers.Find(area => vertical
+                    ? middleY < area.Bounds.Y || middleY >= area.Bounds.Bottom
+                    : middleX < area.Bounds.X || middleX >= area.Bounds.Right) ?? scrollers.LastOrDefault() ?? clips.LastOrDefault())
+                ?.Bounds ?? screen;
+
             float x = Math.Clamp(hides.X + hides.Width * across[place], 0, app.Page.Width - 1);
             float y = Math.Clamp(hides.Y + hides.Height / 2, 0, app.Page.Height - 1);
-            if (middleY < hides.Y || middleY >= hides.Bottom)
-            {
-                app.Page.Wheel(x, y, middleY < hides.Y ? 60 : -60, 0, HeadlessModifiers.None);
-            }
-            else
-            {
-                app.Page.Wheel(x, y, 0, middleX < hides.X ? -60 : 60, HeadlessModifiers.None);
-            }
-
+            app.Page.Wheel(x, y, vertical ? above ? 60 : -60 : 0, vertical ? 0 : left ? -60 : 60, HeadlessModifiers.None);
             app.Flush();
             app.Elapse(1 / 60d);
             if (Find().Bounds == element.Bounds && !app.IsAnimating)
