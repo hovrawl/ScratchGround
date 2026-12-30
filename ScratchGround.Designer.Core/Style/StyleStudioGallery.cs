@@ -14,6 +14,12 @@ namespace ScratchGround.Designer.Style;
 /// takes milliseconds, so an edit repaints in well under a second.
 /// </para>
 /// <para>
+/// The gallery pans and zooms like the scene canvas (<see cref="PanBy"/>, <see cref="ZoomAt"/>), with its own view so
+/// switching tabs keeps each. It is laid out once at the viewport's width and then moved and scaled as a whole, and
+/// frames and lettering are painted again at the zoomed density in steps (1x, 1.5x, 2x, 3x, 4x, 6x) so they stay sharp
+/// when zoomed in. The title line stays put.
+/// </para>
+/// <para>
 /// Lettering needs the font file the style names, which is found beside the style file. A new style that hasn't been
 /// saved, or a font that isn't there, shows a line saying so in place of the samples.
 /// </para>
@@ -35,6 +41,79 @@ internal sealed class StyleStudioGallery
     private PixelImage? reference;
     private string? referenceError;
     private int letteredRevision = -1;
+    private float letteredScale;
+
+    /// <summary>The smallest and largest zoom.</summary>
+    internal const float MinZoom = 0.25f, MaxZoom = 4f;
+
+    // The title line over the gallery, which doesn't move with it.
+    private const float TitleHeight = 32;
+
+    /// <summary>How far the gallery is scaled: 1 draws it at its natural size.</summary>
+    internal float Zoom { get; private set; } = 1;
+
+    /// <summary>How far the gallery is moved from its place at 100%, in screen units.</summary>
+    internal float PanX { get; private set; }
+
+    /// <inheritdoc cref="PanX"/>
+    internal float PanY { get; private set; }
+
+    /// <summary>Moves the gallery by a drag's distance.</summary>
+    internal void PanBy(float dx, float dy)
+    {
+        if (float.IsFinite(dx) && float.IsFinite(dy))
+        {
+            PanX += dx;
+            PanY += dy;
+        }
+    }
+
+    /// <summary>Zooms about the viewport's centre.</summary>
+    internal void ZoomBy(float factor) =>
+        ZoomAt(factor, LastViewport.X + LastViewport.Width / 2, LastViewport.Y + LastViewport.Height / 2);
+
+    /// <summary>Zooms by <paramref name="factor"/>, keeping the point of the gallery under (<paramref name="x"/>,
+    /// <paramref name="y"/>) where it is.</summary>
+    internal void ZoomAt(float factor, float x, float y)
+    {
+        if (!float.IsFinite(factor) || factor <= 0 || !float.IsFinite(x) || !float.IsFinite(y))
+        {
+            return;
+        }
+
+        float zoom = Math.Clamp(Zoom * factor, MinZoom, MaxZoom);
+        (float ox, float oy) = Origin(LastViewport);
+        float k = zoom / Zoom;
+        PanX += (x - ox) * (1 - k);
+        PanY += (y - oy) * (1 - k);
+        Zoom = zoom;
+    }
+
+    /// <summary>Back to 100%, where it was laid out.</summary>
+    internal void ResetView()
+    {
+        Zoom = 1;
+        PanX = PanY = 0;
+    }
+
+    // Where the gallery's own (0, 0) is on screen.
+    private (float X, float Y) Origin(DrawRect vp) => (vp.X + PanX, vp.Y + TitleHeight + PanY);
+
+    // The density frames are painted at for a screen density and zoom: the next step up, so zooming in repaints a few
+    // times rather than on every step of a pinch.
+    internal static float PaintScaleFor(float pixelScale, float zoom)
+    {
+        float wanted = MathF.Max(pixelScale, 0.5f) * zoom;
+        foreach (float step in new[] { 1f, 1.5f, 2f, 3f, 4f, 6f })
+        {
+            if (wanted <= step + 0.01f)
+            {
+                return step;
+            }
+        }
+
+        return 6f;
+    }
 
     /// <summary>The viewport's bounds when last composed, for tests and input.</summary>
     internal DrawRect LastViewport { get; private set; }
@@ -63,9 +142,39 @@ internal sealed class StyleStudioGallery
     }
 
     /// <summary>The gallery's draw commands for a viewport.</summary>
-    internal IReadOnlyList<DrawCommand> Commands(DrawRect vp, StyleStudio studio, float pixelScale)
+    internal IReadOnlyList<DrawCommand> Commands(DrawRect viewport, StyleStudio studio, float pixelScale)
     {
-        float paintScale = pixelScale > 1.01f ? 2 : 1;
+        LastViewport = viewport;
+        StyleRole role = studio.SelectedRole;
+
+        // The gallery is laid out at 100% in its own space, (0, 0) at the top left under the title, then moved and
+        // scaled onto the screen. Its origin is kept on the screen's pixel grid so the frames' snapped edges stay on it.
+        float screenScale = MathF.Max(pixelScale, 0.5f);
+        (float ox, float oy) = Origin(viewport);
+        ox = MathF.Round(ox * screenScale) / screenScale;
+        oy = MathF.Round(oy * screenScale) / screenScale;
+        var content = new DrawRect(0, 0, viewport.Width, MathF.Max(0, viewport.Height - TitleHeight));
+        IReadOnlyList<DrawCommand> gallery = Content(content, studio, screenScale * Zoom, PaintScaleFor(pixelScale, Zoom));
+
+        var c = new List<DrawCommand>(gallery.Count + 8)
+        {
+            new PushClipCommand(viewport),
+            new RoundedRectangleCommand(viewport, 0, Backdrop),
+            new PushClipCommand(viewport with { Y = viewport.Y + TitleHeight, Height = MathF.Max(0, viewport.Height - TitleHeight) }),
+        };
+        c.AddRange(gallery.Select(command => Preview.PreviewComposer.TransformCommand(command, ox, oy, Zoom, Zoom)));
+        c.Add(new PopClipCommand());
+        string zoom = MathF.Abs(Zoom - 1) < 0.005f ? string.Empty : $"  •  {MathF.Round(Zoom * 100):0}%";
+        c.Add(new TextBoxCommand($"Style Studio: {studio.DisplayName}{(studio.IsDirty ? " (changed)" : string.Empty)}  •  {role}{zoom}",
+            TitleStyle, new DrawRect(viewport.X + 16, viewport.Y + 8, MathF.Max(0, viewport.Width - 32), 20), false, TitleColor));
+        c.Add(new PopClipCommand());
+        return c;
+    }
+
+    // The gallery at 100%, in its own space: vp starts at (0, 0). Frames are snapped for pixelScale (the screen's
+    // density times the zoom) and painted at paintScale.
+    private List<DrawCommand> Content(DrawRect vp, StyleStudio studio, float pixelScale, float paintScale)
+    {
         if (paintedRevision != studio.Revision)
         {
             frames.Clear();
@@ -74,20 +183,14 @@ internal sealed class StyleStudioGallery
 
         StyleTheme theme = studio.Document.Theme;
         StyleRole role = studio.SelectedRole;
-        var c = new List<DrawCommand>
-        {
-            new PushClipCommand(vp),
-            new RoundedRectangleCommand(vp, 0, Backdrop),
-            new TextBoxCommand($"Style Studio: {studio.DisplayName}{(studio.IsDirty ? " (changed)" : string.Empty)}  •  {role}",
-                TitleStyle, new DrawRect(vp.X + 16, vp.Y + 8, MathF.Max(0, vp.Width - 32), 20), false, TitleColor),
-        };
+        var c = new List<DrawCommand>();
 
-        float left = vp.X + 24, y = vp.Y + 40, right = vp.Right - 24;
+        float left = vp.X + 24, y = vp.Y + 8, right = vp.Right - 24;
         if (Reference(studio.ReferencePath) is { } picture)
         {
             // The reference takes the right two fifths, scaled to fit, so the frames can be compared beside it.
             float split = MathF.Round(vp.X + vp.Width * 0.6f);
-            var area = new DrawRect(split + 8, vp.Y + 40, MathF.Max(0, vp.Right - split - 24), MathF.Max(0, vp.Height - 56));
+            var area = new DrawRect(split + 8, vp.Y + 8, MathF.Max(0, vp.Right - split - 24), MathF.Max(0, vp.Height - 24));
             float k = MathF.Min(area.Width / picture.Width, area.Height / picture.Height);
             if (k > 0)
             {
@@ -220,7 +323,6 @@ internal sealed class StyleStudioGallery
             }
         }
 
-        c.Add(new PopClipCommand());
         return c;
     }
 
@@ -278,6 +380,12 @@ internal sealed class StyleStudioGallery
     {
         if (!frames.TryGetValue((key, paintScale), out SlicedFrame? frame))
         {
+            // Keep only the density being drawn, so zooming in and out doesn't hold every step's pictures.
+            foreach ((StyleFrameKey, float) stale in frames.Keys.Where(k => k.Scale != paintScale).ToArray())
+            {
+                frames.Remove(stale);
+            }
+
             frame = new SlicedFrame(StylePainter.Paint(key, theme, paintScale));
             frames[(key, paintScale)] = frame;
             FramesPainted++;
@@ -289,12 +397,13 @@ internal sealed class StyleStudioGallery
     /// <summary>The style's lettering sets, one per text entry (null where its font couldn't be read).</summary>
     private IReadOnlyList<BakedGlyphSet?> Lettering(StyleStudio studio, float paintScale)
     {
-        if (letteredRevision == studio.Revision)
+        if (letteredRevision == studio.Revision && letteredScale == paintScale)
         {
             return [.. lettering.Values];
         }
 
         letteredRevision = studio.Revision;
+        letteredScale = paintScale;
         lettering.Clear();
         letteringNotes.Clear();
         IReadOnlyList<StyleGlyphSetEntry> entries = studio.Document.Text ?? [];

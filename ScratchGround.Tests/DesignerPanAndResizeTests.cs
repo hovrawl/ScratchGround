@@ -204,6 +204,106 @@ public sealed class DesignerPanAndResizeTests
         Assert.Equal(MathF.Sqrt(1.12f), scene.PreviewZoom, 0.001f);
     }
 
+    [Theory]
+    [InlineData(1366f, 768f, 1f)] // a computer
+    [InlineData(1024f, 1366f, 2f)] // an iPad, upright
+    [InlineData(390f, 844f, 3f)] // an iPhone
+    public void TheStyleGalleryPansAndZoomsByTouchAndItsZoomButtonsWhileTheSceneStaysPut(float width, float height, float scale)
+    {
+        using var scene = new DesignerScene();
+        scene.Activate("style-toggle");
+        Assert.True(scene.ShowStyleStudio);
+        ElementFrame frame = Present(scene, width, height, scale);
+        ArrangedElement viewport = Element(frame, PreviewComposer.ViewportElementId);
+        Assert.True(viewport.Bounds.Width > 0 && viewport.Bounds.Height > 0, "the canvas shows with the Style panel");
+        DrawRect firstFrame = FirstImage(frame);
+        float x = viewport.Bounds.X + viewport.Bounds.Width / 2, y = viewport.Bounds.Y + viewport.Bounds.Height / 2;
+
+        // One finger drags the gallery, and doesn't select anything in the scene hidden under it.
+        string? selected = scene.SelectedNodePath;
+        Pointer(scene, frame, UiInputKind.PointerDown, viewport.Path, x, y, UiPointerKind.Touch);
+        Pointer(scene, frame, UiInputKind.PointerMoved, viewport.Path, x + 20, y + 10, UiPointerKind.Touch);
+        Pointer(scene, frame, UiInputKind.PointerMoved, viewport.Path, x + 30, y + 40, UiPointerKind.Touch);
+        Pointer(scene, frame, UiInputKind.PointerUp, viewport.Path, x + 30, y + 40, UiPointerKind.Touch);
+        Assert.Equal((30f, 40f), (scene.StyleGallery.PanX, scene.StyleGallery.PanY));
+        Assert.Equal(selected, scene.SelectedNodePath);
+        frame = Present(scene, width, height, scale);
+        Assert.Equal(firstFrame.X + 30, FirstImage(frame).X, 0.5f);
+
+        // Two fingers zoom about their midpoint: the point under them stays under them.
+        Assert.True(Pinch(scene, frame, viewport.Path, x, y, 1f, repeat: false));
+        Assert.True(Pinch(scene, frame, viewport.Path, x, y, 2f, repeat: true));
+        Assert.Equal(2f, scene.StyleGallery.Zoom, 0.001f);
+        frame = Present(scene, width, height, scale);
+        DrawRect zoomed = FirstImage(frame);
+        // Within a few units: frames are painted again at the zoomed density, so their edges round a little differently.
+        Assert.Equal(firstFrame.Width * 2, zoomed.Width, 4f);
+        Assert.Equal(x - (x - (firstFrame.X + 30)) * 2, zoomed.X, 4f);
+
+        // The zoom buttons work on the gallery too, and its 100% button puts it back.
+        scene.Activate("zoom-out");
+        Assert.Equal(2f / 1.15f, scene.StyleGallery.Zoom, 0.001f);
+        scene.Activate("zoom-in");
+        Assert.Equal(2f, scene.StyleGallery.Zoom, 0.001f);
+        Assert.Contains(frame.Elements, e => e.Id == "zoom-in");
+        scene.Activate(width < 600 ? "zoom-fit" : "zoom-reset");
+        Assert.Equal((1f, 0f, 0f), (scene.StyleGallery.Zoom, scene.StyleGallery.PanX, scene.StyleGallery.PanY));
+
+        // None of it moved the scene's own canvas.
+        Assert.Equal(1f, scene.PreviewZoom);
+        Assert.Equal((0f, 0f), scene.PreviewPan);
+    }
+
+    [Fact]
+    public void TheStyleGalleryZoomsByCtrlWheelAndScrollsByWheel()
+    {
+        using var scene = new DesignerScene();
+        scene.Activate("style-toggle");
+        ElementFrame frame = Present(scene);
+        ArrangedElement viewport = Element(frame, PreviewComposer.ViewportElementId);
+        clock += 1;
+        scene.HandleInput(new UiInputEvent(UiInputKind.PointerWheel, frame, viewport.Path, null,
+            viewport.Bounds.X + 50, viewport.Bounds.Y + 50, clock, WheelDelta: -120));
+        Assert.Equal(-28f, scene.StyleGallery.PanY, 0.01f);
+        clock += 1;
+        scene.HandleInput(new UiInputEvent(UiInputKind.PointerWheel, frame, viewport.Path, null,
+            viewport.Bounds.X + 50, viewport.Bounds.Y + 50, clock, Control: true, WheelDelta: 120));
+        Assert.Equal(1.12f, scene.StyleGallery.Zoom, 0.001f);
+        Assert.Equal(1f, scene.PreviewZoom);
+    }
+
+    [Fact]
+    public void TheStyleGalleryRepaintsSharperWhenZoomedIn()
+    {
+        Assert.Equal(1f, ScratchGround.Designer.Style.StyleStudioGallery.PaintScaleFor(1f, 1f));
+        Assert.Equal(2f, ScratchGround.Designer.Style.StyleStudioGallery.PaintScaleFor(1f, 1.9f));
+        Assert.Equal(6f, ScratchGround.Designer.Style.StyleStudioGallery.PaintScaleFor(3f, 2f));
+        Assert.Equal(6f, ScratchGround.Designer.Style.StyleStudioGallery.PaintScaleFor(3f, 4f));
+        Assert.Equal(1f, ScratchGround.Designer.Style.StyleStudioGallery.PaintScaleFor(2f, 0.4f));
+
+        using var scene = new DesignerScene();
+        scene.Activate("style-toggle");
+        ElementFrame frame = Present(scene, 1024, 1366, 2);
+        ImageCommand before = frame.Commands.OfType<ImageCommand>().First();
+        scene.Activate("zoom-in");
+        scene.Activate("zoom-in");
+        scene.Activate("zoom-in");
+        frame = Present(scene, 1024, 1366, 2);
+        ImageCommand after = frame.Commands.OfType<ImageCommand>().First();
+        Assert.True(after.Image.Width > before.Image.Width, "frames are painted again at the zoomed density");
+    }
+
+    private static DrawRect FirstImage(ElementFrame frame) => frame.Commands.OfType<ImageCommand>().First().Bounds;
+
+    private ElementFrame Present(DesignerScene scene, float width, float height, float scale)
+    {
+        var measurer = new Measurer();
+        using var layout = new UiLayout(measurer);
+        var ui = new UiBuilder { Viewport = new UiViewport(width, height, scale) };
+        scene.Describe(ui, true, measurer);
+        return scene.PresentFrame(layout.Arrange(ui.Complete(), width, height));
+    }
+
     private DrawRect ArtboardAfter(DesignerScene scene)
     {
         Present(scene);

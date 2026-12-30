@@ -378,6 +378,11 @@ the canvas shows every kind of frame the style makes, painted from the style as 
   staleness check agrees. The typed C# class still comes from the bake command's `--code`, so run it when you add or
   rename frames or lettering.
 
+The gallery pans and zooms like the scene canvas, with its own view: drag it with a mouse or one finger, pinch with
+two fingers or Ctrl+wheel (a trackpad pinch) to zoom about the point under them, scroll with the wheel, and use the
+zoom buttons, whose percentage puts it back to 100%. Zoomed in, the frames and lettering are painted again at the
+higher density in steps (up to 6x), so they stay sharp. A press on the gallery never selects anything in the scene.
+
 The style's recipes are code in ScratchGround.Style: every frame is built from the theme, so the panel edits the theme
 and a change restyles every frame at once. To use a style in an app, bake it with `sgstyle-bake` (see
 [style.md](style.md#baking-in-a-build-and-the-typed-class)). Each change repaints the frames on the canvas, about
