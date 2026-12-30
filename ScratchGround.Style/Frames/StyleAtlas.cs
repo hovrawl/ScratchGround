@@ -37,7 +37,9 @@ public sealed record StyleAtlasEntry(
 /// <remarks>
 /// <para><b>File format</b> (all numbers little-endian):</para>
 /// <list type="number">
-/// <item><description><c>"SGAT"</c>, then a <c>ushort</c> format version (1) and a <c>ushort</c> 0.</description></item>
+/// <item><description><c>"SGAT"</c>, then a <c>ushort</c> format version (3) and a <c>ushort</c> 0.</description></item>
+/// <item><description>(Version 3.) 32 bytes: the SHA-256 of what it was baked from (<see cref="SourceHash"/>), or
+/// zeros.</description></item>
 /// <item><description><c>int</c> page width, <c>int</c> page height, <c>int</c> entry count.</description></item>
 /// <item><description>Per entry: recipe, role, state and size class as one <c>byte</c> each; scale as a <c>float</c>;
 /// slicing as a <c>byte</c>; a <c>byte</c> of flags (1 = repeat across, 2 = repeat down); x, y, width and height as
@@ -57,8 +59,8 @@ public sealed record StyleAtlasEntry(
 public sealed class StyleAtlas
 {
     /// <summary>The format version <see cref="Write"/> writes and <see cref="Read"/> reads up to.</summary>
-    /// <remarks>Version 2 added glyph sets; version 1 files (frames only) are still read.</remarks>
-    public const ushort FormatVersion = 2;
+    /// <remarks>Version 2 added glyph sets and version 3 the source hash; older files are still read.</remarks>
+    public const ushort FormatVersion = 3;
 
     private static ReadOnlySpan<byte> Magic => "SGAT"u8;
     private readonly byte[] page;
@@ -83,6 +85,26 @@ public sealed class StyleAtlas
 
     /// <summary>Every baked glyph set, in the order they were added.</summary>
     public IReadOnlyList<BakedGlyphSet> GlyphSets { get; }
+
+    /// <summary>The SHA-256 of the style file, fonts and painter version it was baked from (see
+    /// <see cref="StyleBake.ComputeHash"/>), so a stale atlas can be found; empty when unknown.</summary>
+    public IReadOnlyList<byte> SourceHash { get; private set; } = [];
+
+    /// <summary>The same atlas marked with the hash of what it was baked from.</summary>
+    /// <param name="hash">32 bytes.</param>
+    /// <returns>This atlas.</returns>
+    /// <exception cref="ArgumentException">The hash is not 32 bytes.</exception>
+    public StyleAtlas WithSourceHash(IReadOnlyList<byte> hash)
+    {
+        ArgumentNullException.ThrowIfNull(hash);
+        if (hash.Count != 32)
+        {
+            throw new ArgumentException("A source hash is 32 bytes (SHA-256).", nameof(hash));
+        }
+
+        SourceHash = [.. hash];
+        return this;
+    }
 
     /// <summary>The page's width in pixels.</summary>
     public int PageWidth { get; }
@@ -344,6 +366,13 @@ public sealed class StyleAtlas
         writer.Write(Magic);
         writer.Write(FormatVersion);
         writer.Write((ushort)0);
+        var hash = new byte[32];
+        for (int i = 0; i < SourceHash.Count; i++)
+        {
+            hash[i] = SourceHash[i];
+        }
+
+        writer.Write(hash);
         writer.Write(PageWidth);
         writer.Write(PageHeight);
         writer.Write(Entries.Count);
@@ -470,6 +499,14 @@ public sealed class StyleAtlas
         }
 
         at += 4;
+        byte[] sourceHash = [];
+        if (version >= 3)
+        {
+            byte[] stored = bytes.Slice(at, 32).ToArray();
+            at += 32;
+            sourceHash = stored.All(b => b == 0) ? [] : stored;
+        }
+
         int width = Int(bytes, ref at), height = Int(bytes, ref at), count = Int(bytes, ref at);
         if (width <= 0 || height <= 0 || count < 0 || (long)width * height > int.MaxValue / 4)
         {
@@ -579,7 +616,13 @@ public sealed class StyleAtlas
                 rects.ToDictionary(p => p.Key, p => (p.Value.X, p.Value.Y))));
         }
 
-        return new StyleAtlas(width, height, page, entries, placed);
+        var atlas = new StyleAtlas(width, height, page, entries, placed);
+        if (sourceHash.Length == 32)
+        {
+            atlas.WithSourceHash(sourceHash);
+        }
+
+        return atlas;
     }
 
     private static PixelImage CutFrom(byte[] page, int pageWidth, int x, int y, int width, int height)

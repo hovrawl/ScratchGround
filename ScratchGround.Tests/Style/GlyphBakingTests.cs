@@ -113,17 +113,24 @@ public sealed class GlyphBakingTests
     }
 
     [Fact]
-    public void VersionOneAtlasesStillRead()
+    public void OlderAtlasVersionsStillRead()
     {
-        // A version 1 file is a version 2 file with no glyph section: drop the glyph set count (0) and the version.
-        byte[] v2 = StyleAtlas.Bake(StyleDocument.Starter).ToBytes();
-        StyleAtlas current = StyleAtlas.Read(v2);
-        int at = FindPixelLengthOffset(current);
+        // Version 3 = version 2 plus a 32 byte source hash after the header's first 8 bytes; version 1 = version 2
+        // without the glyph set count (0 here) before the pixels.
+        byte[] v3 = StyleAtlas.Bake(StyleDocument.Starter).ToBytes();
+        StyleAtlas current = StyleAtlas.Read(v3);
+        byte[] v2 = [.. v3[..8], .. v3[40..]];
+        v2[4] = 2;
+        int at = 20 + current.Entries.Count * 50 + 4; // after the glyph set count, in version 2
         byte[] v1 = [.. v2[..(at - 4)], .. v2[at..]];
         v1[4] = 1;
-        StyleAtlas old = StyleAtlas.Read(v1);
-        Assert.Equal(current.Entries, old.Entries);
-        Assert.Empty(old.GlyphSets);
+        foreach (byte[] old in (byte[][])[v2, v1])
+        {
+            StyleAtlas read = StyleAtlas.Read(old);
+            Assert.Equal(current.Entries, read.Entries);
+            Assert.Empty(read.GlyphSets);
+            Assert.Empty(read.SourceHash);
+        }
     }
 
     [Fact]
@@ -156,12 +163,6 @@ public sealed class GlyphBakingTests
         IReadOnlyList<DrawCommand> commands = new StyleAspectRenderer().CreateTextCommands(element);
         Assert.Equal(2, commands.Count);
         Assert.Equal(10 + set.Glyphs['G'].OffsetX, ((ImageCommand)commands[0]).Bounds.X, 3);
-    }
-
-    private static int FindPixelLengthOffset(StyleAtlas atlas)
-    {
-        // Header 20 bytes, then 50 bytes per entry, then the glyph set count; the pixel length follows it.
-        return 20 + atlas.Entries.Count * 50 + 4;
     }
 
     private static long Ink(PixelImage image)

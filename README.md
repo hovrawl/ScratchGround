@@ -139,7 +139,7 @@ preview, shapes, animations and C# code generation. It runs on Windows (`Scratch
 | [ScratchGround.Ui.Core](ScratchGround.Ui.Core/), [ScratchGround.Ui](ScratchGround.Ui/), [ScratchGround.Ui.Browser](ScratchGround.Ui.Browser/) | The core and the two hosts |
 | [ScratchGround.Ui.Mac](ScratchGround.Ui.Mac/), [ScratchGround.Ui.Ios](ScratchGround.Ui.Ios/) | Stubs for the planned hosts, not in the solution |
 | [ScratchGround.Kit](ScratchGround.Kit/), [ScratchGround.Kit.Windows](ScratchGround.Kit.Windows/) | The optional app kit and its Windows half |
-| [ScratchGround.Style](ScratchGround.Style/) | The painted-style package |
+| [ScratchGround.Style](ScratchGround.Style/), [ScratchGround.Style.Bake](ScratchGround.Style.Bake/) | The painted-style package and its bake command |
 | [templates](templates/) | The `dotnet new` templates |
 | [ScratchGround.Ui.Analyzers](ScratchGround.Ui.Analyzers/) | The SGUI build rules, shipped inside `ScratchGround.Ui.Core` |
 | [ScratchGround.Designer](ScratchGround.Designer/), [Designer.Core](ScratchGround.Designer.Core/), [Designer.Web](ScratchGround.Designer.Web/), [Designer.Agent](ScratchGround.Designer.Agent/) | The Designer |

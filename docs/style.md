@@ -12,6 +12,8 @@ This page grows with the package. It covers, in order:
 3. [Drawing frames: slices, the atlas and aspects](#drawing-frames-slices-the-atlas-and-aspects): how painted frames
    reach the screen at any size.
 4. [Baked lettering](#baked-lettering): outlined, shadowed, gradient display text from a font file.
+5. [Baking in a build, and the typed class](#baking-in-a-build-and-the-typed-class): the bake command, stale atlases,
+   baking at startup, generated C#.
 
 ## The distance painter
 
@@ -324,3 +326,49 @@ style file.
 - One line per run; no wrapping, no right-to-left, no shaping beyond pair kerning (fine for Latin display text).
 - Only the baked characters and sizes: pick the size classes you use, and use the host's text for the rest.
 - TrueType outlines (`glyf`) only; CFF-based OpenType fonts are refused.
+
+## Baking in a build, and the typed class
+
+An atlas is data, not code: the style file and its fonts are the source, and the atlas is what they bake to.
+
+### The bake command
+
+`ScratchGround.Style.Bake` (a console app, also packable as the .NET tool `sgstyle-bake`) bakes with no window, so a
+build or CI can run it:
+
+```
+sgstyle-bake content/ui/guild.sgstyle.json --code src/Ui/GuildStyle.g.cs --namespace Guild.Ui --class GuildStyle
+sgstyle-bake content/ui/guild.sgstyle.json --check
+```
+
+- The atlas goes beside the style file as `<name>.sgatlas` unless `--out` says otherwise. Fonts are found relative
+  to the style file.
+- It lists any characters a font doesn't have.
+- `--check` bakes nothing: it exits with 0 when the atlas is current and 1 when it is stale or missing (2 for an
+  error), for a CI step that catches a style change committed without its atlas.
+
+### Stale atlases
+
+`StyleBake.Bake(json, readFont)` marks the atlas with a SHA-256 of the style file's text (line endings made the
+same), its fonts' bytes and `StyleBake.PainterVersion`, stored in the atlas (format version 3). `IsCurrent` compares
+it. Raise `PainterVersion` whenever a change to the painter, recipes or glyph baking changes the pictures, so atlases
+baked before it count as stale.
+
+### Baking at startup
+
+`StyleBake.LoadOrBake(json, atlasBytes, readFont)` returns the shipped atlas when it is current, and otherwise bakes
+in memory (missing, damaged or stale atlas). It suits development and apps with no build step; a shipped app should
+carry a current atlas, because baking lettering takes a while (seconds for a few glyph sets at two densities).
+
+### The typed class
+
+`--code` (or `StyleBake.GenerateCode`) writes a partial class with a property per frame and glyph set, so screens
+name frames instead of building keys:
+
+```csharp
+GuildStyle style = GuildStyle.Load(atlasBytes, scale: 2);
+PaintAspects = [new StyleFrameAspect(style.ButtonAccentGreenNormalMedium),
+                new StyleTextAspect(style.LabelText, "Begin")],
+```
+
+`GuildStyle.Keys` holds the keys, and `Frame(key)` and `Text(name)` look up anything else.
