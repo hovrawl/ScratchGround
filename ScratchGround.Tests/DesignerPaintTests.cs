@@ -35,6 +35,7 @@ public sealed class DesignerPaintTests
 
     [Theory]
     [InlineData(28f)]
+    [InlineData(44f)]
     [InlineData(36f)]
     [InlineData(40f)]
     public void LabelsAreReadableOnPaintedButtons(float height)
@@ -49,8 +50,8 @@ public sealed class DesignerPaintTests
                 {
                     SlicedFrame frame = new DesignerPaint().Button(fill, kit.ControlBorder, height, 5, on, 2).Frame;
                     PixelImage upper = frame.Piece(1)!, lower = frame.Piece(7)!;
-                    int middle = frame.Height / 2;
-                    for (int y = middle - 12; y <= middle + 12; y++) // a line of 12 text at 2x
+                    int middle = frame.Height / 2, half = height > 40 ? 32 : 12;
+                    for (int y = middle - half; y <= middle + half; y++) // at 2x: a line of 12 text, or a recent project's two lines
                     {
                         DrawColor behind = y < upper.Height ? Pixel(upper, y) : y == upper.Height ? Pixel(frame.Piece(4)!, 0) : Pixel(lower, y - upper.Height - 1);
                         double ratio = Contrast(ink, behind);

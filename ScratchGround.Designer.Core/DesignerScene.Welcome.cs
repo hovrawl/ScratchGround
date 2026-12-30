@@ -180,10 +180,10 @@ internal sealed partial class DesignerScene
                             Height = ElementSize.Grow,
                             AlignY = ElementAlign.Center
                         },
-                        Background = new ElementBackground(ButtonSurface, 6),
-                        Border = new ElementBorder(ControlBorder, 1, 6),
-                        Interaction = new ElementInteraction($"recent-open:{i}", 6),
-                        PaintAspects = [TextButtonName]
+                        Background = new ElementBackground(ButtonSurface, WelcomeRowRadius),
+                        Border = new ElementBorder(ControlBorder, 1, WelcomeRowRadius),
+                        Interaction = new ElementInteraction($"recent-open:{i}", WelcomeRowRadius),
+                        PaintAspects = ButtonAspects(TextButtonName, ButtonSurface, ControlBorder, WelcomeRowHeight + 4, WelcomeRowRadius)
                     }))
                     {
                         using (ui.OpenElement("name", new ElementOptions

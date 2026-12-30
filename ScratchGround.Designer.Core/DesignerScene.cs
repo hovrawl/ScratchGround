@@ -3243,6 +3243,7 @@ internal sealed partial class DesignerScene : IDisposable
                 }
 
                 string label = crumb.IsDirty ? $"{crumb.Label}*" : crumb.Label;
+                DrawColor surface = crumb.IsCurrent ? AccentFill : ButtonSurface, edge = crumb.IsCurrent ? AccentBorder : ControlBorder;
                 using (ui.OpenElement($"wb-crumb-{i}", new ElementOptions
                 {
                     Layout = new ElementLayout(ElementDirection.Row, Padding: RowTextInset)
@@ -3250,10 +3251,11 @@ internal sealed partial class DesignerScene : IDisposable
                         Width = ElementSize.Fit,
                         Height = ElementSize.Grow
                     },
-                    Background = new ElementBackground(crumb.IsCurrent ? AccentFill : PanelSurface, 4),
-                    Border = new ElementBorder(crumb.IsCurrent ? AccentBorder : ControlBorder, 1, 4),
+                    Background = new ElementBackground(surface, ButtonRadius),
+                    Border = new ElementBorder(edge, 1, ButtonRadius),
                     Text = new ElementText(label, MonoStyle, crumb.IsCurrent ? OnAccent : Foreground),
-                    Interaction = new ElementInteraction($"widget-crumb:{crumb.Level}", 4)
+                    Interaction = new ElementInteraction($"widget-crumb:{crumb.Level}", ButtonRadius),
+                    PaintAspects = ButtonAspects(TextButtonName, surface, edge, ControlHeight)
                 })) { }
             }
 
