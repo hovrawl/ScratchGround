@@ -104,7 +104,7 @@ public sealed class StyleBakeTests
             Assert.Equal(1, ScratchGround.Style.Bake.Program.Run([style, "--check"], output, error));
             Assert.Equal(2, ScratchGround.Style.Bake.Program.Run([style, "--bogus"], output, error));
             Assert.Equal(2, ScratchGround.Style.Bake.Program.Run([Path.Combine(folder, "missing.sgstyle.json")], output, error));
-            Assert.Empty(error.ToString().Split('\n').Where(line => line.Contains("Exception", StringComparison.Ordinal)));
+            Assert.DoesNotContain(error.ToString().Split('\n'), line => line.Contains("Exception", StringComparison.Ordinal));
         }
         finally
         {

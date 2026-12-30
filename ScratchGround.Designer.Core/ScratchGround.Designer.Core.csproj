@@ -16,6 +16,7 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
     <ProjectReference Include="..\ScratchGround.Ui.Core\ScratchGround.Ui.Core.csproj" />
     <ProjectReference Include="..\ScratchGround.Kit\ScratchGround.Kit.csproj" />
+    <ProjectReference Include="..\ScratchGround.Style\ScratchGround.Style.csproj" />
   </ItemGroup>
 
   <ItemGroup>

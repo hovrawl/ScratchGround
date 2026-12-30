@@ -2428,3 +2428,25 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
   edge on the pixel grid, tiles abutting).
 - **Checked**: the 88 style tests pass. **Not checked**: a 1.5x or 3x screen by eye, where the frame is drawn from
   the 2x pictures scaled.
+
+## Painted styles D1: the Style Studio panel (2026-12-30, branch style/7-designer-style-panel)
+
+- **What changed**: a **Style** dock panel in the Designer (right side) edits a `.sgstyle.json`: New (the storybook
+  starter), Save (back to its file, or `<Project>.sgstyle.json` beside the project), Find, and a list of the style files
+  in the project's repository. It edits each role's light, base and dark colours, the outline colour, and the theme's
+  sixteen numbers (outline width, corners, chamfer, slant, bevel, gloss, dots, shadow, sizes) as text fields with `-`
+  and `+`. While it is open the viewport shows a gallery painted from the style: the picked role's buttons in each
+  state and size, one button per role, panels, tabs, badges, a ribbon, a bar, and the style's lettering when its font
+  is beside the file.
+- **Layers**: `Style/StyleStudio.cs` is the model (the document, the file, field parsing and clamping, a revision
+  number); `Style/StyleStudioGallery.cs` paints frames with `StylePainter` and keeps them until the revision changes,
+  then splices draw commands into the viewport the way the Shape Studio does; `DesignerScene.Style.cs` is the panel,
+  its actions and its text fields. Designer.Core now references ScratchGround.Style.
+- **Files**: the three above, `DesignerScene.cs` and `DesignerScene.Buttons.cs` (the panel id, side, title, icon and
+  hooks), `docs/designer.md` (Style Studio section), `ScratchGround.Tests/DesignerStyleStudioTests.cs`.
+- **Checked**: 1365 of 1368 tests pass (the same three as on main: WIC on Linux and the two public API snapshots); 5 new
+  tests (the panel and gallery, field parsing, save and open and the file search, repainting only on change, lettering
+  from the font beside the style). Picture of the gallery: `artifacts/style/designer-style-studio.png`.
+- **Not checked**: the panel in the desktop or browser Designer by eye (a GUI is never started from a command here),
+  how long a repaint takes in the browser. In the browser Designer, a style outside the project's folder (such as the
+  Adventurers Guild's `content/ui`) and font files are not copied from GitHub yet; that is D2 and D3.
