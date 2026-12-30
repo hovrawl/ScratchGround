@@ -19,7 +19,7 @@ namespace ScratchGround.Designer.Style;
 /// gallery uses to know its painted frames are stale.
 /// </para>
 /// </remarks>
-internal sealed class StyleStudio
+internal sealed partial class StyleStudio
 {
     /// <summary>The roles in the order the panel lists them.</summary>
     internal static readonly StyleRole[] Roles = Enum.GetValues<StyleRole>();
@@ -52,7 +52,9 @@ internal sealed class StyleStudio
     internal string? FilePath { get; private set; }
 
     /// <summary>The style being edited.</summary>
-    internal StyleDocument Document { get; private set; } = StyleDocument.Starter;
+    internal StyleDocument Document { get; private set; } = Blank;
+
+    private static StyleDocument Blank => StyleDocument.Starter with { Frames = [] };
 
     /// <summary>Changes since the file was opened or saved.</summary>
     internal bool IsDirty { get; private set; }
@@ -64,7 +66,7 @@ internal sealed class StyleStudio
     internal StyleRole SelectedRole { get; set; } = StyleRole.AccentGreen;
 
     /// <summary>What the panel's title row calls the file.</summary>
-    internal string DisplayName => FilePath is null ? "New style (not saved)" : Path.GetFileName(FilePath);
+    internal string DisplayName => FilePath is null ? "New style, not saved yet" : Path.GetFileName(FilePath);
 
     /// <summary>Every field id the panel shows, for syncing the text fields.</summary>
     internal static IEnumerable<string> FieldIds()
@@ -96,6 +98,22 @@ internal sealed class StyleStudio
         {
             yield return $"text:{i}:name";
             yield return $"text:{i}:size";
+        }
+
+        if (Piece is not null)
+        {
+            yield return "piece:name";
+        }
+
+        if (Layer is not null)
+        {
+            yield return "layer:color";
+            yield return "layer:color2";
+        }
+
+        foreach (PieceField field in PieceFields())
+        {
+            yield return field.Id;
         }
     }
 
@@ -167,28 +185,11 @@ internal sealed class StyleStudio
         }
     }
 
-    /// <summary>The states a frame can be baked in, as the bake list's button steps through them.</summary>
-    internal static readonly StyleState[][] StateChoices =
-    [
-        [StyleState.Normal],
-        [StyleState.Normal, StyleState.Pressed],
-        [StyleState.Normal, StyleState.Pressed, StyleState.Disabled],
-        [StyleState.Normal, StyleState.Selected],
-        [StyleState.Normal, StyleState.Pressed, StyleState.Selected, StyleState.Disabled],
-    ];
-
-    /// <summary>The sizes a frame can be baked at, as the bake list's button steps through them.</summary>
-    internal static readonly StyleSizeClass[][] SizeChoices =
-    [
-        [StyleSizeClass.Medium],
-        [StyleSizeClass.Small],
-        [StyleSizeClass.Large],
-        [StyleSizeClass.Small, StyleSizeClass.Medium],
-        [StyleSizeClass.Small, StyleSizeClass.Medium, StyleSizeClass.Large],
-    ];
-
-    /// <summary>Steps one part of a bake list entry: "recipe", "role", "states" or "sizes".</summary>
-    internal void CycleFrame(int index, string what)
+    /// <summary>Changes one part of a bake list entry. A state or size is added, or taken out unless it is the last.</summary>
+    /// <param name="index">The entry.</param>
+    /// <param name="part">A <see cref="StyleRecipeKind"/>, <see cref="StyleRole"/>, <see cref="StyleState"/> or
+    /// <see cref="StyleSizeClass"/>.</param>
+    internal void ChangeFrame(int index, Enum part)
     {
         if (index < 0 || index >= Document.Frames.Count)
         {
@@ -196,25 +197,33 @@ internal sealed class StyleStudio
         }
 
         StyleFrameEntry e = Document.Frames[index];
-        StyleRecipeKind[] recipes = Enum.GetValues<StyleRecipeKind>();
-        StyleFrameEntry next = what switch
+        StyleFrameEntry next = part switch
         {
-            "recipe" => e with { Recipe = recipes[(Array.IndexOf(recipes, e.Recipe) + 1) % recipes.Length] },
-            "role" => e with { Role = Roles[(Array.IndexOf(Roles, e.Role) + 1) % Roles.Length] },
-            "states" => e with { States = StateChoices[(Array.FindIndex(StateChoices, c => c.SequenceEqual(e.States)) + 1) % StateChoices.Length] },
-            "sizes" => e with { Sizes = SizeChoices[(Array.FindIndex(SizeChoices, c => c.SequenceEqual(e.Sizes)) + 1) % SizeChoices.Length] },
+            StyleRecipeKind recipe => e with { Recipe = recipe },
+            StyleRole role => e with { Role = role },
+            StyleState state => e with { States = Toggle(e.States, state) },
+            StyleSizeClass size => e with { Sizes = Toggle(e.Sizes, size) },
             _ => e,
         };
         Replace(Document with { Frames = [.. Document.Frames.Select((x, i) => i == index ? next : x)] });
     }
 
+    private static IReadOnlyList<T> Toggle<T>(IReadOnlyList<T> list, T item) where T : struct, Enum =>
+        !list.Contains(item) ? [.. list.Append(item).Order()] : list.Count > 1 ? [.. list.Where(x => !x.Equals(item))] : list;
+
+    /// <summary>Adds the storybook set's frames to the bake list: a button, panel, tab, badge, ribbon and bar.</summary>
+    internal void AddStorybookFrames() =>
+        Replace(Document with { Frames = [.. Document.Frames, .. StyleDocument.Starter.Frames] });
+
     /// <summary>The field id of one tone of a role's colours.</summary>
     internal static string ColorField(StyleRole role, string tone) => $"color:{role}:{tone}";
 
-    /// <summary>Starts a new style from the storybook starter.</summary>
+    /// <summary>Starts a new style.</summary>
+    /// <remarks>It has the storybook colours and nothing in it: no pieces, and no frames to bake.</remarks>
     internal void New()
     {
-        Document = StyleDocument.Starter;
+        Document = Blank;
+        ForgetChanges();
         FilePath = null;
         IsDirty = false;
         Revision++;
@@ -229,6 +238,7 @@ internal sealed class StyleStudio
         try
         {
             Document = StyleJson.Read(File.ReadAllText(path));
+            ForgetChanges();
             FilePath = Path.GetFullPath(path);
             IsDirty = false;
             Revision++;
@@ -266,9 +276,64 @@ internal sealed class StyleStudio
     internal void Replace(StyleDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
+        if (!changing || !changed)
+        {
+            undone.Clear();
+            done.Add(Document);
+            if (done.Count > 100)
+            {
+                done.RemoveAt(0);
+            }
+        }
+
+        changed = true;
         Document = document;
         IsDirty = true;
         Revision++;
+    }
+
+    private readonly List<StyleDocument> done = [], undone = [];
+    // While a slider or point is dragged, every step on the way is one change to undo.
+    private bool changing, changed;
+
+    /// <summary>Starts a drag: everything until <see cref="EndChange"/> is undone together.</summary>
+    internal void BeginChange() => (changing, changed) = (true, false);
+
+    /// <summary>Ends a drag.</summary>
+    internal void EndChange() => changing = false;
+
+    /// <summary>Takes back the last change.</summary>
+    /// <returns>Whether there was one.</returns>
+    internal bool Undo() => Step(done, undone);
+
+    /// <summary>Does the last change taken back again.</summary>
+    /// <returns>Whether there was one.</returns>
+    internal bool Redo() => Step(undone, done);
+
+    private bool Step(List<StyleDocument> from, List<StyleDocument> to)
+    {
+        if (from.Count == 0)
+        {
+            return false;
+        }
+
+        to.Add(Document);
+        Document = from[^1];
+        from.RemoveAt(from.Count - 1);
+        IsDirty = true;
+        Revision++;
+        // What was picked may be gone.
+        PieceIndex = PieceIndex < Pieces.Count ? PieceIndex : -1;
+        PointIndex = Point is null ? -1 : PointIndex;
+        LayerIndex = Layer is null ? -1 : LayerIndex;
+        return true;
+    }
+
+    private void ForgetChanges()
+    {
+        done.Clear();
+        undone.Clear();
+        SelectPiece(-1);
     }
 
     /// <summary>The text a field shows.</summary>
@@ -276,6 +341,11 @@ internal sealed class StyleStudio
     /// <returns>Its value, or an empty string for an unknown field.</returns>
     internal string FieldText(string id)
     {
+        if (IsPieceField(id))
+        {
+            return PieceFieldText(id);
+        }
+
         StyleTheme t = Document.Theme;
         if (id == "outline")
         {
@@ -303,6 +373,11 @@ internal sealed class StyleStudio
     /// <returns>Whether the text was understood (an unchanged value still counts).</returns>
     internal bool TrySetField(string id, string text)
     {
+        if (IsPieceField(id))
+        {
+            return TrySetPieceField(id, text);
+        }
+
         if (TryParseTextField(id, out int textIndex, out string? part))
         {
             return TrySetLettering(textIndex, part!, text);
@@ -353,14 +428,29 @@ internal sealed class StyleStudio
     /// <returns>0 at the smallest value, 1 at the largest; and where zero is, for a field that goes both ways.</returns>
     internal (float Fraction, float Zero) SliderPosition(string id)
     {
-        int index = Array.FindIndex(NumberFields, f => f.Id == id);
-        if (index < 0 || !TryGetNumber(Document.Theme, id, out float value))
+        if (RangeOf(id) is not { } range)
         {
             return (0, 0);
         }
 
-        (_, _, float min, float max) = NumberFields[index];
-        return (Math.Clamp((value - min) / (max - min), 0, 1), Math.Clamp(-min / (max - min), 0, 1));
+        // A layer that runs all the way down sits at the end.
+        float value = float.TryParse(FieldText(id), NumberStyles.Float, CultureInfo.InvariantCulture, out float number) ? number : range.Max;
+        float span = range.Max - range.Min;
+        return (Math.Clamp((value - range.Min) / span, 0, 1), Math.Clamp(-range.Min / span, 0, 1));
+    }
+
+    /// <summary>A field's name, for telling what a slider did.</summary>
+    internal string LabelOf(string id) => RangeOf(id)?.Label ?? string.Empty;
+
+    private (string Label, float Min, float Max)? RangeOf(string id)
+    {
+        if (IsPieceField(id))
+        {
+            return PieceFields().Where(f => f.Id == id).Select(f => ((string, float, float)?)(f.Label, f.Min, f.Max)).FirstOrDefault();
+        }
+
+        int index = Array.FindIndex(NumberFields, f => f.Id == id);
+        return index < 0 ? null : (NumberFields[index].Label, NumberFields[index].Min, NumberFields[index].Max);
     }
 
     /// <summary>Sets a number field from its slider, to the nearest of the field's natural steps.</summary>
@@ -368,13 +458,18 @@ internal sealed class StyleStudio
     /// <param name="fraction">0 for the smallest value, 1 for the largest; anything past an end is the end.</param>
     internal void SlideTo(string id, float fraction)
     {
-        int index = Array.FindIndex(NumberFields, f => f.Id == id);
-        if (index < 0 || !float.IsFinite(fraction))
+        if (RangeOf(id) is not { } range || !float.IsFinite(fraction))
         {
             return;
         }
 
-        (_, _, float min, float max) = NumberFields[index];
+        if (id == "layer:to" && fraction >= 1)
+        {
+            TrySetField(id, WholeWay);
+            return;
+        }
+
+        (_, float min, float max) = range;
         // Fine steps where the whole range is small: a twentieth up to 2, a quarter up to 16, then whole numbers.
         double step = max - min <= 2 ? 0.05 : max - min <= 16 ? 0.25 : 1;
         double value = Math.Round((min + Math.Clamp(fraction, 0, 1) * (double)(max - min)) / step) * step;

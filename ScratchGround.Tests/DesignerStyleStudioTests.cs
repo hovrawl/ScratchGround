@@ -16,6 +16,7 @@ public class DesignerStyleStudioTests
 
         scene.Activate("style-toggle");
         Assert.True(scene.ShowStyleStudio);
+        scene.Activate("piece-view:shared");
 
         var measurer = new StubMeasurer();
         using var layout = new UiLayout(measurer);
@@ -253,14 +254,20 @@ public class DesignerStyleStudioTests
             Assert.Null(studio.AtlasPath);
             Assert.Throws<InvalidOperationException>(() => studio.Bake());
 
+            // Nothing until it's asked for: a style can be all pieces.
+            Assert.Empty(studio.BakeList);
+            studio.AddStorybookFrames();
             int frames = studio.BakeList.Count;
             studio.AddFrame();
             Assert.Equal(frames + 1, studio.BakeList.Count);
-            studio.CycleFrame(frames, "recipe");
+            studio.ChangeFrame(frames, StyleRecipeKind.Panel);
             Assert.Equal(StyleRecipeKind.Panel, studio.BakeList[frames].Recipe);
-            studio.CycleFrame(frames, "states");
+            studio.ChangeFrame(frames, StyleState.Disabled);
             Assert.Equal([StyleState.Normal, StyleState.Pressed, StyleState.Disabled], studio.BakeList[frames].States);
-            studio.CycleFrame(frames, "sizes");
+            studio.ChangeFrame(frames, StyleSizeClass.Small);
+            Assert.Equal([StyleSizeClass.Small, StyleSizeClass.Medium], studio.BakeList[frames].Sizes);
+            studio.ChangeFrame(frames, StyleSizeClass.Medium);
+            studio.ChangeFrame(frames, StyleSizeClass.Small); // the last one stays
             Assert.Equal([StyleSizeClass.Small], studio.BakeList[frames].Sizes);
             studio.RemoveFrame(0);
             Assert.Equal(frames, studio.BakeList.Count);

@@ -1,4 +1,5 @@
 using ScratchGround;
+using ScratchGround.Designer.Style;
 using ScratchGround.Kit;
 using ScratchGround.Style;
 
@@ -42,7 +43,30 @@ internal sealed record DesignerSliderAspect(float Fraction, float Zero, DrawColo
     }
 }
 
-/// <summary>The Kit's renderer, which also draws painted buttons and sliders.</summary>
+/// <summary>Draws one of a style's own pieces as large as fits an element, for picking it by how it looks.</summary>
+/// <param name="Pieces">The painted pieces.</param>
+/// <param name="Piece">Which one.</param>
+/// <param name="PixelScale">The screen's pixels per logical unit.</param>
+internal sealed record DesignerPieceAspect(StylePieces Pieces, StylePiece Piece, float PixelScale) : IElementPaintAspect
+{
+    internal IEnumerable<DrawCommand> Commands(DrawRect bounds)
+    {
+        // Room for the shadow, and small pieces aren't blown up.
+        const float Around = 5;
+        float k = MathF.Min(1, MathF.Min((bounds.Width - 2 * Around) / Piece.Width, (bounds.Height - 2 * Around) / Piece.Height));
+        if (k <= 0)
+        {
+            return [];
+        }
+
+        float screen = MathF.Max(PixelScale, 0.5f);
+        float Snap(float v) => MathF.Round(v * screen) / screen;
+        return PieceCanvas.Picture(Pieces, Piece, new DrawPoint(Snap(bounds.X + (bounds.Width - Piece.Width * k) / 2),
+            Snap(bounds.Y + (bounds.Height - Piece.Height * k) / 2)), k, screen);
+    }
+}
+
+/// <summary>The Kit's renderer, which also draws painted buttons, sliders and pieces.</summary>
 internal sealed class DesignerAspectRenderer : KitAspectRenderer
 {
     public override IReadOnlyList<DrawCommand> CreateBackgroundCommands(ArrangedElement element)
@@ -57,6 +81,11 @@ internal sealed class DesignerAspectRenderer : KitAspectRenderer
             if (aspect is DesignerSliderAspect slider)
             {
                 return slider.Commands(element.Bounds);
+            }
+
+            if (aspect is DesignerPieceAspect piece)
+            {
+                return [.. base.CreateBackgroundCommands(element), .. piece.Commands(element.Bounds)];
             }
         }
 

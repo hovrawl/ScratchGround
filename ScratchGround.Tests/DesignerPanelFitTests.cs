@@ -90,6 +90,7 @@ public sealed class DesignerPanelFitTests
     {
         using var scene = new DesignerScene { TouchSizes = kind == UiPointerKind.Touch };
         scene.ActivateDockPanel(DockPanelId.Style);
+        scene.Activate("piece-view:shared");
         Present(scene, 1180, 820);
         ElementFrame frame = Present(scene, 1180, 820);
         DrawRect body = Element(frame, "right-dock-panel-body").Bounds;

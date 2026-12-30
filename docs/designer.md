@@ -51,7 +51,7 @@ switch between them with tabs:
 | Shapes | Vector shapes | Right |
 | Code | Generated C# preview, copy and export | Right |
 | Sizes | Phone, tablet and desktop artboard sizes, and what doesn't fit at them | Left |
-| Style | A painted style's colours, outline, corners, gloss, dots, shadow and sizes | Right |
+| Style | Painted UI of your own, and the colours and sizes it shares | Right |
 
 Right-click a panel tab to move that panel to the other side.
 
@@ -355,11 +355,36 @@ The **Shape** panel draws vector shapes that become `IElementPaintAspect` types 
 
 ## Style Studio
 
-The **Style** panel edits a painted style: the `.sgstyle.json` file that ScratchGround.Style bakes into frames
-(buttons, panels, tabs, badges, ribbons, bars) and lettering for an app to draw ([style.md](style.md)). While it is open
-the canvas shows every kind of frame the style makes, painted from the style as it stands.
+The **Style** panel makes painted UI: a `.sgstyle.json` file holding pieces you draw, and the colours, numbers and
+lettering they can share ([style.md](style.md)). It has two views, and the canvas shows what each one edits:
 
-- **New** starts from the storybook starter. **Save** writes the file it came from, or a new style beside your project
+- **Pieces**: painted UI of your own, below.
+- **Shared style**: what pieces can follow, and the built-in frames painted with it.
+
+**Undo** and **Redo** go back and forth through the style's changes while the panel is open.
+
+![A slanted piece in the Style panel, with its points on the canvas and its layers in the panel](ui/designer-pieces.png)
+
+### Pieces
+
+A piece is an outline of points with layers of paint ([style.md](style.md#pieces-of-your-own)). **Start from** adds a
+copy of a template: a box, button, panel, slanted or notched panel, tab, badge, banner, bar or speech bubble. The copy
+is yours to change; nothing ties it to the template. Pick a piece, in the panel or on the canvas, to edit it.
+
+- **Points**: drag one to shape the piece, by whole units. Drag the small dot in the middle of a side to add a point
+  there. Tap a point to round it, or to change which side, middle or corner of the piece it is tied to; a line shows
+  where that is. A tied point keeps its distance from there at any size, so a slant stays the same slant on a wide
+  panel.
+- **Size**: the square outside the bottom right corner, or **Width** and **Height**, tries the piece at another size.
+  It's the size the piece is drawn at to edit it; an app draws it at any size.
+- **Layers** are listed top first. Pick one for its colours and numbers, and to move, hide, copy or remove it.
+- **Following the shared style**: type a colour, or press its swatch and pick one of the shared ones. The drop beside a
+  number makes it follow the shared style's (the outline, shadow, gloss and so on). Whatever follows changes with the
+  shared style; whatever doesn't is the piece's own.
+
+### Shared style
+
+- **New** starts with no pieces and the storybook colours. **Save** writes the file it came from, or a new style beside your project
   as `<Project>.sgstyle.json`. **Find** looks for style files again.
 - **Style files** lists the `.sgstyle.json` files in your project's repository (the project folder, or the repository
   above it, so a style kept in a content folder is found), leaving out `bin`, `obj` and hidden folders. Pick one to
@@ -383,14 +408,14 @@ the canvas shows every kind of frame the style makes, painted from the style as 
 - **Compare with** lists PNG pictures near the style. Pick one to show it beside the frames, for matching a look
   you're after. Only 8-bit PNGs that aren't interlaced can be shown.
 
-- **Bake** lists the frames the style bakes (kind, role, states as initials such as `NPD` for normal, pressed and
-  disabled, and sizes as `S`, `M`, `L`); the buttons step through each, the bin removes one, and `+Frame` adds the
-  picked role's buttons. With **Bake on save** on, Save also bakes the atlas beside the style
+- **Pictures for your app** lists the built-in frames the style bakes for an app, such as *Green button, 3 states,
+  1 size*. Tap one to choose its kind, colour, states and sizes, or to remove it. Pieces don't need this: an app paints
+  them from the style file. With **Make them when I save** on, Save also bakes the atlas beside the style
   (`game.sgstyle.json` bakes to `game.sgatlas`) with the same source hash the bake command writes, so an app's
   staleness check agrees. The typed C# class still comes from the bake command's `--code`, so run it when you add or
   rename frames or lettering.
 
-The gallery pans and zooms like the scene canvas, with its own view: drag it with a mouse or one finger, pinch with
+The canvas pans and zooms in both views like the scene canvas, with its own view: drag it with a mouse or one finger, pinch with
 two fingers or Ctrl+wheel (a trackpad pinch) to zoom about the point under them, scroll with the wheel, and use the
 zoom buttons, whose percentage puts it back to 100%. Zoomed in, the frames and lettering are painted again at the
 higher density in steps (up to 6x), so they stay sharp. A press on the gallery never selects anything in the scene.
@@ -540,7 +565,7 @@ works there too: a saved file goes into the GitHub working copy, or straight on 
 
 The Style Studio works there too. A project opened from GitHub also brings any `.sgstyle.json` kept outside the
 project's folder (a game's content folder, say), with the fonts and PNG pictures beside it, so the panel can open the
-style and draw its lettering. Only the style files themselves go back in a commit. Bake on save is off in the browser,
+style and draw its lettering. Only the style files themselves go back in a commit. Making the pictures on save is off in the browser,
 because the atlas is a binary file the commit can't send: have the app bake its atlas from the style file in its build
 instead (see [style.md](style.md#baking-in-a-build-and-the-typed-class)).
 

@@ -87,11 +87,15 @@ internal sealed partial class DesignerScene
 
     // The canvas's zoom and pan go to the Style gallery while it shows, and to the scene preview otherwise, so the zoom
     // buttons, the wheel, a drag and a pinch move whichever is on screen.
-    private float CanvasZoom => ShowStyleStudio ? styleGallery.Zoom : previewComposer.Zoom;
+    private float CanvasZoom => ShowPieces ? pieceCanvas.Zoom : ShowStyleStudio ? styleGallery.Zoom : previewComposer.Zoom;
 
     private void CanvasPanBy(float dx, float dy)
     {
-        if (ShowStyleStudio)
+        if (ShowPieces)
+        {
+            pieceCanvas.PanBy(dx, dy);
+        }
+        else if (ShowStyleStudio)
         {
             styleGallery.PanBy(dx, dy);
         }
@@ -103,7 +107,11 @@ internal sealed partial class DesignerScene
 
     private void CanvasZoomAt(float factor, float x, float y)
     {
-        if (ShowStyleStudio)
+        if (ShowPieces)
+        {
+            pieceCanvas.ZoomAt(factor, x, y);
+        }
+        else if (ShowStyleStudio)
         {
             styleGallery.ZoomAt(factor, x, y);
         }
@@ -115,7 +123,11 @@ internal sealed partial class DesignerScene
 
     private void CanvasZoomBy(float factor)
     {
-        if (ShowStyleStudio)
+        if (ShowPieces)
+        {
+            pieceCanvas.ZoomBy(factor);
+        }
+        else if (ShowStyleStudio)
         {
             styleGallery.ZoomBy(factor);
         }
@@ -127,7 +139,14 @@ internal sealed partial class DesignerScene
 
     private ElementFrame ComposeStyleStudio(ElementFrame withEditors)
     {
-        styleGallery.Draft = IsSliding;
+        pieceCanvas.Draft = styleGallery.Draft = gesture is PointerGesture.Sliding or PointerGesture.Shaping;
+        if (ShowPieces)
+        {
+            return withEditors.Elements.FirstOrDefault(e => e.Id == Preview.PreviewComposer.ViewportElementId) is { } viewport
+                ? StyleStudioGallery.Splice(withEditors, viewport, pieceCanvas.Commands(viewport.Bounds, styleStudio, shellPixelScale, theme))
+                : withEditors;
+        }
+
         return styleGallery.ComposeIntoViewport(withEditors, Preview.PreviewComposer.ViewportElementId, styleStudio, shellPixelScale,
             theme, currentMeasurer);
     }
@@ -151,7 +170,9 @@ internal sealed partial class DesignerScene
         string id = fieldId[StyleFieldPrefix.Length..];
         if (!styleStudio.TrySetField(id, rawValue))
         {
-            statusMessage = id.StartsWith("color:", StringComparison.Ordinal) || id == "outline"
+            statusMessage = id == "piece:name"
+                ? "A piece needs a name."
+                : id.Contains("color", StringComparison.Ordinal) || id == "outline"
                 ? $"'{rawValue}' isn't a colour; type it as #RRGGBB."
                 : $"'{rawValue}' isn't a number.";
         }
@@ -162,6 +183,11 @@ internal sealed partial class DesignerScene
     /// <summary>Handles a Style Studio action. Returns false when the action isn't one of the studio's.</summary>
     private bool HandleStyleAction(string action)
     {
+        if (HandlePieceAction(action))
+        {
+            return true;
+        }
+
         if (action == "style-toggle")
         {
             ToggleDockPanel(DockPanelId.Style);
@@ -171,7 +197,7 @@ internal sealed partial class DesignerScene
         if (action == "style-new")
         {
             styleStudio.New();
-            statusMessage = "New style from the storybook starter.";
+            statusMessage = "New style.";
             return true;
         }
 
@@ -283,25 +309,53 @@ internal sealed partial class DesignerScene
             return true;
         }
 
+        if (action == "style-frame-storybook")
+        {
+            styleStudio.AddStorybookFrames();
+            return true;
+        }
+
         if (action.StartsWith("style-frame:", StringComparison.Ordinal))
         {
             string[] parts = action["style-frame:".Length..].Split(':');
-            if (parts.Length == 2 && int.TryParse(parts[0], out int index))
+            if (int.TryParse(parts[0], out int index))
             {
-                if (parts[1] == "remove")
-                {
-                    styleStudio.RemoveFrame(index);
-                }
-                else
-                {
-                    styleStudio.CycleFrame(index, parts[1]);
-                }
+                ChangeBakedFrame(index, parts);
             }
 
             return true;
         }
 
         return false;
+    }
+
+    private int openFrame = -1;
+
+    // "3" opens or closes an entry, "3:remove" drops it, and "3:State:Pressed" changes one part of it.
+    private void ChangeBakedFrame(int index, string[] parts)
+    {
+        switch (parts.ElementAtOrDefault(1))
+        {
+            case null:
+                openFrame = openFrame == index ? -1 : index;
+                break;
+            case "remove":
+                styleStudio.RemoveFrame(index);
+                openFrame = -1;
+                break;
+            case "Kind" when Enum.TryParse(parts[2], out StyleRecipeKind kind):
+                styleStudio.ChangeFrame(index, kind);
+                break;
+            case "Colour" when Enum.TryParse(parts[2], out StyleRole role):
+                styleStudio.ChangeFrame(index, role);
+                break;
+            case "State" when Enum.TryParse(parts[2], out StyleState state):
+                styleStudio.ChangeFrame(index, state);
+                break;
+            case "Size" when Enum.TryParse(parts[2], out StyleSizeClass size):
+                styleStudio.ChangeFrame(index, size);
+                break;
+        }
     }
 
     private void SaveStyle()
@@ -325,7 +379,8 @@ internal sealed partial class DesignerScene
             return;
         }
 
-        if (!styleStudio.BakeOnSave)
+        // Pieces are painted by the app from the style file itself, so a style of only pieces has nothing to bake.
+        if (!styleStudio.BakeOnSave || (styleStudio.BakeList.Count == 0 && styleStudio.Lettering.Count == 0))
         {
             Notify($"Saved {Path.GetFileName(written)}.");
             return;
@@ -380,6 +435,18 @@ internal sealed partial class DesignerScene
                 string shown = root.Length > 0 ? Path.GetRelativePath(root, files[i]).Replace('\\', '/') : Path.GetFileName(files[i]);
                 DescribeListRow(ui, $"style-file-{i}", shown, $"style-open:{i}", open, name: "Open this style");
             }
+        }
+
+        using (OpenButtonRow(ui, "style-views"))
+        {
+            DescribeToggleButton(ui, "pieces", "Pieces", "piece-view:pieces", !showSharedStyle, 0, name: "Painted UI of your own");
+            DescribeToggleButton(ui, "shared", "Shared style", "piece-view:shared", showSharedStyle, 0, name: "Colours and numbers that pieces can follow");
+        }
+
+        if (!showSharedStyle)
+        {
+            DescribePiecesView(ui);
+            return;
         }
 
         DescribeSection(ui, "style-roles-hdr", "COLOURS");
@@ -476,33 +543,51 @@ internal sealed partial class DesignerScene
         }
     }
 
+    // The built-in frames an app gets as finished pictures, in words rather than codes; tapping one opens its choices.
     private void DescribeStyleBakeSection(UiBuilder ui)
     {
-        DescribeSection(ui, "style-bake-hdr", $"BAKED FRAMES ({styleStudio.Document.FrameKeys().Count})");
-        DescribeToggleButton(ui, "style-bake-toggle",
-            "Bake on save", "style-bake-toggle", styleStudio.BakeOnSave, 280,
-            name: $"Also bake {Path.GetFileName(styleStudio.AtlasPath ?? "the .sgatlas")} beside the style when saving");
+        DescribeSection(ui, "style-bake-hdr", $"PICTURES FOR YOUR APP ({styleStudio.Document.FrameKeys().Count})");
+        DescribeNote(ui, "style-bake-note", "Built-in buttons and panels your app loads as pictures, one for each state and size. Your own pieces don't need this.");
         IReadOnlyList<StyleFrameEntry> list = styleStudio.BakeList;
+        if (list.Count == 0)
+        {
+            DescribeIconButton(ui, "style-frame-storybook", DesignerIcon.Plus, "Add the storybook buttons, panels, tabs, badges and bar",
+                "style-frame-storybook", "Storybook set", grow: true);
+        }
+
         for (int i = 0; i < list.Count; i++)
         {
             StyleFrameEntry entry = list[i];
-            using (ui.OpenElement($"style-frame-{i}", new ElementOptions
+            DescribeListRow(ui, $"style-frame-{i}", $"{ShortRoleName(entry.Role)} {RecipeName(entry.Recipe).ToLowerInvariant()}", $"style-frame:{i}",
+                openFrame == i, $"{Count(entry.States.Count, "state")}, {Count(entry.Sizes.Count, "size")}", name: "Change these pictures");
+            if (openFrame == i)
             {
-                Layout = new ElementLayout(ElementDirection.Row, Gap: 3) { Width = ElementSize.Grow, Height = ElementSize.Fixed(ControlHeight) }
-            }))
-            {
-                DescribeSmallButton(ui, "recipe", entry.Recipe.ToString(), $"style-frame:{i}:recipe", 70, name: "Next kind of frame");
-                DescribeSmallButton(ui, "role", ShortRoleName(entry.Role), $"style-frame:{i}:role", 50, name: "Next role");
-                DescribeSmallButton(ui, "states", string.Join("", entry.States.Select(state => state.ToString()[0])),
-                    $"style-frame:{i}:states", 46, name: "Next set of states: Normal, Pressed, Selected, Disabled");
-                DescribeSmallButton(ui, "sizes", string.Join("", entry.Sizes.Select(size => size.ToString()[0])),
-                    $"style-frame:{i}:sizes", 40, name: "Next set of sizes: Small, Medium, Large");
-                DescribeIconButton(ui, "remove", DesignerIcon.Trash, "Don't bake this frame", $"style-frame:{i}:remove");
+                DescribeChoices(ui, i, "Kind", 4, Enum.GetValues<StyleRecipeKind>(), [entry.Recipe], RecipeName);
+                DescribeChoices(ui, i, "Colour", 4, StyleStudio.Roles, [entry.Role], ShortRoleName);
+                DescribeChoices(ui, i, "State", 4, Enum.GetValues<StyleState>(), entry.States, state => state.ToString());
+                DescribeChoices(ui, i, "Size", 4, Enum.GetValues<StyleSizeClass>(), entry.Sizes, size => size.ToString());
+                DescribeIconButton(ui, $"style-frame-remove-{i}", DesignerIcon.Trash, "Take these pictures out", $"style-frame:{i}:remove", "Remove", grow: true);
             }
         }
 
-        DescribeIconButton(ui, "style-frame-add", DesignerIcon.Plus, "Bake another frame", "style-frame-add", "Frame", grow: true);
+        DescribeIconButton(ui, "style-frame-add", DesignerIcon.Plus, "Add another picture", "style-frame-add", "Picture", grow: true);
+        DescribeToggleButton(ui, "style-bake-toggle", "Make them when I save", "style-bake-toggle", styleStudio.BakeOnSave, 280,
+            name: $"Also write {Path.GetFileName(styleStudio.AtlasPath ?? "the .sgatlas")} beside the style when saving");
     }
+
+    private static string RecipeName(StyleRecipeKind kind) => kind switch
+    {
+        StyleRecipeKind.RoundBadge => "Badge",
+        StyleRecipeKind.DiamondBadge => "Diamond",
+        StyleRecipeKind.BarBody => "Bar",
+        _ => kind.ToString(),
+    };
+
+    private void DescribeChoices<T>(UiBuilder ui, int index, string part, int columns, IReadOnlyList<T> all, IReadOnlyList<T> on,
+        Func<T, string> label) where T : struct, Enum =>
+        DescribeGrid(ui, $"style-frame-{index}-{part}", all.Count, columns, i =>
+            DescribeToggleButton(ui, $"{part}-{all[i]}", label(all[i]), $"style-frame:{index}:{part}:{all[i]}", on.Contains(all[i]), 0,
+                name: $"{part}: {label(all[i]).ToLowerInvariant()}"));
 
     private void DescribeStyleNumberEditor(UiBuilder ui, string id, string label, string editorId) =>
         DescribeEditorRow(ui, id, label, editorId);

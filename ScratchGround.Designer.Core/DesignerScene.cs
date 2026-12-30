@@ -696,6 +696,11 @@ internal sealed partial class DesignerScene : IDisposable
             {
                 float xDips = input.X;
                 float yDips = input.Y;
+                if (ShowPieces && TryPressPiece(input))
+                {
+                    return true;
+                }
+
                 if (ShowStyleStudio)
                 {
                     // The Style gallery has nothing to press or select, and the scene under it isn't shown: a press
@@ -938,7 +943,8 @@ internal sealed partial class DesignerScene : IDisposable
                         gesture = PointerGesture.Sliding;
                     }
 
-                    bool gestureDrew = EndGesture();
+                    bool opened = TryOpenPressedPiece();
+                    bool gestureDrew = EndGesture() || opened;
                     if (tapped)
                     {
                         SelectPreviewHit(tappedHit!);
@@ -1632,7 +1638,8 @@ internal sealed partial class DesignerScene : IDisposable
             case "zoom-reset" or "zoom-fit" when ShowStyleStudio:
                 // The gallery is laid out at the viewport's width, so 100% is also the whole of it in view.
                 styleGallery.ResetView();
-                statusMessage = "Style gallery back to 100%.";
+                pieceCanvas.ResetView();
+                statusMessage = "Back to 100%.";
                 break;
             case "zoom-reset":
                 previewComposer.ResetView();
@@ -1856,6 +1863,12 @@ internal sealed partial class DesignerScene : IDisposable
 
     internal bool Undo()
     {
+        if (ShowStyleStudio)
+        {
+            statusMessage = styleStudio.Undo() ? "Undid the last style change." : "Nothing to undo.";
+            return true;
+        }
+
         if (!history.TryUndo(out DocumentHistoryEntry previous))
         {
             statusMessage = "Nothing to undo.";
@@ -1876,6 +1889,12 @@ internal sealed partial class DesignerScene : IDisposable
 
     internal bool Redo()
     {
+        if (ShowStyleStudio)
+        {
+            statusMessage = styleStudio.Redo() ? "Did it again." : "Nothing to redo.";
+            return true;
+        }
+
         if (!history.TryRedo(out DocumentHistoryEntry next))
         {
             statusMessage = "Nothing to redo.";
