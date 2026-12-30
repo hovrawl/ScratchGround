@@ -145,6 +145,10 @@ ID3D11Device1
 ID3D11DeviceContext
 ID3D11Texture2D
 IDWriteFactory
+IDWriteFactory5
+IDWriteFontCollection1
+IDWriteFontSetBuilder1
+IDWriteInMemoryFontFileLoader
 IDWriteInlineObject
 IDWriteTextFormat
 IDWriteTextLayout

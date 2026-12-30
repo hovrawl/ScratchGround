@@ -2493,3 +2493,13 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
 - **Checked**: 3 new tests, the touch one at computer, iPad and iPhone sizes (drag, pinch about the midpoint, zoom
   buttons, back to 100%, scene view untouched), Ctrl+wheel and wheel, sharper repaint when zoomed. Full suite 1375 of
   1378 (the same 3 as main). **Not checked**: a real pinch in Safari; the browser Designer only deploys from main.
+
+## Fonts an app ships, on Windows (2026-12-31, branch ui/bundled-fonts)
+
+- **Why**: the browser host draws any font its page loads, but the Windows host only knew installed fonts, so an app
+  with its own font (the Adventurers Guild's Fredoka) looked different on Windows.
+- **What changed**: `WindowsUiHostOptions.Fonts` (init, empty by default) takes the bytes of .ttf or .otf files.
+  `Windows/WindowsBundledFonts.cs` puts them in a DirectWrite font collection of their own through `IDWriteFactory5`'s
+  in-memory loader; `WindowsTextService` uses that collection for the families it holds and the system's for the rest.
+  With no fonts passed, nothing new runs.
+- **Docs**: `docs/ui/text-and-editing.md` (Fonts the app ships), `docs/ui/windows-host.md`.

@@ -93,6 +93,7 @@ var options = new WindowsUiHostOptions("Library", WindowsUiGeometry.CenteredWith
 | `noActivate` | false | The window doesn't take the foreground when shown or clicked, like an on-screen keyboard. It gets no key input unless `Host.Activate()` brings it forward. |
 | `acceptsFileDrops` | false | Files dropped from Explorer arrive as `FilesDropped`. |
 | `LayoutCapacity` (init) | `Unlimited` | An optional limit on elements per description (127, 511, 1023 or 2047); none by default. |
+| `Fonts` (init) | none | Fonts the app ships, as the bytes of .ttf or .otf files. See [Fonts the app ships](text-and-editing.md#fonts-the-app-ships). |
 
 > **Warning:** `topmost` is on by default. An ordinary document window that stays above everything else is usually
 > not what you want; pass `topmost: false`.
