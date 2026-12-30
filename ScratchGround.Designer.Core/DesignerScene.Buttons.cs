@@ -60,6 +60,7 @@ internal sealed partial class DesignerScene
         DockPanelId.Shape => DesignerIcon.Shapes,
         DockPanelId.Code => DesignerIcon.Code,
         DockPanelId.Sizes => DesignerIcon.Devices,
+        DockPanelId.Style => DesignerIcon.Sliders,
         DockPanelId.Source => DesignerIcon.Source,
         _ => DesignerIcon.Widgets
     };

@@ -37,7 +37,8 @@ internal enum DockPanelId
     Shape,
     Code,
     Sizes,
-    Source
+    Source,
+    Style
 }
 
 internal sealed partial class DesignerScene : IDisposable
@@ -112,7 +113,8 @@ internal sealed partial class DesignerScene : IDisposable
         [DockPanelId.Shape] = DockSide.Right,
         [DockPanelId.Code] = DockSide.Right,
         [DockPanelId.Sizes] = DockSide.Left,
-        [DockPanelId.Source] = DockSide.Left
+        [DockPanelId.Source] = DockSide.Left,
+        [DockPanelId.Style] = DockSide.Right
     };
     // The shell's widths follow the window or page: full side panels from ExpandedFrom, narrower ones below it, and
     // narrower still under MediumFrom. A collapsed side panel shrinks to a strip of its tabs, giving the preview room.
@@ -397,6 +399,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         SyncInspectorFields();
         shellSize = ui.Viewport.SizeClass(ShellSizes);
+        RememberPixelScale(ui.Viewport);
         shellViewportWidth = ui.Viewport.Width;
         shellViewportHeight = ui.Viewport.Height;
         portraitShell = ui.Viewport.IsKnown && ui.Viewport.IsPortrait;
@@ -505,6 +508,11 @@ internal sealed partial class DesignerScene : IDisposable
         if (showWelcomeScreen || currentMeasurer is null || ShowSourceEditor)
         {
             return AppendHierarchyOverlays(withEditors);
+        }
+
+        if (ShowStyleStudio)
+        {
+            return AppendHierarchyOverlays(ComposeStyleStudio(withEditors));
         }
 
         if (ShowShapeStudio)
@@ -1005,6 +1013,11 @@ internal sealed partial class DesignerScene : IDisposable
         }
 
         if (HandleNoticeAction(action))
+        {
+            return;
+        }
+
+        if (HandleStyleAction(action))
         {
             return;
         }
@@ -2072,6 +2085,11 @@ internal sealed partial class DesignerScene : IDisposable
 
     private void SyncInspectorFields()
     {
+        if (ShowStyleStudio)
+        {
+            SyncStyleFields();
+        }
+
         editing.SyncValue("code-ns", codeNamespace);
         editing.SyncValue("code-class", codeClassName);
         editing.SyncValue(SourceFilterId, sourceFilter);
@@ -2177,6 +2195,11 @@ internal sealed partial class DesignerScene : IDisposable
 
     internal void ApplyInspectorField(string fieldId, string rawValue)
     {
+        if (ApplyStyleField(fieldId, rawValue))
+        {
+            return;
+        }
+
         switch (fieldId)
         {
             case "code-ns":
@@ -2997,6 +3020,9 @@ internal sealed partial class DesignerScene : IDisposable
                 break;
             case DockPanelId.Sizes:
                 DescribeSizesPanel(ui);
+                break;
+            case DockPanelId.Style:
+                DescribeStyleStudioPanel(ui);
                 break;
             case DockPanelId.Source:
                 DescribeSourcePanel(ui);
@@ -6943,6 +6969,7 @@ internal sealed partial class DesignerScene : IDisposable
         DockPanelId.Shape => "Shape",
         DockPanelId.Code => "Code",
         DockPanelId.Sizes => "Sizes",
+        DockPanelId.Style => "Style",
         DockPanelId.Source => "Source",
         _ => panel.ToString()
     };
@@ -6959,6 +6986,7 @@ internal sealed partial class DesignerScene : IDisposable
         DockPanelId.Shape => "SHAPE STUDIO",
         DockPanelId.Code => "C# CODE EXPORT",
         DockPanelId.Sizes => "SIZES & OVERFLOW",
+        DockPanelId.Style => "STYLE STUDIO",
         DockPanelId.Source => "PROJECT SOURCE",
         _ => panel.ToString().ToUpperInvariant()
     };

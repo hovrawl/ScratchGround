@@ -51,6 +51,7 @@ switch between them with tabs:
 | Shape | Shape Studio | Right |
 | Code | Generated C# preview, copy and export | Right |
 | Sizes | Phone, tablet and desktop artboard sizes, and what doesn't fit at them | Left |
+| Style | Style Studio: a painted style's colours, outline, corners, gloss, dots, shadow and sizes | Right |
 
 Right-click a panel tab to move that panel to the other side.
 
@@ -340,6 +341,32 @@ The **Shape** panel draws vector shapes that become `IElementPaintAspect` types 
 > the aspect type is declared twice and the project does not compile.
 
 `Edit` can read only files in the form the Studio writes; hand-written aspects can be attached but not edited.
+
+## Style Studio
+
+The **Style** panel edits a painted style: the `.sgstyle.json` file that ScratchGround.Style bakes into frames
+(buttons, panels, tabs, badges, ribbons, bars) and lettering for an app to draw ([style.md](style.md)). While it is open
+the canvas shows every kind of frame the style makes, painted from the style as it stands.
+
+- **New** starts from the storybook starter. **Save** writes the file it came from, or a new style beside your project
+  as `<Project>.sgstyle.json`. **Find** looks for style files again.
+- **Style files** lists the `.sgstyle.json` files in your project's repository (the project folder, or the repository
+  above it, so a style kept in a content folder is found), leaving out `bin`, `obj` and hidden folders. Pick one to
+  open it.
+- **Colours**: pick a role (Dark, Green, Fire, Water, Wind, Light, Shadow), then type its light, base and dark tones as
+  `#RRGGBB`. The outline colour is shared by every role. The canvas puts the picked role's frames first, and shows one
+  button in every role so a change can be compared.
+- **Shape, light and sizes**: the outline width, corner radius, chamfer, slant, bevel, gloss, the halftone dots'
+  spacing, size and strength, the drop shadow, and the three size classes' heights. Type a value or use `-` and `+`.
+  Values outside a field's range are clamped.
+- **Lettering** shows a sample of each lettering set the style names, drawn with the font file the style lists (its
+  path is relative to the style file). A new style that hasn't been saved, or a font that isn't there, shows a line
+  saying so.
+
+The style's recipes are code in ScratchGround.Style: every frame is built from the theme, so the panel edits the theme
+and a change restyles every frame at once. To use a style in an app, bake it with `sgstyle-bake` (see
+[style.md](style.md#baking-in-a-build-and-the-typed-class)). Each change repaints the frames on the canvas, about
+twenty of them, which takes a moment on a slow machine.
 
 ## Animation Studio
 
