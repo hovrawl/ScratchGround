@@ -2464,3 +2464,19 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
   used only from a file the project holds, where its licence can sit beside it.
 - **Checked**: 7 Style Studio tests pass (2 new: fonts and lettering edits, PNG reading and the reference beside the
   frames). **Not checked**: the panel by eye.
+
+## Painted styles D3: bake on save, the bake list, and styles in the browser Designer (2026-12-30, branch style/9-designer-bake-web)
+
+- **What changed**: Save in the Style panel also bakes the atlas beside the style (`game.sgstyle.json` to
+  `game.sgatlas`) when **Bake on save** is on, with the same source hash as the bake command. A **Bake** section edits
+  the style's frame list (kind, role, states, sizes; add and remove). In the browser Designer, a project opened from
+  GitHub also copies style files kept outside the project's folder, with the fonts and PNGs beside them; only the style
+  files are compared and committed. The browser tells the scene the repository's root (`DesignerScene.RepositoryRoot`)
+  so the panel finds those styles, and turns bake on save off (the commit sends text files only).
+- **Files**: `Style/StyleStudio.cs` (bake, bake list), `DesignerScene.Style.cs` (bake section, repository root),
+  `Sync/WorkingCopy.cs` (style folders, compared style files, copied-only fonts and pictures),
+  `ScratchGround.Designer.Web/GitHub/GitHubSource.cs` and `DesignerCanvas.cs`, `docs/designer.md`.
+- **Checked**: 22 Style Studio and working copy tests pass (3 new: saving bakes an atlas the bake command's check
+  accepts, the bake list edits, a style found through the repository root, and the working copy's style folders).
+  The browser Designer builds. **Not checked**: opening a repository from GitHub in the browser Designer (it needs a
+  token and a browser), the panel by eye.

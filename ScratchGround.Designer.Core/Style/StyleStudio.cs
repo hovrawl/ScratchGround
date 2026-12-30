@@ -108,8 +108,105 @@ internal sealed class StyleStudio
     /// <summary>The folder the style file is in, or null for a style that hasn't been saved.</summary>
     internal string? Folder => FilePath is null ? null : Path.GetDirectoryName(FilePath);
 
+    /// <summary>Whether <see cref="Save"/> also bakes the atlas beside the style file (<see cref="AtlasPath"/>).</summary>
+    internal bool BakeOnSave { get; set; } = true;
+
+    /// <summary>Where the atlas for the open file goes: the style file's name with <c>.sgatlas</c> in place of
+    /// <c>.sgstyle.json</c>, beside it; null for a style that hasn't been saved.</summary>
+    internal string? AtlasPath => FilePath is null ? null : AtlasPathFor(FilePath);
+
     /// <summary>The reference picture shown beside the gallery, or null.</summary>
     internal string? ReferencePath { get; set; }
+
+    /// <summary>The atlas path for a style file: <c>game.sgstyle.json</c> bakes to <c>game.sgatlas</c>.</summary>
+    internal static string AtlasPathFor(string stylePath)
+    {
+        string name = Path.GetFileName(stylePath);
+        string stem = name.EndsWith(".sgstyle.json", StringComparison.OrdinalIgnoreCase)
+            ? name[..^".sgstyle.json".Length]
+            : Path.GetFileNameWithoutExtension(name);
+        return Path.Combine(Path.GetDirectoryName(stylePath) ?? string.Empty, stem + ".sgatlas");
+    }
+
+    /// <summary>Bakes the saved style file into its atlas, exactly as the bake command does (the same source hash, so
+    /// an app's staleness check agrees).</summary>
+    /// <returns>The atlas path, and how many frames and lettering sets it holds.</returns>
+    /// <exception cref="InvalidOperationException">The style hasn't been saved.</exception>
+    /// <exception cref="IOException">A file couldn't be read or written, such as a missing font.</exception>
+    internal (string Path, int Frames, int Lettering) Bake()
+    {
+        string path = FilePath ?? throw new InvalidOperationException("Save the style before baking it.");
+        string folder = Path.GetDirectoryName(path) ?? string.Empty;
+        string json = File.ReadAllText(path);
+        StyleAtlas atlas = StyleBake.Bake(json, file => File.ReadAllBytes(Path.Combine(folder, file)));
+        string target = AtlasPathFor(path);
+        using (FileStream output = File.Create(target))
+        {
+            atlas.Write(output);
+        }
+
+        return (target, atlas.Entries.Count, atlas.GlyphSets.Count);
+    }
+
+    /// <summary>The frames the bake makes, as the style file lists them.</summary>
+    internal IReadOnlyList<StyleFrameEntry> BakeList => Document.Frames;
+
+    /// <summary>Adds a frame to the bake list: the picked role's buttons, normal and pressed, at medium size.</summary>
+    internal void AddFrame() => Replace(Document with
+    {
+        Frames = [.. Document.Frames, new StyleFrameEntry(StyleRecipeKind.Button, SelectedRole, [StyleState.Normal, StyleState.Pressed],
+            [StyleSizeClass.Medium])],
+    });
+
+    /// <summary>Removes a frame from the bake list.</summary>
+    internal void RemoveFrame(int index)
+    {
+        if (index >= 0 && index < Document.Frames.Count)
+        {
+            Replace(Document with { Frames = [.. Document.Frames.Where((_, i) => i != index)] });
+        }
+    }
+
+    /// <summary>The states a frame can be baked in, as the bake list's button steps through them.</summary>
+    internal static readonly StyleState[][] StateChoices =
+    [
+        [StyleState.Normal],
+        [StyleState.Normal, StyleState.Pressed],
+        [StyleState.Normal, StyleState.Pressed, StyleState.Disabled],
+        [StyleState.Normal, StyleState.Selected],
+        [StyleState.Normal, StyleState.Pressed, StyleState.Selected, StyleState.Disabled],
+    ];
+
+    /// <summary>The sizes a frame can be baked at, as the bake list's button steps through them.</summary>
+    internal static readonly StyleSizeClass[][] SizeChoices =
+    [
+        [StyleSizeClass.Medium],
+        [StyleSizeClass.Small],
+        [StyleSizeClass.Large],
+        [StyleSizeClass.Small, StyleSizeClass.Medium],
+        [StyleSizeClass.Small, StyleSizeClass.Medium, StyleSizeClass.Large],
+    ];
+
+    /// <summary>Steps one part of a bake list entry: "recipe", "role", "states" or "sizes".</summary>
+    internal void CycleFrame(int index, string what)
+    {
+        if (index < 0 || index >= Document.Frames.Count)
+        {
+            return;
+        }
+
+        StyleFrameEntry e = Document.Frames[index];
+        StyleRecipeKind[] recipes = Enum.GetValues<StyleRecipeKind>();
+        StyleFrameEntry next = what switch
+        {
+            "recipe" => e with { Recipe = recipes[(Array.IndexOf(recipes, e.Recipe) + 1) % recipes.Length] },
+            "role" => e with { Role = Roles[(Array.IndexOf(Roles, e.Role) + 1) % Roles.Length] },
+            "states" => e with { States = StateChoices[(Array.FindIndex(StateChoices, c => c.SequenceEqual(e.States)) + 1) % StateChoices.Length] },
+            "sizes" => e with { Sizes = SizeChoices[(Array.FindIndex(SizeChoices, c => c.SequenceEqual(e.Sizes)) + 1) % SizeChoices.Length] },
+            _ => e,
+        };
+        Replace(Document with { Frames = [.. Document.Frames.Select((x, i) => i == index ? next : x)] });
+    }
 
     /// <summary>The field id of one tone of a role's colours.</summary>
     internal static string ColorField(StyleRole role, string tone) => $"color:{role}:{tone}";

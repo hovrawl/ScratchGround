@@ -67,6 +67,41 @@ public sealed class DesignerWorkingCopyTests : IDisposable
     }
 
     [Fact]
+    public void StyleFilesOutsideTheProjectAreCopiedWithTheirFontsAndOnlyTheStylesAreCompared()
+    {
+        string[] tree =
+        [
+            "src/Game/Game.csproj", "src/Game/Scene.cs", "content/ui/guild.sgstyle.json", "content/ui/fonts/Font.ttf",
+            "content/ui/guild.sgatlas", "content/ui/ref.png", "content/other.png", "src/Game/bin/x.sgstyle.json",
+            "src/Game/own.sgstyle.json"
+        ];
+        IReadOnlyList<string> folders = WorkingCopy.StyleFolders(tree, "src/Game");
+        Assert.Equal(["content/ui"], folders);
+
+        Assert.True(WorkingCopy.IsStyleFile("content/ui/guild.sgstyle.json", folders, out bool compared) && compared);
+        Assert.True(WorkingCopy.IsStyleFile("content/ui/fonts/Font.ttf", folders, out compared) && !compared);
+        Assert.True(WorkingCopy.IsStyleFile("content/ui/ref.png", folders, out compared) && !compared);
+        Assert.False(WorkingCopy.IsStyleFile("content/ui/guild.sgatlas", folders, out _));
+        Assert.False(WorkingCopy.IsStyleFile("content/other.png", folders, out _));
+
+        Write("src/Game/Scene.cs", "class Scene {}\n");
+        Write("content/ui/guild.sgstyle.json", "{\"version\": 2}\n");
+        Write("content/ui/fonts/Font.ttf", "font");
+        var copy = new WorkingCopy(root, "src/Game", new Dictionary<string, string>
+        {
+            ["src/Game/Scene.cs"] = Id("class Scene {}\n"),
+            ["content/ui/guild.sgstyle.json"] = Id("{\"version\": 2}\n")
+        }, folders);
+        Assert.Empty(copy.Changes());
+
+        Write("content/ui/guild.sgstyle.json", "{\"version\": 2, \"x\": 1}\n");
+        Write("content/ui/fonts/Font.ttf", "changed font");
+        Write("content/ui/new.sgstyle.json", "{}\n");
+        Assert.Equal(["content/ui/guild.sgstyle.json Modified", "content/ui/new.sgstyle.json Added"],
+            copy.Changes().Select(change => $"{change.Path} {change.Kind}"));
+    }
+
+    [Fact]
     public void PathsCantLeaveTheLocalFolder()
     {
         var copy = new WorkingCopy(root, "", new Dictionary<string, string>());
