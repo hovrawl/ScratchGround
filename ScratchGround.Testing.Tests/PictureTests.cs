@@ -76,6 +76,32 @@ public class PictureTests
         await Assert.ThrowsAsync<NotSupportedException>(() => app.AssertPictureAsync("start"));
     }
 
+    [Fact]
+    public async Task AFailureLeavesAReportWhenAskedTo()
+    {
+        string folder = Directory.CreateTempSubdirectory("scratchground-reports").FullName;
+        string? before = UiReports.Folder;
+        UiReports.Folder = folder;
+        try
+        {
+            await using HeadlessApp app = HeadlessApp.Start(() => new DemoCanvas("app", "a test"));
+            await app.Get("increment").TapAsync();
+            var failure = await Assert.ThrowsAsync<UiTestException>(() => app.Get("missing").TapAsync());
+
+            string report = Path.GetFullPath(failure.Message[(failure.Message.IndexOf("Report: ") + 8)..]);
+            Assert.StartsWith(folder, report);
+            string page = System.IO.File.ReadAllText(report);
+            Assert.Contains("There is no element for &#39;missing&#39;.", page);
+            Assert.Contains("tap &#39;increment&#39;", page);
+            Assert.Contains("Clicked 1 time", page);
+        }
+        finally
+        {
+            UiReports.Folder = before;
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     private static Png Blank(int width, int height)
     {
         byte[] rgba = new byte[width * height * 4];

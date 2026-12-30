@@ -13,12 +13,13 @@ public async Task CountsClicks()
     await app.Get("increment").TapAsync(UiPointerKind.Touch);
 
     Assert.Equal("Clicked 1 time", app.Get("count").Text);
-    app.AssertNoOverflow();
+    await app.AssertNoOverflowAsync();
 }
 ```
 
 It runs the app's own `BrowserUiCanvas` on the real browser host (`ScratchGround.Ui.Browser`), so presses, drags,
 capture, focus and frames follow the host's own code. Only the page is a stand-in. Nothing is drawn, and text widths are
-approximate: check looks and exact text fit in a real browser or on Windows.
+approximate: check looks and exact text fit in a real browser with `ScratchGround.Testing.Browser`, which takes the same
+steps.
 
 Reference it from test projects only. The guide is [docs/testing.md](https://github.com/hovrawl/ScratchGround/blob/main/docs/testing.md).

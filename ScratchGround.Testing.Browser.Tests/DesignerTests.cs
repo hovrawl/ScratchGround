@@ -29,6 +29,9 @@ public sealed class DesignerTests
     {
         await using BrowserApp app = await OpenSampleAsync(Apps.Designer with { Width = 1366, Height = 768 });
         await app.AssertPictureAsync("designer");
+        await app.SetColorSchemeAsync(UiColorScheme.Dark);
+        await app.SettleAsync();
+        await app.AssertPictureAsync("designer-dark");
     }
 
     [Fact]

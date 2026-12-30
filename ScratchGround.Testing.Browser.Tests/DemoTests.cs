@@ -85,14 +85,11 @@ public sealed class DemoTests
         await app.AssertPictureAsync("demo-clicked");
     }
 
-    [Theory]
+    [Fact]
     [Trait("Pictures", "yes")]
-    [InlineData(UiColorScheme.Light)]
-    [InlineData(UiColorScheme.Dark)]
-    public async Task ItLooksTheSameOnAPhone(UiColorScheme scheme)
+    public async Task ItLooksTheSameOnAPhone()
     {
-        await using BrowserApp app = await BrowserApp.StartAsync(
-            Apps.Demo with { Width = 390, Height = 844, PixelRatio = 2, ColorScheme = scheme });
-        await app.AssertPictureAsync($"demo-phone-{scheme.ToString().ToLowerInvariant()}");
+        await using BrowserApp app = await BrowserApp.StartAsync(Apps.Demo with { Width = 390, Height = 844, PixelRatio = 2 });
+        await app.AssertPictureAsync("demo-phone");
     }
 }
