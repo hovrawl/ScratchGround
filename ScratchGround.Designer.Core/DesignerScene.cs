@@ -4175,6 +4175,9 @@ internal sealed partial class DesignerScene : IDisposable
         string? name = null,
         bool beside = false)
     {
+        bool primary = fill == AccentFill;
+        float radius = primary ? ControlHeight / 2 : 5;
+        DesignerButtonName hint = name is null ? TextButtonName : new DesignerButtonName(name);
         using (ui.OpenElement(id, new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
@@ -4184,10 +4187,10 @@ internal sealed partial class DesignerScene : IDisposable
                 AlignX = ElementAlign.Center,
                 AlignY = ElementAlign.Center
             },
-            Background = new ElementBackground(fill ?? ButtonSurface, 5),
-            Border = new ElementBorder(ControlBorder, 1, 5),
-            Interaction = new ElementInteraction(action, 5),
-            PaintAspects = [name is null ? TextButtonName : new DesignerButtonName(name)]
+            Background = new ElementBackground(fill ?? ButtonSurface, radius),
+            Border = primary ? null : new ElementBorder(ControlBorder, 1, radius),
+            Interaction = new ElementInteraction(action, radius),
+            PaintAspects = primary ? [PaintedButton(ControlHeight, primary: true), hint] : [hint]
         }))
         {
             DescribeButtonLabel(ui, label, theme.On(fill ?? ButtonSurface));

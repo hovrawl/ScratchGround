@@ -34,6 +34,7 @@ internal sealed partial class DesignerScene
     private static readonly DesignerButtonName TextButtonName = new(string.Empty);
 
     private readonly FramePresentation shellPaint = new();
+    private readonly DesignerPaint shellPainter = new();
     private readonly Dictionary<string, string> buttonNamesByPath = new(StringComparer.Ordinal);
     private string? hoveredButtonPath;
     private string? pressedButtonPath;
@@ -179,6 +180,9 @@ internal sealed partial class DesignerScene
         return shellPaint.Build();
     }
 
+    private DesignerPaintAspect PaintedButton(float height, bool primary) =>
+        shellPainter.Button(height, primary, theme.Kit.IsDark, shellPixelScale);
+
     // A thin upright line between groups of buttons in a bar.
     private void DescribeDivider(UiBuilder ui, string id)
     {
@@ -226,6 +230,8 @@ internal sealed partial class DesignerScene
         bool quiet = false)
     {
         float h = height ?? ControlHeight;
+        // What to press next, and where you are, is painted; everything else stays flat.
+        bool primary = active || fill == AccentFill;
         // A quiet button (a fold arrow, a panel's own header buttons) shows only its icon until it is active or
         // pressed, so a row of them doesn't add a box beside every line.
         bool boxed = !quiet || active || fill is not null;
@@ -244,10 +250,10 @@ internal sealed partial class DesignerScene
                 AlignX = ElementAlign.Center,
                 AlignY = ElementAlign.Center
             },
-            Background = boxed ? new ElementBackground(fill ?? (active ? AccentFill : ButtonSurface), 5) : null,
-            Border = boxed ? new ElementBorder(active ? AccentBorder : ControlBorder, 1, 5) : null,
-            Interaction = new ElementInteraction(action, 5),
-            PaintAspects = [new DesignerButtonName(name)]
+            Background = boxed ? new ElementBackground(fill ?? (active ? AccentFill : ButtonSurface), primary ? h / 2 : 5) : null,
+            Border = boxed && !primary ? new ElementBorder(ControlBorder, 1, 5) : null,
+            Interaction = new ElementInteraction(action, primary ? h / 2 : 5),
+            PaintAspects = primary ? [PaintedButton(h, primary: true), new DesignerButtonName(name)] : [new DesignerButtonName(name)]
         }))
         {
             DrawColor ink = boxed ? theme.On(fill ?? (active ? AccentFill : ButtonSurface)) : Foreground;

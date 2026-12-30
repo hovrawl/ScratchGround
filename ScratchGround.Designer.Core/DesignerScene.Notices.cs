@@ -12,7 +12,7 @@ namespace ScratchGround.Designer;
 internal sealed partial class DesignerScene
 {
     /// <summary>The aspect renderer the Designer's hosts use, so the Kit's icons and spinner draw.</summary>
-    public static ElementAspectRenderer AspectRenderer { get; } = new KitAspectRenderer();
+    public static ElementAspectRenderer AspectRenderer { get; } = new DesignerAspectRenderer();
 
     private readonly KitNotices notices = new() { NoticeAspects = [new DesignerButtonName("Dismiss")] };
     private string? busyMessage;
