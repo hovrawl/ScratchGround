@@ -64,9 +64,8 @@ storage on the web.
 
 The theme is only the Designer's own. The artboard always shows your scene in its own colours.
 
-The buttons that matter most (the one to press next, the open tab, `Design` or `Preview`, and the ways to start on the
-welcome screen) are painted with [ScratchGround.Style](style.md), from two small themes in the Designer's own blues
-(`DesignerPaint`). A flat blue button is a setting that is on.
+Every button is painted with [ScratchGround.Style](style.md) in one soft finish, from its own colour (`DesignerPaint`).
+Blue is the one to press next, or the tab or setting that is on; a setting that is on is painted pushed in.
 
 ## Smaller screens
 

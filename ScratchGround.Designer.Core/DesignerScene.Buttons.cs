@@ -181,14 +181,10 @@ internal sealed partial class DesignerScene
         return shellPaint.Build();
     }
 
-    internal static DesignerButtonLook ButtonLook = DesignerButtonLook.All;
-
     // What a button's element carries: its painted picture, and its name for the status bar.
     private IReadOnlyList<IElementPaintAspect> ButtonAspects(DesignerButtonName name, DrawColor fill, DrawColor border, float height,
         float radius = ButtonRadius, bool on = false) =>
-        ButtonLook == DesignerButtonLook.All || ButtonLook == DesignerButtonLook.MainOnly && fill == AccentFill && !on
-            ? [shellPainter.Button(fill, border, height, radius, on, shellPixelScale), name]
-            : [name];
+        [shellPainter.Button(fill, border, height, radius, on, shellPixelScale), name];
 
     // A thin upright line between groups of buttons in a bar.
     private void DescribeDivider(UiBuilder ui, string id)

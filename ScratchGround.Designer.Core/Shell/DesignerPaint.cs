@@ -23,10 +23,11 @@ internal sealed class DesignerAspectRenderer : KitAspectRenderer
 
         return base.CreateBackgroundCommands(element);
     }
-}
 
-/// <summary>How the Designer's buttons are drawn.</summary>
-internal enum DesignerButtonLook { Flat, MainOnly, All }
+    // A painted button has its border in the picture.
+    public override IReadOnlyList<DrawCommand> CreateBorderCommands(ArrangedElement element) =>
+        element.Options.PaintAspects.Any(aspect => aspect is DesignerPaintAspect) ? [] : base.CreateBorderCommands(element);
+}
 
 /// <summary>
 /// Paints the Designer's buttons from their flat colours with <c>ScratchGround.Style</c>'s layers: a soft shadow, the
