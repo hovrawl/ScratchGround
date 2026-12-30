@@ -13,7 +13,7 @@ public sealed class DesignerPaintingSetupTests : IDisposable
 
     private string Write(string path, string text)
     {
-        string full = Path.Combine(root, path);
+        string full = Path.GetFullPath(Path.Combine(root, path));
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         File.WriteAllText(full, text);
         return full;

@@ -48,6 +48,7 @@
   ScratchGround.BrowserUiHostOptions :: Constructor Void .ctor(System.String)
   ScratchGround.BrowserUiHostOptions :: Method Boolean Equals(ScratchGround.BrowserUiHostOptions)
   ScratchGround.BrowserUiHostOptions :: Method Boolean Equals(System.Object)
+  ScratchGround.BrowserUiHostOptions :: Method Boolean get_MultiTouch()
   ScratchGround.BrowserUiHostOptions :: Method Boolean op_Equality(ScratchGround.BrowserUiHostOptions, ScratchGround.BrowserUiHostOptions)
   ScratchGround.BrowserUiHostOptions :: Method Boolean op_Inequality(ScratchGround.BrowserUiHostOptions, ScratchGround.BrowserUiHostOptions)
   ScratchGround.BrowserUiHostOptions :: Method Int32 GetHashCode()
@@ -64,6 +65,8 @@
   ScratchGround.BrowserUiHostOptions :: Method Void set_CaretBlinkMilliseconds(Int32)
   ScratchGround.BrowserUiHostOptions :: Method Void set_ClearColor(System.Nullable`1[ScratchGround.DrawColor])
   ScratchGround.BrowserUiHostOptions :: Method Void set_LayoutCapacity(ScratchGround.LayoutCapacity)
+  ScratchGround.BrowserUiHostOptions :: Method Void set_MultiTouch(Boolean)
+  ScratchGround.BrowserUiHostOptions :: Property Boolean MultiTouch
   ScratchGround.BrowserUiHostOptions :: Property Int32 CaretBlinkMilliseconds
   ScratchGround.BrowserUiHostOptions :: Property ScratchGround.ElementAspectRenderer AspectRenderer
   ScratchGround.BrowserUiHostOptions :: Property ScratchGround.LayoutCapacity LayoutCapacity

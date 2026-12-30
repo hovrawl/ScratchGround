@@ -1603,7 +1603,7 @@
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor ResizeVertical
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor Text
   ScratchGround.UiCursor :: Field ScratchGround.UiCursor Wait
-  ScratchGround.UiInputEvent :: Constructor Void .ctor(ScratchGround.UiInputKind, ScratchGround.ElementFrame, System.String, System.Nullable`1[ScratchGround.UiKey], Single, Single, Double, Boolean, Boolean, Boolean, Boolean, Boolean, System.String, Int32, Boolean, ScratchGround.UiPointerButton, ScratchGround.UiPointerKind, Single)
+  ScratchGround.UiInputEvent :: Constructor Void .ctor(ScratchGround.UiInputKind, ScratchGround.ElementFrame, System.String, System.Nullable`1[ScratchGround.UiKey], Single, Single, Double, Boolean, Boolean, Boolean, Boolean, Boolean, System.String, Int32, Boolean, ScratchGround.UiPointerButton, ScratchGround.UiPointerKind, Single, Int32)
   ScratchGround.UiInputEvent :: Method Boolean Equals(ScratchGround.UiInputEvent)
   ScratchGround.UiInputEvent :: Method Boolean Equals(System.Object)
   ScratchGround.UiInputEvent :: Method Boolean get_Alt()
@@ -1616,6 +1616,7 @@
   ScratchGround.UiInputEvent :: Method Boolean op_Inequality(ScratchGround.UiInputEvent, ScratchGround.UiInputEvent)
   ScratchGround.UiInputEvent :: Method Double get_TimeSeconds()
   ScratchGround.UiInputEvent :: Method Int32 GetHashCode()
+  ScratchGround.UiInputEvent :: Method Int32 get_PointerId()
   ScratchGround.UiInputEvent :: Method Int32 get_WheelDelta()
   ScratchGround.UiInputEvent :: Method ScratchGround.ElementFrame get_PresentedFrame()
   ScratchGround.UiInputEvent :: Method ScratchGround.UiInputKind get_Kind()
@@ -1628,7 +1629,7 @@
   ScratchGround.UiInputEvent :: Method System.String ToString()
   ScratchGround.UiInputEvent :: Method System.String get_ElementPath()
   ScratchGround.UiInputEvent :: Method System.String get_Text()
-  ScratchGround.UiInputEvent :: Method Void Deconstruct(ScratchGround.UiInputKind ByRef, ScratchGround.ElementFrame ByRef, System.String ByRef, System.Nullable`1[ScratchGround.UiKey] ByRef, Single ByRef, Single ByRef, Double ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, System.String ByRef, Int32 ByRef, Boolean ByRef, ScratchGround.UiPointerButton ByRef, ScratchGround.UiPointerKind ByRef, Single ByRef)
+  ScratchGround.UiInputEvent :: Method Void Deconstruct(ScratchGround.UiInputKind ByRef, ScratchGround.ElementFrame ByRef, System.String ByRef, System.Nullable`1[ScratchGround.UiKey] ByRef, Single ByRef, Single ByRef, Double ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, Boolean ByRef, System.String ByRef, Int32 ByRef, Boolean ByRef, ScratchGround.UiPointerButton ByRef, ScratchGround.UiPointerKind ByRef, Single ByRef, Int32 ByRef)
   ScratchGround.UiInputEvent :: Method Void set_Alt(Boolean)
   ScratchGround.UiInputEvent :: Method Void set_Button(ScratchGround.UiPointerButton)
   ScratchGround.UiInputEvent :: Method Void set_Control(Boolean)
@@ -1638,6 +1639,7 @@
   ScratchGround.UiInputEvent :: Method Void set_Key(System.Nullable`1[ScratchGround.UiKey])
   ScratchGround.UiInputEvent :: Method Void set_Kind(ScratchGround.UiInputKind)
   ScratchGround.UiInputEvent :: Method Void set_Meta(Boolean)
+  ScratchGround.UiInputEvent :: Method Void set_PointerId(Int32)
   ScratchGround.UiInputEvent :: Method Void set_PointerKind(ScratchGround.UiPointerKind)
   ScratchGround.UiInputEvent :: Method Void set_PresentedFrame(ScratchGround.ElementFrame)
   ScratchGround.UiInputEvent :: Method Void set_Scale(Single)
@@ -1654,6 +1656,7 @@
   ScratchGround.UiInputEvent :: Property Boolean Meta
   ScratchGround.UiInputEvent :: Property Boolean Shift
   ScratchGround.UiInputEvent :: Property Double TimeSeconds
+  ScratchGround.UiInputEvent :: Property Int32 PointerId
   ScratchGround.UiInputEvent :: Property Int32 WheelDelta
   ScratchGround.UiInputEvent :: Property ScratchGround.ElementFrame PresentedFrame
   ScratchGround.UiInputEvent :: Property ScratchGround.UiInputKind Kind
