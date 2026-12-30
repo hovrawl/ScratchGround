@@ -56,4 +56,7 @@ jobs:
             --store-password-in-clear-text `
             --configfile nuget.config
 
-      - run: dotnet test ScratchGround.Tests --configuration Release
+      # One project at a time: ScratchGround.Ui.Analyzers is referenced in two ways, and built twice at once the two
+      # builds write the same file.
+      - run: dotnet build ScratchGround.Tests --configuration Release -maxcpucount:1
+      - run: dotnet test ScratchGround.Tests --configuration Release --no-build
