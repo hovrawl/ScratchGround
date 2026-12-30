@@ -1,6 +1,5 @@
 using ScratchGround;
 using ScratchGround.Designer.Shell;
-using ScratchGround.Designer.Style;
 
 namespace ScratchGround.Designer;
 
@@ -52,6 +51,7 @@ internal sealed partial class DesignerScene
         slidingField = action[SliderAction.Length..];
         slidingBounds = slider.Bounds;
         slideStartFraction = styleStudio.SliderPosition(slidingField).Fraction;
+        styleStudio.BeginChange();
         if (input.PointerKind == UiPointerKind.Touch)
         {
             BeginGesture(PointerGesture.SlideCandidate, input);
@@ -102,8 +102,7 @@ internal sealed partial class DesignerScene
             return false;
         }
 
-        string label = Array.Find(StyleStudio.NumberFields, field => field.Id == slidingField).Label;
-        statusMessage = $"{label}: {styleStudio.FieldText(slidingField)}";
+        statusMessage = $"{styleStudio.LabelOf(slidingField)}: {styleStudio.FieldText(slidingField)}";
         return true;
     }
 }

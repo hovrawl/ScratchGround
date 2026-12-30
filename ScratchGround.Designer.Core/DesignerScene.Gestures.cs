@@ -24,7 +24,9 @@ internal sealed partial class DesignerScene
         Resizing,
         ResizingSheet,
         SlideCandidate,
-        Sliding
+        Sliding,
+        ShapeCandidate,
+        Shaping
     }
 
     private PointerGesture gesture;
@@ -148,6 +150,9 @@ internal sealed partial class DesignerScene
             case PointerGesture.SlideCandidate:
             case PointerGesture.Sliding:
                 return MoveSlide(input);
+            case PointerGesture.ShapeCandidate:
+            case PointerGesture.Shaping:
+                return MoveShaping(input);
             default:
                 return null;
         }
@@ -156,7 +161,8 @@ internal sealed partial class DesignerScene
     // Ends a gesture on release or a lost capture. True when the end changes what is drawn.
     private bool EndGesture()
     {
-        bool drew = gesture is PointerGesture.Panning or PointerGesture.Resizing or PointerGesture.ResizingSheet or PointerGesture.Sliding;
+        bool drew = gesture is PointerGesture.Panning or PointerGesture.Resizing or PointerGesture.ResizingSheet or PointerGesture.Sliding or
+            PointerGesture.ShapeCandidate or PointerGesture.Shaping;
         if (gesture == PointerGesture.ResizingSheet)
         {
             EndSheetResize();
@@ -168,6 +174,7 @@ internal sealed partial class DesignerScene
             statusMessage = $"{resizingSide} panel {DockWidth(resizingSide):0} wide. Tap or click its edge twice for the usual width.";
         }
 
+        styleStudio.EndChange();
         gesture = PointerGesture.None;
         pendingTouchSelection = null;
         return drew;

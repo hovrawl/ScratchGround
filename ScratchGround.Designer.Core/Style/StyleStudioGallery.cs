@@ -497,7 +497,8 @@ internal sealed class StyleStudioGallery
         }
     }
 
-    private static ElementFrame Splice(ElementFrame frame, ArrangedElement viewport, IReadOnlyList<DrawCommand> injected)
+    /// <summary>Puts drawing over an element, under whatever comes after it.</summary>
+    internal static ElementFrame Splice(ElementFrame frame, ArrangedElement viewport, IReadOnlyList<DrawCommand> injected)
     {
         int insertionIndex = -1;
         for (int i = 0; i < frame.CommandSources.Count; i++)

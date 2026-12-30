@@ -212,6 +212,7 @@ public sealed class DesignerPanAndResizeTests
     {
         using var scene = new DesignerScene();
         scene.Activate("style-toggle");
+        scene.Activate("piece-view:shared");
         Assert.True(scene.ShowStyleStudio);
         ElementFrame frame = Present(scene, width, height, scale);
         ArrangedElement viewport = Element(frame, PreviewComposer.ViewportElementId);
@@ -259,6 +260,7 @@ public sealed class DesignerPanAndResizeTests
     {
         using var scene = new DesignerScene();
         scene.Activate("style-toggle");
+        scene.Activate("piece-view:shared");
         ElementFrame frame = Present(scene);
         ArrangedElement viewport = Element(frame, PreviewComposer.ViewportElementId);
         clock += 1;
@@ -283,6 +285,7 @@ public sealed class DesignerPanAndResizeTests
 
         using var scene = new DesignerScene();
         scene.Activate("style-toggle");
+        scene.Activate("piece-view:shared");
         ElementFrame frame = Present(scene, 1024, 1366, 2);
         ImageCommand before = frame.Commands.OfType<ImageCommand>().First();
         scene.Activate("zoom-in");
@@ -298,6 +301,7 @@ public sealed class DesignerPanAndResizeTests
     {
         using var scene = new DesignerScene();
         scene.Activate("style-toggle");
+        scene.Activate("piece-view:shared");
         ElementFrame frame = Present(scene, 1366, 768, 1);
         ArrangedElement slider = Slider(frame, "cornerRadius");
         (DrawRect track, float y) = (slider.Bounds, slider.Bounds.Y + slider.Bounds.Height / 2);
@@ -331,6 +335,7 @@ public sealed class DesignerPanAndResizeTests
     {
         using var scene = new DesignerScene { TouchSizes = true };
         scene.Activate("style-toggle");
+        scene.Activate("piece-view:shared");
         ElementFrame frame = Present(scene, 390, 844, 3);
         // Bring the row into view first.
         ArrangedElement slider = Slider(frame, "outlineWidth");
