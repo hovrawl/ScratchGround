@@ -198,6 +198,10 @@ size:
    cut off by a clip), stretched where it doesn't.
 4. When the bounds are smaller than two corners, the corners shrink in proportion and the middle disappears, so a frame
    never draws outside its bounds.
+5. Every piece's edges are moved to the nearest whole screen pixel (`PixelScale`, which `StyleAtlas.TryGetFrame` sets
+   to the density asked for). Each piece is its own picture, so at a fractional position its edges are drawn soft,
+   and two soft edges side by side let the background show through as a faint line between repeated tiles. On whole
+   pixels neighbouring pieces meet exactly.
 
 ![Frames at five widths: buttons, tabs, ribbons, bars and panels from 30 to 240 units wide](ui/style-five-sizes.png)
 

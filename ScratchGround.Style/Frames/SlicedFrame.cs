@@ -167,6 +167,7 @@ public sealed class SlicedFrame
         TileY = tileY;
         Width = image.Width;
         Height = image.Height;
+        PixelScale = scale;
         pieces = new PixelImage?[9];
         if (slicing == StyleSlicing.Whole)
         {
@@ -194,6 +195,22 @@ public sealed class SlicedFrame
         }
     }
 
+    private SlicedFrame(SlicedFrame from, float pixelScale)
+    {
+        Key = from.Key;
+        Scale = from.Scale;
+        Slicing = from.Slicing;
+        Slices = from.Slices;
+        Outset = from.Outset;
+        ContentPadding = from.ContentPadding;
+        TileX = from.TileX;
+        TileY = from.TileY;
+        Width = from.Width;
+        Height = from.Height;
+        PixelScale = pixelScale;
+        pieces = from.pieces;
+    }
+
     /// <summary>What it is.</summary>
     public StyleFrameKey Key { get; }
     /// <summary>Pixels per logical unit.</summary>
@@ -206,6 +223,31 @@ public sealed class SlicedFrame
     public PixelInsets Outset { get; }
     /// <summary>Where content belongs inside the component, in pixels.</summary>
     public PixelInsets ContentPadding { get; }
+    /// <summary>
+    /// The screen's pixels per logical unit, which <see cref="Commands"/> snaps every piece's edges to. It starts as
+    /// <see cref="Scale"/>; <see cref="StyleAtlas.TryGetFrame"/> sets it to the density asked for.
+    /// </summary>
+    /// <remarks>
+    /// Each piece is its own picture, so a piece drawn at a fractional pixel has soft edges, and two soft edges side by
+    /// side let the background show through as a faint line between them. Snapping puts every edge on a whole screen
+    /// pixel, so neighbouring pieces meet exactly.
+    /// </remarks>
+    public float PixelScale { get; }
+
+    /// <summary>The same frame and pieces, snapped to a screen with <paramref name="pixelScale"/> pixels per logical
+    /// unit.</summary>
+    /// <param name="pixelScale">The screen's pixels per logical unit; above 0.</param>
+    /// <returns>A frame that shares this one's pieces.</returns>
+    public SlicedFrame ForPixelScale(float pixelScale)
+    {
+        if (!(pixelScale > 0) || !float.IsFinite(pixelScale))
+        {
+            throw new ArgumentOutOfRangeException(nameof(pixelScale), pixelScale, "The pixel scale must be above 0.");
+        }
+
+        return pixelScale == PixelScale ? this : new SlicedFrame(this, pixelScale);
+    }
+
     /// <summary>Whether the middle repeats across.</summary>
     public bool TileX { get; }
     /// <summary>Whether the middle repeats down.</summary>
@@ -246,6 +288,7 @@ public sealed class SlicedFrame
 
         var target = new DrawRect(bounds.X - Outset.Left / Scale, bounds.Y - Outset.Top / Scale,
             bounds.Width + (Outset.Left + Outset.Right) / Scale, bounds.Height + (Outset.Top + Outset.Bottom) / Scale);
+        target = Snap(target);
         if (Slicing == StyleSlicing.Whole)
         {
             return [new ImageCommand(target, pieces[4]!)];
@@ -271,13 +314,13 @@ public sealed class SlicedFrame
 
                 if (clips[i] is { } clip)
                 {
-                    commands.Add(new PushClipCommand(clip));
+                    commands.Add(new PushClipCommand(Snap(clip)));
                 }
 
                 open = clips[i];
             }
 
-            commands.Add(new ImageCommand(placements[i].Bounds, piece));
+            commands.Add(new ImageCommand(Snap(placements[i].Bounds), piece));
         }
 
         if (open is not null)
@@ -286,5 +329,14 @@ public sealed class SlicedFrame
         }
 
         return commands;
+    }
+
+    /// <summary>Moves each edge to the nearest whole screen pixel. Two pieces that share an edge get the same one.</summary>
+    private DrawRect Snap(DrawRect r)
+    {
+        float k = PixelScale;
+        float x0 = MathF.Round(r.X * k) / k, y0 = MathF.Round(r.Y * k) / k;
+        float x1 = MathF.Round(r.Right * k) / k, y1 = MathF.Round(r.Bottom * k) / k;
+        return new DrawRect(x0, y0, x1 - x0, y1 - y0);
     }
 }

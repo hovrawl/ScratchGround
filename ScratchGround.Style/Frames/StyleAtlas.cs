@@ -66,6 +66,7 @@ public sealed class StyleAtlas
     private readonly byte[] page;
     private readonly Dictionary<(StyleFrameKey, float), StyleAtlasEntry> byKey = [];
     private readonly Dictionary<StyleAtlasEntry, SlicedFrame> sliced = [];
+    private readonly Dictionary<(StyleAtlasEntry Entry, float PixelScale), SlicedFrame> snapped = [];
     private readonly IReadOnlyList<PlacedGlyphSet> glyphSets;
 
     private StyleAtlas(int width, int height, byte[] page, IReadOnlyList<StyleAtlasEntry> entries,
@@ -313,7 +314,8 @@ public sealed class StyleAtlas
     /// <summary>Finds a frame painted for <paramref name="scale"/>, or else the nearest denser one, or else the densest.</summary>
     /// <param name="key">The frame.</param>
     /// <param name="scale">The density it will be drawn at.</param>
-    /// <param name="frame">The frame, cut and ready to draw; the same instance on every call.</param>
+    /// <param name="frame">The frame, cut and ready to draw and snapped to <paramref name="scale"/>'s pixels; its pieces are
+    /// the same instances on every call, so a host uploads them once.</param>
     /// <returns>Whether the atlas has the frame at any scale.</returns>
     public bool TryGetFrame(StyleFrameKey key, float scale, out SlicedFrame frame)
     {
@@ -354,6 +356,12 @@ public sealed class StyleAtlas
             sliced[best] = frame;
         }
 
+        if (!snapped.TryGetValue((best, scale), out SlicedFrame? forScale))
+        {
+            snapped[(best, scale)] = forScale = frame.ForPixelScale(scale);
+        }
+
+        frame = forScale;
         return true;
     }
 
