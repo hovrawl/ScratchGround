@@ -1201,6 +1201,12 @@ internal sealed partial class DesignerScene : IDisposable
             return;
         }
 
+        if (action == "widget-make")
+        {
+            MakeWidgetFromSelected();
+            return;
+        }
+
         if (action.StartsWith("widget-insert:", StringComparison.Ordinal))
         {
             string widgetId = action["widget-insert:".Length..];
@@ -2199,6 +2205,11 @@ internal sealed partial class DesignerScene : IDisposable
             editing.SyncValue("text-color", InspectorValueParser.FormatHexColor(text.Color));
         }
 
+        foreach ((string name, string value) in selected.Widget?.Arguments ?? new Dictionary<string, string>())
+        {
+            editing.SyncValue(WidgetArgumentPrefix + name, ArgumentText(value));
+        }
+
         if (selected.Interaction is { } interaction)
         {
             editing.SyncValue("action", interaction.Action);
@@ -2438,6 +2449,12 @@ internal sealed partial class DesignerScene : IDisposable
             case "action-arg-type":
                 newActionArgTypeInput = rawValue;
                 return;
+        }
+
+        if (fieldId.StartsWith(WidgetArgumentPrefix, StringComparison.Ordinal))
+        {
+            SetWidgetArgument(fieldId[WidgetArgumentPrefix.Length..], rawValue);
+            return;
         }
 
         if (fieldId.StartsWith("action-bind:", StringComparison.Ordinal))

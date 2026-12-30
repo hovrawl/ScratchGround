@@ -22,6 +22,7 @@ internal sealed partial class DesignerScene
         if (selected.Widget is { } widget)
         {
             DescribeWidgetReference(ui, "row-widget-edit", $"{widget.DeclaringType}.{widget.MethodName}", "btn-edit-w");
+            DescribeWidgetArguments(ui, widget);
         }
 
         DescribeInspectorLayout(ui, selected);
@@ -37,6 +38,35 @@ internal sealed partial class DesignerScene
         if (selected.Repeat is not null)
         {
             DescribeEditorRow(ui, "row-rep-cnt", "Copies", "repeat-count");
+        }
+
+        if (selected.Widget is null)
+        {
+            DescribeSection(ui, "insp-reuse", "REUSE");
+            DescribeIconButton(ui, "btn-make-widget", DesignerIcon.Widgets, "Save this element and what's in it as a widget you can add again",
+                "widget-make", "Save as a widget", grow: true);
+        }
+    }
+
+    // What this use of the widget says: its texts, and whatever else its method takes.
+    private void DescribeWidgetArguments(UiBuilder ui, WidgetInvocationSpec widget)
+    {
+        if (widget.Arguments is not { Count: > 0 } arguments)
+        {
+            return;
+        }
+
+        DescribeSection(ui, "insp-widget-args", "IN THIS ONE");
+        int i = 0;
+        foreach (string name in arguments.Keys)
+        {
+            if (!name.StartsWith('$'))
+            {
+                // "cardHeading" reads as "Card heading".
+                string label = string.Concat(name.Select((c, at) => at == 0 ? char.ToUpperInvariant(c).ToString() :
+                    char.IsUpper(c) && !char.IsUpper(name[at - 1]) ? " " + char.ToLowerInvariant(c) : c.ToString()));
+                DescribeEditorRow(ui, $"row-warg-{i++}", label, WidgetArgumentPrefix + name);
+            }
         }
     }
 

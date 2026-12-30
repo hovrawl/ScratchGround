@@ -242,7 +242,9 @@ public static class ProjectWriter
                 ClassName: widget.DeclaringTypeName,
                 ModelSchema: modelSchema),
             widget.UiBuilderParameterName,
-            modelParameterName);
+            modelParameterName,
+            widget.Parameters.Where(p => p.Name != modelParameterName).ToDictionary(p => p.Name, p => p.TypeName, StringComparer.Ordinal),
+            widget.IdParameterName);
         widgetBody = PaintedPiecesCode.Qualify(widgetBody, document,
             string.IsNullOrWhiteSpace(widget.Namespace) ? workspace.RootNamespace : widget.Namespace, workspace.RootNamespace);
 
@@ -280,6 +282,97 @@ public static class ProjectWriter
             [widget.SourceFilePath],
             $"Saved widget {widget.DeclaringTypeName}.{widget.MethodName}(...) in {Path.GetFileName(widget.SourceFilePath)}{attrNote}.");
     }
+
+    /// <summary>Why an element can't be a widget of its own; null when it can.</summary>
+    internal static string? WhyNotAWidget(SceneNode node)
+    {
+        if (node.Overrides.Count > 0 || node.VisibleWhen is not null)
+        {
+            return "It changes with the scene's state (hover, pressed or a condition), which a widget can't see.";
+        }
+
+        if (node.TextBindingProperty is not null || node.Repeat is not null)
+        {
+            return "It shows the scene's own data, which a widget can't see.";
+        }
+
+        return node.ShapeId is not null ? "It uses a shape kept in this scene." : node.Children.Select(WhyNotAWidget).FirstOrDefault(why => why is not null);
+    }
+
+    /// <summary>Writes an element as a widget of the project's own: a method in a new file, whose texts are parameters so
+    /// each use can say something else.</summary>
+    /// <param name="workspace">The project.</param>
+    /// <param name="node">The element.</param>
+    /// <param name="name">The method's name, or null to name it after the element.</param>
+    /// <returns>The result, and the call that puts the same thing back in the scene.</returns>
+    internal static (ProjectWriteResult Result, WidgetInvocationSpec? Call) CreateWidget(ProjectWorkspace workspace, SceneNode node, string? name = null)
+    {
+        string folder = Path.Combine(workspace.ProjectDirectory, "Widgets");
+        string wanted = CSharpSceneGenerator.SanitizeTypeName(Pascal(string.IsNullOrWhiteSpace(name) ? node.Id ?? "Widget" : name)), method = wanted;
+        for (int n = 2; File.Exists(Path.Combine(folder, method + "Widget.cs")) || workspace.Widgets.Any(w => w.MethodName == method); n++)
+        {
+            method = $"{wanted}{n}";
+        }
+
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
+        var texts = new Dictionary<string, string>(StringComparer.Ordinal);
+        SceneNode Bind(SceneNode at)
+        {
+            if (at.Text is { } text)
+            {
+                string basis = CSharpSceneGenerator.SanitizeFieldName(Pascal(at.Id ?? "text")), parameter = basis;
+                for (int n = 2; parameter is "ui" or "id" || parameters.ContainsKey(parameter); n++)
+                {
+                    parameter = $"{basis}{n}";
+                }
+
+                parameters[parameter] = "string";
+                texts[parameter] = CSharpSceneGenerator.Quote(text.Content);
+                at = at with { TextBindingProperty = parameter };
+            }
+
+            return at with { Children = [.. at.Children.Select(Bind)] };
+        }
+
+        SceneNode bound = Bind(node);
+        string body = CSharpSceneGenerator.GenerateWidgetBody(new SceneDocument { Name = method, RootNodes = [bound] },
+            new CodeGenOptions(workspace.RootNamespace, method + "Widget"), parameters: parameters, idParameterName: "id");
+        string signature = string.Concat(texts.Select(text => $",\n        string {text.Key} = {text.Value}"));
+        // Using other widgets, or shapes of the project's, needs their namespaces.
+        IEnumerable<string> namespaces = Everything(node).SelectMany(n => new[] { n.Widget?.Namespace, n.ProjectShape?.Namespace }).OfType<string>()
+            .Where(ns => ns.Length > 0 && ns != workspace.RootNamespace && ns != "ScratchGround").Distinct().Order(StringComparer.Ordinal);
+        string code = $$"""
+            using ScratchGround;
+            {{string.Concat(namespaces.Select(ns => $"using {ns};\n"))}}
+            namespace {{workspace.RootNamespace}};
+
+            public static class {{method}}Widget
+            {
+                [UiWidget]
+                public static void {{method}}(UiBuilder ui, string id{{signature}})
+                {
+            {{body.TrimEnd()}}
+                }
+            }
+
+            """.ReplaceLineEndings("\n");
+        if (!ValidateSyntax(code, out string? error))
+        {
+            return (new ProjectWriteResult(false, [], "Couldn't write this element as a widget.", error), null);
+        }
+
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, method + "Widget.cs");
+        File.WriteAllText(path, code);
+        return (new ProjectWriteResult(true, [path], $"Saved {method} as a widget. Add more of it from Widgets."),
+            new WidgetInvocationSpec(method + "Widget", method, workspace.RootNamespace, method, Arguments: texts));
+    }
+
+    private static IEnumerable<SceneNode> Everything(SceneNode node) => node.Children.SelectMany(Everything).Prepend(node);
+
+    // "primary-card" is PrimaryCard.
+    private static string Pascal(string id) => string.Concat(id.Split(['-', '_', ' ', '.'], StringSplitOptions.RemoveEmptyEntries)
+        .Select(part => char.ToUpperInvariant(part[0]) + part[1..]));
 
     public static string? RewriteWidgetMethodInSource(
         string originalSource,

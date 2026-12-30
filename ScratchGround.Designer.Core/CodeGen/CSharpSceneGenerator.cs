@@ -51,6 +51,9 @@ public static partial class CSharpSceneGenerator
         string? ModelTypeName,
         ProjectModelDescriptor? Schema)
     {
+        /// <summary>The method parameters a widget's text can be bound to, with their types.</summary>
+        public IReadOnlyDictionary<string, string>? Parameters { get; init; }
+
         public ProjectModelProperty? FindProperty(string name) =>
             Schema?.Properties.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.Ordinal));
     }
@@ -636,7 +639,9 @@ public static partial class CSharpSceneGenerator
         SceneDocument document,
         CodeGenOptions? options = null,
         string uiBuilderParameterName = "ui",
-        string? modelParameterName = null)
+        string? modelParameterName = null,
+        IReadOnlyDictionary<string, string>? parameters = null,
+        string? idParameterName = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         CodeGenOptions opt = options ?? new CodeGenOptions();
@@ -661,6 +666,11 @@ public static partial class CSharpSceneGenerator
             modelCtx = new ModelCodeGenContext(receiver, binding.ModelTypeName.Trim(), opt.ModelSchema);
         }
 
+        if (parameters is { Count: > 0 })
+        {
+            modelCtx = (modelCtx ?? new ModelCodeGenContext("Model", null, null)) with { Parameters = parameters };
+        }
+
         string baseClassName = SanitizeTypeName(string.IsNullOrWhiteSpace(opt.ClassName) ? document.Name : opt.ClassName!);
         ActionsCodeGenContext actionsCtx = BuildActionsContext(document, $"{baseClassName}Actions");
 
@@ -671,6 +681,17 @@ public static partial class CSharpSceneGenerator
         }
 
         string body = sb.ToString();
+        // The caller names the widget's own element.
+        if (!string.IsNullOrWhiteSpace(idParameterName) && document.RootNodes is [{ Widget: null } only])
+        {
+            string literal = $"ui.OpenElement({(string.IsNullOrWhiteSpace(only.Id) ? "null" : Quote(only.Id.Trim()))},";
+            int at = body.IndexOf(literal, StringComparison.Ordinal);
+            if (at >= 0)
+            {
+                body = body[..at] + $"ui.OpenElement({idParameterName}," + body[(at + literal.Length)..];
+            }
+        }
+
         string safeUiParam = string.IsNullOrWhiteSpace(uiBuilderParameterName) ? "ui" : uiBuilderParameterName.Trim();
         if (!string.Equals(safeUiParam, "ui", StringComparison.Ordinal))
         {
@@ -1187,6 +1208,11 @@ public static partial class CSharpSceneGenerator
     {
         string propOwner = modelCtx?.PropertyName ?? "Model";
         string trimmed = bindingExpression.Trim();
+        if (modelCtx?.Parameters?.GetValueOrDefault(trimmed) is { } parameterType)
+        {
+            return parameterType.TrimEnd('?') == "string" ? trimmed : $"$\"{{{trimmed}}}\"";
+        }
+
         if (trimmed.Contains('{') && trimmed.Contains('}'))
         {
             string escaped = trimmed.Replace("\\", "\\\\").Replace("\"", "\\\"");
@@ -1484,7 +1510,7 @@ public static partial class CSharpSceneGenerator
     private static string FormatDouble(double value) =>
         (double.IsFinite(value) ? value : 0.25).ToString("0.###", CultureInfo.InvariantCulture);
 
-    private static string Quote(string? value)
+    internal static string Quote(string? value)
     {
         string raw = value ?? string.Empty;
         string escaped = raw
