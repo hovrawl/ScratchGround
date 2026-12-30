@@ -359,9 +359,17 @@ the canvas shows every kind of frame the style makes, painted from the style as 
 - **Shape, light and sizes**: the outline width, corner radius, chamfer, slant, bevel, gloss, the halftone dots'
   spacing, size and strength, the drop shadow, and the three size classes' heights. Type a value or use `-` and `+`.
   Values outside a field's range are clamped.
-- **Lettering** shows a sample of each lettering set the style names, drawn with the font file the style lists (its
-  path is relative to the style file). A new style that hasn't been saved, or a font that isn't there, shows a line
-  saying so.
+- **Lettering** lists the style's lettering sets (each is baked as its own set of glyph pictures). Change a set's name
+  and size by typing; its buttons step through the look (`Label`: white with an outline; `Colored`: a role's gradient;
+  `Ink`: plain dark), the role a coloured set uses, and its font. `+Lettering` adds a 16 px label in the first font.
+  The canvas draws a sample line of each set.
+- **Fonts** lists the fonts the style names, with their licence, and the `.ttf` and `.otf` files near the style.
+  `Use` adds one: the style keeps its path relative to the style file, so keep fonts in a folder beside it (`fonts/`).
+  The licence is read as OFL when an `OFL.txt` or licence file beside the font says so, otherwise it shows as
+  `unknown`; check a font's licence before shipping it, since the bake puts its glyphs in your app. A style has to be
+  saved before it can take a font.
+- **Compare with** lists PNG pictures near the style. Pick one to show it beside the frames, for matching a look
+  you're after. Only 8-bit PNGs that aren't interlaced can be shown.
 
 The style's recipes are code in ScratchGround.Style: every frame is built from the theme, so the panel edits the theme
 and a change restyles every frame at once. To use a style in an app, bake it with `sgstyle-bake` (see
