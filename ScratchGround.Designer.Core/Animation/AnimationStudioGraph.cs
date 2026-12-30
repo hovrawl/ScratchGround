@@ -1,6 +1,7 @@
 using ScratchGround;
 using ScratchGround.Designer.Model;
 using ScratchGround.Designer.Runtime;
+using ScratchGround.Designer.Shell;
 
 namespace ScratchGround.Designer.Animation;
 
@@ -184,17 +185,6 @@ internal static class AnimationStudioGraph
     public const string GraphViewportId = "anim-curve-graph";
     public const string TimelineViewportId = "anim-timeline";
 
-    private static readonly DrawColor GridColor = new(0.18f, 0.23f, 0.34f, 0.85f);
-    private static readonly DrawColor CurveColor = new(0.36f, 0.78f, 1.00f, 1.00f);
-    private static readonly DrawColor PlayheadColor = new(0.98f, 0.72f, 0.28f, 0.95f);
-    private static readonly DrawColor KeyframeDotColor = new(0.42f, 0.94f, 0.68f, 1.00f);
-    private static readonly DrawColor KeyframeSelectedColor = new(1.00f, 0.82f, 0.32f, 1.00f);
-    private static readonly DrawColor TimelineTrackFill = new(0.24f, 0.42f, 0.68f, 0.85f);
-    private static readonly DrawColor TimelineTrackSelected = new(0.36f, 0.66f, 0.98f, 0.95f);
-    private static readonly DrawColor TimelineCustomFill = new(0.56f, 0.36f, 0.78f, 0.88f);
-    private static readonly DrawColor TimelineSurfaceFill = new(0.24f, 0.66f, 0.52f, 0.88f);
-    private static readonly DrawColor TimelineLaneBg = new(0.10f, 0.13f, 0.19f, 0.90f);
-
     public static (AnimationTrackSpec Track, int InsertedIndex) AddKeyframe(
         AnimationTrackSpec track,
         float progress,
@@ -282,8 +272,10 @@ internal static class AnimationStudioGraph
         AnimationTrackSpec? track,
         SurfaceAnimationSpec? surfaceAnimation,
         double scrubTimeSeconds,
-        int selectedKeyframeIndex = -1)
+        int selectedKeyframeIndex = -1,
+        AnimationColors? colors = null)
     {
+        AnimationColors look = colors ?? DesignerTheme.Dark.Animation;
         List<DrawCommand> commands = [];
         if (bounds.Width < 24f || bounds.Height < 24f)
         {
@@ -300,8 +292,8 @@ internal static class AnimationStudioGraph
             float frac = i * 0.5f;
             float gx = plot.X + plot.Width * frac;
             float gy = plot.Y + plot.Height * frac;
-            commands.Add(new LineSegmentCommand(gx, plot.Y, gx, plot.Bottom, 1f, GridColor));
-            commands.Add(new LineSegmentCommand(plot.X, gy, plot.Right, gy, 1f, GridColor));
+            commands.Add(new LineSegmentCommand(gx, plot.Y, gx, plot.Bottom, 1f, look.Grid));
+            commands.Add(new LineSegmentCommand(plot.X, gy, plot.Right, gy, 1f, look.Grid));
         }
 
         // Sample curve function
@@ -337,7 +329,7 @@ internal static class AnimationStudioGraph
             float t = i / (float)segments;
             float x = plot.X + plot.Width * t;
             float y = MapY(plot, evaluate(t));
-            commands.Add(new LineSegmentCommand(prevX, prevY, x, y, 2f, CurveColor));
+            commands.Add(new LineSegmentCommand(prevX, prevY, x, y, 2f, look.Curve));
             prevX = x;
             prevY = y;
         }
@@ -355,14 +347,14 @@ internal static class AnimationStudioGraph
                 commands.Add(new RoundedRectangleCommand(
                     new DrawRect(kx - r, ky - r, r * 2f, r * 2f),
                     r,
-                    isSelected ? KeyframeSelectedColor : KeyframeDotColor));
+                    isSelected ? look.KeyframeSelected : look.Keyframe));
             }
         }
 
         // Scrub playhead
         float playheadT = Easing.Clamp01((float)(scrubTimeSeconds / duration));
         float px = plot.X + plot.Width * playheadT;
-        commands.Add(new LineSegmentCommand(px, plot.Y, px, plot.Bottom, 1.5f, PlayheadColor));
+        commands.Add(new LineSegmentCommand(px, plot.Y, px, plot.Bottom, 1.5f, look.Playhead));
 
         commands.Add(new PopClipCommand());
         return commands;
@@ -373,9 +365,11 @@ internal static class AnimationStudioGraph
         SceneDocument document,
         string? selectedTrackId,
         double scrubTimeSeconds,
-        double maxDurationSeconds)
+        double maxDurationSeconds,
+        AnimationColors? colors = null)
     {
         ArgumentNullException.ThrowIfNull(document);
+        AnimationColors look = colors ?? DesignerTheme.Dark.Animation;
         List<DrawCommand> commands = [];
         if (bounds.Width < 30f || bounds.Height < 24f)
         {
@@ -391,7 +385,7 @@ internal static class AnimationStudioGraph
         {
             float frac = i * 0.25f;
             float tx = plot.X + plot.Width * frac;
-            commands.Add(new LineSegmentCommand(tx, bounds.Y + 2f, tx, bounds.Bottom - 2f, 1f, GridColor));
+            commands.Add(new LineSegmentCommand(tx, bounds.Y + 2f, tx, bounds.Bottom - 2f, 1f, look.Grid));
         }
 
         float rowY = plot.Y;
@@ -407,8 +401,8 @@ internal static class AnimationStudioGraph
             double d = track.DurationSeconds > 0 ? track.DurationSeconds : 0.25;
             float w = Math.Max(8f, plot.Width * (float)Math.Clamp(d / maxDuration, 0.05, 1.0));
             bool selected = string.Equals(track.Id, selectedTrackId, StringComparison.Ordinal);
-            commands.Add(new RoundedRectangleCommand(new DrawRect(plot.X, rowY + 2f, plot.Width, rowH - 4f), 3f, TimelineLaneBg));
-            commands.Add(new RoundedRectangleCommand(new DrawRect(plot.X, rowY + 2f, w, rowH - 4f), 3f, selected ? TimelineTrackSelected : TimelineTrackFill));
+            commands.Add(new RoundedRectangleCommand(new DrawRect(plot.X, rowY + 2f, plot.Width, rowH - 4f), 3f, look.Lane));
+            commands.Add(new RoundedRectangleCommand(new DrawRect(plot.X, rowY + 2f, w, rowH - 4f), 3f, selected ? look.TrackSelected : look.Track));
             rowY += rowH;
         }
 
@@ -421,8 +415,8 @@ internal static class AnimationStudioGraph
 
             double d = custom.DurationSeconds > 0 ? custom.DurationSeconds : 0.28;
             float w = Math.Max(8f, plot.Width * (float)Math.Clamp(d / maxDuration, 0.05, 1.0));
-            commands.Add(new RoundedRectangleCommand(new DrawRect(plot.X, rowY + 2f, plot.Width, rowH - 4f), 3f, TimelineLaneBg));
-            commands.Add(new RoundedRectangleCommand(new DrawRect(plot.X, rowY + 2f, w, rowH - 4f), 3f, TimelineCustomFill));
+            commands.Add(new RoundedRectangleCommand(new DrawRect(plot.X, rowY + 2f, plot.Width, rowH - 4f), 3f, look.Lane));
+            commands.Add(new RoundedRectangleCommand(new DrawRect(plot.X, rowY + 2f, w, rowH - 4f), 3f, look.Custom));
             rowY += rowH;
         }
 
@@ -435,15 +429,15 @@ internal static class AnimationStudioGraph
 
             double d = surface.DurationSeconds > 0 ? surface.DurationSeconds : 0.28;
             float w = Math.Max(8f, plot.Width * (float)Math.Clamp(d / maxDuration, 0.05, 1.0));
-            commands.Add(new RoundedRectangleCommand(new DrawRect(plot.X, rowY + 2f, plot.Width, rowH - 4f), 3f, TimelineLaneBg));
-            commands.Add(new RoundedRectangleCommand(new DrawRect(plot.X, rowY + 2f, w, rowH - 4f), 3f, TimelineSurfaceFill));
+            commands.Add(new RoundedRectangleCommand(new DrawRect(plot.X, rowY + 2f, plot.Width, rowH - 4f), 3f, look.Lane));
+            commands.Add(new RoundedRectangleCommand(new DrawRect(plot.X, rowY + 2f, w, rowH - 4f), 3f, look.Surface));
             rowY += rowH;
         }
 
         // Global playhead line
         float playheadT = Easing.Clamp01((float)(scrubTimeSeconds / maxDuration));
         float px = plot.X + plot.Width * playheadT;
-        commands.Add(new LineSegmentCommand(px, bounds.Y + 2f, px, bounds.Bottom - 2f, 1.5f, PlayheadColor));
+        commands.Add(new LineSegmentCommand(px, bounds.Y + 2f, px, bounds.Bottom - 2f, 1.5f, look.Playhead));
         commands.Add(new PopClipCommand());
         return commands;
     }
@@ -455,7 +449,8 @@ internal static class AnimationStudioGraph
         double scrubTimeSeconds,
         AnimationStudioController? controller = null,
         SceneDocument? document = null,
-        double maxDurationSeconds = 0.35)
+        double maxDurationSeconds = 0.35,
+        AnimationColors? colors = null)
     {
         ElementFrame result = frame;
 
@@ -472,7 +467,8 @@ internal static class AnimationStudioGraph
                 track,
                 surfaceAnimation,
                 scrubTimeSeconds,
-                controller?.SelectedKeyframeIndex ?? -1);
+                controller?.SelectedKeyframeIndex ?? -1,
+                colors);
             result = SpliceCommandsAfterElement(result, viewport, graphCommands);
         }
 
@@ -491,7 +487,8 @@ internal static class AnimationStudioGraph
                     document,
                     track?.Id,
                     scrubTimeSeconds,
-                    maxDurationSeconds);
+                    maxDurationSeconds,
+                    colors);
                 result = SpliceCommandsAfterElement(result, timelineViewport, timelineCommands);
             }
         }

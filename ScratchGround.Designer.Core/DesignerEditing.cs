@@ -1,5 +1,6 @@
 using ScratchGround;
 using ScratchGround.Designer.Source;
+using ScratchGround.Kit;
 
 namespace ScratchGround.Designer;
 
@@ -26,6 +27,28 @@ internal sealed class DesignerEditing
     private ITextEditorLayout? layout;
     private string? focusedEditorId;
     private bool enterTyped;
+
+    /// <summary>The theme the editors are drawn in. An editor keeps the look it was made with, so the colours go on
+    /// each snapshot instead, and every field changes with the theme.</summary>
+    internal KitTheme? Colors { get; set; }
+
+    // The field's box is drawn by the element that holds it, so the editor draws only its text.
+    private TextEditorSnapshot Themed(TextEditorSnapshot snapshot) => Colors is not { } theme
+        ? snapshot
+        : snapshot with
+        {
+            Appearance = snapshot.Appearance with
+            {
+                TextColor = theme.Foreground,
+                BackgroundColor = theme.Input,
+                BorderColor = theme.Input,
+                FocusBorderColor = theme.Input,
+                SelectionColor = theme.Selection,
+                CaretColor = theme.Foreground,
+                ScrollbarColor = theme.ScrollThumb,
+                CornerRadius = 3
+            }
+        };
 
     internal DesignerEditing(ITextClipboard? clipboard = null)
     {
@@ -128,7 +151,7 @@ internal sealed class DesignerEditing
             editors[id] = editor;
         }
 
-        return editor.Snapshot(focusedEditorId == id && caretBlink.Visible);
+        return Themed(editor.Snapshot(focusedEditorId == id && caretBlink.Visible));
     }
 
     internal bool TryFocus(UiInputEvent input)
@@ -260,7 +283,7 @@ internal sealed class DesignerEditing
 
             Place(id, editor, element.Bounds, layout);
 
-            TextEditorSnapshot snapshot = editor.Snapshot(focusedEditorId == id && caretBlink.Visible);
+            TextEditorSnapshot snapshot = Themed(editor.Snapshot(focusedEditorId == id && caretBlink.Visible));
             snapshots[element.Path] = snapshot;
             return element with { Options = element.Options with { EditableText = snapshot } };
         }).ToArray();

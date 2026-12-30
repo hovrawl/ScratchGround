@@ -126,7 +126,8 @@ internal sealed partial class DesignerScene
     }
 
     private ElementFrame ComposeStyleStudio(ElementFrame withEditors) =>
-        styleGallery.ComposeIntoViewport(withEditors, Preview.PreviewComposer.ViewportElementId, styleStudio, shellPixelScale);
+        styleGallery.ComposeIntoViewport(withEditors, Preview.PreviewComposer.ViewportElementId, styleStudio, shellPixelScale,
+            theme);
 
     private void SyncStyleFields()
     {

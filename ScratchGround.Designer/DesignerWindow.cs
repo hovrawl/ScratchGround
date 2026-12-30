@@ -1,4 +1,5 @@
 using ScratchGround;
+using ScratchGround.Designer.Persistence;
 using ScratchGround.Kit;
 
 namespace ScratchGround.Designer;
@@ -37,6 +38,21 @@ internal sealed class DesignerWindow : WindowsUiWindow
     {
         windowState = new KitWindowState(configuration.Bounds, configuration.Dpi);
         scene = new DesignerScene(MoveWindowByDips, clipboard: new WindowsTextClipboard(), startOnWelcomeScreen: true);
+        KitSettingsStore<DesignerSettings> settings = DesignerSettings.OpenStore();
+        scene.ThemePreference = settings.Load().Theme;
+        scene.ThemePreferenceChanged += choice => SaveTheme(settings, choice);
+    }
+
+    private void SaveTheme(KitSettingsStore<DesignerSettings> settings, KitThemePreference choice)
+    {
+        try
+        {
+            settings.Save(settings.Load() with { Theme = choice });
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            scene.Notify($"The theme is changed, but it couldn't be saved for next time: {problem.Message}", isError: true);
+        }
     }
 
     protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) =>

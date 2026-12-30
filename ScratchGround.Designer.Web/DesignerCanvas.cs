@@ -5,6 +5,7 @@ using ScratchGround.Designer.Persistence;
 using ScratchGround.Designer.Shell;
 using ScratchGround.Designer.Web.Agent;
 using ScratchGround.Designer.Web.GitHub;
+using ScratchGround.Kit;
 
 namespace ScratchGround.Designer.Web;
 
@@ -44,7 +45,6 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
     internal DesignerCanvas(string canvasId)
         : base(new BrowserUiHostOptions(canvasId)
         {
-            ClearColor = new DrawColor(0.055f, 0.070f, 0.105f),
             AspectRenderer = DesignerScene.AspectRenderer,
         })
     {
@@ -63,6 +63,8 @@ internal sealed class DesignerCanvas : BrowserUiCanvas
                 new DesignerShellAction("Open from the Designer agent", OpenAgentAction)
             ]);
         scene.TouchSizes = WebFiles.IsTouchFirst();
+        scene.ThemePreference = Enum.TryParse(WebFiles.ThemeGet(), out KitThemePreference chosen) ? chosen : KitThemePreference.System;
+        scene.ThemePreferenceChanged += choice => WebFiles.ThemeSet(choice.ToString());
         // The browser's copy sends back only text files, so an atlas baked here would never reach the project. The
         // app bakes its atlas from the saved style file instead (the bake command in its build).
         scene.StyleStudio.BakeOnSave = false;

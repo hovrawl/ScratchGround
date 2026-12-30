@@ -1,5 +1,6 @@
 using ScratchGround;
 using ScratchGround.Designer.Model;
+using ScratchGround.Designer.Shell;
 
 namespace ScratchGround.Designer.Shapes;
 
@@ -25,20 +26,10 @@ public readonly record struct ShapeHandleRef(int LayerIndex, int SegmentIndex, S
 
 public sealed class ShapeStudioCanvas
 {
-    private static readonly DrawColor BackdropColor = new(0.05f, 0.065f, 0.10f);
-    private static readonly DrawColor CanvasBgColor = new(0.08f, 0.10f, 0.15f);
-    private static readonly DrawColor CanvasBorderColor = new(0.28f, 0.36f, 0.52f);
-    private static readonly DrawColor GridColor = new(0.15f, 0.19f, 0.28f, 0.65f);
-    private static readonly DrawColor MajorGridColor = new(0.22f, 0.28f, 0.40f, 0.85f);
-    private static readonly DrawColor GuideLineColor = new(0.95f, 0.72f, 0.28f, 0.75f);
-    private static readonly DrawColor VertexFillColor = new(0.32f, 0.72f, 1.00f);
-    private static readonly DrawColor SelectedHandleFillColor = new(1.00f, 0.78f, 0.24f);
-    private static readonly DrawColor ControlFillColor = new(0.96f, 0.48f, 0.74f);
-    private static readonly DrawColor HandleStrokeColor = new(0.04f, 0.05f, 0.08f);
-    private static readonly DrawColor TitleColor = new(0.90f, 0.94f, 1.00f);
-    private static readonly DrawColor MutedColor = new(0.62f, 0.70f, 0.82f);
     private static readonly TextStyle TitleStyle = new("Segoe UI", 12, 600);
     private static readonly TextStyle HintStyle = new("Segoe UI", 11, 400);
+
+    private DesignerTheme look = DesignerTheme.Dark;
 
     public ShapeToolKind ActiveTool { get; set; } = ShapeToolKind.SelectMove;
     public bool SnapToGrid { get; set; } = true;
@@ -48,11 +39,13 @@ public sealed class ShapeStudioCanvas
     public ShapeHandleRef? ActiveDragHandle { get; private set; }
     public DrawRect LastCanvasRect { get; private set; }
 
-    public ElementFrame ComposeIntoViewport(
+    internal ElementFrame ComposeIntoViewport(
         ElementFrame shellFrame,
         string viewportElementId,
-        CustomShapeSpec? shape)
+        CustomShapeSpec? shape,
+        DesignerTheme? theme = null)
     {
+        look = theme ?? DesignerTheme.Dark;
         ArrangedElement? viewport = shellFrame.Elements.FirstOrDefault(e =>
             string.Equals(e.Id, viewportElementId, StringComparison.Ordinal));
         if (viewport is null)
@@ -64,7 +57,7 @@ public sealed class ShapeStudioCanvas
         var commands = new List<DrawCommand>
         {
             new PushClipCommand(vp),
-            new RoundedRectangleCommand(vp, 0f, BackdropColor)
+            new RoundedRectangleCommand(vp, 0f, look.Shape.Backdrop)
         };
 
         float headerH = 28f;
@@ -87,9 +80,9 @@ public sealed class ShapeStudioCanvas
             TitleStyle,
             new DrawRect(vp.X + 12f, vp.Y + 6f, Math.Max(0f, vp.Width - 24f), 20f),
             Wrap: false,
-            TitleColor));
+            look.Kit.Foreground));
 
-        commands.Add(new RoundedRectangleCommand(canvas, 6f, CanvasBgColor));
+        commands.Add(new RoundedRectangleCommand(canvas, 6f, look.Shape.Canvas));
         DrawGrid(commands, canvas);
 
         if (shape is not null)
@@ -110,10 +103,10 @@ public sealed class ShapeStudioCanvas
                 HintStyle,
                 new DrawRect(canvas.X + 16f, canvas.Y + canvas.Height * 0.45f, Math.Max(0f, canvas.Width - 32f), 24f),
                 Wrap: false,
-                MutedColor));
+                look.Kit.Muted));
         }
 
-        commands.Add(new RoundedBorderCommand(canvas, 6f, 1.5f, CanvasBorderColor));
+        commands.Add(new RoundedBorderCommand(canvas, 6f, 1.5f, look.Shape.CanvasBorder));
         commands.Add(new PopClipCommand());
 
         return SpliceIntoViewport(shellFrame, viewport, commands);
@@ -429,12 +422,12 @@ public sealed class ShapeStudioCanvas
         return shape with { Layers = layers };
     }
 
-    private static void DrawGrid(List<DrawCommand> commands, DrawRect canvas)
+    private void DrawGrid(List<DrawCommand> commands, DrawRect canvas)
     {
         for (int i = 1; i < 10; i++)
         {
             float t = i / 10f;
-            DrawColor color = i == 5 ? MajorGridColor : GridColor;
+            DrawColor color = i == 5 ? look.Shape.MajorGrid : look.Shape.Grid;
             float x = canvas.X + canvas.Width * t;
             float y = canvas.Y + canvas.Height * t;
             commands.Add(new LineSegmentCommand(x, canvas.Y, x, canvas.Bottom, 1f, color));
@@ -450,16 +443,16 @@ public sealed class ShapeStudioCanvas
             float cy = canvas.Y + (layer.EllipseY + layer.EllipseHeight * 0.5f) * canvas.Height;
             float rx = canvas.X + (layer.EllipseX + layer.EllipseWidth) * canvas.Width;
             float ry = canvas.Y + (layer.EllipseY + layer.EllipseHeight) * canvas.Height;
-            commands.Add(new LineSegmentCommand(cx, cy, rx, ry, 1f, GuideLineColor));
-            DrawHandleDot(commands, cx, cy, VertexFillColor, 5f);
-            DrawHandleDot(commands, rx, ry, ControlFillColor, 5f);
+            commands.Add(new LineSegmentCommand(cx, cy, rx, ry, 1f, look.Shape.Guide));
+            DrawHandleDot(commands, cx, cy, look.Shape.Vertex, 5f);
+            DrawHandleDot(commands, rx, ry, look.Shape.Control, 5f);
             return;
         }
 
         ShapePointSpec prev = layer.EffectiveStart;
         float sx = canvas.X + prev.X * canvas.Width;
         float sy = canvas.Y + prev.Y * canvas.Height;
-        DrawHandleDot(commands, sx, sy, SelectedSegmentIndex == -1 ? SelectedHandleFillColor : VertexFillColor, 5.5f);
+        DrawHandleDot(commands, sx, sy, SelectedSegmentIndex == -1 ? look.Shape.Selected : look.Shape.Vertex, 5.5f);
 
         for (int i = 0; i < layer.EffectiveSegments.Count; i++)
         {
@@ -473,9 +466,9 @@ public sealed class ShapeStudioCanvas
             {
                 float c1x = canvas.X + seg.Control1X * canvas.Width;
                 float c1y = canvas.Y + seg.Control1Y * canvas.Height;
-                commands.Add(new LineSegmentCommand(px, py, c1x, c1y, 1f, GuideLineColor));
-                commands.Add(new LineSegmentCommand(c1x, c1y, ex, ey, 1f, GuideLineColor));
-                DrawHandleDot(commands, c1x, c1y, ControlFillColor, 4.5f);
+                commands.Add(new LineSegmentCommand(px, py, c1x, c1y, 1f, look.Shape.Guide));
+                commands.Add(new LineSegmentCommand(c1x, c1y, ex, ey, 1f, look.Shape.Guide));
+                DrawHandleDot(commands, c1x, c1y, look.Shape.Control, 4.5f);
             }
             else if (seg.Kind == ShapeSegmentKind.CubicBezier)
             {
@@ -483,22 +476,22 @@ public sealed class ShapeStudioCanvas
                 float c1y = canvas.Y + seg.Control1Y * canvas.Height;
                 float c2x = canvas.X + seg.Control2X * canvas.Width;
                 float c2y = canvas.Y + seg.Control2Y * canvas.Height;
-                commands.Add(new LineSegmentCommand(px, py, c1x, c1y, 1f, GuideLineColor));
-                commands.Add(new LineSegmentCommand(ex, ey, c2x, c2y, 1f, GuideLineColor));
-                DrawHandleDot(commands, c1x, c1y, ControlFillColor, 4.5f);
-                DrawHandleDot(commands, c2x, c2y, ControlFillColor, 4.5f);
+                commands.Add(new LineSegmentCommand(px, py, c1x, c1y, 1f, look.Shape.Guide));
+                commands.Add(new LineSegmentCommand(ex, ey, c2x, c2y, 1f, look.Shape.Guide));
+                DrawHandleDot(commands, c1x, c1y, look.Shape.Control, 4.5f);
+                DrawHandleDot(commands, c2x, c2y, look.Shape.Control, 4.5f);
             }
 
             bool isSelected = layerIndex == SelectedLayerIndex && i == SelectedSegmentIndex;
-            DrawHandleDot(commands, ex, ey, isSelected ? SelectedHandleFillColor : VertexFillColor, isSelected ? 6f : 5f);
+            DrawHandleDot(commands, ex, ey, isSelected ? look.Shape.Selected : look.Shape.Vertex, isSelected ? 6f : 5f);
             prev = new ShapePointSpec(seg.EndX, seg.EndY);
         }
     }
 
-    private static void DrawHandleDot(List<DrawCommand> commands, float cx, float cy, DrawColor fill, float radius)
+    private void DrawHandleDot(List<DrawCommand> commands, float cx, float cy, DrawColor fill, float radius)
     {
         var rect = new DrawRect(cx - radius, cy - radius, radius * 2f, radius * 2f);
-        commands.Add(new EllipseCommand(rect, Fill: fill, Stroke: HandleStrokeColor, StrokeWidth: 1.5f));
+        commands.Add(new EllipseCommand(rect, Fill: fill, Stroke: look.Shape.HandleEdge, StrokeWidth: 1.5f));
     }
 
     private static ElementFrame SpliceIntoViewport(

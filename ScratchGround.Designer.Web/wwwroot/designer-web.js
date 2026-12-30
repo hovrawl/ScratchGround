@@ -87,6 +87,15 @@ export function isTouchFirst() {
     return window.matchMedia?.("(pointer: coarse)").matches ?? false;
 }
 
+// The chosen theme ("System", "Light" or "Dark"), which theme.js keeps and puts on the page.
+export function themeGet() {
+    return globalThis.designerTheme.get();
+}
+
+export function themeSet(choice) {
+    globalThis.designerTheme.set(choice);
+}
+
 // Browser storage: one IndexedDB store of string values.
 let database;
 function db() {
