@@ -31,19 +31,12 @@ internal sealed class HeadlessPage(HeadlessOptions options) : BrowserPage
     internal bool TextInput { get; private set; }
     internal UiCursor Cursor { get; private set; } = UiCursor.Default;
     internal string? Clipboard { get; private set; }
-    internal ElementFrame? Arranged { get; private set; }
     internal float Width { get; private set; } = options.Width;
     internal float Height { get; private set; } = options.Height;
     internal float PixelRatio { get; private set; } = options.PixelRatio;
     internal float KeyboardInset { get; private set; }
 
     internal override Task Load() => Task.CompletedTask;
-
-    internal override Func<ElementFrame, ElementFrame> Watch(Func<ElementFrame, ElementFrame> present) => frame =>
-    {
-        Arranged = frame;
-        return present(frame);
-    };
 
     internal override Task Mount(int hostId, string canvasId, Func<int, string?, bool> onEvent, Action<double> onFrame)
     {
@@ -160,7 +153,7 @@ internal sealed class HeadlessPage(HeadlessOptions options) : BrowserPage
     }
 
     internal void PointerDown(float x, float y, UiPointerKind kind, int id, UiPointerButton button,
-        HeadlessModifiers modifiers)
+        UiModifiers modifiers)
     {
         inside.Add(id);
         if (kind == UiPointerKind.Touch)
@@ -190,7 +183,7 @@ internal sealed class HeadlessPage(HeadlessOptions options) : BrowserPage
         Pointer(Down, x, y, DomButton(button), kind, id, modifiers);
     }
 
-    internal void PointerMove(float x, float y, UiPointerKind kind, int id, HeadlessModifiers modifiers)
+    internal void PointerMove(float x, float y, UiPointerKind kind, int id, UiModifiers modifiers)
     {
         if (touches.ContainsKey(id))
         {
@@ -223,7 +216,7 @@ internal sealed class HeadlessPage(HeadlessOptions options) : BrowserPage
     }
 
     internal void PointerUp(float x, float y, UiPointerKind kind, int id, UiPointerButton button,
-        HeadlessModifiers modifiers)
+        UiModifiers modifiers)
     {
         if (!EndTouch(kind, id))
         {
@@ -250,7 +243,7 @@ internal sealed class HeadlessPage(HeadlessOptions options) : BrowserPage
     {
         if (!EndTouch(kind, id))
         {
-            Pointer(Cancel, -1, -1, 0, kind, id, HeadlessModifiers.None);
+            Pointer(Cancel, -1, -1, 0, kind, id, UiModifiers.None);
         }
 
         if (captured.Remove(id))
@@ -263,10 +256,10 @@ internal sealed class HeadlessPage(HeadlessOptions options) : BrowserPage
 
     /// <summary>A wheel turn in ScratchGround's units (120 a notch, positive up or right), sent as the pixels a browser
     /// reports for it.</summary>
-    internal void Wheel(float x, float y, int vertical, int horizontal, HeadlessModifiers modifiers) =>
+    internal void Wheel(float x, float y, int vertical, int horizontal, UiModifiers modifiers) =>
         Emit(BrowserEvents.Wheel, null, x, y, horizontal / 1.2, -vertical / 1.2, 0, (int)modifiers);
 
-    internal void Key(UiKey key, bool down, bool repeat, HeadlessModifiers modifiers) =>
+    internal void Key(UiKey key, bool down, bool repeat, UiModifiers modifiers) =>
         Emit(BrowserEvents.Key, BrowserKeys.ToCode(key), down ? 1 : 0, repeat ? 1 : 0, (int)modifiers);
 
     internal void Text(string text) => Emit(BrowserEvents.Text, text);
@@ -291,7 +284,7 @@ internal sealed class HeadlessPage(HeadlessOptions options) : BrowserPage
     }
 
     private void Pointer(int action, float x, float y, int button, UiPointerKind kind, int id,
-        HeadlessModifiers modifiers) => Emit(BrowserEvents.Pointer, null, action, x, y, button, (int)kind, id, (int)modifiers);
+        UiModifiers modifiers) => Emit(BrowserEvents.Pointer, null, action, x, y, button, (int)kind, id, (int)modifiers);
 
     private static int DomButton(UiPointerButton button) =>
         button switch { UiPointerButton.Middle => 1, UiPointerButton.Secondary => 2, _ => 0 };

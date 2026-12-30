@@ -33,4 +33,12 @@
     <ProjectReference Include="..\ScratchGround.Ui.Browser\ScratchGround.Ui.Browser.csproj" />
   </ItemGroup>
 
+  <!-- Only for the browser tests: publish with -p:UiAutomation=true to let them read the Designer. -->
+  <PropertyGroup Condition="'$(UiAutomation)' == 'true'">
+    <DefineConstants>$(DefineConstants);UI_AUTOMATION</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UiAutomation)' == 'true'">
+    <ProjectReference Include="..\ScratchGround.Automation\ScratchGround.Automation.csproj" />
+  </ItemGroup>
+
 </Project>

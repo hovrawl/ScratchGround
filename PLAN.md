@@ -2518,3 +2518,27 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
   same two fixes on the branch testing/demo-faults.
 - **Not checked**: the browser host in a real browser after the `BrowserPage` change; the package is not published.
 - **Next**: browser tests with pictures (Playwright, the driver's tree handed to the page, picture comparison).
+
+## UX testing 2: browser tests with pictures (2026-12-30, branch testing/headless)
+
+- **What changed**: `ScratchGround.Testing.Browser` runs a published web app in a real browser through Playwright, with the
+  same steps as the headless app and with pictures. `ScratchGround.Automation` is the app's side: a canvas attaches it
+  once, and the page can then ask for the frame. The browser tests run the web demo and the web Designer.
+- **How**: both kinds of app are a `UiApp`, which holds the steps, the waits, the failure messages and the checks; a kind
+  adds input, time and pictures. `FrameWire` sends each element's place, text, action, clipping, floating and padding as
+  JSON and builds an `ElementFrame` from it, so finding, hit testing and overflow checks are the same code as in the app.
+  Fingers and pens go through Chromium's own protocol. A published folder is handed to the browser without a server.
+- **Pictures**: `AssertPictureAsync` compares with a PNG beside the test, per system, with a little room, and retries for
+  two seconds. `[pictures]` in a commit message on a testing/ branch has CI take new ones and commit them. With
+  `SCRATCHGROUND_REPORTS` set, a failure leaves a page with its steps, pictures and elements.
+- **Renamed** (nothing here is published): `HeadlessElement` is `UiElement`, `HeadlessAppException` is `UiTestException`,
+  `HeadlessModifiers` is `UiModifiers`, and `FindOverflow` and `AssertNoOverflow` are async, since a live app has to be asked.
+- **Core**: `IUiAutomationHost` (public, internal members) is what a host offers; it costs nothing until something attaches.
+- **Not shipped by accident**: a Release build that references `ScratchGround.Automation` fails with SGAUTO01 unless built
+  with `-p:UiAutomation=true`. The deployed Designer doesn't reference it.
+- **Checked** (GitHub Actions): the headless tests on Linux, the browser tests in Chromium with a mouse, a finger, a pen and
+  a keyboard, and `ScratchGround.Tests` on Windows. This also ran the `BrowserPage` change of step 1 in a real browser.
+- **Not checked**: Firefox and WebKit, which can be chosen but have no tests; the packages are not published.
+- **Seen once**: `ProjectFileWatcher_DebouncesChangesAndAutoRefreshesDesignerScene` timed out in one run on Windows and passed
+  in the others. It waits 5 seconds for a file change; not related to this work, and left alone.
+- **Next**: Windows tests with pictures.

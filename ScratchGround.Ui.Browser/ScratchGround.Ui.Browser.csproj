@@ -41,6 +41,7 @@
   <ItemGroup>
     <!-- ScratchGround.Testing runs this host with a stand-in for the page. -->
     <InternalsVisibleTo Include="ScratchGround.Testing" />
+    <InternalsVisibleTo Include="ScratchGround.Testing.Browser" />
     <InternalsVisibleTo Include="ScratchGround.Tests" />
   </ItemGroup>
 

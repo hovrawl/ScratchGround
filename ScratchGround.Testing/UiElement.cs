@@ -1,18 +1,20 @@
+using ScratchGround.Automation;
+
 namespace ScratchGround.Testing;
 
 /// <summary>
-/// An element to look for in a <see cref="HeadlessApp"/>. It is looked up in the frame on screen each time it is used, so
+/// An element to look for in a <see cref="UiApp"/>. It is looked up in the frame on screen each time it is used, so
 /// it stays right as the app redraws, and it can be made before the element appears.
 /// </summary>
-public sealed class HeadlessElement
+public sealed class UiElement
 {
-    private readonly HeadlessApp app;
-    private readonly HeadlessElement? within;
+    private readonly UiApp app;
+    private readonly UiElement? within;
     private readonly string description;
     private readonly Func<ArrangedElement, bool> matches;
     private readonly int? position;
 
-    internal HeadlessElement(HeadlessApp app, HeadlessElement? within, string description,
+    internal UiElement(UiApp app, UiElement? within, string description,
         Func<ArrangedElement, bool> matches, int? position = null)
     {
         this.app = app;
@@ -33,15 +35,15 @@ public sealed class HeadlessElement
     public bool IsVisible => Matches() is [{ } only] && UiTree.Visible(app.Frame, only) is not null;
 
     /// <summary>The element as it is on screen now, with all its options.</summary>
-    /// <exception cref="HeadlessAppException">There is none, or more than one.</exception>
+    /// <exception cref="UiTestException">There is none, or more than one.</exception>
     public ArrangedElement Element => Find();
 
     /// <summary>Where it is, in logical units (DIPs).</summary>
-    /// <exception cref="HeadlessAppException">There is none, or more than one.</exception>
+    /// <exception cref="UiTestException">There is none, or more than one.</exception>
     public DrawRect Bounds => Find().Bounds;
 
     /// <summary>The text it shows: its own label or editor text, and that of everything in it, joined by spaces.</summary>
-    /// <exception cref="HeadlessAppException">There is none, or more than one.</exception>
+    /// <exception cref="UiTestException">There is none, or more than one.</exception>
     public string Text
     {
         get
@@ -55,26 +57,26 @@ public sealed class HeadlessElement
     /// <summary>Finds an element inside this one by its id.</summary>
     /// <param name="id">The id.</param>
     /// <returns>The element, looked up again each time it is used.</returns>
-    public HeadlessElement Get(string id) => ById(app, this, id);
+    public UiElement Get(string id) => ById(app, this, id);
 
     /// <summary>Finds an element inside this one by the text it shows.</summary>
     /// <param name="text">The text.</param>
     /// <param name="exact">Whether it must be the whole text.</param>
     /// <returns>The element, looked up again each time it is used.</returns>
-    public HeadlessElement GetByText(string text, bool exact = true) => ByText(app, this, text, exact);
+    public UiElement GetByText(string text, bool exact = true) => ByText(app, this, text, exact);
 
     /// <summary>Finds an interactive element inside this one by its action.</summary>
     /// <param name="action">The action.</param>
     /// <returns>The element, looked up again each time it is used.</returns>
-    public HeadlessElement GetByAction(string action) => ByAction(app, this, action);
+    public UiElement GetByAction(string action) => ByAction(app, this, action);
 
     /// <summary>One of several that match, in paint order.</summary>
     /// <param name="index">Which, from 0.</param>
     /// <returns>That one, looked up again each time it is used.</returns>
-    public HeadlessElement Nth(int index)
+    public UiElement Nth(int index)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);
-        return new HeadlessElement(app, within, $"{description} (number {index})", matches, index);
+        return new UiElement(app, within, $"{description} (number {index})", matches, index);
     }
 
     /// <summary>Taps or clicks it, at its middle or, if something covers that, another part of it.</summary>
@@ -82,35 +84,34 @@ public sealed class HeadlessElement
     /// <param name="button">Which button.</param>
     /// <param name="modifiers">Modifier keys held during it.</param>
     /// <returns>A task that completes when the app has handled it.</returns>
-    /// <exception cref="HeadlessAppException">It isn't there, is out of view or covered, or neither it nor anything it is
+    /// <exception cref="UiTestException">It isn't there, is out of view or covered, or neither it nor anything it is
     /// in is interactive.</exception>
     public Task TapAsync(UiPointerKind kind = UiPointerKind.Mouse, UiPointerButton button = UiPointerButton.Primary,
-        HeadlessModifiers modifiers = HeadlessModifiers.None) => app.Step($"tap {description}", () =>
+        UiModifiers modifiers = UiModifiers.None) => app.StepAsync($"tap {description}", () =>
     {
         (float x, float y) = Reach();
-        app.Tap(x, y, kind, button, modifiers, again: false);
+        return app.TapPointAsync(x, y, kind, button, modifiers, again: false);
     });
 
     /// <summary>Taps or clicks it twice, a tenth of a second apart.</summary>
     /// <param name="kind">Mouse, finger or pen.</param>
     /// <returns>A task that completes when the app has handled it.</returns>
-    /// <exception cref="HeadlessAppException">It can't be tapped; see <see cref="TapAsync"/>.</exception>
-    public Task DoubleTapAsync(UiPointerKind kind = UiPointerKind.Mouse) => app.Step($"double tap {description}", () =>
+    /// <exception cref="UiTestException">It can't be tapped; see <see cref="TapAsync"/>.</exception>
+    public Task DoubleTapAsync(UiPointerKind kind = UiPointerKind.Mouse) => app.StepAsync($"double tap {description}", async () =>
     {
         (float x, float y) = Reach();
-        app.Tap(x, y, kind, UiPointerButton.Primary, HeadlessModifiers.None, again: false);
-        app.Flush();
-        app.Elapse(0.1);
-        app.Tap(x, y, kind, UiPointerButton.Primary, HeadlessModifiers.None, again: true);
+        await app.TapPointAsync(x, y, kind, UiPointerButton.Primary, UiModifiers.None, again: false);
+        await app.PassAsync(0.1);
+        await app.TapPointAsync(x, y, kind, UiPointerButton.Primary, UiModifiers.None, again: true);
     });
 
     /// <summary>Moves the mouse over it.</summary>
     /// <returns>A task that completes when the app has handled it.</returns>
-    /// <exception cref="HeadlessAppException">It can't be reached; see <see cref="TapAsync"/>.</exception>
-    public Task HoverAsync() => app.Step($"hover {description}", () =>
+    /// <exception cref="UiTestException">It can't be reached; see <see cref="TapAsync"/>.</exception>
+    public Task HoverAsync() => app.StepAsync($"hover {description}", () =>
     {
         (float x, float y) = Reach();
-        app.Page.PointerMove(x, y, UiPointerKind.Mouse, 1, HeadlessModifiers.None);
+        return app.PointerAsync(new PointerStep(PointerAction.Move, x, y, UiPointerKind.Mouse, 1));
     });
 
     /// <summary>Drags it by a distance, from its middle, taking a quarter of a second or as long as asked.</summary>
@@ -120,13 +121,13 @@ public sealed class HeadlessElement
     /// <param name="seconds">How long it takes on the app's clock; a quick one can end in a fling.</param>
     /// <param name="button">Which button.</param>
     /// <returns>A task that completes when the pointer is released.</returns>
-    /// <exception cref="HeadlessAppException">It isn't there or is out of view, or another element covers it.</exception>
+    /// <exception cref="UiTestException">It isn't there or is out of view, or another element covers it.</exception>
     public Task DragByAsync(float deltaX, float deltaY, UiPointerKind kind = UiPointerKind.Mouse, double seconds = 0.25,
         UiPointerButton button = UiPointerButton.Primary) =>
-        app.Step($"drag {description} by {HeadlessApp.Point(deltaX, deltaY)}", () =>
+        app.StepAsync($"drag {description} by {UiApp.Point(deltaX, deltaY)}", () =>
         {
             (float x, float y) = Reach(anywhere: true);
-            app.Drag(x, y, x + deltaX, y + deltaY, kind, seconds, button);
+            return app.DragPointsAsync(x, y, x + deltaX, y + deltaY, kind, seconds, button);
         });
 
     /// <summary>Drags it onto another element's middle.</summary>
@@ -134,23 +135,23 @@ public sealed class HeadlessElement
     /// <param name="kind">Mouse, finger or pen.</param>
     /// <param name="seconds">How long it takes on the app's clock.</param>
     /// <returns>A task that completes when the pointer is released.</returns>
-    /// <exception cref="HeadlessAppException">Either isn't there or is out of view, or another element covers this
+    /// <exception cref="UiTestException">Either isn't there or is out of view, or another element covers this
     /// one.</exception>
-    public Task DragToAsync(HeadlessElement target, UiPointerKind kind = UiPointerKind.Mouse, double seconds = 0.25)
+    public Task DragToAsync(UiElement target, UiPointerKind kind = UiPointerKind.Mouse, double seconds = 0.25)
     {
         ArgumentNullException.ThrowIfNull(target);
-        return app.Step($"drag {description} to {target.description}", () =>
+        return app.StepAsync($"drag {description} to {target.description}", () =>
         {
             (float x, float y) = Reach(anywhere: true);
             DrawRect end = target.Seen(target.Find());
-            app.Drag(x, y, end.X + end.Width / 2, end.Y + end.Height / 2, kind, seconds, UiPointerButton.Primary);
+            return app.DragPointsAsync(x, y, end.X + end.Width / 2, end.Y + end.Height / 2, kind, seconds, UiPointerButton.Primary);
         });
     }
 
     /// <summary>Pinches or spreads two fingers about its middle.</summary>
     /// <param name="scale">How much further apart the fingers end: 2 for twice, 0.5 for half.</param>
     /// <returns>A task that completes when both fingers have lifted.</returns>
-    /// <exception cref="HeadlessAppException">It isn't there or is out of view.</exception>
+    /// <exception cref="UiTestException">It isn't there or is out of view.</exception>
     public Task PinchAsync(float scale)
     {
         DrawRect seen = Seen(Find());
@@ -163,8 +164,8 @@ public sealed class HeadlessElement
     /// <param name="horizontal">Whether it scrolls sideways.</param>
     /// <param name="modifiers">Modifier keys held during it.</param>
     /// <returns>A task that completes when the app has handled it.</returns>
-    /// <exception cref="HeadlessAppException">It isn't there or is out of view.</exception>
-    public Task WheelAsync(int delta, bool horizontal = false, HeadlessModifiers modifiers = HeadlessModifiers.None)
+    /// <exception cref="UiTestException">It isn't there or is out of view.</exception>
+    public Task WheelAsync(int delta, bool horizontal = false, UiModifiers modifiers = UiModifiers.None)
     {
         DrawRect seen = Seen(Find());
         return app.WheelAtAsync(seen.X + seen.Width / 2, seen.Y + seen.Height / 2, delta, horizontal, modifiers);
@@ -173,8 +174,8 @@ public sealed class HeadlessElement
     /// <summary>Turns the wheel over the areas it is clipped by until its middle is in view, as a person would look for
     /// it. Does nothing when it already is.</summary>
     /// <returns>A task that completes when it is in view.</returns>
-    /// <exception cref="HeadlessAppException">It isn't there, or the app didn't scroll to it.</exception>
-    public Task ScrollIntoViewAsync() => app.Step($"scroll to {description}", () =>
+    /// <exception cref="UiTestException">It isn't there, or the app didn't scroll to it.</exception>
+    public Task ScrollIntoViewAsync() => app.StepAsync($"scroll to {description}", async () =>
     {
         // Near an edge first: over the middle, an inner list or editor may take the wheel for itself.
         float[] across = [0.02f, 0.98f, 0.5f];
@@ -205,12 +206,12 @@ public sealed class HeadlessElement
                     : middleX < area.Bounds.X || middleX >= area.Bounds.Right) ?? scrollers.LastOrDefault() ?? clips.LastOrDefault())
                 ?.Bounds ?? screen;
 
-            float x = Math.Clamp(hides.X + hides.Width * across[place], 0, app.Page.Width - 1);
-            float y = Math.Clamp(hides.Y + hides.Height / 2, 0, app.Page.Height - 1);
-            app.Page.Wheel(x, y, vertical ? above ? 60 : -60 : 0, vertical ? 0 : left ? -60 : 60, HeadlessModifiers.None);
-            app.Flush();
-            app.Elapse(1 / 60d);
-            if (Find().Bounds == element.Bounds && !app.IsAnimating)
+            float x = Math.Clamp(hides.X + hides.Width * across[place], 0, screen.Width - 1);
+            float y = Math.Clamp(hides.Y + hides.Height / 2, 0, screen.Height - 1);
+            await app.WheelAsync(x, y, vertical ? above ? 60 : -60 : left ? -60 : 60, horizontal: !vertical, UiModifiers.None);
+            await app.PassAsync(UiApp.FrameSeconds);
+            await app.CatchUpAsync();
+            if (Find().Bounds == element.Bounds && !app.IsBusy)
             {
                 place++;
             }
@@ -219,36 +220,36 @@ public sealed class HeadlessElement
         throw app.Failure($"Scrolling didn't bring {description} into view.");
     });
 
-    /// <summary>The elements in it, as <see cref="HeadlessApp.Tree"/> lists them.</summary>
+    /// <summary>The elements in it, as <see cref="UiApp.Tree"/> lists them.</summary>
     /// <returns>The tree as text.</returns>
-    /// <exception cref="HeadlessAppException">There is none, or more than one.</exception>
+    /// <exception cref="UiTestException">There is none, or more than one.</exception>
     public string Tree() => UiTree.Write(app.Frame, Find().Path);
 
     /// <summary>What it was looked up by.</summary>
     /// <returns>The description.</returns>
     public override string ToString() => description;
 
-    internal static HeadlessElement ById(HeadlessApp app, HeadlessElement? within, string id)
+    internal static UiElement ById(UiApp app, UiElement? within, string id)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        return new HeadlessElement(app, within, Describe($"'{id}'", within), element => element.Id == id);
+        return new UiElement(app, within, Describe($"'{id}'", within), element => element.Id == id);
     }
 
-    internal static HeadlessElement ByText(HeadlessApp app, HeadlessElement? within, string text, bool exact)
+    internal static UiElement ByText(UiApp app, UiElement? within, string text, bool exact)
     {
         ArgumentException.ThrowIfNullOrEmpty(text);
-        return new HeadlessElement(app, within, Describe($"the text \"{text}\"", within), element =>
+        return new UiElement(app, within, Describe($"the text \"{text}\"", within), element =>
             UiTree.TextOf(element) is { } shown && (exact ? shown == text : shown.Contains(text, StringComparison.Ordinal)));
     }
 
-    internal static HeadlessElement ByAction(HeadlessApp app, HeadlessElement? within, string action)
+    internal static UiElement ByAction(UiApp app, UiElement? within, string action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        return new HeadlessElement(app, within, Describe($"the action [{action}]", within),
+        return new UiElement(app, within, Describe($"the action [{action}]", within),
             element => element.Options.Interaction?.Action == action);
     }
 
-    private static string Describe(string what, HeadlessElement? within) =>
+    private static string Describe(string what, UiElement? within) =>
         within is null ? what : $"{what} in {within.description}";
 
     private List<ArrangedElement> Matches()
@@ -286,7 +287,7 @@ public sealed class HeadlessElement
     }
 
     private DrawRect Seen(ArrangedElement element) => UiTree.Visible(app.Frame, element) ??
-        throw app.Failure($"{description} is out of view, at {HeadlessApp.Point(element.Bounds.X, element.Bounds.Y)}. " +
+        throw app.Failure($"{description} is out of view, at {UiApp.Point(element.Bounds.X, element.Bounds.Y)}. " +
                           "Scroll to it first (ScrollIntoViewAsync).");
 
     /// <summary>A point where a press lands on this element, or on the interactive element it is part of.</summary>

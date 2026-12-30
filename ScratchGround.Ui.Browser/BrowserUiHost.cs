@@ -138,6 +138,19 @@ public sealed class BrowserUiHost : IDisposable
     /// <summary>Whether the scene asked for animation frames after the last input or frame.</summary>
     internal bool IsAnimating => animating;
 
+    /// <summary>Whether a frame has been asked for and not drawn yet.</summary>
+    internal bool IsFramePending => frameRequested;
+
+    /// <summary>Calls <paramref name="arranged"/> with each frame before <paramref name="canvas"/> presents it; null
+    /// stops. The canvas is the one this host is for, mounted or not.</summary>
+    internal void WatchArranged(BrowserUiCanvas canvas, Action<ElementFrame>? arranged) => present = arranged is null
+        ? canvas.InvokePresentFrame
+        : frame =>
+        {
+            arranged(frame);
+            return canvas.InvokePresentFrame(frame);
+        };
+
     /// <summary>Asks for a redraw: the scene is described and drawn on the next animation frame.</summary>
     /// <remarks>Call it when app state changes outside an input hook, for example when data loads. Calls before the
     /// next frame share one redraw.</remarks>
@@ -223,7 +236,7 @@ public sealed class BrowserUiHost : IDisposable
         }
 
         scene = canvas;
-        present = page.Watch(canvas.InvokePresentFrame);
+        present ??= canvas.InvokePresentFrame;
         await page.Load();
         id = ++nextId;
         mounted = true;

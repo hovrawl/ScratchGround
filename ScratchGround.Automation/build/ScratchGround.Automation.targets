@@ -1,0 +1,8 @@
+<Project>
+  <!-- This package lets other programs read and use the app, so it must not ship by accident. -->
+  <Target Name="ScratchGroundAutomationInRelease" BeforeTargets="CoreCompile"
+          Condition="'$(Configuration)' == 'Release' And '$(UiAutomation)' != 'true' And ('$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe')">
+    <Error Code="SGAUTO01"
+           Text="ScratchGround.Automation is for debug builds. Reference it with Condition=&quot;'%24(Configuration)' == 'Debug'&quot;, or build with -p:UiAutomation=true to test a Release build." />
+  </Target>
+</Project>

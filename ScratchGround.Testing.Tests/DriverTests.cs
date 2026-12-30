@@ -8,7 +8,7 @@ public sealed class DriverTests
     {
         TestCanvas scene = null!;
         await using var app = HeadlessApp.Start(() => scene = new TestCanvas { Layer = true });
-        var covered = await Assert.ThrowsAsync<HeadlessAppException>(() => app.Get("save").TapAsync());
+        var covered = await Assert.ThrowsAsync<UiTestException>(() => app.Get("save").TapAsync());
         Assert.StartsWith("'save' can't be reached: root/layer covers it.", covered.Message);
         Assert.Contains("Steps:\n  start at 1280x800\n  tap 'save'", covered.Message);
         Assert.Contains("On screen:\n", covered.Message);
@@ -30,16 +30,16 @@ public sealed class DriverTests
         await using var app = HeadlessApp.Start(() => new TestCanvas());
         Assert.False(app.Get("nothing").Exists);
         Assert.StartsWith("There is no element for 'nothing'.",
-            Assert.Throws<HeadlessAppException>(() => app.Get("nothing").Bounds).Message);
+            Assert.Throws<UiTestException>(() => app.Get("nothing").Bounds).Message);
 
         Assert.Equal(2, app.Get("remove").Count);
         Assert.StartsWith("2 elements match 'remove': root/first/remove, root/second/remove.",
-            (await Assert.ThrowsAsync<HeadlessAppException>(() => app.Get("remove").TapAsync())).Message);
+            (await Assert.ThrowsAsync<UiTestException>(() => app.Get("remove").TapAsync())).Message);
         await app.Get("second").Get("remove").TapAsync();
         await app.Get("remove").Nth(0).TapAsync();
         await app.Get(ElementAddress.Root("root").Child("first").Child("remove")).TapAsync();
         Assert.StartsWith("There is no element for 'missing'.",
-            Assert.Throws<HeadlessAppException>(() => app.Get("missing").Get("remove").Text).Message);
+            Assert.Throws<UiTestException>(() => app.Get("missing").Get("remove").Text).Message);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class DriverTests
     {
         await using var app = HeadlessApp.Start(() => new TestCanvas());
         Assert.StartsWith("the text \"A heading\" isn't interactive",
-            (await Assert.ThrowsAsync<HeadlessAppException>(() => app.GetByText("A heading").TapAsync())).Message);
+            (await Assert.ThrowsAsync<UiTestException>(() => app.GetByText("A heading").TapAsync())).Message);
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class DriverTests
     {
         TestCanvas scene = null!;
         await using var app = HeadlessApp.Start(() => scene = new TestCanvas { OnTap = _ => throw new InvalidOperationException("no such file") });
-        var thrown = await Assert.ThrowsAsync<HeadlessAppException>(() => app.Get("save").TapAsync());
+        var thrown = await Assert.ThrowsAsync<UiTestException>(() => app.Get("save").TapAsync());
         Assert.StartsWith("The app threw and stopped: no such file", thrown.Message);
         Assert.IsType<InvalidOperationException>(thrown.InnerException);
     }
@@ -84,7 +84,7 @@ public sealed class DriverTests
         });
         await app.WaitForAsync(() => app.Get("heading").Text == "Saved");
 
-        var late = await Assert.ThrowsAsync<HeadlessAppException>(() =>
+        var late = await Assert.ThrowsAsync<UiTestException>(() =>
             app.WaitForAsync(() => scene.Heading == "Never", TimeSpan.FromMilliseconds(20)));
         Assert.StartsWith("Waited 0.02 s for () => scene.Heading == \"Never\".", late.Message);
     }
@@ -198,7 +198,7 @@ public sealed class DriverTests
     public async Task OverflowIsListedByName()
     {
         await using var app = HeadlessApp.Start(() => new TestCanvas { BannerWidth = 500 }, new HeadlessOptions(300, 600));
-        var tooWide = Assert.Throws<HeadlessAppException>(app.AssertNoOverflow);
+        var tooWide = await Assert.ThrowsAsync<UiTestException>(app.AssertNoOverflowAsync);
         Assert.StartsWith("Content doesn't fit.\nroot goes past the viewport by 240, sideways.", tooWide.Message);
     }
 

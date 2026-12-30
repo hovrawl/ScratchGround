@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace ScratchGround.Testing;
+namespace ScratchGround.Automation;
 
 /// <summary>Reads a frame's elements as people do: names, text and visible areas rather than paths and options.</summary>
 internal static class UiTree
