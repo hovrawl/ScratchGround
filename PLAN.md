@@ -2503,3 +2503,9 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
   in-memory loader; `WindowsTextService` uses that collection for the families it holds and the system's for the rest.
   With no fonts passed, nothing new runs.
 - **Docs**: `docs/ui/text-and-editing.md` (Fonts the app ships), `docs/ui/windows-host.md`.
+- **Checked** on GitHub's Windows machines: 4 new tests pass (`WindowsBundledFontTests`); the full suite is 1445 of 1449,
+  the 4 that fail being ones that fail on main too (two public API snapshots without the multi-touch members,
+  `VersionsKeptInOnePlaceGetItThere`, `HashFollowsTheStyleFileFontsAndLineEndingsOnlyAsTheyMatter`). A window with
+  Fredoka in three weights was drawn with the Windows test harness of `testing/headless`: each weight, a wrapped row,
+  characters the font lacks and system families came out right. **Not checked**: a variable font, a Native AOT build, a
+  person's own computer.
