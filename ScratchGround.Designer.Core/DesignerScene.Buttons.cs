@@ -10,6 +10,7 @@ namespace ScratchGround.Designer;
 internal sealed partial class DesignerScene
 {
     private const float IconSize = 16f;
+    private const float ButtonRadius = 5f;
     // Controls are taller when the Designer is used with a finger: 28 for a mouse or pen, 36 for touch. The shell
     // starts from what the page says about its pointer and follows the last press after that.
     private const float MouseControlHeight = 28f;
@@ -180,8 +181,14 @@ internal sealed partial class DesignerScene
         return shellPaint.Build();
     }
 
-    private DesignerPaintAspect PaintedButton(float height, bool primary) =>
-        shellPainter.Button(height, primary, theme.Kit.IsDark, shellPixelScale);
+    internal static DesignerButtonLook ButtonLook = DesignerButtonLook.All;
+
+    // What a button's element carries: its painted picture, and its name for the status bar.
+    private IReadOnlyList<IElementPaintAspect> ButtonAspects(DesignerButtonName name, DrawColor fill, DrawColor border, float height,
+        float radius = ButtonRadius, bool on = false) =>
+        ButtonLook == DesignerButtonLook.All || ButtonLook == DesignerButtonLook.MainOnly && fill == AccentFill && !on
+            ? [shellPainter.Button(fill, border, height, radius, on, shellPixelScale), name]
+            : [name];
 
     // A thin upright line between groups of buttons in a bar.
     private void DescribeDivider(UiBuilder ui, string id)
@@ -230,8 +237,8 @@ internal sealed partial class DesignerScene
         bool quiet = false)
     {
         float h = height ?? ControlHeight;
-        // What to press next, and where you are, is painted; everything else stays flat.
-        bool primary = active || fill == AccentFill;
+        DrawColor surface = fill ?? (active ? AccentFill : ButtonSurface);
+        DrawColor edge = surface == AccentFill ? AccentBorder : ControlBorder;
         // A quiet button (a fold arrow, a panel's own header buttons) shows only its icon until it is active or
         // pressed, so a row of them doesn't add a box beside every line.
         bool boxed = !quiet || active || fill is not null;
@@ -250,13 +257,13 @@ internal sealed partial class DesignerScene
                 AlignX = ElementAlign.Center,
                 AlignY = ElementAlign.Center
             },
-            Background = boxed ? new ElementBackground(fill ?? (active ? AccentFill : ButtonSurface), primary ? h / 2 : 5) : null,
-            Border = boxed && !primary ? new ElementBorder(ControlBorder, 1, 5) : null,
-            Interaction = new ElementInteraction(action, primary ? h / 2 : 5),
-            PaintAspects = primary ? [PaintedButton(h, primary: true), new DesignerButtonName(name)] : [new DesignerButtonName(name)]
+            Background = boxed ? new ElementBackground(surface, ButtonRadius) : null,
+            Border = boxed ? new ElementBorder(edge, 1, ButtonRadius) : null,
+            Interaction = new ElementInteraction(action, ButtonRadius),
+            PaintAspects = boxed ? ButtonAspects(new DesignerButtonName(name), surface, edge, h) : [new DesignerButtonName(name)]
         }))
         {
-            DrawColor ink = boxed ? theme.On(fill ?? (active ? AccentFill : ButtonSurface)) : Foreground;
+            DrawColor ink = boxed ? theme.On(surface) : Foreground;
             DescribeIconSlot(ui, icon, ink);
             if (label is not null)
             {

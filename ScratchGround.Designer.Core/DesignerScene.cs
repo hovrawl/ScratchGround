@@ -4175,8 +4175,8 @@ internal sealed partial class DesignerScene : IDisposable
         string? name = null,
         bool beside = false)
     {
-        bool primary = fill == AccentFill;
-        float radius = primary ? ControlHeight / 2 : 5;
+        DrawColor surface = fill ?? ButtonSurface;
+        DrawColor edge = surface == AccentFill ? AccentBorder : ControlBorder;
         DesignerButtonName hint = name is null ? TextButtonName : new DesignerButtonName(name);
         using (ui.OpenElement(id, new ElementOptions
         {
@@ -4187,13 +4187,13 @@ internal sealed partial class DesignerScene : IDisposable
                 AlignX = ElementAlign.Center,
                 AlignY = ElementAlign.Center
             },
-            Background = new ElementBackground(fill ?? ButtonSurface, radius),
-            Border = primary ? null : new ElementBorder(ControlBorder, 1, radius),
-            Interaction = new ElementInteraction(action, radius),
-            PaintAspects = primary ? [PaintedButton(ControlHeight, primary: true), hint] : [hint]
+            Background = new ElementBackground(surface, ButtonRadius),
+            Border = new ElementBorder(edge, 1, ButtonRadius),
+            Interaction = new ElementInteraction(action, ButtonRadius),
+            PaintAspects = ButtonAspects(hint, surface, edge, ControlHeight)
         }))
         {
-            DescribeButtonLabel(ui, label, theme.On(fill ?? ButtonSurface));
+            DescribeButtonLabel(ui, label, theme.On(surface));
         }
     }
 
@@ -4207,6 +4207,7 @@ internal sealed partial class DesignerScene : IDisposable
         string? name = null,
         bool beside = false)
     {
+        DrawColor surface = active ? AccentFill : ButtonSurface, edge = active ? AccentBorder : ControlBorder;
         using (ui.OpenElement(id, new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Row, Padding: 4)
@@ -4216,10 +4217,10 @@ internal sealed partial class DesignerScene : IDisposable
                 AlignX = ElementAlign.Center,
                 AlignY = ElementAlign.Center
             },
-            Background = new ElementBackground(active ? AccentFill : ButtonSurface, 5),
-            Border = new ElementBorder(active ? AccentBorder : ControlBorder, 1, 5),
-            Interaction = new ElementInteraction(action, 5),
-            PaintAspects = [name is null ? TextButtonName : new DesignerButtonName(name)]
+            Background = new ElementBackground(surface, ButtonRadius),
+            Border = new ElementBorder(edge, 1, ButtonRadius),
+            Interaction = new ElementInteraction(action, ButtonRadius),
+            PaintAspects = ButtonAspects(name is null ? TextButtonName : new DesignerButtonName(name), surface, edge, ControlHeight, on: active)
         }))
         {
             DescribeButtonLabel(ui, label, active ? OnAccent : Foreground);
