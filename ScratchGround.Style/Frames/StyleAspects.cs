@@ -202,6 +202,8 @@ public class StyleAspectRenderer : ElementAspectRenderer
                 StyleFrameAspect frame => frame.Frame.Commands(element.Bounds),
                 StyleMeterAspect meter => MeterCommands(meter, element.Bounds),
                 StylePathAspect path => path.Commands(element.Bounds),
+                StylePieceAspect piece => piece.Pieces.Frame(piece.Name, element.Bounds.Width, element.Bounds.Height, piece.PixelScale)
+                    ?.Commands(element.Bounds) ?? [],
                 _ => [],
             };
             if (added.Count > 0)

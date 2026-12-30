@@ -68,23 +68,29 @@ public sealed record StyleGlyphSetEntry(
 /// The file is data, not code: changing a theme number or adding a line restyles every screen that names the frames,
 /// with no screen changed. Read and write it with <see cref="StyleJson"/>.
 /// </remarks>
-/// <param name="Version">The file format's version; <see cref="CurrentVersion"/> when written by this library.</param>
+/// <param name="Version">The file format's version; written as the lowest that holds what the document uses.</param>
 /// <param name="Theme">The theme.</param>
 /// <param name="Scales">The pixel densities to paint for, such as 1, 2 and 3.</param>
 /// <param name="Frames">What to paint.</param>
 /// <param name="Fonts">The font files lettering is baked from; null for none.</param>
 /// <param name="Text">The lettering to bake; null for none.</param>
+/// <param name="Pieces">Painted pieces of your own (<see cref="StylePieces"/>); null for none.</param>
 public sealed record StyleDocument(
     int Version,
     StyleTheme Theme,
     IReadOnlyList<float> Scales,
     IReadOnlyList<StyleFrameEntry> Frames,
     IReadOnlyList<StyleFontEntry>? Fonts = null,
-    IReadOnlyList<StyleGlyphSetEntry>? Text = null)
+    IReadOnlyList<StyleGlyphSetEntry>? Text = null,
+    IReadOnlyList<StylePiece>? Pieces = null)
 {
-    /// <summary>The format version this library writes.</summary>
-    /// <remarks>Version 2 added fonts and text. Older files are read as they are (they have neither).</remarks>
-    public const int CurrentVersion = 2;
+    /// <summary>The newest format version this library reads.</summary>
+    /// <remarks>Version 2 added fonts and text, and version 3 pieces. Older files are read as they are.</remarks>
+    public const int CurrentVersion = 3;
+
+    /// <summary>The version a document needs: a file is only marked newer when it uses something newer, so an app with
+    /// an older library can still read one without pieces.</summary>
+    public int NeededVersion => Pieces is { Count: > 0 } ? 3 : 2;
 
     /// <summary>Every frame the document asks for, one key per state and size of each line, in file order.</summary>
     /// <returns>The keys; a key listed twice appears once.</returns>
@@ -111,7 +117,7 @@ public sealed record StyleDocument(
     }
 
     /// <summary>A document with the storybook theme and one line per component, for a starting point.</summary>
-    public static StyleDocument Starter { get; } = new(CurrentVersion, StyleTheme.Storybook, [1, 2],
+    public static StyleDocument Starter { get; } = new(2, StyleTheme.Storybook, [1, 2],
     [
         new(StyleRecipeKind.Button, StyleRole.AccentGreen, [StyleState.Normal, StyleState.Pressed, StyleState.Disabled], [StyleSizeClass.Medium]),
         new(StyleRecipeKind.Button, StyleRole.NeutralDark, [StyleState.Normal, StyleState.Pressed, StyleState.Disabled], [StyleSizeClass.Medium]),
@@ -136,6 +142,7 @@ public static class StyleJson
     public static string Write(StyleDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
+        document = document with { Version = Math.Max(document.Version, document.NeededVersion) };
         return JsonSerializer.Serialize(document, StyleJsonContext.Default.StyleDocument) + "\n";
     }
 
@@ -157,6 +164,12 @@ public static class StyleJson
         if (document.Theme is null || document.Scales is null || document.Frames is null)
         {
             throw new JsonException("A style file needs a theme, scales and frames.");
+        }
+
+        if (document.Pieces?.FirstOrDefault(piece => piece?.Name is null || piece.Points is null || piece.Layers is null) is not null ||
+            document.Pieces?.Contains(null!) == true)
+        {
+            throw new JsonException("Each piece needs a name, points and layers.");
         }
 
         return document;
