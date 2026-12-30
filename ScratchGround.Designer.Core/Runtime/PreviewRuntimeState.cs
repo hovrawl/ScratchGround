@@ -20,6 +20,10 @@ public sealed partial class PreviewRuntimeState
 
     public string? PressedElementPath { get; set; }
 
+    /// <summary>Inside a widget, whether the use of it is hovered or pressed; null in a scene, where each element is its
+    /// own.</summary>
+    public (bool Hovered, bool Pressed)? WidgetPointer { get; set; }
+
     public PreviewRuntimeState(SceneDocument? document = null)
     {
         if (document is not null)
@@ -223,13 +227,13 @@ public sealed partial class PreviewRuntimeState
         string actual;
         if (string.Equals(condition.StateName, HoverStateName, StringComparison.OrdinalIgnoreCase))
         {
-            bool isHovered = elementPath is not null &&
+            bool isHovered = WidgetPointer?.Hovered ?? elementPath is not null &&
                              string.Equals(HoveredElementPath, elementPath, StringComparison.Ordinal);
             actual = isHovered ? "true" : "false";
         }
         else if (string.Equals(condition.StateName, PressedStateName, StringComparison.OrdinalIgnoreCase))
         {
-            bool isPressed = elementPath is not null &&
+            bool isPressed = WidgetPointer?.Pressed ?? elementPath is not null &&
                              string.Equals(PressedElementPath, elementPath, StringComparison.Ordinal);
             actual = isPressed ? "true" : "false";
         }
@@ -262,6 +266,7 @@ public sealed partial class PreviewRuntimeState
         BackgroundSpec? background = node.Background;
         BorderSpec? border = node.Border;
         TextSpec? text = node.Text;
+        PaintedSpec? painted = node.Painted;
 
         foreach (NodeStateOverride ov in node.Overrides)
         {
@@ -284,6 +289,12 @@ public sealed partial class PreviewRuntimeState
             {
                 text = ov.Text;
             }
+
+            // A piece takes the place of the element's own.
+            if (ov.Painted is not null && node.Painted is not null)
+            {
+                painted = ov.Painted;
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(node.TextBindingProperty))
@@ -295,6 +306,7 @@ public sealed partial class PreviewRuntimeState
 
         if (ReferenceEquals(background, node.Background) &&
             ReferenceEquals(border, node.Border) &&
+            ReferenceEquals(painted, node.Painted) &&
             ReferenceEquals(text, node.Text))
         {
             return node;
@@ -304,6 +316,7 @@ public sealed partial class PreviewRuntimeState
         {
             Background = background,
             Border = border,
+            Painted = painted,
             Text = text
         };
     }

@@ -78,7 +78,8 @@ public static class ProjectWriter
                 UsePartialSplit: true,
                 ModelSchema: modelSchema,
                 SidecarSourcePath: relativeSidecar,
-                EmitAsWindowClass: isWindowTarget));
+                EmitAsWindowClass: isWindowTarget,
+                HandlesOwnInput: HandlesInput(Path.Combine(targetDir, $"{className}.cs"))));
         bundle = bundle with { PrimaryCode = PaintedPiecesCode.Qualify(bundle.PrimaryCode, document, ns, workspace.RootNamespace) };
 
         if (!ValidateSyntax(bundle.PrimaryCode, out string? primaryErr))
@@ -255,7 +256,9 @@ public static class ProjectWriter
             widget.MethodName,
             widgetBody,
             expectedNonUiParams,
-            promoteToUiWidgetAttribute);
+            promoteToUiWidgetAttribute,
+            [.. PointerLooks.All.Where(look => PointerLooks.UsedIn(document, look.State) && widget.Parameters.All(p => p.Name != look.Parameter))
+                .Select(look => look.Parameter)]);
 
         if (rewritten is null)
         {
@@ -283,12 +286,22 @@ public static class ProjectWriter
             $"Saved widget {widget.DeclaringTypeName}.{widget.MethodName}(...) in {Path.GetFileName(widget.SourceFilePath)}{attrNote}.");
     }
 
+    // A window whose own file already takes its input passes it on itself.
+    private static bool HandlesInput(string path) => File.Exists(path) && CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot()
+        .DescendantNodes().OfType<MethodDeclarationSyntax>().Any(method => method.Identifier.Text == "OnInput");
+
     /// <summary>Why an element can't be a widget of its own; null when it can.</summary>
     internal static string? WhyNotAWidget(SceneNode node)
     {
-        if (node.Overrides.Count > 0 || node.VisibleWhen is not null)
+        // A widget is told whether it is hovered or pressed itself, and nothing else of the scene's.
+        if (node.VisibleWhen is not null || node.Overrides.Any(look => look.Text is not null || !PointerLooks.IsState(look.When.StateName)))
         {
-            return "It changes with the scene's state (hover, pressed or a condition), which a widget can't see.";
+            return "It changes with the scene's state, which a widget can't see.";
+        }
+
+        if (node.Children.Any(child => PointerLooks.UsedIn(child)))
+        {
+            return "Something in it has a hover or pressed look of its own. Make that part a widget first.";
         }
 
         if (node.TextBindingProperty is not null || node.Repeat is not null)
@@ -321,7 +334,7 @@ public static class ProjectWriter
             if (at.Text is { } text)
             {
                 string basis = CSharpSceneGenerator.SanitizeFieldName(Pascal(at.Id ?? "text")), parameter = basis;
-                for (int n = 2; parameter is "ui" or "id" || parameters.ContainsKey(parameter); n++)
+                for (int n = 2; parameter is "ui" or "id" or "hovered" or "pressed" || parameters.ContainsKey(parameter); n++)
                 {
                     parameter = $"{basis}{n}";
                 }
@@ -337,7 +350,9 @@ public static class ProjectWriter
         SceneNode bound = Bind(node);
         string body = CSharpSceneGenerator.GenerateWidgetBody(new SceneDocument { Name = method, RootNodes = [bound] },
             new CodeGenOptions(workspace.RootNamespace, method + "Widget"), parameters: parameters, idParameterName: "id");
-        string signature = string.Concat(texts.Select(text => $",\n        string {text.Key} = {text.Value}"));
+        (string State, string Parameter)[] pointer = [.. PointerLooks.All.Where(look => PointerLooks.Uses(node, look.State))];
+        string signature = string.Concat(texts.Select(text => $",\n        string {text.Key} = {text.Value}")
+            .Concat(pointer.Select(look => $",\n        bool {look.Parameter} = false")));
         // Using other widgets, or shapes of the project's, needs their namespaces.
         IEnumerable<string> namespaces = Everything(node).SelectMany(n => new[] { n.Widget?.Namespace, n.ProjectShape?.Namespace }).OfType<string>()
             .Where(ns => ns.Length > 0 && ns != workspace.RootNamespace && ns != "ScratchGround").Distinct().Order(StringComparer.Ordinal);
@@ -365,7 +380,8 @@ public static class ProjectWriter
         string path = Path.Combine(folder, method + "Widget.cs");
         File.WriteAllText(path, code);
         return (new ProjectWriteResult(true, [path], $"Saved {method} as a widget. Add more of it from Widgets."),
-            new WidgetInvocationSpec(method + "Widget", method, workspace.RootNamespace, method, Arguments: texts));
+            new WidgetInvocationSpec(method + "Widget", method, workspace.RootNamespace, method, Arguments:
+                texts.Concat(pointer.Select(look => KeyValuePair.Create(look.Parameter, look.State))).ToDictionary(StringComparer.Ordinal)));
     }
 
     private static IEnumerable<SceneNode> Everything(SceneNode node) => node.Children.SelectMany(Everything).Prepend(node);
@@ -380,7 +396,8 @@ public static class ProjectWriter
         string methodName,
         string newBodyStatements,
         int? expectedNonUiParamCount = null,
-        bool promoteToUiWidgetAttribute = true)
+        bool promoteToUiWidgetAttribute = true,
+        IReadOnlyList<string>? newFlags = null)
     {
         SyntaxTree tree = CSharpSyntaxTree.ParseText(originalSource);
         SyntaxNode root = tree.GetRoot();
@@ -404,7 +421,8 @@ public static class ProjectWriter
             methodName,
             expectedNonUiParamCount,
             replacementBlock,
-            promoteToUiWidgetAttribute);
+            promoteToUiWidgetAttribute,
+            newFlags ?? []);
         SyntaxNode updatedRoot = rewriter.Visit(root);
         if (!rewriter.RewroteMethod)
         {
@@ -625,7 +643,8 @@ public static class ProjectWriter
         string methodName,
         int? expectedNonUiParamCount,
         BlockSyntax replacementBlock,
-        bool promoteToUiWidgetAttribute) : CSharpSyntaxRewriter
+        bool promoteToUiWidgetAttribute,
+        IReadOnlyList<string> newFlags) : CSharpSyntaxRewriter
     {
         private bool insideTargetType;
         public bool RewroteMethod { get; private set; }
@@ -673,6 +692,15 @@ public static class ProjectWriter
                     .WithExpressionBody(null)
                     .WithSemicolonToken(default)
                     .WithBody(formattedBlock);
+                foreach (string flag in newFlags)
+                {
+                    // Optional, so the widget's other uses stay as they are.
+                    updated = updated.AddParameterListParameters(SyntaxFactory.Parameter(SyntaxFactory.Identifier(flag))
+                        .WithType(SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.BoolKeyword)).WithLeadingTrivia(SyntaxFactory.Space)
+                            .WithTrailingTrivia(SyntaxFactory.Space))
+                        .WithDefault(SyntaxFactory.EqualsValueClause(SyntaxFactory.Token(SyntaxKind.EqualsToken).WithLeadingTrivia(SyntaxFactory.Space)
+                            .WithTrailingTrivia(SyntaxFactory.Space), SyntaxFactory.LiteralExpression(SyntaxKind.FalseLiteralExpression))));
+                }
 
                 if (promoteToUiWidgetAttribute && !HasUiWidgetAttribute(updated))
                 {

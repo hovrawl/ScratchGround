@@ -750,8 +750,9 @@ internal sealed partial class DesignerScene : IDisposable
                 {
                     if (mode == DesignerMode.Preview)
                     {
-                        bool pressChanged = !string.Equals(runtimeState.PressedElementPath, hit.ElementPath, StringComparison.Ordinal);
-                        runtimeState.PressedElementPath = hit.ElementPath;
+                        string? pressed = PointerTarget(hit.ElementPath);
+                        bool pressChanged = !string.Equals(runtimeState.PressedElementPath, pressed, StringComparison.Ordinal);
+                        runtimeState.PressedElementPath = pressed;
                         if (!string.IsNullOrWhiteSpace(hit.Action) &&
                             runtimeState.Activate(document, hit.Action))
                         {
@@ -896,7 +897,7 @@ internal sealed partial class DesignerScene : IDisposable
                     {
                         float xDips = input.X;
                         float yDips = input.Y;
-                        nextHover = previewComposer.HitTest(xDips, yDips)?.ElementPath;
+                        nextHover = PointerTarget(previewComposer.HitTest(xDips, yDips)?.ElementPath);
                     }
 
                     if (!string.Equals(runtimeState.HoveredElementPath, nextHover, StringComparison.Ordinal))
@@ -1693,20 +1694,10 @@ internal sealed partial class DesignerScene : IDisposable
                 });
                 break;
             case "prop-add-hover":
-                MutateSelected(n =>
-                {
-                    var hoverBg = new BackgroundSpec(new DrawColorSpec(0.24f, 0.44f, 0.78f), n.Background?.Radius ?? 6f);
-                    var hoverOverride = new NodeStateOverride(new StateCondition(PreviewRuntimeState.HoverStateName, "true"), Background: hoverBg);
-                    return n with { Overrides = [.. n.Overrides, hoverOverride] };
-                });
+                ToggleLook(PointerLooks.Hover, action);
                 break;
             case "prop-add-press":
-                MutateSelected(n =>
-                {
-                    var pressBg = new BackgroundSpec(new DrawColorSpec(0.12f, 0.24f, 0.48f), n.Background?.Radius ?? 6f);
-                    var pressOverride = new NodeStateOverride(new StateCondition(PreviewRuntimeState.PressedStateName, "true"), Background: pressBg);
-                    return n with { Overrides = [.. n.Overrides, pressOverride] };
-                });
+                ToggleLook(PointerLooks.Pressed, action);
                 break;
             case "code-toggle-wrapper":
                 includeWindowWrapper = !includeWindowWrapper;
@@ -2194,6 +2185,14 @@ internal sealed partial class DesignerScene : IDisposable
             editing.SyncValue("bg-radius", bg.Radius.ToString("0.##", CultureInfo.InvariantCulture));
         }
 
+        foreach ((string state, string editor) in LookFills)
+        {
+            if (PointerLooks.Of(selected, state)?.Background is { } fill)
+            {
+                editing.SyncValue(editor, InspectorValueParser.FormatHexColor(fill.Color));
+            }
+        }
+
         if (selected.Border is { } border)
         {
             editing.SyncValue("border-color", InspectorValueParser.FormatHexColor(border.Color));
@@ -2364,6 +2363,15 @@ internal sealed partial class DesignerScene : IDisposable
                 if (InspectorValueParser.TryParseHexColor(rawValue, out DrawColorSpec bgColor))
                 {
                     MutateSelected(n => n.Background is null ? n : n with { Background = n.Background with { Color = bgColor } });
+                }
+                return;
+            case "hover-color" or "pressed-color":
+                if (InspectorValueParser.TryParseHexColor(rawValue, out DrawColorSpec lookColor))
+                {
+                    string state = LookFills.First(look => look.Editor == fieldId).State;
+                    MutateSelected(n => PointerLooks.Of(n, state) is { Background: { } fill } look
+                        ? PointerLooks.With(n, state, look with { Background = fill with { Color = lookColor } })
+                        : n);
                 }
                 return;
             case "bg-radius":
@@ -4949,7 +4957,9 @@ internal sealed partial class DesignerScene : IDisposable
         }
 
         SaveUsedPieces(document);
+        SceneDocument saved = document;
         RestoreWidgetEditParent(widgetEditStack.Pop());
+        PassPointerTo(session.Widget, saved);
         RefreshProject();
         RebindWidgetEditStackDescriptors();
         statusMessage = result.Message;
@@ -5031,7 +5041,9 @@ internal sealed partial class DesignerScene : IDisposable
                 SaveUsedPieces(document);
             }
 
+            SceneDocument saved = document;
             RestoreWidgetEditParent(widgetEditStack.Pop());
+            PassPointerTo(session.Widget, saved);
         }
 
         if (savedNames.Count > 0)
@@ -5553,6 +5565,7 @@ internal sealed partial class DesignerScene : IDisposable
 
         isDirty = false;
         SaveUsedPieces(document);
+        WarnOfUnheardPointer(document);
         RefreshProject();
         activeProjectScene = projectWorkspace?.FindScene(
             activeProjectScene?.Name ?? CSharpSceneGenerator.SanitizeTypeName(document.Name));

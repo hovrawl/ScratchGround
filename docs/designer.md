@@ -138,7 +138,9 @@ and optional background, border, text, editable text, image and click interactio
    `Each side` turns on padding per side. Toggle `Fill`, `Border`, `Text`, `Click`, `Input` and `Image` to add or remove
    those parts. `Wrap lines` turns text wrapping on. The scene file, the generated C# and the C# importer all carry these options; a value out of range
    (a max below the min, say) is kept in range in the preview.
-3. `Hover` and `Pressed` add background overrides that show while the pointer is over or pressing the element.
+3. `Hover` and `Pressed` give the element another look while the pointer is over or pressing it: another fill, or
+   another piece when it is painted. Press either again to take it off. The app needs `Click` on for the element to
+   notice the pointer.
 4. `State` adds a true/false state, and `Popup` adds an overlay anchored to the selected element. Overlays are shown
    when their state condition holds.
 
@@ -294,8 +296,13 @@ Select an element and press **Save as a widget** at the bottom of the Inspector.
 widget in its place. Each text in it becomes a parameter with what it says now as its default, so every use can say
 something else: they are listed under **In this one** in the Inspector.
 
-An element that depends on its scene can't be saved this way yet: one with hover, pressed or other state styles, a
-condition, text from a model, or a shape drawn in that scene's Shape Studio.
+A widget with a hover or pressed look takes `bool hovered = false` and `bool pressed = false`, and each use passes them:
+`hovered: HoveredElementId == "buy"`. Add such a look while editing inside a widget and its method gets the parameter,
+and the use you came from passes it.
+
+An element that depends on its scene in another way can't be saved as a widget yet: one with a condition, a text bound to
+the model, a repeat, a shape kept in the scene, or a part with a hover or pressed look of its own (make that part a widget
+first).
 
 ### Edit a widget's own layout
 
@@ -422,6 +429,20 @@ scene asks once whether to add them. The dialog lists each file and what it gets
   `new StyleAspectRenderer(...)` around the one there, so the app's own aspects still draw.
 
 It changes only the open project. When the window or canvas is made in another one, the dialog says what to set there.
+
+**Hover** and **Pressed** then open the same popup, for a piece that takes this one's place while the mouse is over the
+element or it is held down. The pieces swap in place, so nothing around them moves. **Preview** shows them.
+
+```csharp
+PaintAspects = [(PressedElementId == "buy" ? GamePieces.ButtonDown(ui) : (HoveredElementId == "buy" ? GamePieces.ButtonLit(ui) : GamePieces.Button(ui)))],
+```
+
+A window the Designer generates follows the pointer itself. Anywhere else, pass the scene its input and draw again when it
+returns true. The Designer says so once when nothing in the project does:
+
+```csharp
+protected override bool OnInput(UiInputEvent input) => scene.TrackPointer(input); // on Windows, input.ToUiInputEvent()
+```
 
 By hand, an aspect does the same: see [style.md](style.md#pieces-of-your-own).
 

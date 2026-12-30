@@ -45,6 +45,15 @@ public sealed record WidgetDescriptor(
             }
         }
 
+        // A widget that takes them follows the pointer wherever it is used.
+        foreach ((string state, string parameter) in PointerLooks.All)
+        {
+            if (AcceptsId && args.TryGetValue(parameter, out string? value) && value is "true" or "false")
+            {
+                args[parameter] = state;
+            }
+        }
+
         string safeId = string.IsNullOrWhiteSpace(nodeId)
             ? ToKebabId(MethodName)
             : nodeId.Trim();

@@ -315,6 +315,15 @@ public static class CSharpSceneImporter
                 primitiveParamNames: primitiveParamNames);
         }
 
+        // The widget's own element is named by whoever uses it; here it goes by the widget's name, since something
+        // clickable needs one.
+        if (rootNodes is [{ Id: null, Widget: null } own] && widgetMethod.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .FirstOrDefault(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.Text: "OpenElement" }) is
+                { ArgumentList.Arguments: [{ Expression: IdentifierNameSyntax { Identifier.Text: "id" or "elementId" } }, ..] })
+        {
+            rootNodes[0] = own with { Id = ToSafeId(methodName) };
+        }
+
         if (rootNodes.Count == 0)
         {
             notes.Add($"No static UiBuilder elements extracted from '{methodName}'; created starter widget container.");
@@ -705,6 +714,22 @@ public static class CSharpSceneImporter
         string? textBinding = null;
         InteractionSpec? interaction = null;
         PaintedSpec? painted = null;
+        var looks = new List<NodeStateOverride>();
+        // The looks that follow the pointer, each with what it changes.
+        void Look(ExpressionSyntax value, Func<NodeStateOverride, ExpressionSyntax, NodeStateOverride> change)
+        {
+            foreach ((StateCondition when, ExpressionSyntax then) in PointerBranches(value))
+            {
+                int at = looks.FindIndex(look => look.When == when);
+                if (at < 0)
+                {
+                    looks.Add(new NodeStateOverride(when));
+                    at = looks.Count - 1;
+                }
+
+                looks[at] = change(looks[at], then);
+            }
+        }
 
         if (optionsExpr is BaseObjectCreationExpressionSyntax { Initializer: not null } objCreate)
         {
@@ -723,18 +748,26 @@ public static class CSharpSceneImporter
                         break;
                     case "Background":
                         background = ParseBackground(assign.Right, constants);
+                        Look(assign.Right, (look, then) => look with { Background = ParseBackground(then, constants) });
                         break;
                     case "Border":
                         border = ParseBorder(assign.Right, constants);
+                        Look(assign.Right, (look, then) => look with { Border = ParseBorder(then, constants) });
                         break;
                     case "Text":
                         (text, textBinding) = ParseText(assign.Right, constants, modelParamName, primitiveParamNames);
+                        Look(assign.Right, (look, then) => look with { Text = ParseText(then, constants, modelParamName, primitiveParamNames).Text });
                         break;
                     case "Interaction":
                         interaction = ParseInteraction(assign.Right, constants);
                         break;
                     case "PaintAspects":
                         painted = ParsePainted(assign.Right);
+                        if (assign.Right.DescendantNodesAndSelf().OfType<ConditionalExpressionSyntax>().FirstOrDefault() is { } choice)
+                        {
+                            Look(choice, (look, then) => look with { Painted = ParsePainted(then) });
+                        }
+
                         break;
                 }
             }
@@ -749,15 +782,58 @@ public static class CSharpSceneImporter
             Painted = painted,
             Text = text,
             TextBindingProperty = textBinding,
-            Interaction = interaction
+            Interaction = interaction,
+            Overrides = [.. looks.Where(look => look is not { Background: null, Border: null, Text: null, Painted: null })]
         };
         return true;
+    }
+
+    // What a value is while the pointer is over or pressing the element, the one that wins last.
+    private static IEnumerable<(StateCondition When, ExpressionSyntax Then)> PointerBranches(ExpressionSyntax value)
+    {
+        while (value is ParenthesizedExpressionSyntax parenthesized)
+        {
+            value = parenthesized.Expression;
+        }
+
+        return value is not ConditionalExpressionSyntax choice ? [] :
+            ParsePointer(choice.Condition) is { } when ? PointerBranches(choice.WhenFalse).Append((when, choice.WhenTrue)) :
+            PointerBranches(choice.WhenFalse);
+    }
+
+    // HoveredElementId == "buy" in a scene, or hovered in a widget; the same for pressed.
+    private static StateCondition? ParsePointer(ExpressionSyntax condition)
+    {
+        bool negate = false;
+        while (condition is ParenthesizedExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression })
+        {
+            negate ^= condition is PrefixUnaryExpressionSyntax;
+            condition = condition is PrefixUnaryExpressionSyntax not ? not.Operand : ((ParenthesizedExpressionSyntax)condition).Expression;
+        }
+
+        string? asked = condition.ToString();
+        if (condition is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.EqualsExpression or (int)SyntaxKind.NotEqualsExpression } compared)
+        {
+            negate ^= compared.IsKind(SyntaxKind.NotEqualsExpression);
+            asked = compared.Left.ToString() is "HoveredElementId" or "PressedElementId" ? compared.Left.ToString() : null;
+        }
+
+        string? state = asked switch
+        {
+            "HoveredElementId" or "hovered" => PointerLooks.Hover,
+            "PressedElementId" or "pressed" => PointerLooks.Pressed,
+            _ => null
+        };
+        return state is null ? null : PointerLooks.When(state) with { Negate = negate };
     }
 
     // GamePieces.Slanted(ui), as the Designer writes it, or new StylePieceAspect(pieces, "slanted", ...) as an app may.
     private static PaintedSpec? ParsePainted(ExpressionSyntax aspects)
     {
-        foreach (ExpressionSyntax aspect in aspects.DescendantNodesAndSelf().OfType<ExpressionSyntax>())
+        // Of a choice, the piece it has when nothing is happening.
+        static bool Chosen(SyntaxNode node) => node.Parent is ConditionalExpressionSyntax choice && node == choice.WhenTrue;
+        foreach (ExpressionSyntax aspect in aspects.DescendantNodesAndSelf(node => node == aspects || !Chosen(node)).OfType<ExpressionSyntax>()
+            .Where(node => node == aspects || !Chosen(node)))
         {
             if (aspect is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: var owner, Name.Identifier.Text: var piece }, ArgumentList.Arguments.Count: 1 } &&
                 owner.ToString().Split('.')[^1] is var pieces && pieces.Length > "Pieces".Length && pieces.EndsWith("Pieces", StringComparison.Ordinal))
@@ -916,7 +992,7 @@ public static class CSharpSceneImporter
         int capturedPosIdx = 0;
         for (int a = argStart; a < positionalArgs.Count; a++)
         {
-            string exprText = positionalArgs[a].ToString().Trim();
+            string exprText = ArgumentText(positionalArgs[a]);
             if (!string.IsNullOrWhiteSpace(exprText))
             {
                 capturedArgs[$"$arg{capturedPosIdx}"] = exprText;
@@ -933,7 +1009,7 @@ public static class CSharpSceneImporter
                 continue;
             }
 
-            string exprText = kvp.Value.ToString().Trim();
+            string exprText = ArgumentText(kvp.Value);
             if (!string.IsNullOrWhiteSpace(exprText))
             {
                 capturedArgs[kvp.Key] = exprText;
@@ -957,6 +1033,10 @@ public static class CSharpSceneImporter
         };
         return true;
     }
+
+    // What a use of a widget passes it; whether the pointer is over or pressing it by the state's name.
+    private static string ArgumentText(ExpressionSyntax argument) =>
+        ParsePointer(argument) is { Negate: false } when ? when.StateName : argument.ToString().Trim();
 
     private static bool TryEvalFriendlyId(ExpressionSyntax expr, out string? id)
     {

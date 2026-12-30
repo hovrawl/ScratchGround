@@ -14,7 +14,8 @@ public sealed record CodeGenOptions(
     bool UsePartialSplit = false,
     ProjectModelDescriptor? ModelSchema = null,
     string? SidecarSourcePath = null,
-    bool? EmitAsWindowClass = null);
+    bool? EmitAsWindowClass = null,
+    bool HandlesOwnInput = false);
 
 public sealed record GeneratedCodeBundle(
     string PrimaryFileName,
@@ -53,6 +54,9 @@ public static partial class CSharpSceneGenerator
     {
         /// <summary>The method parameters a widget's text can be bound to, with their types.</summary>
         public IReadOnlyDictionary<string, string>? Parameters { get; init; }
+
+        /// <summary>Whether this is a widget's method, which is told of the pointer by its parameters.</summary>
+        public bool InWidget { get; init; }
 
         public ProjectModelProperty? FindProperty(string name) =>
             Schema?.Properties.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.Ordinal));
@@ -244,7 +248,9 @@ public static partial class CSharpSceneGenerator
 
         if (usesPointerStates)
         {
+            sb.AppendLine("    /// <summary>The id of the clickable element under a mouse or pen, for the looks that follow it.</summary>");
             sb.AppendLine("    public string? HoveredElementId { get; set; }");
+            sb.AppendLine("    /// <summary>The id of the clickable element held down.</summary>");
             sb.AppendLine("    public string? PressedElementId { get; set; }");
         }
 
@@ -357,6 +363,11 @@ public static partial class CSharpSceneGenerator
             EmitNodeCode(sb, overlay.Root, indent: 8, stateFieldNames, stateTypes, shapesById, modelCtx, actionsCtx: actionsCtx);
             sb.AppendLine("        return ui.Complete();");
             sb.AppendLine("    }");
+        }
+
+        if (usesPointerStates || !emitAsWindow)
+        {
+            EmitTrackPointer(sb, usesPointerStates, emitAsWindow && !opt.HandlesOwnInput);
         }
 
         // Activate / OnActivate
@@ -671,6 +682,11 @@ public static partial class CSharpSceneGenerator
             modelCtx = (modelCtx ?? new ModelCodeGenContext("Model", null, null)) with { Parameters = parameters };
         }
 
+        if (UsesBuiltInPointerState(document.RootNodes))
+        {
+            modelCtx = (modelCtx ?? new ModelCodeGenContext("Model", null, null)) with { InWidget = true };
+        }
+
         string baseClassName = SanitizeTypeName(string.IsNullOrWhiteSpace(opt.ClassName) ? document.Name : opt.ClassName!);
         ActionsCodeGenContext actionsCtx = BuildActionsContext(document, $"{baseClassName}Actions");
 
@@ -840,6 +856,51 @@ public static partial class CSharpSceneGenerator
         return sb.ToString();
     }
 
+    // The scene follows the pointer for the looks that change with it. The scene class always has the method, so what
+    // shows it can pass its input from the start.
+    private static void EmitTrackPointer(StringBuilder sb, bool used, bool overrideOnInput)
+    {
+        sb.AppendLine();
+        sb.AppendLine("    /// <summary>Follows the pointer for the looks on hover and when pressed. Pass it every input the window or canvas");
+        sb.AppendLine("    /// gets, and draw again when it returns true.</summary>");
+        if (!used)
+        {
+            sb.AppendLine("    public bool TrackPointer(UiInputEvent input) => false;");
+            return;
+        }
+
+        sb.AppendLine("    public bool TrackPointer(UiInputEvent input)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        (string? hovered, string? pressed) = (HoveredElementId, PressedElementId);");
+        sb.AppendLine("        string? over = input.ElementPath is { } path ? input.PresentedFrame?.FindElement(path)?.Id : null;");
+        sb.AppendLine("        // A finger hovers over nothing.");
+        sb.AppendLine("        string? hover = input.PointerKind == UiPointerKind.Touch ? null : over;");
+        sb.AppendLine("        switch (input.Kind)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            case UiInputKind.PointerMoved:");
+        sb.AppendLine("                HoveredElementId = hover;");
+        sb.AppendLine("                break;");
+        sb.AppendLine("            case UiInputKind.PointerDown when input.Button == UiPointerButton.Primary:");
+        sb.AppendLine("                PressedElementId = over;");
+        sb.AppendLine("                break;");
+        sb.AppendLine("            case UiInputKind.PointerUp when input.Button == UiPointerButton.Primary:");
+        sb.AppendLine("                (HoveredElementId, PressedElementId) = (hover, null);");
+        sb.AppendLine("                break;");
+        sb.AppendLine("            case UiInputKind.PointerLeft or UiInputKind.PointerCaptureLost or UiInputKind.FocusLost:");
+        sb.AppendLine("                (HoveredElementId, PressedElementId) = (null, null);");
+        sb.AppendLine("                break;");
+        sb.AppendLine("        }");
+        sb.AppendLine();
+        sb.AppendLine("        return hovered != HoveredElementId || pressed != PressedElementId;");
+        sb.AppendLine("    }");
+        if (overrideOnInput)
+        {
+            sb.AppendLine();
+            sb.AppendLine("    protected override bool OnInput(WindowsUiInputEvent input) =>");
+            sb.AppendLine("        input.ToUiInputEvent() is { } at && TrackPointer(at);");
+        }
+    }
+
     private static void EmitWindowWrapper(
         StringBuilder sb,
         string windowClassName,
@@ -864,6 +925,9 @@ public static partial class CSharpSceneGenerator
         sb.AppendLine("            scene.Activate(interaction.Command);");
         sb.AppendLine("        }");
         sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    protected override bool OnInput(WindowsUiInputEvent input) =>");
+        sb.AppendLine("        input.ToUiInputEvent() is { } at && scene.TrackPointer(at);");
         sb.AppendLine();
         sb.AppendLine("    protected override bool HasActiveAnimations() => scene.HasActiveAnimations;");
         sb.AppendLine();
@@ -895,20 +959,20 @@ public static partial class CSharpSceneGenerator
         ActionsCodeGenContext? actionsCtx = null)
     {
         string pad = new(' ', indent);
+        string idExpr = string.IsNullOrWhiteSpace(node.Id)
+            ? "null"
+            : (repeaterCtx is null
+                ? Quote(node.Id.Trim())
+                : $"$\"{EscapeInterpolatedLiteral(node.Id.Trim())}-{{{repeaterCtx.IndexVar}}}\"");
         if (node.VisibleWhen is not null)
         {
-            string cond = FormatCondition(node.VisibleWhen, stateFieldNames, stateTypes, node.Id, modelCtx);
+            string cond = FormatCondition(node.VisibleWhen, stateFieldNames, stateTypes, idExpr, modelCtx);
             sb.AppendLine($"{pad}if ({cond})");
             sb.AppendLine($"{pad}{{");
             indent += 4;
             pad = new(' ', indent);
         }
 
-        string idExpr = string.IsNullOrWhiteSpace(node.Id)
-            ? "null"
-            : (repeaterCtx is null
-                ? Quote(node.Id.Trim())
-                : $"$\"{EscapeInterpolatedLiteral(node.Id.Trim())}-{{{repeaterCtx.IndexVar}}}\"");
         if (node.Widget is { } widget)
         {
             var callArgs = new List<string>();
@@ -928,9 +992,12 @@ public static partial class CSharpSceneGenerator
                 {
                     if (!string.IsNullOrWhiteSpace(kvp.Key) && !string.IsNullOrWhiteSpace(kvp.Value))
                     {
+                        string value = PointerLooks.IsState(kvp.Value)
+                            ? FormatCondition(PointerLooks.When(kvp.Value), stateFieldNames, stateTypes, idExpr, modelCtx)
+                            : kvp.Value;
                         callArgs.Add(kvp.Key.StartsWith("$arg", StringComparison.Ordinal)
-                            ? kvp.Value
-                            : $"{kvp.Key}: {kvp.Value}");
+                            ? value
+                            : $"{kvp.Key}: {value}");
                     }
                 }
             }
@@ -949,19 +1016,19 @@ public static partial class CSharpSceneGenerator
         sb.AppendLine($"{pad}{{");
         sb.AppendLine($"{pad}    Layout = {FormatLayout(node.Layout)},");
 
-        string? bgExpr = FormatBackgroundWithOverrides(node, stateFieldNames, stateTypes, modelCtx);
+        string? bgExpr = FormatBackgroundWithOverrides(node, idExpr, stateFieldNames, stateTypes, modelCtx);
         if (bgExpr is not null)
         {
             sb.AppendLine($"{pad}    Background = {bgExpr},");
         }
 
-        string? borderExpr = FormatBorderWithOverrides(node, stateFieldNames, stateTypes, modelCtx);
+        string? borderExpr = FormatBorderWithOverrides(node, idExpr, stateFieldNames, stateTypes, modelCtx);
         if (borderExpr is not null)
         {
             sb.AppendLine($"{pad}    Border = {borderExpr},");
         }
 
-        string? textExpr = FormatTextWithOverrides(node, stateFieldNames, stateTypes, modelCtx, repeaterCtx);
+        string? textExpr = FormatTextWithOverrides(node, idExpr, stateFieldNames, stateTypes, modelCtx, repeaterCtx);
         if (textExpr is not null)
         {
             sb.AppendLine($"{pad}    Text = {textExpr},");
@@ -986,7 +1053,15 @@ public static partial class CSharpSceneGenerator
         List<string> paintAspects = [];
         if (node.Painted is { } painted)
         {
-            paintAspects.Add(PaintedPiecesCode.Expression(painted));
+            string expr = PaintedPiecesCode.Expression(painted);
+            foreach (NodeStateOverride ov in node.Overrides)
+            {
+                if (ov.Painted is null) continue;
+                string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, idExpr, modelCtx);
+                expr = $"({cond} ? {PaintedPiecesCode.Expression(ov.Painted)} : {expr})";
+            }
+
+            paintAspects.Add(expr);
         }
 
         if (!string.IsNullOrWhiteSpace(node.ShapeId) && shapesById.TryGetValue(node.ShapeId, out CustomShapeSpec? attachedShape))
@@ -1124,6 +1199,7 @@ public static partial class CSharpSceneGenerator
 
     private static string? FormatBackgroundWithOverrides(
         SceneNode node,
+        string idExpr,
         Dictionary<string, string> stateFieldNames,
         Dictionary<string, StateValueKind> stateTypes,
         ModelCodeGenContext? modelCtx)
@@ -1132,7 +1208,7 @@ public static partial class CSharpSceneGenerator
         foreach (NodeStateOverride ov in node.Overrides)
         {
             if (ov.Background is null) continue;
-            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, node.Id, modelCtx);
+            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, idExpr, modelCtx);
             expr = $"({cond} ? {FormatBackground(ov.Background)} : {expr ?? "null"})";
         }
         return expr;
@@ -1140,6 +1216,7 @@ public static partial class CSharpSceneGenerator
 
     private static string? FormatBorderWithOverrides(
         SceneNode node,
+        string idExpr,
         Dictionary<string, string> stateFieldNames,
         Dictionary<string, StateValueKind> stateTypes,
         ModelCodeGenContext? modelCtx)
@@ -1148,7 +1225,7 @@ public static partial class CSharpSceneGenerator
         foreach (NodeStateOverride ov in node.Overrides)
         {
             if (ov.Border is null) continue;
-            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, node.Id, modelCtx);
+            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, idExpr, modelCtx);
             expr = $"({cond} ? {FormatBorder(ov.Border)} : {expr ?? "null"})";
         }
         return expr;
@@ -1156,6 +1233,7 @@ public static partial class CSharpSceneGenerator
 
     private static string? FormatTextWithOverrides(
         SceneNode node,
+        string idExpr,
         Dictionary<string, string> stateFieldNames,
         Dictionary<string, StateValueKind> stateTypes,
         ModelCodeGenContext? modelCtx,
@@ -1176,7 +1254,7 @@ public static partial class CSharpSceneGenerator
         foreach (NodeStateOverride ov in node.Overrides)
         {
             if (ov.Text is null) continue;
-            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, node.Id, modelCtx);
+            string cond = FormatCondition(ov.When, stateFieldNames, stateTypes, idExpr, modelCtx);
             expr = $"({cond} ? {FormatText(ov.Text)} : {expr ?? "null"})";
         }
         return expr;
@@ -1306,15 +1384,21 @@ public static partial class CSharpSceneGenerator
         StateCondition condition,
         Dictionary<string, string> stateFieldNames,
         Dictionary<string, StateValueKind> stateTypes,
-        string? elementId = null,
+        string? idExpr = null,
         ModelCodeGenContext? modelCtx = null)
     {
+        if (modelCtx is { InWidget: true } && PointerLooks.IsState(condition.StateName))
+        {
+            string told = PointerLooks.All.First(look => string.Equals(look.State, condition.StateName, StringComparison.OrdinalIgnoreCase)).Parameter;
+            return string.Equals(condition.ExpectedValue, "true", StringComparison.OrdinalIgnoreCase) != condition.Negate ? told : $"!{told}";
+        }
+
         if (string.Equals(condition.StateName, "$hover", StringComparison.OrdinalIgnoreCase))
         {
             bool expectTrue = string.Equals(condition.ExpectedValue, "true", StringComparison.OrdinalIgnoreCase);
             bool effective = condition.Negate ? !expectTrue : expectTrue;
             string op = effective ? "==" : "!=";
-            return $"HoveredElementId {op} {Quote(elementId ?? string.Empty)}";
+            return $"HoveredElementId {op} {idExpr ?? "null"}";
         }
 
         if (string.Equals(condition.StateName, "$pressed", StringComparison.OrdinalIgnoreCase))
@@ -1322,7 +1406,7 @@ public static partial class CSharpSceneGenerator
             bool expectTrue = string.Equals(condition.ExpectedValue, "true", StringComparison.OrdinalIgnoreCase);
             bool effective = condition.Negate ? !expectTrue : expectTrue;
             string op = effective ? "==" : "!=";
-            return $"PressedElementId {op} {Quote(elementId ?? string.Empty)}";
+            return $"PressedElementId {op} {idExpr ?? "null"}";
         }
 
         if (condition.StateName.StartsWith("$model.", StringComparison.OrdinalIgnoreCase))
@@ -1372,12 +1456,7 @@ public static partial class CSharpSceneGenerator
     {
         foreach (SceneNode node in nodes)
         {
-            if (IsPointerCondition(node.VisibleWhen) || node.Overrides.Any(o => IsPointerCondition(o.When)))
-            {
-                return true;
-            }
-
-            if (UsesBuiltInPointerState(node.Children))
+            if (PointerLooks.UsedIn(node))
             {
                 return true;
             }
@@ -1385,11 +1464,6 @@ public static partial class CSharpSceneGenerator
 
         return false;
     }
-
-    private static bool IsPointerCondition(StateCondition? cond) =>
-        cond is not null &&
-        (string.Equals(cond.StateName, "$hover", StringComparison.OrdinalIgnoreCase) ||
-         string.Equals(cond.StateName, "$pressed", StringComparison.OrdinalIgnoreCase));
 
     private static void EmitSurfaceAnimationFactory(StringBuilder sb, SurfaceAnimationSpec surface)
     {
