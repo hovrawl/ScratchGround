@@ -11,7 +11,7 @@
     <IsTrimmable>true</IsTrimmable>
     <RootNamespace>ScratchGround.Style</RootNamespace>
     <PackageId>ScratchGround.Style</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.3.0</Version>
     <Authors>hovrawl</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Description>Painted frames for ScratchGround: a signed distance painter for outlined, gradient, glossy and halftone shapes, drawn into PixelImages with no host or platform code.</Description>

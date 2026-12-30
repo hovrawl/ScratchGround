@@ -429,6 +429,7 @@ internal sealed partial class DesignerScene : IDisposable
             DescribeStatusBar(ui);
             DescribeThemeMenu(ui);
             DescribePiecePicker(ui);
+            DescribeSetupDialog(ui);
             DescribeNoticesAndLoader(ui);
         }
     }
@@ -593,6 +594,11 @@ internal sealed partial class DesignerScene : IDisposable
 
     private bool HandleShellInput(UiInputEvent input)
     {
+        if (HandleSetupInput(input))
+        {
+            return true;
+        }
+
         NotePickerPress(input);
         if (HandleThemeMenuInput(input))
         {
@@ -1046,7 +1052,7 @@ internal sealed partial class DesignerScene : IDisposable
             return;
         }
 
-        if (HandleNoticeAction(action) || HandleThemeAction(action) || HandlePaintedAction(action))
+        if (HandleNoticeAction(action) || HandleThemeAction(action) || HandlePaintedAction(action) || HandleSetupAction(action))
         {
             return;
         }

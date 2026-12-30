@@ -410,8 +410,18 @@ PaintAspects = [GamePieces.Slanted(ui)],
 
 `GamePieces.cs`, beside the project file, is written with it. It holds the pieces of `game.sgstyle.json` with a method
 for each, so a piece that is gone or renamed is a compile error and not a blank element, and the app needs no file at
-run time. Saving the style writes it again. The project needs the `ScratchGround.Style` package, and its host a
-`StyleAspectRenderer` as its `AspectRenderer` (a window the Designer generates has one).
+run time. Saving the style writes it again.
+
+The project needs a reference to `ScratchGround.Style`, and its host a `StyleAspectRenderer` as its `AspectRenderer` (a
+window the Designer generates has one). While either is missing, the Inspector says so under the piece, and saving the
+scene asks once whether to add them. The dialog lists each file and what it gets before anything changes:
+
+- the project file references `ScratchGround.Style` the way it references ScratchGround already: as a package of the same
+  version (in `Directory.Packages.props` too, where versions are kept there), or as the project beside the one it uses;
+- wherever the project makes a `WindowsUiHostOptions` or `BrowserUiHostOptions`, its renderer becomes
+  `new StyleAspectRenderer(...)` around the one there, so the app's own aspects still draw.
+
+It changes only the open project. When the window or canvas is made in another one, the dialog says what to set there.
 
 By hand, an aspect does the same: see [style.md](style.md#pieces-of-your-own).
 

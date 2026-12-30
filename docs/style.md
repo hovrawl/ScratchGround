@@ -278,7 +278,8 @@ using (ui.OpenElement("menu", new ElementOptions
 }
 ```
 
-Give the host a `StyleAspectRenderer`, as for baked frames.
+Give the host a `StyleAspectRenderer`, as for baked frames. An app with a renderer of its own, such as the Kit's, wraps
+it: `new StyleAspectRenderer(new KitAspectRenderer())`.
 
 ### Points
 

@@ -61,16 +61,17 @@ jobs:
             --store-password-in-clear-text `
             --configfile nuget.config
 
-      # Both hosts (ScratchGround.Ui for Windows, ScratchGround.Ui.Browser) and the opt-in ScratchGround.Kit (with its Windows half) depend on
-      # ScratchGround.Ui.Core, so all five packages are built, packed and pushed together with the same version.
-      - name: Build ScratchGround.Ui, ScratchGround.Ui.Browser, ScratchGround.Kit, ScratchGround.Kit.Windows and ScratchGround.Ui.Core
+      # Both hosts (ScratchGround.Ui for Windows, ScratchGround.Ui.Browser) and the opt-in ScratchGround.Kit (with its Windows half) and ScratchGround.Style depend on
+      # ScratchGround.Ui.Core, so all six packages are built, packed and pushed together with the same version.
+      - name: Build ScratchGround.Ui, ScratchGround.Ui.Browser, ScratchGround.Kit, ScratchGround.Kit.Windows, ScratchGround.Style and ScratchGround.Ui.Core
         run: |
           dotnet build ScratchGround.Ui/ScratchGround.Ui.csproj --configuration Release
           dotnet build ScratchGround.Ui.Browser/ScratchGround.Ui.Browser.csproj --configuration Release
           dotnet build ScratchGround.Kit/ScratchGround.Kit.csproj --configuration Release
           dotnet build ScratchGround.Kit.Windows/ScratchGround.Kit.Windows.csproj --configuration Release
+          dotnet build ScratchGround.Style/ScratchGround.Style.csproj --configuration Release
 
-      - name: Pack ScratchGround.Ui.Core, ScratchGround.Ui, ScratchGround.Ui.Browser, ScratchGround.Kit and ScratchGround.Kit.Windows
+      - name: Pack ScratchGround.Ui.Core, ScratchGround.Ui, ScratchGround.Ui.Browser, ScratchGround.Kit, ScratchGround.Kit.Windows and ScratchGround.Style
         shell: pwsh
         run: |
           $versionArg = @()
@@ -84,6 +85,7 @@ jobs:
           dotnet pack ScratchGround.Ui.Browser/ScratchGround.Ui.Browser.csproj --configuration Release --no-build --output "${{ env.NuGetDirectory }}" @versionArg
           dotnet pack ScratchGround.Kit/ScratchGround.Kit.csproj --configuration Release --no-build --output "${{ env.NuGetDirectory }}" @versionArg
           dotnet pack ScratchGround.Kit.Windows/ScratchGround.Kit.Windows.csproj --configuration Release --no-build --output "${{ env.NuGetDirectory }}" @versionArg
+          dotnet pack ScratchGround.Style/ScratchGround.Style.csproj --configuration Release --no-build --output "${{ env.NuGetDirectory }}" @versionArg
           # The dotnet new templates are content only, so they pack without a build.
           dotnet pack templates/ScratchGround.Templates.csproj --configuration Release --output "${{ env.NuGetDirectory }}" @versionArg
 
