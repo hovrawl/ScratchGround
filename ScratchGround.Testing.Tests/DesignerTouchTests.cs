@@ -102,6 +102,18 @@ public sealed class DesignerTouchTests
         Assert.False(scene.IsDirty);
     }
 
+    // A finger's first touch makes the buttons bigger, which used to move them from under it.
+    [Fact]
+    public async Task TheFirstTapOnAPhonePressesTheButtonItIsOn()
+    {
+        await using var app = Start(_ => { }, Phone);
+        float before = app.Get("btn-preview").Bounds.Width;
+        await app.Get("btn-preview").TapAsync(UiPointerKind.Touch);
+        await app.SettleAsync();
+        Assert.True(app.Get("btn-preview").Bounds.Width > before);
+        Assert.Equal(UiStates.Selected, app.Get("btn-preview").Semantics!.Value.States);
+    }
+
     [Fact]
     public async Task AMouseStillDragsARowToAnotherPlace()
     {
@@ -112,7 +124,7 @@ public sealed class DesignerTouchTests
         Assert.False(app.GetByAction("select-node:root/toolbar").Exists);
     }
 
-    private static HeadlessApp Start(Action<DesignerScene> created, HeadlessOptions options)
+    internal static HeadlessApp Start(Action<DesignerScene> created, HeadlessOptions options)
     {
         var app = HeadlessApp.Start(() =>
         {

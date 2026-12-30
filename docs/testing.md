@@ -50,6 +50,7 @@ A scene that isn't a `BrowserUiCanvas`, such as one shared with a Windows app, n
 | `app.Get("list").Get("remove")` | An id inside another element, for ids that repeat |
 | `app.GetByText("Save")` | The element showing that text. Tapping it taps the button it is in |
 | `app.GetByAction("pick:3")` | The interactive element with that action |
+| `app.GetByRole(UiRole.Button, "Save")` | What it is and what it is called, as a screen reader would say it |
 | `app.Get("remove").Nth(1)` | One of several, in paint order |
 
 An element is looked up again each time it is used, so it can be kept across redraws. When nothing matches, or more than

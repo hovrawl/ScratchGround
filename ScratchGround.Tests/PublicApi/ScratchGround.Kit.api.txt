@@ -20,6 +20,7 @@
   ScratchGround.Kit.KitButton :: Method System.String ToString()
   ScratchGround.Kit.KitButton :: Method System.String get_Action()
   ScratchGround.Kit.KitButton :: Method System.String get_Label()
+  ScratchGround.Kit.KitButton :: Method System.String get_Name()
   ScratchGround.Kit.KitButton :: Method Void Deconstruct(System.String ByRef)
   ScratchGround.Kit.KitButton :: Method Void set_Action(System.String)
   ScratchGround.Kit.KitButton :: Method Void set_Enabled(Boolean)
@@ -27,12 +28,14 @@
   ScratchGround.Kit.KitButton :: Method Void set_Icon(ScratchGround.Kit.KitIconShape)
   ScratchGround.Kit.KitButton :: Method Void set_Kind(ScratchGround.Kit.KitButtonKind)
   ScratchGround.Kit.KitButton :: Method Void set_Label(System.String)
+  ScratchGround.Kit.KitButton :: Method Void set_Name(System.String)
   ScratchGround.Kit.KitButton :: Property Boolean Enabled
   ScratchGround.Kit.KitButton :: Property Boolean Grow
   ScratchGround.Kit.KitButton :: Property ScratchGround.Kit.KitButtonKind Kind
   ScratchGround.Kit.KitButton :: Property ScratchGround.Kit.KitIconShape Icon
   ScratchGround.Kit.KitButton :: Property System.String Action
   ScratchGround.Kit.KitButton :: Property System.String Label
+  ScratchGround.Kit.KitButton :: Property System.String Name
   ScratchGround.Kit.KitButtonKind :: Field Int32 value__
   ScratchGround.Kit.KitButtonKind :: Field ScratchGround.Kit.KitButtonKind Accent
   ScratchGround.Kit.KitButtonKind :: Field ScratchGround.Kit.KitButtonKind Danger

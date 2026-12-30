@@ -24,6 +24,9 @@ public sealed record KitButton(string Action)
     /// the name some other way (a tooltip, the status bar).</summary>
     public string? Label { get; init; }
 
+    /// <summary>What to call an icon-only button, for tests, assistants and later screen readers. Null for the label.</summary>
+    public string? Name { get; init; }
+
     /// <summary>The icon before the label, or null for none.</summary>
     public KitIconShape? Icon { get; init; }
 
@@ -91,6 +94,7 @@ public static class KitButtons
                    Background = new ElementBackground(fill, radius),
                    Border = edge is { } border ? new ElementBorder(border, 1, radius) : null,
                    Interaction = button.Enabled ? new ElementInteraction(button.Action, radius) : null,
+                   Semantics = new ElementSemantics(UiRole.Button, button.Name, button.Enabled ? UiStates.None : UiStates.Disabled),
                    PaintAspects = layer is { } color ? [new KitLayerAspect(color)] : [],
                }))
         {
@@ -135,6 +139,7 @@ public static class KitButtons
                    Background = new ElementBackground(selected ? theme.Accent : theme.Button, radius),
                    Border = new ElementBorder(selected ? theme.AccentBorder : theme.ControlBorder, 1, radius),
                    Interaction = new ElementInteraction(action, radius),
+                   Semantics = new ElementSemantics(UiRole.Button, States: selected ? UiStates.Selected : UiStates.None),
                    PaintAspects = layer is { } color ? [new KitLayerAspect(color)] : [],
                }))
         {

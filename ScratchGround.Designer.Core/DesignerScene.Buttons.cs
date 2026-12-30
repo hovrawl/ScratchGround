@@ -81,7 +81,7 @@ internal sealed partial class DesignerScene
     // Tracks hover and press from the host's hit test; true when what is drawn changes.
     private bool UpdateButtonFeedback(UiInputEvent input)
     {
-        string? before = hoveredButtonPath + "|" + pressedButtonPath + "|" + flashButtonPath;
+        string? before = hoveredButtonPath + "|" + pressedButtonPath + "|" + flashButtonPath + "|" + touchSizes;
         string? hit = input.ElementPath is { } path && buttonNamesByPath.ContainsKey(path) ? path : null;
         switch (input.Kind)
         {
@@ -95,12 +95,6 @@ internal sealed partial class DesignerScene
 
                 break;
             case UiInputKind.PointerDown when input.Button == UiPointerButton.Primary:
-                // A finger makes the controls bigger and a mouse makes them smaller again; a pen leaves them.
-                if (input.PointerKind != UiPointerKind.Pen)
-                {
-                    touchSizes = input.PointerKind == UiPointerKind.Touch;
-                }
-
                 pressedButtonPath = hit;
                 flashButtonPath = null;
                 if (input.PointerKind == UiPointerKind.Touch)
@@ -117,6 +111,13 @@ internal sealed partial class DesignerScene
                 }
 
                 pressedButtonPath = null;
+                // A finger makes the controls bigger and a mouse makes them smaller again; a pen leaves them. Not before
+                // it lifts, or the button would move from under it and the tap would miss.
+                if (input.PointerKind != UiPointerKind.Pen)
+                {
+                    touchSizes = input.PointerKind == UiPointerKind.Touch;
+                }
+
                 break;
             case UiInputKind.PointerCaptureLost:
             case UiInputKind.FocusLost:
@@ -125,7 +126,7 @@ internal sealed partial class DesignerScene
                 break;
         }
 
-        return before != hoveredButtonPath + "|" + pressedButtonPath + "|" + flashButtonPath;
+        return before != hoveredButtonPath + "|" + pressedButtonPath + "|" + flashButtonPath + "|" + touchSizes;
     }
 
     private void AdvanceButtonFlash()
@@ -295,6 +296,7 @@ internal sealed partial class DesignerScene
             Background = boxed ? new ElementBackground(surface, ButtonRadius) : null,
             Border = boxed ? new ElementBorder(edge, 1, ButtonRadius) : null,
             Interaction = new ElementInteraction(action, ButtonRadius),
+            Semantics = new ElementSemantics(UiRole.Button, name, active ? UiStates.Selected : UiStates.None),
             PaintAspects = boxed ? ButtonAspects(new DesignerButtonName(name), surface, edge, h) : [new DesignerButtonName(name)]
         }))
         {

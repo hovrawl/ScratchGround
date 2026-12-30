@@ -259,6 +259,7 @@ public sealed class KitPalette
                    Background = new ElementBackground(theme.Card, theme.Radius),
                    Border = new ElementBorder(theme.ControlBorder, 1, theme.Radius),
                    Interaction = new ElementInteraction(CardId, theme.Radius),
+                   Semantics = new ElementSemantics(UiRole.Dialog),
                    Floating = new ElementFloating(FloatingAttach.Root, ElementAnchor.CenterTop, ElementAnchor.LeftTop, x, 46,
                        ZIndex: 115),
                }))
@@ -398,6 +399,8 @@ public sealed class KitPalette
                    },
                    Background = isSelected ? new ElementBackground(theme.Selection, theme.ControlRadius) : null,
                    Interaction = item.Heading ? null : new ElementInteraction(action, theme.ControlRadius),
+                   Semantics = new ElementSemantics(item.Heading ? UiRole.Heading : UiRole.ListItem,
+                       States: isSelected ? UiStates.Selected : UiStates.None),
                    PaintAspects = layer is { } color ? [new KitLayerAspect(color)] : [],
                }))
         {

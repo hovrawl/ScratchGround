@@ -141,6 +141,7 @@ public sealed class KitPopups
             Border = new ElementBorder(theme.ControlBorder, 1, theme.Radius),
             // An interaction of its own, so a press on the card's padding counts as inside it.
             Interaction = new ElementInteraction(CardId, theme.Radius),
+            Semantics = new ElementSemantics(UiRole.Group),
             Floating = new ElementFloating(FloatingAttach.Root, point, ElementAnchor.LeftTop, x, y, ZIndex: 110),
         });
     }
@@ -178,6 +179,8 @@ public sealed class KitPopups
                                AlignY = ElementAlign.Center,
                            },
                            Interaction = item.Enabled ? new ElementInteraction(item.Action, theme.ControlRadius) : null,
+                           Semantics = new ElementSemantics(UiRole.MenuItem, item.Label,
+                               (item.Enabled ? UiStates.None : UiStates.Disabled) | (item.Checked ? UiStates.Checked : UiStates.None)),
                            PaintAspects = layer is { } color ? [new KitLayerAspect(color)] : [],
                        }))
                 {

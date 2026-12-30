@@ -70,6 +70,17 @@ public sealed class UiElement
     /// <returns>The element, looked up again each time it is used.</returns>
     public UiElement GetByAction(string action) => ByAction(app, this, action);
 
+    /// <summary>Finds an element inside this one by what it is and what it is called.</summary>
+    /// <param name="role">What it is.</param>
+    /// <param name="name">What it is called; null for any.</param>
+    /// <returns>The element, looked up again each time it is used.</returns>
+    public UiElement GetByRole(UiRole role, string? name = null) => ByRole(app, this, role, name);
+
+    /// <summary>What it is, what it is called, and its state and value, given by the app or worked out from its text and
+    /// action. Null when there is nothing to say of it.</summary>
+    /// <exception cref="UiTestException">There is none, or more than one.</exception>
+    public ElementSemantics? Semantics => ScratchGround.Semantics.Of(app.Frame, Find());
+
     /// <summary>One of several that match, in paint order.</summary>
     /// <param name="index">Which, from 0.</param>
     /// <returns>That one, looked up again each time it is used.</returns>
@@ -248,6 +259,11 @@ public sealed class UiElement
         return new UiElement(app, within, Describe($"the action [{action}]", within),
             element => element.Options.Interaction?.Action == action);
     }
+
+    internal static UiElement ByRole(UiApp app, UiElement? within, UiRole role, string? name) =>
+        new(app, within, Describe($"the {UiTree.Role(role)}{(name is null ? "" : $" \"{name}\"")}", within),
+            element => ScratchGround.Semantics.Of(app.Frame, element) is { } semantics && semantics.Role == role &&
+                       (name is null || semantics.Name == name));
 
     private static string Describe(string what, UiElement? within) =>
         within is null ? what : $"{what} in {within.description}";

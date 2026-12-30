@@ -172,13 +172,14 @@ lifts so it can be seen. `pointer.IsTouch` tells the controls to use `TouchContr
 
 ```csharp
 KitButtons.Describe(ui, "add", new KitButton("add-book") { Label = "Add license", Icon = KitIcons.Plus, Kind = KitButtonKind.Accent }, theme, pointer);
-KitButtons.Describe(ui, "close", new KitButton("close") { Icon = KitIcons.Close, Kind = KitButtonKind.Quiet }, theme, pointer);
+KitButtons.Describe(ui, "close", new KitButton("close") { Icon = KitIcons.Close, Name = "Close", Kind = KitButtonKind.Quiet }, theme, pointer);
 KitButtons.Segmented(ui, "theme", [new("Light", "theme:light"), new("Dark", "theme:dark"), new("System", "theme:system")],
     "theme:" + current, theme, pointer);
 ```
 
 - `KitButton` has a label, an icon or both. With no label it is a square, which suits toolbars and narrow rows:
-  leave the label out when there isn't room and name the button another way.
+  leave the label out when there isn't room and name the button another way. `Name` tells
+  [tests and assistants](ui/describing-ui.md#roles-and-names) what it is.
 - `Normal` is filled with an edge, `Accent` is the main action, `Danger` is for deleting, and `Quiet` has no fill
   until it is hovered or pressed. Text on the accent and danger fills uses `OnAccent` and `OnDanger`.
 - `Enabled = false` draws it dimmed with no interaction. `Grow = true` fills the row.

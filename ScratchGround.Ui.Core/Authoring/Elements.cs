@@ -529,6 +529,10 @@ public sealed record ElementOptions
     /// <summary>Cuts the element's content off at its bounds, letting it be smaller than that content needs.</summary>
     public ElementClip? Clip { get; init; }
 
+    /// <summary>What the element is and what to call it, for tests, assistants and later screen readers. Null for what its
+    /// text and interaction already say.</summary>
+    public ElementSemantics? Semantics { get; init; }
+
     /// <summary>Application-defined paint data, copied when assigned and ignored by default.</summary>
     /// <exception cref="ArgumentNullException">The assigned list is null.</exception>
     /// <exception cref="ArgumentException">The assigned list contains a null item.</exception>
