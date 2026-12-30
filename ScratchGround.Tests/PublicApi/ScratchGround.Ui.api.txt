@@ -2135,9 +2135,11 @@
   ScratchGround.WindowsUiHostOptions :: Method ScratchGround.WindowsUiHotKey get_HotKey()
   ScratchGround.WindowsUiHostOptions :: Method ScratchGround.WindowsUiWindowChrome get_Chrome()
   ScratchGround.WindowsUiHostOptions :: Method Single get_PresentationPaddingDips()
+  ScratchGround.WindowsUiHostOptions :: Method System.Collections.Generic.IReadOnlyList`1[System.ReadOnlyMemory`1[System.Byte]] get_Fonts()
   ScratchGround.WindowsUiHostOptions :: Method System.String ToString()
   ScratchGround.WindowsUiHostOptions :: Method System.String get_Title()
   ScratchGround.WindowsUiHostOptions :: Method Void set_AspectRenderer(ScratchGround.ElementAspectRenderer)
+  ScratchGround.WindowsUiHostOptions :: Method Void set_Fonts(System.Collections.Generic.IReadOnlyList`1[System.ReadOnlyMemory`1[System.Byte]])
   ScratchGround.WindowsUiHostOptions :: Method Void set_LayoutCapacity(ScratchGround.LayoutCapacity)
   ScratchGround.WindowsUiHostOptions :: Method Void set_LineBreaking(ScratchGround.TextLineBreaking)
   ScratchGround.WindowsUiHostOptions :: Property Boolean AcceptsFileDrops
@@ -2151,6 +2153,7 @@
   ScratchGround.WindowsUiHostOptions :: Property ScratchGround.WindowsUiHotKey HotKey
   ScratchGround.WindowsUiHostOptions :: Property ScratchGround.WindowsUiWindowChrome Chrome
   ScratchGround.WindowsUiHostOptions :: Property Single PresentationPaddingDips
+  ScratchGround.WindowsUiHostOptions :: Property System.Collections.Generic.IReadOnlyList`1[System.ReadOnlyMemory`1[System.Byte]] Fonts
   ScratchGround.WindowsUiHostOptions :: Property System.String Title
   ScratchGround.WindowsUiHotKey :: Constructor Void .ctor(ScratchGround.WindowsUiKey, Boolean, Boolean, Boolean, Boolean, Boolean)
   ScratchGround.WindowsUiHotKey :: Method Boolean Equals(ScratchGround.WindowsUiHotKey)

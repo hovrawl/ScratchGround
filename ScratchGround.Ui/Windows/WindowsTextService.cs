@@ -21,6 +21,7 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
     private readonly Dictionary<TextStyle, nint> trimmingSigns = [];
     private readonly WindowsTextLayoutCache<TextLayoutKey, CachedLayout> layouts;
     private readonly TextLineBreaking lineBreaking;
+    private readonly WindowsBundledFonts? bundledFonts;
     private DirectWriteRunMeasure? runMeasure;
 
     private readonly record struct TextLayoutKey(
@@ -49,7 +50,9 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         public IDWriteTextLayout* LayoutPtr => (IDWriteTextLayout*)Layout;
     }
 
-    public WindowsTextService(TextLineBreaking lineBreaking = TextLineBreaking.Native)
+    public WindowsTextService(
+        TextLineBreaking lineBreaking = TextLineBreaking.Native,
+        IReadOnlyList<ReadOnlyMemory<byte>>? fonts = null)
     {
         this.lineBreaking = lineBreaking;
         locale = CultureInfo.CurrentUICulture.Name.Length > 0 ? CultureInfo.CurrentUICulture.Name : "en-US";
@@ -61,6 +64,21 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         PInvoke.DWriteCreateFactory(DWRITE_FACTORY_TYPE.DWRITE_FACTORY_TYPE_SHARED, &factoryId, &created)
             .ThrowOnFailure();
         factory = (IDWriteFactory*)created;
+        if (fonts is not { Count: > 0 })
+        {
+            return;
+        }
+
+        try
+        {
+            bundledFonts = new WindowsBundledFonts(factory, fonts);
+        }
+        catch
+        {
+            WindowsComOwner.Release(factory);
+            factory = null;
+            throw;
+        }
     }
 
     public TextSize Measure(string text, TextStyle style) => Measure(text, style, TextShape.SingleLine);
@@ -455,6 +473,7 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         }
 
         formats.Clear();
+        bundledFonts?.Dispose();
         WindowsComOwner.Release(factory);
         factory = null;
     }
@@ -639,7 +658,7 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         {
             factory->CreateTextFormat(
                 family,
-                null,
+                bundledFonts is null ? null : bundledFonts.CollectionFor(family),
                 (DWRITE_FONT_WEIGHT)style.Weight,
                 DWRITE_FONT_STYLE.DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH.DWRITE_FONT_STRETCH_NORMAL,
