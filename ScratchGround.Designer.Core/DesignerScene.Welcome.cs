@@ -117,14 +117,14 @@ internal sealed partial class DesignerScene
         {
             Layout = new ElementLayout(ElementDirection.Row, Padding: 10, Gap: 10)
             {
+                Sides = new ElementPadding(16, 10, 16, 10),
                 Width = ElementSize.Grow,
                 Height = ElementSize.Fixed(WelcomeRowHeight),
                 AlignY = ElementAlign.Center
             },
-            Background = new ElementBackground(fill, 6),
-            Border = new ElementBorder(primary ? AccentBorder : ControlBorder, 1, 6),
-            Interaction = new ElementInteraction(action, 6),
-            PaintAspects = [TextButtonName]
+            Background = new ElementBackground(fill, WelcomeRowHeight / 2),
+            Interaction = new ElementInteraction(action, WelcomeRowHeight / 2),
+            PaintAspects = [PaintedButton(WelcomeRowHeight, primary), TextButtonName]
         }))
         {
             DrawColor ink = theme.On(fill);
