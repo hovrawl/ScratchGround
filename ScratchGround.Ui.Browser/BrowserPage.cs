@@ -12,10 +12,6 @@ internal abstract class BrowserPage
     /// <summary>Loads what the page needs before the first <see cref="Mount"/>.</summary>
     internal abstract Task Load();
 
-    /// <summary>Lets the page see each frame before and after the scene presents it. The real page passes the scene's
-    /// hook through.</summary>
-    internal virtual Func<ElementFrame, ElementFrame> Watch(Func<ElementFrame, ElementFrame> present) => present;
-
     internal abstract Task Mount(int hostId, string canvasId, Func<int, string?, bool> onEvent, Action<double> onFrame);
     internal abstract void ReadEvent(Span<double> into);
     internal abstract void Unmount(int hostId);

@@ -24,10 +24,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Automation\ScratchGround.Automation.csproj" />
     <ProjectReference Include="..\ScratchGround.Ui.Browser\ScratchGround.Ui.Browser.csproj" />
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ScratchGround.Testing.Browser" />
     <InternalsVisibleTo Include="ScratchGround.Testing.Tests" />
   </ItemGroup>
 

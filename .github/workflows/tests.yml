@@ -32,6 +32,34 @@ jobs:
           dotnet-version: 11.0.x
       - run: dotnet test ScratchGround.Testing.Tests --configuration Release
 
+  # The same steps in a real Chromium, with pictures. The pictures kept beside the tests were made on this image: when a
+  # look changes on purpose, copy the new ones from the browser-reports artifact and commit them.
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SCRATCHGROUND_REPORTS: ${{ github.workspace }}/artifacts/reports
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: Publish the apps under test
+        run: |
+          dotnet publish Fixtures/ScratchGround.Testing.App -c Release -p:UiAutomation=true -p:CompressionEnabled=false -o artifacts/testing-app
+          dotnet publish ScratchGround.Designer.Web -c Release -p:UiAutomation=true -p:CompressionEnabled=false -o artifacts/testing-designer
+      - run: dotnet build ScratchGround.Testing.Browser.Tests -c Release
+      - name: Install Chromium
+        run: pwsh ScratchGround.Testing.Browser.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
+      - run: dotnet test ScratchGround.Testing.Browser.Tests -c Release --no-build
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-reports
+          path: artifacts/reports
+          if-no-files-found: ignore
+          retention-days: 7
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 30

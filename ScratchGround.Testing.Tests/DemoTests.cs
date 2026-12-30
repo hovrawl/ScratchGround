@@ -30,12 +30,12 @@ public sealed class DemoTests
         await using var app = Start();
         await app.Get("name").TapAsync();
         Assert.True(app.IsTakingText);
-        await app.PressKeyAsync(UiKey.A, HeadlessModifiers.Control);
+        await app.PressKeyAsync(UiKey.A, UiModifiers.Control);
         await app.TypeAsync("Héllo 😀 World");
         Assert.Equal("Héllo 😀 World", app.Get("name").Text);
 
-        await app.PressKeyAsync(UiKey.A, HeadlessModifiers.Control);
-        await app.PressKeyAsync(UiKey.C, HeadlessModifiers.Control);
+        await app.PressKeyAsync(UiKey.A, UiModifiers.Control);
+        await app.PressKeyAsync(UiKey.C, UiModifiers.Control);
         Assert.Equal("Héllo 😀 World", app.ClipboardText);
 
         await app.PasteAsync("pasted");
@@ -47,7 +47,7 @@ public sealed class DemoTests
     {
         await using var app = Start();
         await app.Get("notes").TapAsync();
-        await app.PressKeyAsync(UiKey.A, HeadlessModifiers.Control);
+        await app.PressKeyAsync(UiKey.A, UiModifiers.Control);
         await app.TypeAsync("one\ntwo");
         Assert.Equal("one\ntwo", app.Get("notes").Text);
     }
@@ -58,7 +58,7 @@ public sealed class DemoTests
         await using var app = Start();
         string word = new('w', 200); // wide enough to be under the middle of the field
         await app.Get("name").TapAsync();
-        await app.PressKeyAsync(UiKey.A, HeadlessModifiers.Control);
+        await app.PressKeyAsync(UiKey.A, UiModifiers.Control);
         await app.TypeAsync(word);
 
         await app.Get("name").TapAsync();
@@ -85,8 +85,8 @@ public sealed class DemoTests
         int before = app.FramesDrawn;
         await app.AdvanceAsync(1);
         Assert.InRange(app.FramesDrawn - before, 59, 61);
-        var never = await Assert.ThrowsAsync<HeadlessAppException>(() => app.SettleAsync(1));
-        Assert.StartsWith("The app was still animating after 1 s.", never.Message);
+        var never = await Assert.ThrowsAsync<UiTestException>(() => app.SettleAsync(1));
+        Assert.StartsWith("The app was still moving after 1 s.", never.Message);
 
         await app.Get("animate").TapAsync();
         await app.SettleAsync();
@@ -110,10 +110,10 @@ public sealed class DemoTests
     public async Task SomethingOutOfViewHasToBeScrolledToFirst()
     {
         await using var app = Start(Phone);
-        HeadlessElement last = app.Get("swatch-11");
+        UiElement last = app.Get("swatch-11");
         Assert.True(last.Exists);
         Assert.False(last.IsVisible);
-        var hidden = await Assert.ThrowsAsync<HeadlessAppException>(() => last.TapAsync());
+        var hidden = await Assert.ThrowsAsync<UiTestException>(() => last.TapAsync());
         Assert.StartsWith("'swatch-11' is out of view", hidden.Message);
 
         await app.Get("swatches").DragByAsync(-300, 0, UiPointerKind.Touch);
@@ -153,7 +153,7 @@ public sealed class DemoTests
     public async Task ScrollingToAnElementTurnsTheWheelOverThePage()
     {
         await using var app = Start(Phone);
-        HeadlessElement status = app.Get("status");
+        UiElement status = app.Get("status");
         Assert.False(status.IsVisible);
         await status.ScrollIntoViewAsync();
         Assert.True(status.IsVisible);
@@ -170,7 +170,7 @@ public sealed class DemoTests
     {
         await using var app = Start();
         await app.ResizeAsync(width, height);
-        app.AssertNoOverflow();
+        await app.AssertNoOverflowAsync();
     }
 
     [Fact]
@@ -186,9 +186,9 @@ public sealed class DemoTests
     }
 
     [Fact]
-    public void TheTreeReadsLikeTheScreen()
+    public async Task TheTreeReadsLikeTheScreen()
     {
-        using var app = Start();
+        await using var app = Start();
         string tree = app.Tree();
         Assert.Contains("increment [increment]", tree);
         Assert.Contains("label \"Clicked 0 times\"", tree);
