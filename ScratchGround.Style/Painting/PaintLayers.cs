@@ -50,8 +50,12 @@ public static class Coverage
 /// <param name="MaxRadius">Dot radius where the dots are largest, in pixels.</param>
 /// <param name="AngleDegrees">How far the grid is turned; 45 gives the classic print look.</param>
 /// <param name="FadeFromY">The row where dots have no size.</param>
-/// <param name="FadeToY">The row where dots reach <paramref name="MaxRadius"/>; may be above or below <paramref name="FadeFromY"/>.</param>
-public readonly record struct DotGrid(float Spacing, float MaxRadius, float AngleDegrees, float FadeFromY, float FadeToY);
+/// <param name="FadeToY">The row where dots reach <paramref name="MaxRadius"/>; may be above or below
+/// <paramref name="FadeFromY"/>. Equal to it for dots of one size everywhere.</param>
+/// <param name="OriginX">A point the grid passes through (a dot centre), in pixels.</param>
+/// <param name="OriginY">The same point's y.</param>
+public readonly record struct DotGrid(
+    float Spacing, float MaxRadius, float AngleDegrees, float FadeFromY, float FadeToY, float OriginX = 0, float OriginY = 0);
 
 /// <summary>
 /// The painter's layers. Each is one rule on a <see cref="DistanceField"/>'s number, painted over what is already in
@@ -230,7 +234,8 @@ public static class PaintLayers
                 }
 
                 // Turn the point into the grid's frame, then measure to the nearest dot centre in that frame.
-                float u = px * cos + py * sin, v = -px * sin + py * cos;
+                float gx = px - grid.OriginX, gy = py - grid.OriginY;
+                float u = gx * cos + gy * sin, v = -gx * sin + gy * cos;
                 float cu = u - grid.Spacing * MathF.Round(u / grid.Spacing);
                 float cv = v - grid.Spacing * MathF.Round(v / grid.Spacing);
                 float dot = MathF.Sqrt(cu * cu + cv * cv) - radius;

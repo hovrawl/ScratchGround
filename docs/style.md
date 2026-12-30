@@ -8,6 +8,7 @@ no gradients, shadows, blur or patterns. Instead of adding those to every host, 
 This page grows with the package. It covers, in order:
 
 1. [The distance painter](#the-distance-painter): how a shape becomes a picture.
+2. [Themes, recipes and the style file](#themes-recipes-and-the-style-file): what to paint, from which numbers.
 
 ## The distance painter
 
@@ -96,3 +97,79 @@ Painting is pure: no host, no platform calls, no shared state. The same calls on
 - A picture is for one pixel density. Paint at the size you will draw, in device pixels.
 - The picture is stretched to whatever bounds it is drawn into. Stretching a whole button distorts its round ends;
   the next checkpoints cut frames into nine slices so they can grow without that.
+
+## Themes, recipes and the style file
+
+![Every recipe in every role and state](ui/style-recipes.png)
+
+Above: every recipe (rows, in groups of four states: normal, pressed, selected, disabled) in every role (columns:
+neutral dark, accent green, fire, water, wind, light, shadow), as painted, before any slicing or resizing.
+
+### The theme
+
+A `StyleTheme` is a small set of numbers and colours, and every frame is painted from it:
+
+- **Palette:** three tones per role (`Light`, `Base`, `Dark`) for seven roles: `NeutralDark`, `AccentGreen`, `Fire`,
+  `Water`, `Wind`, `Light` and `Shadow`.
+- **Shape numbers:** the outline colour and width, panel corner radius, tab chamfer, slant angle of bars.
+- **Finish:** bevel (the rim's strength), gloss strength, the halftone (`Period`, `DotRadius`, `Strength`) and the
+  drop shadow (offset, softness, opacity).
+- **Sizes:** the height of each size class (`Small`, `Medium`, `Large`).
+- **Font family:** a field kept for glyph baking.
+
+`StyleTheme.Storybook` is the default. Sizes are logical units; the painter multiplies them by the density.
+
+### Recipes
+
+A recipe is the list of layers for one component, bottom first. `StyleRecipes.Create(kind, role, state, theme)`
+returns it with every colour already chosen, so a screen names "a primary button" and never a layer:
+
+| Recipe | Shape | Layers |
+| --- | --- | --- |
+| `Button` | pill | shadow, outline, gradient (`Light` to `Base`), rim on the top half, gloss, dots growing toward the bottom |
+| `Panel` | rounded box | shadow, outline, a lighter band at the top, a light inner border all round, light dots everywhere |
+| `Tab` | chamfered box | shadow, outline, gradient (`Base` to `Dark`, or `Light` to `Base` when selected), rim, dots |
+| `RoundBadge`, `DiamondBadge` | circle, diamond | shadow, outline, gradient, rim, gloss |
+| `Ribbon` | box with pointed ends | shadow, outline, gradient, rim, dots |
+| `BarBody` | slanted box | shadow, outline, gradient, rim, gloss |
+
+States change tones, not layers: `Pressed` darkens the body, pulls the shadow in and halves the gloss; `Selected`
+lightens the body and strengthens the rim; `Disabled` washes the colours toward grey and drops the dots.
+
+### Painting a frame and how it will be cut
+
+`StylePainter.Paint(key, theme, scale)` paints one `StyleFrameKey` (recipe, role, state, size class) at one density and
+returns a `PaintedFrame`:
+
+- `Image`: the picture, larger than the component by `Outset` on each side to leave room for the shadow.
+- `Slices`: nine-slice insets in the picture's pixels. Buttons, tabs, ribbons and bars have a fixed height and keep
+  their ends, so only the middle changes with width; panels keep their corners and grow both ways; badges are drawn
+  whole.
+- `TileX` and `TileY`: the middle is **repeated** rather than stretched, because stretching would smear the halftone
+  into streaks. For that to join up, the painter makes the dot pattern repeat every whole number of pixels
+  (`Period` times the scale, rounded) and starts it on the first repeated pixel, and makes the middle a whole number
+  of periods wide. A panel's body is one colour below its top corner for the same reason (a gradient down the whole
+  panel could not repeat).
+- `ContentPadding`: where a label or icon belongs inside the component.
+
+### The style file
+
+A `.sgstyle.json` file holds a theme, the densities to paint for and the list of frames. `StyleJson` reads and writes
+it with source-generated serialisation (trim and AOT safe). Colours are `#RRGGBB` or `#RRGGBBAA`; enums are their names.
+A file from a newer format version is refused rather than half read.
+
+```json
+{
+  "version": 1,
+  "theme": { "palette": { "accentGreen": { "light": "#9BE36A", "base": "#3FA34D", "dark": "#2A7436" }, ... },
+             "outline": "#161A30", "outlineWidth": 2.5, ... },
+  "scales": [1, 2],
+  "frames": [
+    { "recipe": "Button", "role": "AccentGreen", "states": ["Normal", "Pressed", "Disabled"], "sizes": ["Medium"] },
+    { "recipe": "Panel", "role": "NeutralDark", "states": ["Normal"], "sizes": ["Medium"] }
+  ]
+}
+```
+
+`StyleDocument.FrameKeys()` expands each line into one key per state and size. `StyleDocument.Starter` is a starting
+file with one line per component.

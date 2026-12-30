@@ -2317,3 +2317,27 @@ First of the storybook-look checkpoints (plan in the Adventurers Guild repositor
   1283 then; the WIC decoder test is Windows-only and the two public API snapshots already differed on main).
   Not checked: drawing a painted image in the Windows or browser host (nothing here draws one yet; S3 adds the aspect).
 - Next: S2, the theme and recipes.
+
+## Painted styles S2: theme, recipes and the style file (2026-12-30, branch style/2-theme-recipes)
+
+- `Theme/StyleTheme.cs`: `StyleRole` (seven roles), `StyleRoleColors` (light, base, dark), `StylePalette`,
+  `StyleShadow`, `StyleHalftone` (period, dot radius, strength), `StyleSizeClass` and `StyleSizes`, and `StyleTheme`
+  (palette, outline colour and width, corner radius, chamfer, slant, bevel, gloss, halftone, shadow, sizes, font
+  family) with `StyleTheme.Storybook`.
+- `Recipes/StyleRecipe.cs`: `StyleRecipeKind` (button, panel, tab, round and diamond badge, ribbon, bar body),
+  `StyleState` (normal, pressed, selected, disabled), `StyleSlicing` (whole, horizontal, both), the resolved layer
+  records (`ShadowLayer`, `FillLayer`, `GradientLayer`, `RimLayer`, `GlossLayer`, `DotsLayer`), `StyleRecipe` and
+  `StyleRecipes.Create`. Recipes are code; the file only names them.
+- `Recipes/StylePainter.cs`: `StyleFrameKey`, `PixelInsets`, `PaintedFrame` (image, scale, slices, outset for the
+  shadow, content padding, tile flags) and `StylePainter.Paint`. Middles are repeated, not stretched: the dot
+  pattern repeats every whole number of pixels from the first repeated pixel (`DotGrid` gained an origin), and the
+  middle is a whole number of periods.
+- `Json/StyleDocument.cs`: `StyleDocument` (version, theme, scales, frames), `StyleFrameEntry`, `StyleJson` (source
+  generated, colours as hex, enums as names, newer versions refused) and `StyleDocument.Starter`.
+- Docs: `docs/style.md` gains "Themes, recipes and the style file"; picture `docs/ui/style-recipes.png`.
+- Tests: JSON round trip, hex colours with and without alpha and a bad colour, newer version refused, frame keys,
+  same theme same pixels (and a changed theme differs), the button's exact size and slices at 1x and 2x, panel and
+  badge geometry, the repeated middle joining up across and down for five recipes at several scales, and every
+  recipe, role and state painting. Artefacts `artifacts/style/recipes.png` and `starter.sgstyle.json`.
+- **Checks:** 40 style tests pass on Linux; no warnings in the package. Not checked: the look in a host (S3).
+- Next: S3, slicing, the atlas and the aspect.
