@@ -7,8 +7,9 @@ runs:
 | --- | --- | --- |
 | `HeadlessApp` (`ScratchGround.Testing`) | In the test, with no window or browser, on a clock the test moves | Most tests: they take milliseconds and never wait |
 | `BrowserApp` (`ScratchGround.Testing.Browser`) | A real browser, through Playwright | Looks, exact text fit, and that the published app works |
+| `WindowsApp` (`ScratchGround.Testing.Windows`) | A Windows app's own window, on Windows | The same for Windows apps |
 
-Neither depends on a test framework; the examples here use xunit.
+None depends on a test framework; the examples here use xunit.
 
 ## A headless test
 
@@ -36,7 +37,7 @@ caret blinks and frame requests are the host's code, in the order a browser caus
 | Drawing | None. There is no picture to compare |
 | Clipboard | Kept in `app.ClipboardText` |
 
-Use a real browser for looks, exact text fit, on-screen keyboards and page loading.
+Use a real browser or Windows for looks, exact text fit, on-screen keyboards and page loading.
 
 A scene that isn't a `BrowserUiCanvas`, such as one shared with a Windows app, needs a few lines that pass each hook on.
 `DesignerTouchTests` in `ScratchGround.Testing.Tests` does this for the Designer.
@@ -106,12 +107,32 @@ await app.AssertPictureAsync("counted");
 
 Install the browser once: `pwsh bin/Debug/net11.0/playwright.ps1 install chromium`.
 
+## In a Windows window
+
+```csharp
+await using var app = await WindowsApp.StartAsync(() => new NotesWindow(), new WindowsOptions { Width = 900, Height = 600 });
+
+await app.Get("new-note").TapAsync();
+await app.TypeAsync("Buy milk");
+await app.AssertPictureAsync("new-note");
+```
+
+The app runs in the test's process, on a thread of its own, and needs no changes.
+
+- The window is real and shows on the desktop. It takes no notice of your own mouse, keyboard and focus while a test has
+  it, and sees the light or dark choice the test gives it.
+- Input arrives as the messages Windows sends, and a key types what the keyboard's layout says. The host takes a mouse, so
+  fingers and pens aren't offered.
+- The processor draws rather than the graphics card, so pictures don't depend on the card.
+- Time is real, as in a browser.
+- A file dialog belongs to Windows and can't be answered from a test, so don't open one.
+
 ## Pictures
 
 `AssertPictureAsync("counted")` compares the app with `Pictures/chromium-linux/counted.png` beside the test. It keeps
 trying for two seconds, so a blinking caret or a late frame doesn't fail it. `PictureOptions` says how much may differ.
 
-Fonts and edges differ between systems, so each has its own folder, and pictures have to be made on the machine image
+Fonts and edges differ between systems, so each has its own folder (`windows` for windows), and pictures have to be made on the machine image
 that compares them. In this repository that is GitHub's: put `[pictures]` in a commit's message on a `testing/` branch
 and the `pictures` job commits new ones for what changed. Look at them before merging. On your own machine, run the tests
 with `SCRATCHGROUND_UPDATE_PICTURES=1`.
@@ -150,4 +171,5 @@ dotnet test ScratchGround.Testing.Tests
 ```
 
 `ScratchGround.Testing.Browser.Tests` runs the web demo and the web Designer in Chromium; its README says how to publish
-them first. `.github/workflows/tests.yml` runs both on Linux, and the whole suite on Windows, for every pull request.
+them first. `ScratchGround.Testing.Windows.Tests` runs the desktop Designer in its window. `.github/workflows/tests.yml`
+runs them all, and `ScratchGround.Tests`, for every pull request.

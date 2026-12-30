@@ -545,6 +545,18 @@ public abstract class UiApp : IAsyncDisposable
         return new UiTestException(text.ToString(), inner);
     }
 
+    /// <summary>The key a character is on, where every keyboard with Latin letters agrees.</summary>
+    internal static (UiKey? Key, bool Shift) KeyFor(string character) => character switch
+    {
+        "\n" => (UiKey.Enter, false),
+        "\t" => (UiKey.Tab, false),
+        " " => (UiKey.Space, false),
+        [>= 'a' and <= 'z'] => (UiKey.A + (character[0] - 'a'), false),
+        [>= 'A' and <= 'Z'] => (UiKey.A + (character[0] - 'A'), true),
+        [>= '0' and <= '9'] => (UiKey.D0 + (character[0] - '0'), false),
+        _ => (null, false)
+    };
+
     internal static string Point(float x, float y) => string.Create(CultureInfo.InvariantCulture, $"{x:0.#},{y:0.#}");
 }
 
@@ -577,7 +589,27 @@ internal enum PointerAction
 }
 
 internal readonly record struct PointerStep(PointerAction Action, float X, float Y, UiPointerKind Kind, int Id,
-    UiPointerButton Button = UiPointerButton.Primary, UiModifiers Modifiers = UiModifiers.None);
+    UiPointerButton Button = UiPointerButton.Primary, UiModifiers Modifiers = UiModifiers.None)
+{
+    internal AutomatedInput ToInput() => new AutomatedInput(Action switch
+    {
+        PointerAction.Down => AutomatedInputKind.PointerDown,
+        PointerAction.Up => AutomatedInputKind.PointerUp,
+        PointerAction.Cancel => AutomatedInputKind.PointerCancel,
+        _ => AutomatedInputKind.PointerMove
+    }) { X = X, Y = Y, Pointer = Kind, PointerId = Id, Button = Button }.Holding(Modifiers);
+}
+
+internal static class AutomatedInputModifiers
+{
+    internal static AutomatedInput Holding(this AutomatedInput input, UiModifiers modifiers) => input with
+    {
+        Shift = modifiers.HasFlag(UiModifiers.Shift),
+        Control = modifiers.HasFlag(UiModifiers.Control),
+        Alt = modifiers.HasFlag(UiModifiers.Alt),
+        Meta = modifiers.HasFlag(UiModifiers.Meta)
+    };
+}
 
 /// <summary>One step of a test, for its report.</summary>
 internal sealed class UiStep(string name)

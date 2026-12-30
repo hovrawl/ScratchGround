@@ -21,6 +21,8 @@ GetForegroundWindow
 SetForegroundWindow
 GetCursorPos
 GetKeyState
+SetKeyboardState
+MapVirtualKey
 GetModuleHandle
 EnumDisplayMonitors
 GetMonitorInfo
@@ -87,6 +89,8 @@ UnregisterHotKey
 D2D1_DRAW_TEXT_OPTIONS
 D2D1_ANTIALIAS_MODE
 D2D1_BITMAP_OPTIONS
+D2D1_MAP_OPTIONS
+D2D1_MAPPED_RECT
 D2D1_CREATION_PROPERTIES
 D2D1_DEVICE_CONTEXT_OPTIONS
 D2D1_FILL_MODE

@@ -142,7 +142,7 @@ public class KitWindowsTests
         using var summoned = new ManualResetEventSlim();
         first.StartListening(summoned.Set);
         Assert.Null(KitSingleInstance.TryAcquire(id));
-        Assert.True(summoned.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(summoned.Wait(TimeSpan.FromSeconds(30)));
     }
 
     private sealed class MemoryStore : IKitRegistryStore

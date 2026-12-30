@@ -70,6 +70,7 @@
     <InternalsVisibleTo Include="ScratchGround.Automation" />
     <InternalsVisibleTo Include="ScratchGround.Testing" />
     <InternalsVisibleTo Include="ScratchGround.Testing.Browser" />
+    <InternalsVisibleTo Include="ScratchGround.Testing.Windows" />
     <InternalsVisibleTo Include="ScratchGround.Tests" />
     <InternalsVisibleTo Include="ScratchGround.Benchmarks" />
   </ItemGroup>

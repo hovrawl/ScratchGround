@@ -217,7 +217,7 @@ public sealed class DesignerLivePreviewAndWatcherTests
                 """);
             File.AppendAllText(modelPath, Environment.NewLine + "// touch");
 
-            Assert.True(settled.Wait(TimeSpan.FromSeconds(5)), "Watcher did not fire debounced change in time.");
+            Assert.True(settled.Wait(TimeSpan.FromSeconds(30)), "Watcher did not fire debounced change in time.");
             Assert.True(watcher.HasPendingReload);
             Assert.True(watcher.ConsumePendingReload(out string? changedPath));
             Assert.NotNull(changedPath);

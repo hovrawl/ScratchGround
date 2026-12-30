@@ -286,17 +286,6 @@ public sealed class HeadlessApp : UiApp
         }
     }
 
-    private static (UiKey? Key, bool Shift) KeyFor(string character) => character switch
-    {
-        "\n" => (UiKey.Enter, false),
-        "\t" => (UiKey.Tab, false),
-        " " => (UiKey.Space, false),
-        [>= 'a' and <= 'z'] => (UiKey.A + (character[0] - 'a'), false),
-        [>= 'A' and <= 'Z'] => (UiKey.A + (character[0] - 'A'), true),
-        [>= '0' and <= '9'] => (UiKey.D0 + (character[0] - '0'), false),
-        _ => (null, false)
-    };
-
     private static string? TextFor(UiKey key, bool shift) => key switch
     {
         UiKey.Space => " ",

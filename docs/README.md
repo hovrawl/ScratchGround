@@ -20,7 +20,7 @@ read the page for what you are building.
 | [What can go wrong](ui/pitfalls.md) | A window closes unexpectedly, or before a large layout |
 | [The app kit](kit.md) | You want ready-made themes (light, dark, Catppuccin), type scales or icons, without writing your own |
 | [Painted styles](style.md) | You want a drawn look (outlined glossy buttons, dotted panels, badges) generated from numbers with `ScratchGround.Style` |
-| [Testing an app](testing.md) | You want tests that tap, type and drag through your app, headless or in a real browser with pictures |
+| [Testing an app](testing.md) | You want tests that tap, type and drag through your app, headless, or in a real browser or window with pictures |
 | [Build rules](analyzers.md) | You see an SGUI error, or want to change a rule's severity |
 | [Performance checks](performance/README.md) | Measuring speed and memory before and after a change to the library or a host |
 
@@ -41,7 +41,7 @@ Every project folder has a README.md: [ScratchGround.Ui](../ScratchGround.Ui/REA
 [ScratchGround.Kit](../ScratchGround.Kit/README.md), [ScratchGround.Kit.Windows](../ScratchGround.Kit.Windows/README.md),
 [ScratchGround.Style](../ScratchGround.Style/README.md), [ScratchGround.Style.Bake](../ScratchGround.Style.Bake/README.md),
 [ScratchGround.Ui.Analyzers](../ScratchGround.Ui.Analyzers/README.md),
-[ScratchGround.Designer](../ScratchGround.Designer/README.md), [ScratchGround.Designer.Core](../ScratchGround.Designer.Core/README.md), [ScratchGround.Designer.Web](../ScratchGround.Designer.Web/README.md), [ScratchGround.Designer.Agent](../ScratchGround.Designer.Agent/README.md), [ScratchGround.Testing](../ScratchGround.Testing/README.md), [ScratchGround.Testing.Browser](../ScratchGround.Testing.Browser/README.md), [ScratchGround.Automation](../ScratchGround.Automation/README.md), [ScratchGround.Tests](../ScratchGround.Tests/README.md),
+[ScratchGround.Designer](../ScratchGround.Designer/README.md), [ScratchGround.Designer.Core](../ScratchGround.Designer.Core/README.md), [ScratchGround.Designer.Web](../ScratchGround.Designer.Web/README.md), [ScratchGround.Designer.Agent](../ScratchGround.Designer.Agent/README.md), [ScratchGround.Testing](../ScratchGround.Testing/README.md), [ScratchGround.Testing.Browser](../ScratchGround.Testing.Browser/README.md), [ScratchGround.Testing.Windows](../ScratchGround.Testing.Windows/README.md), [ScratchGround.Automation](../ScratchGround.Automation/README.md), [ScratchGround.Tests](../ScratchGround.Tests/README.md),
 and each fixture under [Fixtures](../Fixtures/). The example apps have their own repository, [ScratchGround.Apps](https://github.com/hovrawl/ScratchGround.Apps).
 
 ## Background
