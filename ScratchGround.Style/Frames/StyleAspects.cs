@@ -174,13 +174,14 @@ public sealed record StylePathAspect(
 }
 
 /// <summary>
-/// Draws the style aspects (<see cref="StyleFrameAspect"/>, <see cref="StyleMeterAspect"/>,
-/// <see cref="StylePathAspect"/>) behind elements. Give it to the host as the options' <c>AspectRenderer</c>, or to a
+/// Draws the style aspects: <see cref="StyleFrameAspect"/>, <see cref="StyleMeterAspect"/> and
+/// <see cref="StylePathAspect"/> behind elements, and <see cref="StyleTextAspect"/> where their text goes. Give it to the host as the options' <c>AspectRenderer</c>, or to a
 /// <see cref="UiLayout"/>.
 /// </summary>
 /// <remarks>
-/// Style aspects are drawn after the element's own background and before its image, text and children, in the order
-/// they are listed. Subclass it to add aspects of your own, and call <c>base</c>.
+/// Frame, meter and path aspects are drawn after the element's own background and before its image, text and children,
+/// in the order they are listed; text aspects are drawn with the element's text, inside its padding. Subclass it to add
+/// aspects of your own, and call <c>base</c>.
 /// </remarks>
 public class StyleAspectRenderer : ElementAspectRenderer
 {
@@ -207,6 +208,27 @@ public class StyleAspectRenderer : ElementAspectRenderer
             {
                 commands ??= [.. builtIn];
                 commands.AddRange(added);
+            }
+        }
+
+        return commands ?? builtIn;
+    }
+
+    /// <inheritdoc/>
+    public override IReadOnlyList<DrawCommand> CreateTextCommands(ArrangedElement element)
+    {
+        IReadOnlyList<DrawCommand> builtIn = base.CreateTextCommands(element);
+        List<DrawCommand>? commands = null;
+        foreach (IElementPaintAspect aspect in element.Options.PaintAspects)
+        {
+            if (aspect is StyleTextAspect text)
+            {
+                ElementPadding padding = element.Options.Layout.EffectivePadding;
+                DrawRect b = element.Bounds;
+                var inner = new DrawRect(b.X + padding.Left, b.Y + padding.Top,
+                    MathF.Max(0, b.Width - padding.Left - padding.Right), MathF.Max(0, b.Height - padding.Top - padding.Bottom));
+                commands ??= [.. builtIn];
+                commands.AddRange(StyleText.Commands(text.Set, text.Text, inner, text.Align));
             }
         }
 

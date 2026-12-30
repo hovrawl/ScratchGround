@@ -42,6 +42,12 @@ public sealed record StyleAtlasEntry(
 /// <item><description>Per entry: recipe, role, state and size class as one <c>byte</c> each; scale as a <c>float</c>;
 /// slicing as a <c>byte</c>; a <c>byte</c> of flags (1 = repeat across, 2 = repeat down); x, y, width and height as
 /// <c>int</c>s; then slices, outset and content padding as four <c>short</c>s each (left, top, right, bottom).</description></item>
+/// <item><description>(Version 2.) <c>int</c> glyph set count; per set: name (<c>ushort</c> byte length, UTF-8),
+/// then size, scale, ascent, descent, cap height and line height as <c>float</c>s (logical units); <c>int</c> glyph
+/// count, and per glyph its code point (<c>int</c>), a <c>byte</c> 1 when it has a picture followed by its x, y,
+/// width and height in the page (<c>int</c>s), then its x offset, y offset and advance (<c>float</c>s); <c>int</c>
+/// kerning pair count and per pair two code points and the adjustment; <c>int</c> missing count and the missing code
+/// points.</description></item>
 /// <item><description><c>int</c> length of the pixels, then the page's premultiplied BGRA pixels (rows top to bottom)
 /// compressed with zlib.</description></item>
 /// </list>
@@ -51,24 +57,32 @@ public sealed record StyleAtlasEntry(
 public sealed class StyleAtlas
 {
     /// <summary>The format version <see cref="Write"/> writes and <see cref="Read"/> reads up to.</summary>
-    public const ushort FormatVersion = 1;
+    /// <remarks>Version 2 added glyph sets; version 1 files (frames only) are still read.</remarks>
+    public const ushort FormatVersion = 2;
 
     private static ReadOnlySpan<byte> Magic => "SGAT"u8;
     private readonly byte[] page;
     private readonly Dictionary<(StyleFrameKey, float), StyleAtlasEntry> byKey = [];
     private readonly Dictionary<StyleAtlasEntry, SlicedFrame> sliced = [];
+    private readonly IReadOnlyList<PlacedGlyphSet> glyphSets;
 
-    private StyleAtlas(int width, int height, byte[] page, IReadOnlyList<StyleAtlasEntry> entries)
+    private StyleAtlas(int width, int height, byte[] page, IReadOnlyList<StyleAtlasEntry> entries,
+        IReadOnlyList<PlacedGlyphSet> glyphSets)
     {
         PageWidth = width;
         PageHeight = height;
         this.page = page;
         Entries = entries;
+        this.glyphSets = glyphSets;
+        GlyphSets = [.. glyphSets.Select(g => g.Set)];
         foreach (StyleAtlasEntry entry in entries)
         {
             byKey[(entry.Key, entry.Scale)] = entry;
         }
     }
+
+    /// <summary>Every baked glyph set, in the order they were added.</summary>
+    public IReadOnlyList<BakedGlyphSet> GlyphSets { get; }
 
     /// <summary>The page's width in pixels.</summary>
     public int PageWidth { get; }
@@ -81,46 +95,90 @@ public sealed class StyleAtlas
     /// <returns>A new image of the whole page.</returns>
     public PixelImage PageImage() => new(PageWidth, PageHeight, page);
 
-    /// <summary>Paints every frame a style file asks for, at every scale, and packs them.</summary>
+    /// <summary>Paints every frame a style file asks for, and bakes its glyph sets, at every scale, and packs them.</summary>
     /// <param name="document">The style file.</param>
+    /// <param name="readFont">Reads a font file named in the style file's fonts (its <c>File</c>) and returns its
+    /// bytes; needed only when the file has glyph sets.</param>
     /// <returns>The atlas.</returns>
-    public static StyleAtlas Bake(StyleDocument document)
+    /// <exception cref="InvalidOperationException">A glyph set names a font the file doesn't list, or there is text
+    /// but no <paramref name="readFont"/>.</exception>
+    public static StyleAtlas Bake(StyleDocument document, Func<string, byte[]>? readFont = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         var frames = new List<PaintedFrame>();
-        foreach (float scale in document.Scales)
+        var sets = new List<BakedGlyphSet>();
+        var fonts = new Dictionary<string, StyleFont>();
+        try
         {
-            foreach (StyleFrameKey key in document.FrameKeys())
+            foreach (float scale in document.Scales)
             {
-                frames.Add(StylePainter.Paint(key, document.Theme, scale));
+                foreach (StyleFrameKey key in document.FrameKeys())
+                {
+                    frames.Add(StylePainter.Paint(key, document.Theme, scale));
+                }
+
+                foreach (StyleGlyphSetEntry text in document.Text ?? [])
+                {
+                    if (!fonts.TryGetValue(text.Font, out StyleFont? font))
+                    {
+                        StyleFontEntry entry = document.Fonts?.FirstOrDefault(f => f.Name == text.Font)
+                            ?? throw new InvalidOperationException($"The glyph set '{text.Name}' uses the font '{text.Font}', which the style file doesn't list.");
+                        if (readFont is null)
+                        {
+                            throw new InvalidOperationException("The style file has glyph sets; pass a way to read its fonts.");
+                        }
+
+                        font = new StyleFont(readFont(entry.File));
+                        fonts[text.Font] = font;
+                    }
+
+                    sets.Add(GlyphBaker.Bake(font, text.Name, text.Characters ?? GlyphBaker.Ascii, text.Size,
+                        text.ResolveStyle(document.Theme), scale));
+                }
+            }
+        }
+        finally
+        {
+            foreach (StyleFont font in fonts.Values)
+            {
+                font.Dispose();
             }
         }
 
-        return Pack(frames);
+        return Pack(frames, sets);
     }
 
-    /// <summary>Packs painted frames into one page, tallest first in rows, one pixel apart.</summary>
+    /// <summary>Packs painted frames and baked glyph sets into one page, tallest first in rows, one pixel apart.</summary>
     /// <param name="frames">The frames.</param>
+    /// <param name="glyphSets">The glyph sets; null for none.</param>
     /// <returns>The atlas.</returns>
-    /// <exception cref="ArgumentException">There are no frames, or two share a key and scale.</exception>
-    public static StyleAtlas Pack(IReadOnlyList<PaintedFrame> frames)
+    /// <exception cref="ArgumentException">There is nothing to pack, or two frames (or two glyph sets) share a key (or
+    /// name) and scale.</exception>
+    public static StyleAtlas Pack(IReadOnlyList<PaintedFrame> frames, IReadOnlyList<BakedGlyphSet>? glyphSets = null)
     {
         ArgumentNullException.ThrowIfNull(frames);
-        if (frames.Count == 0)
+        glyphSets ??= [];
+        var images = new List<PixelImage>(frames.Select(f => f.Image));
+        foreach (BakedGlyphSet set in glyphSets)
         {
-            throw new ArgumentException("An atlas needs at least one frame.", nameof(frames));
+            images.AddRange(set.Glyphs.Values.Where(g => g.Image is not null).OrderBy(g => g.Codepoint).Select(g => g.Image!));
+        }
+
+        if (images.Count == 0)
+        {
+            throw new ArgumentException("An atlas needs at least one frame or glyph.", nameof(frames));
         }
 
         const int gap = 1;
-        long area = frames.Sum(f => (long)(f.Image.Width + gap) * (f.Image.Height + gap));
-        int pageWidth = Math.Max(frames.Max(f => f.Image.Width), (int)Math.Ceiling(Math.Sqrt(area * 1.15)));
-        var order = Enumerable.Range(0, frames.Count)
-            .OrderByDescending(i => frames[i].Image.Height).ThenBy(i => i).ToArray();
-        var positions = new (int X, int Y)[frames.Count];
+        long area = images.Sum(f => (long)(f.Width + gap) * (f.Height + gap));
+        int pageWidth = Math.Max(images.Max(f => f.Width), (int)Math.Ceiling(Math.Sqrt(area * 1.15)));
+        var order = Enumerable.Range(0, images.Count)
+            .OrderByDescending(i => images[i].Height).ThenBy(i => i).ToArray();
+        var positions = new (int X, int Y)[images.Count];
         int x = 0, y = 0, rowHeight = 0;
         foreach (int i in order)
         {
-            PixelImage image = frames[i].Image;
+            PixelImage image = images[i];
             if (x + image.Width > pageWidth)
             {
                 x = 0;
@@ -135,6 +193,11 @@ public sealed class StyleAtlas
 
         int pageHeight = y + rowHeight;
         var page = new byte[pageWidth * pageHeight * 4];
+        for (int i = 0; i < images.Count; i++)
+        {
+            Blit(images[i], page, pageWidth, positions[i].X, positions[i].Y);
+        }
+
         var entries = new List<StyleAtlasEntry>(frames.Count);
         var seen = new HashSet<(StyleFrameKey, float)>();
         for (int i = 0; i < frames.Count; i++)
@@ -146,19 +209,84 @@ public sealed class StyleAtlas
             }
 
             (int px, int py) = positions[i];
-            ReadOnlySpan<byte> pixels = f.Image.Pixels;
-            for (int row = 0; row < f.Image.Height; row++)
-            {
-                pixels.Slice(row * f.Image.Width * 4, f.Image.Width * 4)
-                    .CopyTo(page.AsSpan(((py + row) * pageWidth + px) * 4));
-            }
-
             entries.Add(new StyleAtlasEntry(f.Key, f.Scale, f.Slicing, px, py, f.Image.Width, f.Image.Height, f.Slices,
                 f.Outset, f.ContentPadding, f.TileX, f.TileY));
         }
 
-        return new StyleAtlas(pageWidth, pageHeight, page, entries);
+        var placed = new List<PlacedGlyphSet>(glyphSets.Count);
+        var seenSets = new HashSet<(string, float)>();
+        int next = frames.Count;
+        foreach (BakedGlyphSet set in glyphSets)
+        {
+            if (!seenSets.Add((set.Name, set.Scale)))
+            {
+                throw new ArgumentException($"The glyph set '{set.Name}' at {set.Scale}x is in the list twice.", nameof(glyphSets));
+            }
+
+            var where = new Dictionary<int, (int, int)>();
+            foreach (BakedGlyph glyph in set.Glyphs.Values.Where(g => g.Image is not null).OrderBy(g => g.Codepoint))
+            {
+                where[glyph.Codepoint] = positions[next++];
+            }
+
+            placed.Add(new PlacedGlyphSet(set, where));
+        }
+
+        return new StyleAtlas(pageWidth, pageHeight, page, entries, placed);
     }
+
+    /// <summary>Finds a glyph set baked for <paramref name="scale"/>, or else the nearest denser one, or else the densest.</summary>
+    /// <param name="name">The set's name.</param>
+    /// <param name="scale">The density it will be drawn at.</param>
+    /// <param name="set">The set.</param>
+    /// <returns>Whether the atlas has a set of that name at any scale.</returns>
+    public bool TryGetGlyphSet(string name, float scale, out BakedGlyphSet set)
+    {
+        BakedGlyphSet? denser = null, densest = null;
+        foreach (BakedGlyphSet candidate in GlyphSets)
+        {
+            if (candidate.Name != name)
+            {
+                continue;
+            }
+
+            if (candidate.Scale >= scale && (denser is null || candidate.Scale < denser.Scale))
+            {
+                denser = candidate;
+            }
+
+            if (densest is null || candidate.Scale > densest.Scale)
+            {
+                densest = candidate;
+            }
+        }
+
+        set = (denser ?? densest)!;
+        return set is not null;
+    }
+
+    private static void Blit(PixelImage image, byte[] page, int pageWidth, int x, int y)
+    {
+        ReadOnlySpan<byte> pixels = image.Pixels;
+        for (int row = 0; row < image.Height; row++)
+        {
+            pixels.Slice(row * image.Width * 4, image.Width * 4).CopyTo(page.AsSpan(((y + row) * pageWidth + x) * 4));
+        }
+    }
+
+    private PixelImage Cut(int x, int y, int width, int height)
+    {
+        var bytes = new byte[width * height * 4];
+        for (int row = 0; row < height; row++)
+        {
+            page.AsSpan(((y + row) * PageWidth + x) * 4, width * 4).CopyTo(bytes.AsSpan(row * width * 4));
+        }
+
+        return new PixelImage(width, height, bytes);
+    }
+
+    /// <summary>A baked glyph set and where its glyphs sit in the page.</summary>
+    private sealed record PlacedGlyphSet(BakedGlyphSet Set, IReadOnlyDictionary<int, (int X, int Y)> Positions);
 
     /// <summary>Finds a frame painted for <paramref name="scale"/>, or else the nearest denser one, or else the densest.</summary>
     /// <param name="key">The frame.</param>
@@ -199,13 +327,7 @@ public sealed class StyleAtlas
 
         if (!sliced.TryGetValue(best, out frame!))
         {
-            var bytes = new byte[best.Width * best.Height * 4];
-            for (int row = 0; row < best.Height; row++)
-            {
-                page.AsSpan(((best.Y + row) * PageWidth + best.X) * 4, best.Width * 4).CopyTo(bytes.AsSpan(row * best.Width * 4));
-            }
-
-            frame = new SlicedFrame(best.Key, new PixelImage(best.Width, best.Height, bytes), best.Scale, best.Slicing,
+            frame = new SlicedFrame(best.Key, Cut(best.X, best.Y, best.Width, best.Height), best.Scale, best.Slicing,
                 best.Slices, best.Outset, best.ContentPadding, best.TileX, best.TileY);
             sliced[best] = frame;
         }
@@ -241,6 +363,53 @@ public sealed class StyleAtlas
             WriteInsets(writer, e.Slices);
             WriteInsets(writer, e.Outset);
             WriteInsets(writer, e.ContentPadding);
+        }
+
+        writer.Write(glyphSets.Count);
+        foreach (PlacedGlyphSet placed in glyphSets)
+        {
+            BakedGlyphSet set = placed.Set;
+            byte[] name = System.Text.Encoding.UTF8.GetBytes(set.Name);
+            writer.Write(checked((ushort)name.Length));
+            writer.Write(name);
+            writer.Write(set.Size);
+            writer.Write(set.Scale);
+            writer.Write(set.Ascent);
+            writer.Write(set.Descent);
+            writer.Write(set.CapHeight);
+            writer.Write(set.LineHeight);
+            writer.Write(set.Glyphs.Count);
+            foreach (BakedGlyph glyph in set.Glyphs.Values.OrderBy(g => g.Codepoint))
+            {
+                writer.Write(glyph.Codepoint);
+                writer.Write((byte)(glyph.Image is null ? 0 : 1));
+                if (glyph.Image is { } image)
+                {
+                    (int gx, int gy) = placed.Positions[glyph.Codepoint];
+                    writer.Write(gx);
+                    writer.Write(gy);
+                    writer.Write(image.Width);
+                    writer.Write(image.Height);
+                }
+
+                writer.Write(glyph.OffsetX);
+                writer.Write(glyph.OffsetY);
+                writer.Write(glyph.Advance);
+            }
+
+            writer.Write(set.Kerning.Count);
+            foreach (KeyValuePair<(int Left, int Right), float> pair in set.Kerning.OrderBy(p => p.Key.Left).ThenBy(p => p.Key.Right))
+            {
+                writer.Write(pair.Key.Left);
+                writer.Write(pair.Key.Right);
+                writer.Write(pair.Value);
+            }
+
+            writer.Write(set.Missing.Count);
+            foreach (int codepoint in set.Missing)
+            {
+                writer.Write(codepoint);
+            }
         }
 
         using var compressed = new MemoryStream();
@@ -328,6 +497,59 @@ public sealed class StyleAtlas
                 Insets(bytes, ref at), (flags & 1) != 0, (flags & 2) != 0));
         }
 
+        var pendingSets = new List<(BakedGlyphSet Set, Dictionary<int, (int X, int Y, int W, int H)> Rects)>();
+        if (version >= 2)
+        {
+            int setCount = Int(bytes, ref at);
+            for (int s = 0; s < setCount; s++)
+            {
+                int nameLength = BinaryPrimitives.ReadUInt16LittleEndian(bytes[at..]);
+                at += 2;
+                string name = System.Text.Encoding.UTF8.GetString(bytes.Slice(at, nameLength));
+                at += nameLength;
+                float size = Float(bytes, ref at), scale = Float(bytes, ref at), ascent = Float(bytes, ref at);
+                float descent = Float(bytes, ref at), capHeight = Float(bytes, ref at), lineHeight = Float(bytes, ref at);
+                int glyphCount = Int(bytes, ref at);
+                var glyphs = new Dictionary<int, BakedGlyph>();
+                var rects = new Dictionary<int, (int, int, int, int)>();
+                for (int g = 0; g < glyphCount; g++)
+                {
+                    int codepoint = Int(bytes, ref at);
+                    bool hasImage = bytes[at++] != 0;
+                    if (hasImage)
+                    {
+                        int x = Int(bytes, ref at), y = Int(bytes, ref at), w = Int(bytes, ref at), h = Int(bytes, ref at);
+                        if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height)
+                        {
+                            throw new InvalidDataException($"A glyph of '{name}' lies outside the page.");
+                        }
+
+                        rects[codepoint] = (x, y, w, h);
+                    }
+
+                    glyphs[codepoint] = new BakedGlyph(codepoint, null, Float(bytes, ref at), Float(bytes, ref at), Float(bytes, ref at));
+                }
+
+                int kernCount = Int(bytes, ref at);
+                var kerning = new Dictionary<(int, int), float>();
+                for (int k = 0; k < kernCount; k++)
+                {
+                    int left = Int(bytes, ref at), right = Int(bytes, ref at);
+                    kerning[(left, right)] = Float(bytes, ref at);
+                }
+
+                int missingCount = Int(bytes, ref at);
+                var missing = new List<int>();
+                for (int m = 0; m < missingCount; m++)
+                {
+                    missing.Add(Int(bytes, ref at));
+                }
+
+                pendingSets.Add((new BakedGlyphSet(name, size, scale, ascent, descent, capHeight, lineHeight, glyphs,
+                    kerning, missing), rects));
+            }
+        }
+
         int length = Int(bytes, ref at);
         if (length < 0 || at + length > bytes.Length)
         {
@@ -341,7 +563,41 @@ public sealed class StyleAtlas
             zlib.ReadExactly(page);
         }
 
-        return new StyleAtlas(width, height, page, entries);
+        // Glyph pictures are small and few, so cut them now and keep them, like a freshly baked set.
+        var placed = new List<PlacedGlyphSet>(pendingSets.Count);
+        foreach ((BakedGlyphSet set, Dictionary<int, (int X, int Y, int W, int H)> rects) in pendingSets)
+        {
+            var glyphs = new Dictionary<int, BakedGlyph>();
+            foreach (BakedGlyph glyph in set.Glyphs.Values)
+            {
+                glyphs[glyph.Codepoint] = rects.TryGetValue(glyph.Codepoint, out var r)
+                    ? glyph with { Image = CutFrom(page, width, r.X, r.Y, r.W, r.H) }
+                    : glyph;
+            }
+
+            placed.Add(new PlacedGlyphSet(set with { Glyphs = glyphs },
+                rects.ToDictionary(p => p.Key, p => (p.Value.X, p.Value.Y))));
+        }
+
+        return new StyleAtlas(width, height, page, entries, placed);
+    }
+
+    private static PixelImage CutFrom(byte[] page, int pageWidth, int x, int y, int width, int height)
+    {
+        var bytes = new byte[width * height * 4];
+        for (int row = 0; row < height; row++)
+        {
+            page.AsSpan(((y + row) * pageWidth + x) * 4, width * 4).CopyTo(bytes.AsSpan(row * width * 4));
+        }
+
+        return new PixelImage(width, height, bytes);
+    }
+
+    private static float Float(ReadOnlySpan<byte> bytes, ref int at)
+    {
+        float value = BinaryPrimitives.ReadSingleLittleEndian(bytes[at..]);
+        at += 4;
+        return value;
     }
 
     private static int Int(ReadOnlySpan<byte> bytes, ref int at)

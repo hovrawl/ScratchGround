@@ -11,12 +11,16 @@ namespace ScratchGround.Style;
 public sealed class PolygonField : DistanceField
 {
     private readonly float[] edges; // x0, y0, x1, y1 per edge
+    private readonly PathFillRule fillRule;
 
     /// <summary>Creates a field from closed outlines given as points.</summary>
     /// <param name="outlines">Each outline's corners in order; each is closed back to its first point.</param>
-    public PolygonField(IEnumerable<IReadOnlyList<DrawPoint>> outlines)
+    /// <param name="fillRule">What counts as inside: <see cref="PathFillRule.EvenOdd"/> (as paths draw by default) or
+    /// <see cref="PathFillRule.NonZero"/> (as fonts are filled).</param>
+    public PolygonField(IEnumerable<IReadOnlyList<DrawPoint>> outlines, PathFillRule fillRule = PathFillRule.EvenOdd)
     {
         ArgumentNullException.ThrowIfNull(outlines);
+        this.fillRule = fillRule;
         var list = new List<float>();
         foreach (IReadOnlyList<DrawPoint> outline in outlines)
         {
@@ -43,11 +47,12 @@ public sealed class PolygonField : DistanceField
     /// <param name="scale">Multiplies every coordinate (after nothing else), such as the pixel density.</param>
     /// <returns>The field.</returns>
     /// <exception cref="NotSupportedException">A segment is an <see cref="ArcToSegment"/> or a type of your own.</exception>
+    /// <param name="fillRule">What counts as inside.</param>
     public static PolygonField FromFigures(IEnumerable<PathFigure> figures, float offsetX = 0, float offsetY = 0,
-        float scale = 1)
+        float scale = 1, PathFillRule fillRule = PathFillRule.EvenOdd)
     {
         ArgumentNullException.ThrowIfNull(figures);
-        return new PolygonField(figures.Select(figure => Flatten(figure, offsetX, offsetY, scale)));
+        return new PolygonField(figures.Select(figure => Flatten(figure, offsetX, offsetY, scale)), fillRule);
     }
 
     /// <summary>Turns one figure into points, curves split into short lines.</summary>
@@ -105,7 +110,7 @@ public sealed class PolygonField : DistanceField
     public override float Distance(float x, float y)
     {
         float best = float.MaxValue;
-        bool inside = false;
+        int winding = 0;
         for (int i = 0; i < edges.Length; i += 4)
         {
             float ax = edges[i], ay = edges[i + 1], bx = edges[i + 2], by = edges[i + 3];
@@ -113,12 +118,14 @@ public sealed class PolygonField : DistanceField
             float t = Math.Clamp(((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey), 0, 1);
             float dx = x - (ax + ex * t), dy = y - (ay + ey * t);
             best = MathF.Min(best, dx * dx + dy * dy);
+            // Count the edges a ray to the right crosses, with their direction (up or down).
             if ((ay > y) != (by > y) && x < ax + (y - ay) * ex / ey)
             {
-                inside = !inside;
+                winding += by > ay ? 1 : -1;
             }
         }
 
+        bool inside = fillRule == PathFillRule.NonZero ? winding != 0 : (winding & 1) != 0;
         float distance = MathF.Sqrt(best);
         return inside ? -distance : distance;
     }

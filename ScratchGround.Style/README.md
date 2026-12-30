@@ -4,8 +4,9 @@ Painted frames for a drawn look: buttons, panels, tabs and badges with outlines,
 and soft shadows, generated from numbers instead of shipped as art. It paints them into `PixelImage`s, which every
 ScratchGround host already draws, so nothing in the library or the hosts changes.
 
-It is platform neutral (`net11.0`, on `ScratchGround.Ui.Core` only), so the same code runs in the Windows and browser
-hosts, the Designer and tests.
+It is platform neutral (`net11.0`, on `ScratchGround.Ui.Core`), so the same code runs in the Windows and browser hosts,
+the Designer and tests. Its one package dependency is StbTrueTypeSharp (public domain or MIT), which reads glyph
+outlines for baked lettering.
 
 ## The idea: one number per pixel
 
@@ -35,5 +36,10 @@ PaintLayers.VerticalGradient(buffer, button, LightGreen, Green, 6, 54, inset: 3)
 PaintLayers.InnerRim(buffer, button, 1.5f, new DrawColor(1, 1, 1, 0.5f), untilY: 30, fadeHeight: 8, inset: 3);
 PixelImage image = buffer.ToPixelImage();
 ```
+
+Beyond the painter: `StyleTheme` and `StyleRecipes` (what each component looks like), `StyleDocument` and
+`StyleJson` (the `.sgstyle.json` file), `StyleAtlas` (bake and pack frames and lettering into one file),
+`SlicedFrame` and `StyleAspectRenderer` (draw frames at any size), and `StyleFont`, `GlyphBaker` and `StyleText`
+(outlined lettering baked from a font file).
 
 See [Painted styles](../docs/style.md) for the guide.

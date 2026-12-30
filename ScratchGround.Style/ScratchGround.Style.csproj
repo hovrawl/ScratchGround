@@ -19,6 +19,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -31,6 +32,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ScratchGround.Ui.Core\ScratchGround.Ui.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Reads glyph outlines from TrueType files in managed code, so glyph baking runs the same on every host.
+         A port of stb_truetype; public domain (Unlicense) or MIT, no dependencies. -->
+    <PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
   </ItemGroup>
 
 </Project>

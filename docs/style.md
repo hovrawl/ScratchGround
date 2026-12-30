@@ -11,6 +11,7 @@ This page grows with the package. It covers, in order:
 2. [Themes, recipes and the style file](#themes-recipes-and-the-style-file): what to paint, from which numbers.
 3. [Drawing frames: slices, the atlas and aspects](#drawing-frames-slices-the-atlas-and-aspects): how painted frames
    reach the screen at any size.
+4. [Baked lettering](#baked-lettering): outlined, shadowed, gradient display text from a font file.
 
 ## The distance painter
 
@@ -181,7 +182,7 @@ file with one line per component.
 ![The first component set: a panel with a slanted header, three buttons, tabs, badges, a meter, a ribbon, a speech bubble and pressed and disabled buttons](ui/style-gallery.png)
 
 Above: the first component set, drawn from a baked atlas through `StyleAspectRenderer` and layout, rendered headless
-by the tests at 2x. Labels come with glyph baking (S4).
+by the tests at 2x, with labels in baked Fredoka lettering.
 
 ### Nine slices
 
@@ -250,3 +251,76 @@ Shapes whose outline changes with their size (a header band's slant, a bubble's 
   real device before filling a screen with them.
 - Repeated pieces meet at fractional logical positions when the host's scale differs from the frame's; draw frames
   at the density they were baked for where you can.
+
+## Baked lettering
+
+![Lettering baked from Fredoka: white and gold banners, coloured words, numbers and a line of label text](ui/style-lettering.png)
+
+ScratchGround's hosts draw text with the fonts installed on the machine. A font bundled with an app isn't installed,
+and relying on installs would make the look differ per device; the hosts also can't outline, shadow or shade text.
+So display lettering (buttons, banners, numbers, headings) is **baked**: each character is painted once, from the
+font file, into a picture, and a line of text is drawn as a row of those pictures. Body copy, long or translated text
+stays on the host's fonts.
+
+### Reading the font
+
+`StyleFont` reads a TrueType file in managed code with **StbTrueTypeSharp** (a C# port of stb_truetype, public
+domain or MIT, no dependencies; the package's only dependency). It gives glyph outlines (curves flattened into short
+lines), advances and line metrics, the same on every host. Kerning is read by the package's own checked reader of
+the font's GPOS `kern` feature (`FontKerning`), because stb_truetype's returned none for Fredoka.
+
+stb_truetype doesn't check its reads against the file's length. `StyleFont` checks the table directory first, which
+refuses files that aren't fonts or are cut short, but bake only from fonts you chose, never from uploads.
+
+### Painting a glyph
+
+A glyph is just another shape. Its outline becomes a `PolygonField` (filled by the non-zero rule, as fonts are),
+read once per pixel into a `SampledDistanceField` so the layers are cheap, and painted with the same rules as frames:
+
+- **Shadow:** the field moved and softened.
+- **Outline:** the band *outside* the edge (`Fill` with a negative inset), so the letter keeps its own width.
+- **Body:** a vertical gradient from the top of the capitals to the baseline, the same for every glyph, so a word
+  shades as one.
+
+`GlyphStyle` holds those choices; `GlyphStyle.Label(theme)` (white, outlined), `Colored(theme, role)` and `Ink(theme)`
+(plain, for light surfaces) take them from the theme. `GlyphBaker.Bake(font, name, characters, size, style, scale)`
+returns a `BakedGlyphSet`: one `BakedGlyph` per character (its picture, its offset from the pen and baseline, its
+advance), the kerning pairs, line metrics, and the characters the font doesn't have.
+
+### Drawing text
+
+- `StyleText.Measure(set, text)`: the width, kerning included.
+- `StyleText.Commands(set, text, x, baseline)`: one `ImageCommand` per visible glyph.
+- `StyleText.Commands(set, text, bounds, align)`: placed in a box, aligned across and centred on the capitals.
+- `StyleTextAspect(set, text, align)`: drawn by `StyleAspectRenderer` inside the element's padding, with its text.
+
+A character the set doesn't have is drawn as its `?` (or skipped). Nothing wraps or ellipsizes: measure first.
+
+### Fonts and lettering in the style file
+
+The style file (format version 2) names its fonts, with their licence, and the glyph sets to bake:
+
+```json
+"fonts": [ { "name": "Fredoka", "file": "fonts/Fredoka-SemiBold.ttf", "license": "OFL-1.1" } ],
+"text": [
+  { "name": "label", "font": "Fredoka", "size": 18 },
+  { "name": "title", "font": "Fredoka", "size": 24, "look": "Colored", "role": "Light" },
+  { "name": "number", "font": "Fredoka", "size": 15, "characters": "0123456789/+-,." }
+]
+```
+
+`StyleAtlas.Bake(document, readFont)` bakes the glyph sets with the frames, at every scale, into the same page
+(atlas format version 2; version 1 files still read). `TryGetGlyphSet(name, scale, out set)` finds one.
+
+### Fonts used here
+
+Fredoka (The Fredoka Project Authors, SIL Open Font License 1.1, no Reserved Font Name) is the storybook default.
+The tests carry a static SemiBold instance made from Google Fonts' variable file, with overlapping outlines merged
+(`ScratchGround.Tests/Style/Fonts/README.md` has the command). An app ships its own font file and licence beside its
+style file.
+
+### Limits
+
+- One line per run; no wrapping, no right-to-left, no shaping beyond pair kerning (fine for Latin display text).
+- Only the baked characters and sizes: pick the size classes you use, and use the host's text for the rest.
+- TrueType outlines (`glyf`) only; CFF-based OpenType fonts are refused.

@@ -33,7 +33,7 @@ public sealed class StyleRecipeTests
     [Fact]
     public void NewerFormatIsRefused()
     {
-        string json = StyleJson.Write(StyleDocument.Starter).Replace("\"version\": 1", "\"version\": 99");
+        string json = StyleJson.Write(StyleDocument.Starter).Replace("\"version\": 2", "\"version\": 99");
         Assert.Throws<JsonException>(() => StyleJson.Read(json));
     }
 

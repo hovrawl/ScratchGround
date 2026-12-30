@@ -2364,3 +2364,34 @@ First of the storybook-look checkpoints (plan in the Adventurers Guild repositor
 - **Checks:** 62 style tests pass on Linux, no warnings in the package. Not checked: drawing in the Windows or
   browser host, on a device, or the image command count's cost on an iPad. Text labels wait for S4.
 - Next: S4, glyph baking with StbTrueTypeSharp (Nathan approved the dependency on 2026-12-30).
+
+## Painted styles S4: baked lettering (2026-12-30, branch style/4-glyph-baking)
+
+Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors, whose split licence he avoids).
+
+- `ScratchGround.Style` references StbTrueTypeSharp 1.26.13 (Unlicense or MIT, no dependencies) and allows unsafe
+  code for it.
+- `Text/StyleFont.cs`: reads a TrueType file (outlines with curves flattened, advances, boxes, metrics); checks the
+  table directory before stb_truetype sees the bytes (a 4-byte "font" crashed the test host with an access violation
+  before the check). `Text/FontKerning.cs`: the package's own bounds-checked GPOS `kern` reader (pair adjustment
+  formats 1 and 2, extension lookups, Latin or default script) and old `kern` table fallback, because stb_truetype's
+  GPOS reader returned 0 for Fredoka's A-V.
+- `Text/GlyphBaker.cs`: `GlyphStyle` (with `Label`, `Colored`, `Ink`), `BakedGlyph`, `BakedGlyphSet` (with cap height)
+  and `GlyphBaker.Bake` (polygon field, non-zero, sampled once per pixel; shadow, outline outside the edge, a gradient
+  shared by every glyph). `Text/StyleText.cs`: `StyleText.Measure` and `Commands` (pen or box, aligned, centred on
+  the capitals), `StyleTextAspect`, `StyleTextAlign`. `StyleAspectRenderer` draws text aspects inside the padding.
+- `Distance/SampledDistanceField.cs`; `PolygonField` gained a fill rule (non-zero for fonts).
+- Style file version 2: `fonts` (name, file, licence) and `text` (name, font, size, look, role, characters, style);
+  null lists are left out of the JSON. Atlas format version 2 adds glyph sets after the frame table; version 1 still
+  reads. `StyleAtlas.Bake(document, readFont)`, `TryGetGlyphSet`.
+- Test font: `ScratchGround.Tests/Style/Fonts/Fredoka-SemiBold.ttf` (static weight 600 instance of Google Fonts'
+  variable Fredoka, overlaps merged with fontTools; OFL 1.1, no Reserved Font Name, licence beside it).
+- Tests: font metrics, outlines, missing glyphs and refused bytes (garbage and a cut file); every ASCII character
+  baked; advances and kerning against the font; identical glyphs on repeat; outline grows outward without changing
+  advance; text commands follow the pen and centre in a box; atlas with glyph sets round trips byte for byte; a
+  version 1 atlas still reads; style file with fonts round trips and fails clearly without a font reader or with an
+  unlisted font; renderer places text inside the padding.
+- Pictures: `docs/ui/style-lettering.png` (banners and numbers), `docs/ui/style-gallery.png` now labelled.
+- **Checks:** 73 style tests pass on Linux (run twice); no warnings in the package. Not checked: a host drawing the
+  glyph images, text at other scales on a device, CFF fonts (refused).
+- Next: S5, the bake command and typed loader.
