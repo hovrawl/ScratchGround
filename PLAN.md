@@ -2505,6 +2505,9 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
   copy of it exists. The public API of the browser host is unchanged.
 - **Tests**: `ScratchGround.Testing.Tests` (net11.0, any system) covers the driver, the web demo and the Designer's touch
   gestures. `.github/workflows/tests.yml` runs it on Linux and `ScratchGround.Tests` on Windows, on every pull request.
+- **Checked** (GitHub Actions on this branch): 40 pass and 1 is skipped on Linux; all 1445 of `ScratchGround.Tests` pass
+  on Windows, after two tests that assumed Linux paths and line endings were corrected and the API snapshots took in
+  `MultiTouch` and `PointerId`, merged earlier without them.
 - **Decided**: no extra renderer for tests. Pictures come from real hosts: Playwright for browser apps, Windows for
   Windows apps.
 - **Found by it, not fixed here**: (1) in the Designer on a phone, scrolling the sheet with a finger that starts on a
