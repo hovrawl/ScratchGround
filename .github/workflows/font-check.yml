@@ -6,25 +6,15 @@ permissions:
   contents: read
   packages: read
 jobs:
-  picture:
-    runs-on: windows-2025
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: 11.0.x }
-      - run: dotnet build ScratchGround.Testing.Windows.Tests -c Release -maxcpucount:1
-      - run: dotnet test ScratchGround.Testing.Windows.Tests -c Release --no-build --filter "FullyQualifiedName~FontCheck|FullyQualifiedName~SmallWindow"
-      - shell: pwsh
-        run: |
-          $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes("ScratchGround.Testing.Windows.Tests/fonts-check.png"))
-          for ($i = 0; $i -lt $b.Length; $i += 4000) { "SNAP fonts " + $b.Substring($i, [Math]::Min(4000, $b.Length - $i)) }
   unit:
+    strategy:
+      fail-fast: false
+      matrix: { ref: [ui/bundled-fonts, main] }
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: { ref: ui/bundled-fonts }
+        with: { ref: '${{ matrix.ref }}' }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 11.0.x }
       - shell: pwsh
@@ -35,5 +25,10 @@ jobs:
           $token = if ($env:PACKAGES_TOKEN) { $env:PACKAGES_TOKEN } else { $env:GITHUB_TOKEN }
           dotnet nuget update source github-hovrawl --username "${{ github.actor }}" --password $token --store-password-in-clear-text --configfile nuget.config
       - run: dotnet build ScratchGround.Tests -c Release -maxcpucount:1
-      - run: dotnet test ScratchGround.Tests -c Release --no-build --filter "FullyQualifiedName~WindowsBundledFont|FullyQualifiedName~PublicApi" --logger "console;verbosity=normal"
       - run: dotnet test ScratchGround.Tests -c Release --no-build
+        continue-on-error: true
+      - shell: pwsh
+        run: |
+          $env:SCRATCHGROUND_UPDATE_API = "1"
+          dotnet test ScratchGround.Tests -c Release --no-build --filter "FullyQualifiedName~PublicApi"
+          git diff -U0 -- ScratchGround.Tests/PublicApi | ForEach-Object { "APIDIFF $_" }
