@@ -291,11 +291,11 @@ public sealed record ElementFrame(
             return true;
         }
 
-        // Use double intermediates so squaring large logical distances does not overflow.
-        double nearestX = Math.Clamp((double)x, (double)bounds.X + radius, (double)bounds.Right - radius);
-        double nearestY = Math.Clamp((double)y, (double)bounds.Y + radius, (double)bounds.Bottom - radius);
-        double dx = x - nearestX;
-        double dy = y - nearestY;
+        // How far the point is outside the rectangle of the corner centres. Math.Clamp to that rectangle would throw: with
+        // a radius of half the height its top and bottom are one line, and Bottom is rounded, so the bottom can come out
+        // above the top. Double intermediates keep squared large logical distances from overflowing.
+        double dx = Math.Max(0, Math.Max((double)bounds.X + radius - x, x - ((double)bounds.Right - radius)));
+        double dy = Math.Max(0, Math.Max((double)bounds.Y + radius - y, y - ((double)bounds.Bottom - radius)));
         return dx * dx + dy * dy <= (double)radius * radius;
     }
 }
