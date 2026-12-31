@@ -274,7 +274,7 @@ public sealed class IosHostTests
         public List<string> Texts { get; } = [];
         public List<PathOutline> Outlines { get; } = [];
 
-        public InkPicture Text(TextStyle style, string text, float scale)
+        public InkPicture Text(TextStyle style, string text, float scale, DrawColor color)
         {
             Texts.Add(text);
             return new InkPicture(Picture(20, 12), -2, -10, false);

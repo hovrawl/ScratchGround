@@ -1,34 +1,48 @@
 using CoreGraphics;
 using CoreText;
-using Foundation;
+using UIKit;
 
 namespace ScratchGround;
 
 /// <summary>
 /// Draws runs of text with Core Text, and paths with Core Graphics, into pictures that are then drawn like any other.
 /// Each is drawn once, in white, and tinted where it is used, so a label that fades or changes colour costs nothing
-/// more. Emoji keep their own colours.
+/// more. A run with emoji in it keeps its colours, so it is drawn again for each colour of the letters beside them.
 /// </summary>
 internal sealed class CoreInk : IMetalInk
 {
     private const int MaxPictures = 1024;
 
     private readonly Dictionary<(TextStyle Style, string Text, float Scale), InkPicture> texts = [];
+    private readonly Dictionary<(TextStyle Style, string Text, float Scale, DrawColor Color), InkPicture> withEmoji = [];
     private readonly Dictionary<(PathOutline Outline, float Stroke, bool Winding), InkPicture> paths = [];
 
-    public InkPicture Text(TextStyle style, string text, float scale)
+    public InkPicture Text(TextStyle style, string text, float scale, DrawColor color)
     {
-        if (texts.TryGetValue((style, text, scale), out InkPicture picture))
+        // Fading is done where the picture is used.
+        color = color with { A = 1 };
+        if (texts.TryGetValue((style, text, scale), out InkPicture picture) || withEmoji.TryGetValue((style, text, scale, color), out picture))
         {
             return picture;
         }
 
-        if (texts.Count >= MaxPictures)
+        if (texts.Count + withEmoji.Count >= MaxPictures)
         {
-            texts.Clear();
+            Clear();
         }
 
-        using CTLine line = CoreTextMeasure.Line(style, text, white: true);
+        using CTLine white = CoreTextMeasure.Line(style, text, UIColor.White);
+        if (!HasEmoji(white))
+        {
+            return texts[(style, text, scale)] = Paint(white, style, scale, false);
+        }
+
+        using CTLine colored = CoreTextMeasure.Line(style, text, UIColor.FromRGB(color.R, color.G, color.B));
+        return withEmoji[(style, text, scale, color)] = Paint(colored, style, scale, true);
+    }
+
+    private static InkPicture Paint(CTLine line, TextStyle style, float scale, bool ownColors)
+    {
         double width = line.GetTypographicBounds(out nfloat ascent, out nfloat descent, out _);
         // Letters may lean or reach past their own box, so there is room around it.
         int room = (int)MathF.Ceiling(style.Size * scale * 0.25f) + 1;
@@ -42,9 +56,7 @@ internal sealed class CoreInk : IMetalInk
             context.TextPosition = CGPoint.Empty;
             line.Draw(context);
         });
-        picture = new InkPicture(image, -room, -above, HasEmoji(line));
-        texts[(style, text, scale)] = picture;
-        return picture;
+        return new InkPicture(image, -room, -above, ownColors);
     }
 
     public InkPicture Path(PathOutline outline, float strokeWidth, PathFillRule rule)
@@ -115,7 +127,11 @@ internal sealed class CoreInk : IMetalInk
     }
 
     /// <summary>Forgets the pictures of text, for when the app adds fonts.</summary>
-    internal void Clear() => texts.Clear();
+    internal void Clear()
+    {
+        texts.Clear();
+        withEmoji.Clear();
+    }
 
     private static bool HasEmoji(CTLine line)
     {

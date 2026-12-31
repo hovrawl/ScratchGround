@@ -62,7 +62,8 @@ internal readonly record struct InkPicture(PixelImage Image, int X, int Y, bool 
 /// <summary>Draws what the shader can't into pictures.</summary>
 internal interface IMetalInk
 {
-    InkPicture Text(TextStyle style, string text, float scale);
+    /// <summary>The run in white, or, when it has emoji in it, in <paramref name="color"/> beside them.</summary>
+    InkPicture Text(TextStyle style, string text, float scale, DrawColor color);
 
     /// <summary>The path's outline filled, or stroked when the width (in pixels) is above 0.</summary>
     InkPicture Path(PathOutline outline, float strokeWidth, PathFillRule rule);
@@ -420,7 +421,7 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
             return;
         }
 
-        AddInk(ink.Text(style, content, scale), x * scale, baseline * scale, color);
+        AddInk(ink.Text(style, content, scale, color), x * scale, baseline * scale, color);
     }
 
     private void AddLine(LineSegmentCommand line)

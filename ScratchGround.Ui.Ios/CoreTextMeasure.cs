@@ -103,12 +103,12 @@ internal sealed class CoreTextMeasure : ITextRunMeasure
     /// <summary>Forgets every width, for when the app adds fonts.</summary>
     internal void Clear() => widths.Clear();
 
-    internal static CTLine Line(TextStyle style, string text, bool white = false)
+    internal static CTLine Line(TextStyle style, string text, UIColor? color = null)
     {
         var attributes = new UIStringAttributes { Font = IosFonts.Font(style) };
-        if (white)
+        if (color is not null)
         {
-            attributes.ForegroundColor = UIColor.White;
+            attributes.ForegroundColor = color;
         }
 
         using var attributed = new NSAttributedString(text, attributes);
