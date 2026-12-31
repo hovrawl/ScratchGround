@@ -32,12 +32,14 @@ public abstract class IosUiView : UIView
         MultipleTouchEnabled = options.MultiTouch;
         BackgroundColor = UIColor.Clear;
         Opaque = false;
-        this.RegisterForTraitChanges<UITraitUserInterfaceStyle, UITraitDisplayScale>((_, _) =>
+        traits = this.RegisterForTraitChanges<UITraitUserInterfaceStyle, UITraitDisplayScale>((_, _) =>
         {
             Host.SetAppearance(TraitCollection.UserInterfaceStyle);
             SetNeedsLayout();
         });
     }
+
+    private readonly IUITraitChangeRegistration traits;
 
     /// <summary>The view's layer is a Metal one.</summary>
     [Export("layerClass")]
@@ -100,6 +102,8 @@ public abstract class IosUiView : UIView
         if (disposing)
         {
             Host.Dispose();
+            this.UnregisterForTraitChanges(traits);
+            traits.Dispose();
         }
 
         base.Dispose(disposing);
