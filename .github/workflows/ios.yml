@@ -82,6 +82,13 @@ jobs:
           # The picture in the log (base64, in lines), for reviewers who can read logs but not artifacts.
           base64 -i artifacts/check.png | fold -w 4000 | sed 's/^/SNAP check /'
 
+      # Taps, a drag and a pinch from Apple's UI testing: the only way here to know that real touches arrive.
+      - name: Touch it
+        timeout-minutes: 10
+        run: |
+          xcodebuild test -project "$APP/Fingers/Fingers.xcodeproj" -scheme Fingers -destination "id=$SIMULATOR" -derivedDataPath /tmp/fingers 2>&1 | tee artifacts/fingers.txt | grep -vE "^(    |$)" | tail -60
+          exit ${PIPESTATUS[0]}
+
       - name: What it wrote
         if: always()
         timeout-minutes: 2
