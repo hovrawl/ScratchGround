@@ -2315,3 +2315,12 @@ to reason about).
   scratch canvas sized to the entry, with no `getImageData`. JavaScript time per frame on the board fell from about
   72 ms to 3 ms (headless, software GL), with 15 draw calls a frame instead of about 280.
 - **Not checked:** NetWasm (the module's dynamic import), real phones and iPads.
+
+## Fully rounded elements can be pressed anywhere, for SageClash (2026-12-31, branch sageclash/round-buttons)
+
+- **Why**: SageClash builds on `render/2-webgl`, which left `main` before the hit-test fix of pull request 93. This branch is
+  that commit plus the same fix, so SageClash can take it without waiting for the transforms and the WebGL renderer.
+- **What**: `ElementFrame.ContainsRounded` measures how far a point is outside the corner centres with `Math.Max`, which
+  can't throw; `Math.Clamp` did when the corners are half the height and the bottom rounds above the top.
+- **When `render/2-webgl` has been merged into `main`** this branch has nothing of its own: SageClash moves to `main`.
+- **Checked** on Linux: the 826 tests that build without the Windows host, and SageClash's own.
