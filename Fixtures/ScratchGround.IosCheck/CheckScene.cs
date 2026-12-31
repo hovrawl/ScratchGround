@@ -45,7 +45,7 @@ public sealed class CheckScene
                 Text(ui, "weight" + weight, $"Weight {weight} jgpqy 0123", new TextStyle("Any", 15, weight), Panel);
             }
 
-            Text(ui, "code", "if (a != b) return 0;", new TextStyle("Cascadia Mono", 13), Panel);
+            Text(ui, "code", "if (a != b) return 0; ▶ ⚙ ☠ ★ ✕ ☰", new TextStyle("Cascadia Mono", 13), Panel);
 
             using (ui.OpenElement("track", new ElementOptions
                    {

@@ -8,6 +8,14 @@ public sealed class IosHostTests
 {
     private static readonly DrawColor Red = new(1, 0, 0);
 
+    [Theory]
+    [InlineData("Play", "Play")]
+    [InlineData("\u25B6 Play \u2620", "\u25B6\uFE0E Play \u2620\uFE0E")]
+    [InlineData("\u2694\uFE0F \u25B6\uFE0E \u2605", "\u2694\uFE0F \u25B6\uFE0E \u2605")]
+    // A red heart on fire, joined from two; a hand in one skin colour.
+    [InlineData("\u2764\u200D\U0001F525 \u270C\U0001F3FD", "\u2764\u200D\U0001F525 \u270C\U0001F3FD")]
+    public void SymbolsStayTextUnlessTheyAskToBeEmoji(string text, string drawn) => Assert.Equal(drawn, TextPresentation.Apply(text));
+
     [Fact]
     public void ShapesShareOneDrawCallAndPicturesOnOnePageJoinIt()
     {

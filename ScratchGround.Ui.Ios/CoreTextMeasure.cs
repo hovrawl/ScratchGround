@@ -111,7 +111,7 @@ internal sealed class CoreTextMeasure : ITextRunMeasure
             attributes.ForegroundColor = color;
         }
 
-        using var attributed = new NSAttributedString(text, attributes);
+        using var attributed = new NSAttributedString(TextPresentation.Apply(text), attributes);
         return new CTLine(attributed);
     }
 }
