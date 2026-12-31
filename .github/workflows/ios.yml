@@ -16,8 +16,9 @@ on:
 permissions:
   contents: read
 
+# One run for each commit: a Mac runner that hangs can take half an hour to cancel, and would hold up the next push.
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -67,8 +68,6 @@ jobs:
         timeout-minutes: 4
         run: |
           mkdir -p artifacts
-          # What the machine is doing, in the log if a later step hangs.
-          (while sleep 2; do date +%T; top -l 1 -n 6 -o mem -stats pid,command,cpu,mem | tail -n +4; done > artifacts/machine.txt 2>&1) > /dev/null 2>&1 < /dev/null &
           xcrun simctl install "$SIMULATOR" "$BUILT"
           xcrun simctl launch --stdout="$PWD/artifacts/out.txt" --stderr="$PWD/artifacts/err.txt" "$SIMULATOR" com.hovrawl.scratchground.ioscheck
           sleep 6
@@ -87,7 +86,6 @@ jobs:
         timeout-minutes: 2
         run: |
           cat artifacts/out.txt artifacts/err.txt || true
-          tail -60 artifacts/machine.txt || true
           pkill -f ScratchGround.IosCheck || true
 
       - uses: actions/upload-artifact@v4
