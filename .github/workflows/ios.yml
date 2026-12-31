@@ -56,6 +56,12 @@ jobs:
           dotnet build "$APP" -c Release -r iossimulator-arm64
           echo "BUILT=$(find "$APP/bin/Release" -name "*.app" -type d | head -1)" >> "$GITHUB_ENV"
 
+      - name: Build the touch test
+        timeout-minutes: 8
+        run: |
+          mkdir -p artifacts
+          xcodebuild build-for-testing -project "$APP/Fingers/Fingers.xcodeproj" -scheme Fingers -destination "generic/platform=iOS Simulator" -derivedDataPath /tmp/fingers ARCHS=arm64 > artifacts/fingers-build.txt 2>&1 || { tail -40 artifacts/fingers-build.txt; exit 1; }
+
       - name: Start the simulator
         timeout-minutes: 8
         run: |
@@ -67,7 +73,6 @@ jobs:
       - name: Install and start the app
         timeout-minutes: 4
         run: |
-          mkdir -p artifacts
           xcrun simctl install "$SIMULATOR" "$BUILT"
           xcrun simctl launch --stdout="$PWD/artifacts/out.txt" --stderr="$PWD/artifacts/err.txt" "$SIMULATOR" com.hovrawl.scratchground.ioscheck
           sleep 6
@@ -85,8 +90,10 @@ jobs:
       - name: Touch it
         timeout-minutes: 10
         run: |
-          xcodebuild test -project "$APP/Fingers/Fingers.xcodeproj" -scheme Fingers -destination "id=$SIMULATOR" -derivedDataPath /tmp/fingers 2>&1 | tee artifacts/fingers.txt | grep -vE "^(    |$)" | tail -60
-          exit ${PIPESTATUS[0]}
+          tests=$(find /tmp/fingers/Build/Products -name "*.xctestrun" | head -1)
+          xcodebuild test-without-building -xctestrun "$tests" -destination "id=$SIMULATOR" > artifacts/fingers.txt 2>&1 || failed=1
+          grep -E "error:|Test Case|\*\*|t = " artifacts/fingers.txt | tail -60 || tail -40 artifacts/fingers.txt
+          test -z "$failed"
 
       - name: What it wrote
         if: always()
