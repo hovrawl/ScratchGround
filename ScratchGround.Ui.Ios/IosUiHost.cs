@@ -27,7 +27,9 @@ public sealed class IosUiHost : IDisposable
     private readonly IosUiView view;
     private readonly FrameCore core = new();
     private readonly UiBuilder describeBuilder = new();
-    private readonly TextLineService text = new(new CoreTextMeasure());
+    private readonly CoreTextMeasure measure = new();
+    private readonly TextLineService text;
+    private readonly CoreInk ink = new();
     private readonly TouchRouter touches;
     private readonly Dictionary<NativeHandle, int> touchIds = [];
     private readonly List<NSObject> observers = [];
@@ -53,6 +55,7 @@ public sealed class IosUiHost : IDisposable
         this.view = view;
         Options = options;
         present = view.InvokePresentFrame;
+        text = new TextLineService(measure);
         core.SetUpLayout(text, options.LayoutCapacity, options.AspectRenderer);
         touches = new TouchRouter(core, options.MultiTouch, Dispatch, Activate, () => NowSeconds);
     }
@@ -90,6 +93,18 @@ public sealed class IosUiHost : IDisposable
     {
         frameRequested = true;
         SynchronizeClock();
+    }
+
+    /// <summary>Measures and draws all text again. Call it after registering a font while the app runs; fonts listed in
+    /// the app's <c>Info.plist</c> (<c>UIAppFonts</c>) are there from the start and need nothing.</summary>
+    public void FontsChanged()
+    {
+        IosFonts.Clear();
+        measure.Clear();
+        text.Clear();
+        ink.Clear();
+        redrawAll = true;
+        Invalidate();
     }
 
     /// <summary>Releases layout caches and trims oversized buffers. Safe to call when hidden or idle.</summary>
@@ -284,7 +299,7 @@ public sealed class IosUiHost : IDisposable
 
         if (renderer is null)
         {
-            renderer = new MetalRenderer((CAMetalLayer)view.Layer, Options.ClearColor is { A: >= 1 });
+            renderer = new MetalRenderer((CAMetalLayer)view.Layer, Options.ClearColor is { A: >= 1 }, text, ink);
         }
 
         var layer = (CAMetalLayer)view.Layer;

@@ -40,7 +40,7 @@
   <ItemGroup>
     <Compile Remove="DesignerFixtures\**\*.cs" />
     <!-- The iOS host builds only on a Mac; its parts without UIKit are tested here. -->
-    <Compile Include="..\ScratchGround.Ui.Ios\MetalQuads.cs;..\ScratchGround.Ui.Ios\MetalImages.cs;..\ScratchGround.Ui.Ios\TouchRouter.cs" LinkBase="Ios" />
+    <Compile Include="..\ScratchGround.Ui.Ios\MetalQuads.cs;..\ScratchGround.Ui.Ios\MetalImages.cs;..\ScratchGround.Ui.Ios\PathOutline.cs;..\ScratchGround.Ui.Ios\TouchRouter.cs;..\ScratchGround.Ui.Ios\TextPresentation.cs" LinkBase="Ios" />
   </ItemGroup>
 
   <ItemGroup>

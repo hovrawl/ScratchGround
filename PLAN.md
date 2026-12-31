@@ -43,7 +43,9 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
     commands a frame, most of them pictures.
   - Nothing changes for the other hosts: the core only lets the new project see its internals.
   - Checks: `IosHostTests` (quads, batches, clips, texture sharing, touches).
-- Next: text and paths (`ios/2-text`).
+- Checkpoint 2 (`ios/2-text`): text with Core Text, paths with Core Graphics, each drawn once into a picture and
+  tinted; editors drawn as on the other hosts; circle arcs in the shader; the app's own fonts.
+- Next: an app on it (the Guild's), then the keyboard and text input when an app needs them.
 
 ## App kit (`kit/*`) — stacked PRs; desktop validation pending
 

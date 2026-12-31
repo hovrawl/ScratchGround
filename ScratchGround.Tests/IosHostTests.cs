@@ -8,12 +8,20 @@ public sealed class IosHostTests
 {
     private static readonly DrawColor Red = new(1, 0, 0);
 
+    [Theory]
+    [InlineData("Play", "Play")]
+    [InlineData("\u25B6 Play \u2620", "\u25B6\uFE0E Play \u2620\uFE0E")]
+    [InlineData("\u2694\uFE0F \u25B6\uFE0E \u2605", "\u2694\uFE0F \u25B6\uFE0E \u2605")]
+    // A red heart on fire, joined from two; a hand in one skin colour.
+    [InlineData("\u2764\u200D\U0001F525 \u270C\U0001F3FD", "\u2764\u200D\U0001F525 \u270C\U0001F3FD")]
+    public void SymbolsStayTextUnlessTheyAskToBeEmoji(string text, string drawn) => Assert.Equal(drawn, TextPresentation.Apply(text));
+
     [Fact]
     public void ShapesShareOneDrawCallAndPicturesOnOnePageJoinIt()
     {
         var textures = new FakeTextures();
         var images = new MetalImages(textures);
-        var quads = new MetalQuadBuilder(images);
+        var quads = Builder(images);
         images.BeginFrame();
         quads.Build(
         [
@@ -35,8 +43,8 @@ public sealed class IosHostTests
     public void ALargePictureBreaksTheBatchAndKeepsTheOrder()
     {
         var images = new MetalImages(new FakeTextures());
-        var quads = new MetalQuadBuilder(images);
-        PixelImage small = Picture(8, 8), large = Picture(700, 8);
+        var quads = Builder(images);
+        PixelImage small = Picture(8, 8), large = Picture(1100, 8);
         images.BeginFrame();
         quads.Build(
         [
@@ -54,7 +62,7 @@ public sealed class IosHostTests
     [Fact]
     public void ClipsNestTravelWithTheirQuadsAndDropWhatIsOutside()
     {
-        var quads = new MetalQuadBuilder(new MetalImages(new FakeTextures()));
+        var quads = Builder(new MetalImages(new FakeTextures()));
         var whole = new RoundedRectangleCommand(new DrawRect(0, 0, 100, 100), 0, Red);
         quads.Build(
         [
@@ -76,7 +84,7 @@ public sealed class IosHostTests
     [Fact]
     public void ColoursArePremultipliedAndInvisibleOnesDropped()
     {
-        var quads = new MetalQuadBuilder(new MetalImages(new FakeTextures()));
+        var quads = Builder(new MetalImages(new FakeTextures()));
         quads.Build(
         [
             new RoundedRectangleCommand(new DrawRect(0, 0, 10, 10), 0, new DrawColor(1, 0.5f, 0, 0.5f)),
@@ -129,6 +137,94 @@ public sealed class IosHostTests
     }
 
     [Fact]
+    public void EachRowOfTextIsAPictureOnItsBaselineInTheTextsColour()
+    {
+        var ink = new FakeInk();
+        var quads = Builder(new MetalImages(new FakeTextures()), ink);
+        var style = new TextStyle("Any", 10);
+        quads.Build([new TextBoxCommand("one two\nthree", style, new DrawRect(10.1f, 20, 200, 60), true, Red with { A = 0.5f })], 900, 900, 3);
+
+        Assert.Equal(["one two", "three"], ink.Texts);
+        MetalQuad first = quads.Quads[0], second = quads.Quads[1];
+        Assert.Equal(new Vector4(0.5f, 0, 0, 0.5f), first.Color);
+        // Whole pixels, so letters stay sharp: 10.1 DIPs is 30.3 pixels.
+        Assert.Equal(30 - 2, first.Bounds.X);
+        Assert.Equal(MathF.Round(second.Bounds.Y), second.Bounds.Y);
+        Assert.True(second.Bounds.Y > first.Bounds.Y);
+        Assert.Single(quads.Batches);
+    }
+
+    [Fact]
+    public void TextThatDoesNotFitIsCutToItsBoxAndEndsInAnEllipsis()
+    {
+        var ink = new FakeInk();
+        var quads = Builder(new MetalImages(new FakeTextures()), ink);
+        quads.Build(
+        [
+            new TextBoxCommand("a very long label", new TextStyle("Any", 10), new DrawRect(0, 0, 40, 20), false, Red),
+            new RoundedRectangleCommand(new DrawRect(0, 0, 100, 100), 0, Red),
+        ], 100, 100, 1);
+
+        Assert.EndsWith("…", Assert.Single(ink.Texts));
+        Assert.Equal(40, quads.Quads[0].Clip.Z);
+        Assert.Equal(100, quads.Quads[1].Clip.Z);
+    }
+
+    [Fact]
+    public void AStretchOfACircleIsDrawnWithoutAPicture()
+    {
+        var ink = new FakeInk();
+        var quads = Builder(new MetalImages(new FakeTextures()), ink);
+        // From the top a quarter of the way round, clockwise.
+        quads.Build([new PathCommand([new PathFigure(new DrawPoint(50, 30), [new ArcToSegment(70, 50, 20, 20)], IsClosed: false)], Stroke: Red, StrokeWidth: 4)], 100, 100, 1);
+
+        MetalQuad arc = Assert.Single(quads.Quads.ToArray());
+        Assert.Equal(MetalQuadKind.Arc, arc.Kind);
+        Assert.Equal(new Vector4(30, 30, 70, 70), Rounded(arc.Bounds));
+        Assert.Equal(-MathF.PI / 2, arc.Source.X, 3);
+        Assert.Equal(MathF.PI / 2, arc.Source.Y, 3);
+        Assert.Empty(ink.Outlines);
+    }
+
+    [Theory]
+    [InlineData(false, true, 90)]
+    [InlineData(true, true, 270)]
+    [InlineData(false, false, -90)]
+    [InlineData(true, false, -270)]
+    public void ArcsTurnTheWayTheySay(bool large, bool clockwise, float degrees)
+    {
+        ArcTurn? turn = ArcTurn.From(50, 30, new ArcToSegment(70, 50, 20, 20, 0, large, clockwise), 1);
+        Assert.Equal(degrees, turn!.Value.Sweep * 180 / MathF.PI, 1);
+    }
+
+    [Fact]
+    public void OnePictureServesAShapeWhereverItIs()
+    {
+        PathFigure Shape(float x, float y) => new(new DrawPoint(x, y),
+            [new LineToSegment(x + 10, y), new ArcToSegment(x + 10, y + 8, 4, 4), new QuadraticBezierToSegment(x + 5, y + 12, x, y + 8)]);
+        var here = new PathOutline([Shape(0, 0)], 2);
+        var there = new PathOutline([Shape(30, 70)], 2);
+        Assert.Equal(here, there);
+        Assert.Equal(here.GetHashCode(), there.GetHashCode());
+        Assert.Equal((60, 140), (there.OriginX, there.OriginY));
+        // The arc bulges 4 DIPs past the line's end.
+        Assert.Equal(28, here.Width, 1);
+        Assert.NotEqual(here, new PathOutline([Shape(0, 0)], 3));
+    }
+
+    [Fact]
+    public void AnEditorDrawsItsSelectionTextAndCaretInsideItsBorder()
+    {
+        var ink = new FakeInk();
+        var quads = Builder(new MetalImages(new FakeTextures()), ink);
+        var editor = new TextEditor("hello", new TextStyle("Any", 12));
+        quads.Build([new TextEditorCommand(new DrawRect(0, 0, 100, 30), editor.Snapshot(true))], 100, 100, 1);
+        Assert.Equal(["hello"], ink.Texts);
+        Assert.Equal(MetalQuadKind.Fill, quads.Quads[0].Kind);
+        Assert.All(quads.Quads[2..].ToArray(), quad => Assert.True(quad.Clip.Z < 100));
+    }
+
+    [Fact]
     public void ATapActivatesAndADragDoesNot()
     {
         var touch = new Touches(multiTouch: false);
@@ -168,6 +264,35 @@ public sealed class IosHostTests
         Assert.Equal(UiInputKind.PointerCaptureLost, touch.Inputs[^1].Kind);
         Assert.Equal(1, touch.Inputs[^1].PointerId);
         Assert.False(touch.Core.HasPress);
+    }
+
+    private static MetalQuadBuilder Builder(MetalImages images, IMetalInk? ink = null) =>
+        new(images, new TextLineService(new HalfWidths()), ink ?? new FakeInk());
+
+    private static Vector4 Rounded(Vector4 v) => new(MathF.Round(v.X, 2), MathF.Round(v.Y, 2), MathF.Round(v.Z, 2), MathF.Round(v.W, 2));
+
+    private sealed class HalfWidths : ITextRunMeasure
+    {
+        public float Width(TextStyle style, string text) => text.Length * style.Size / 2;
+        public (float Ascent, float Descent) Metrics(TextStyle style) => (style.Size, style.Size / 4);
+    }
+
+    private sealed class FakeInk : IMetalInk
+    {
+        public List<string> Texts { get; } = [];
+        public List<PathOutline> Outlines { get; } = [];
+
+        public InkPicture Text(TextStyle style, string text, float scale, DrawColor color)
+        {
+            Texts.Add(text);
+            return new InkPicture(Picture(20, 12), -2, -10, false);
+        }
+
+        public InkPicture Path(PathOutline outline, float strokeWidth, PathFillRule rule)
+        {
+            Outlines.Add(outline);
+            return new InkPicture(Picture(20, 12), -1, -1, false);
+        }
     }
 
     private static PixelImage Picture(int width, int height) => new(width, height, new byte[width * height * 4]);

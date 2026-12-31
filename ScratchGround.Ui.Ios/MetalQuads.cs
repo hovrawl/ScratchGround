@@ -17,6 +17,9 @@ internal enum MetalQuadKind
     Line,
     /// <summary>Pixels from <see cref="MetalQuad.Source"/>, a rectangle in the texture.</summary>
     Image,
+    /// <summary>Part of a circle's outline: <see cref="MetalQuad.Source"/> is the start angle and the turn, in
+    /// radians, clockwise from the right.</summary>
+    Arc,
 }
 
 /// <summary>One shape on the screen, as the shader reads it: 80 bytes, everything in physical pixels.</summary>
@@ -49,12 +52,29 @@ internal interface IMetalImages
     MetalImageSlot Prepare(PixelImage image);
 }
 
+/// <summary>Text or a path drawn in white, to be tinted.</summary>
+/// <param name="Image">The pixels.</param>
+/// <param name="X">Where its left edge is from the place it was asked for, in pixels.</param>
+/// <param name="Y">Where its top edge is from there: for text, from the baseline.</param>
+/// <param name="OwnColors">True when it has colours of its own (emoji) and is only faded.</param>
+internal readonly record struct InkPicture(PixelImage Image, int X, int Y, bool OwnColors);
+
+/// <summary>Draws what the shader can't into pictures.</summary>
+internal interface IMetalInk
+{
+    /// <summary>The run in white, or, when it has emoji in it, in <paramref name="color"/> beside them.</summary>
+    InkPicture Text(TextStyle style, string text, float scale, DrawColor color);
+
+    /// <summary>The path's outline filled, or stroked when the width (in pixels) is above 0.</summary>
+    InkPicture Path(PathOutline outline, float strokeWidth, PathFillRule rule);
+}
+
 /// <summary>
 /// Turns a frame's <see cref="DrawCommand"/> list into quads in drawing order, with as few draw calls as their
 /// textures allow. Clips travel with each quad, so opening and closing one doesn't break a batch.
 /// </summary>
 /// <remarks>Plain C# with no Metal in it, so the tests check it on any machine.</remarks>
-internal sealed class MetalQuadBuilder(IMetalImages images)
+internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text, IMetalInk ink)
 {
     private readonly List<MetalBatch> batches = [];
     private readonly Stack<Vector4> clips = [];
@@ -132,8 +152,14 @@ internal sealed class MetalQuadBuilder(IMetalImages images)
                 case SharedTextureCommand:
                     // Shared GPU textures are DXGI handles; there is no counterpart here, so they draw nothing.
                     break;
-                case TextBoxCommand or TextEditorCommand or PathCommand:
-                    // Text and paths come with the host's next checkpoint.
+                case PathCommand path:
+                    AddPath(path);
+                    break;
+                case TextBoxCommand label:
+                    AddTextBox(label);
+                    break;
+                case TextEditorCommand editor:
+                    AddEditor(editor.Bounds, editor.Snapshot);
                     break;
                 default:
                     throw new NotSupportedException($"The iOS host can't draw {commands[i].GetType().Name}.");
@@ -143,15 +169,16 @@ internal sealed class MetalQuadBuilder(IMetalImages images)
         EndBatch();
     }
 
-    private void AddImage(ImageCommand image)
+    private void AddImage(ImageCommand image) => AddPicture(image.Image, Pixels(image.Bounds), new DrawColor(1, 1, 1));
+
+    private void AddPicture(PixelImage image, Vector4 bounds, DrawColor tint)
     {
-        Vector4 bounds = Pixels(image.Bounds);
-        if (Hidden(bounds))
+        if (tint.A <= 0 || Hidden(bounds))
         {
             return;
         }
 
-        MetalImageSlot slot = images.Prepare(image.Image);
+        MetalImageSlot slot = images.Prepare(image);
         if (batchTexture != slot.Texture)
         {
             if (batchTexture != MetalBatch.NoTexture)
@@ -163,7 +190,238 @@ internal sealed class MetalQuadBuilder(IMetalImages images)
         }
 
         Add(MetalQuadKind.Image, bounds, new Vector4(slot.X, slot.Y, slot.X + slot.Width, slot.Y + slot.Height),
-            new DrawColor(1, 1, 1), 0, 0);
+            tint, 0, 0);
+    }
+
+    private void AddInk(InkPicture picture, float x, float y, DrawColor color)
+    {
+        // On whole pixels, where the picture was drawn to be.
+        float left = MathF.Round(x) + picture.X, top = MathF.Round(y) + picture.Y;
+        AddPicture(picture.Image, new Vector4(left, top, left + picture.Image.Width, top + picture.Image.Height),
+            picture.OwnColors ? new DrawColor(1, 1, 1, color.A) : color);
+    }
+
+    private void AddPath(PathCommand path)
+    {
+        bool stroked = path.Stroke is not null && path.StrokeWidth > 0;
+        if (path.Figures.Count == 0 || (path.Fill is null && !stroked))
+        {
+            return;
+        }
+
+        if (path.Fill is null && AddArc(path))
+        {
+            return;
+        }
+
+        var outline = new PathOutline(path.Figures, scale);
+        float room = stroked ? path.StrokeWidth * scale * 2 : 0;
+        if (Hidden(new Vector4(outline.OriginX - room - 1, outline.OriginY - room - 1,
+                outline.OriginX + outline.Width + room + 1, outline.OriginY + outline.Height + room + 1)))
+        {
+            return;
+        }
+
+        if (path.Fill is { } fill)
+        {
+            AddInk(ink.Path(outline, 0, path.FillRule), outline.OriginX, outline.OriginY, fill);
+        }
+
+        if (stroked)
+        {
+            AddInk(ink.Path(outline, path.StrokeWidth * scale, path.FillRule), outline.OriginX, outline.OriginY, path.Stroke!.Value);
+        }
+    }
+
+    /// <summary>A lone stretch of a circle, such as a ring that fills up, is drawn by the shader: its length changes every
+    /// frame, and each would be a new picture.</summary>
+    private bool AddArc(PathCommand path)
+    {
+        if (path.Figures is not [{ IsClosed: false, Segments: [ArcToSegment arc], Start: var start }] ||
+            ArcTurn.From(start.X * scale, start.Y * scale, arc, scale) is not { } turn ||
+            MathF.Abs(turn.RadiusX - turn.RadiusY) > 0.01f)
+        {
+            return false;
+        }
+
+        float r = turn.RadiusX;
+        (float from, float sweep) = turn.Sweep < 0 ? (turn.Start + turn.Sweep, -turn.Sweep) : (turn.Start, turn.Sweep);
+        Add(MetalQuadKind.Arc, new Vector4(turn.CentreX - r, turn.CentreY - r, turn.CentreX + r, turn.CentreY + r),
+            new Vector4(from + turn.Rotation, sweep, 0, 0), path.Stroke!.Value, 0, path.StrokeWidth * scale);
+        return true;
+    }
+
+    /// <summary>The rows the host measured, each drawn as it was measured.</summary>
+    private void AddTextBox(TextBoxCommand label)
+    {
+        DrawRect bounds = label.Bounds;
+        if (!(bounds.Width > 0) || !(bounds.Height > 0) || label.Text.Length == 0)
+        {
+            return;
+        }
+
+        TextLineLayout layout = text.Layout(label.Text, label.Style,
+            label.Wrap ? TextShape.WrappedTo(bounds.Width) : TextShape.SingleLine);
+        bool cut = layout.Height > bounds.Height + 0.5f || (!label.Wrap && layout.Width > bounds.Width + 0.5f);
+        Vector4 before = clip;
+        if (cut)
+        {
+            clip = Intersect(clip, Pixels(bounds));
+        }
+
+        for (int row = 0; row < layout.Lines.Count; row++)
+        {
+            TextLine line = layout.Lines[row];
+            float top = bounds.Y + row * layout.LineHeight;
+            if (top > bounds.Bottom)
+            {
+                break;
+            }
+
+            if (line.VisibleLength == 0)
+            {
+                continue;
+            }
+
+            float baseline = top + layout.Ascent;
+            if (label.Runs is { } runs)
+            {
+                AddStyledRow(layout, line, runs, bounds.X, top, baseline, label.Color);
+                continue;
+            }
+
+            string content = label.Text.Substring(line.Start, line.VisibleLength);
+            if (!label.Wrap && line.Width > bounds.Width)
+            {
+                content = text.Ellipsize(content, layout.Style, bounds.Width);
+            }
+
+            AddText(layout.Style, content, bounds.X, baseline, label.Color);
+        }
+
+        clip = before;
+    }
+
+    private void AddStyledRow(TextLineLayout layout, TextLine line, TextRuns runs, float x, float top, float baseline, DrawColor color)
+    {
+        int end = line.Start + line.VisibleLength, position = line.Start;
+        while (position < end)
+        {
+            // Null between runs; then the plain stretch goes on to the next one.
+            TextRun? run = null;
+            int next = end;
+            foreach (TextRun candidate in runs.Runs)
+            {
+                if (position >= candidate.Start && position < candidate.Start + candidate.Length)
+                {
+                    run = candidate;
+                    next = Math.Min(end, candidate.Start + candidate.Length);
+                    break;
+                }
+
+                if (candidate.Start > position)
+                {
+                    next = Math.Min(end, candidate.Start);
+                    break;
+                }
+            }
+
+            float left = x + layout.XAt(line, position), width = x + layout.XAt(line, next) - left;
+            float size = layout.Style.Size, thickness = Math.Max(1, size / 14);
+            if (run?.Background is { } background)
+            {
+                AddBox(left, top, width, layout.LineHeight, background);
+            }
+
+            DrawColor own = run?.Color ?? color;
+            AddText(layout.Style, layout.Text[position..next], left, baseline, own);
+            if (run?.Underline == true)
+            {
+                AddBox(left, baseline + size * 0.12f, width, thickness, own);
+            }
+
+            if (run?.Strikethrough == true)
+            {
+                AddBox(left, baseline - size * 0.3f, width, thickness, own);
+            }
+
+            position = next;
+        }
+    }
+
+    /// <summary>An editor as the other hosts draw it: background and border, then inside a clip the selection, the
+    /// text and the caret, and the scroll thumb of one with several lines.</summary>
+    private void AddEditor(DrawRect bounds, TextEditorSnapshot editor)
+    {
+        TextEditorAppearance look = editor.Appearance;
+        Add(MetalQuadKind.Fill, Pixels(bounds), default, look.BackgroundColor, look.CornerRadius * scale, 0);
+        if (look.BorderWidth > 0)
+        {
+            Add(MetalQuadKind.Ring, Pixels(bounds), default, editor.Focused ? look.FocusBorderColor : look.BorderColor,
+                look.CornerRadius * scale, look.BorderWidth * scale);
+        }
+
+        float gutter = editor.MultiLine ? look.ScrollbarGutter : 0;
+        TextShape shape = editor.MultiLine
+            ? TextShape.WrappedTo(Math.Max(1, bounds.Width - 2 * look.HorizontalInset - gutter))
+            : TextShape.SingleLine;
+        TextLineLayout layout = text.Layout(editor.Text, editor.Style, shape);
+        float originX = bounds.X + look.HorizontalInset - editor.HorizontalScroll;
+        float originY = editor.MultiLine
+            ? bounds.Y + look.VerticalInset - editor.VerticalScroll
+            : bounds.Y + (bounds.Height - text.MaxLineHeight(editor.Text, editor.Style, shape)) / 2;
+        Vector4 before = clip;
+        clip = Intersect(clip, new Vector4(bounds.X + look.BorderWidth, bounds.Y + look.BorderWidth,
+            bounds.Right - look.BorderWidth - gutter, bounds.Bottom - look.BorderWidth) * scale);
+
+        if (editor.Focused && editor.SelectionLength > 0)
+        {
+            foreach (TextRect rect in layout.RangeRects(editor.SelectionStart, editor.SelectionLength))
+            {
+                AddBox(originX + rect.Left, originY + rect.Top, rect.Width, rect.Height, look.SelectionColor);
+            }
+        }
+
+        for (int row = 0; row < layout.Lines.Count; row++)
+        {
+            TextLine line = layout.Lines[row];
+            if (line.ContentLength > 0)
+            {
+                AddText(layout.Style, editor.Text.Substring(line.Start, line.ContentLength), originX,
+                    originY + row * layout.LineHeight + layout.Ascent, look.TextColor);
+            }
+        }
+
+        if (editor.CaretVisible)
+        {
+            CaretPosition caret = layout.CaretAt(editor.CaretIndex, editor.CaretTrailing);
+            AddBox(MathF.Round((originX + caret.X) * scale) / scale, originY + caret.Y, 1, caret.Height, look.CaretColor);
+        }
+
+        clip = before;
+        float track = Math.Max(0, bounds.Height - 2 * look.VerticalInset), hidden = layout.Height - track;
+        if (editor.MultiLine && hidden > 0 && track > 0)
+        {
+            float thumb = Math.Clamp(track * track / layout.Height, Math.Min(12, track), track);
+            AddBox(bounds.Right - look.ScrollbarGutter / 2 - look.ScrollbarWidth / 2,
+                bounds.Y + look.VerticalInset + (track - thumb) * editor.VerticalScroll / hidden, look.ScrollbarWidth, thumb,
+                look.ScrollbarColor);
+        }
+    }
+
+    private void AddBox(float x, float y, float width, float height, DrawColor color) =>
+        Add(MetalQuadKind.Fill, Pixels(new DrawRect(x, y, width, height)), default, color, 0, 0);
+
+    private void AddText(TextStyle style, string content, float x, float baseline, DrawColor color)
+    {
+        // Off the clip altogether, such as a row scrolled away: don't draw a picture of it.
+        float size = style.Size * scale;
+        if (color.A <= 0 || content.Length == 0 || baseline * scale + size < clip.Y || baseline * scale - 2 * size > clip.W)
+        {
+            return;
+        }
+
+        AddInk(ink.Text(style, content, scale, color), x * scale, baseline * scale, color);
     }
 
     private void AddLine(LineSegmentCommand line)
@@ -182,8 +440,8 @@ internal sealed class MetalQuadBuilder(IMetalImages images)
 
     private void Add(MetalQuadKind kind, Vector4 bounds, Vector4 source, DrawColor color, float radius, float width)
     {
-        // An ellipse's outline reaches past its bounds; everything else stays inside.
-        float reach = kind == MetalQuadKind.EllipseRing ? width / 2 : 0;
+        // An outline centred on an edge reaches past it; everything else stays inside.
+        float reach = kind is MetalQuadKind.EllipseRing or MetalQuadKind.Arc ? width / 2 : 0;
         if (color.A <= 0 || Hidden(bounds + new Vector4(-reach, -reach, reach, reach)))
         {
             return;

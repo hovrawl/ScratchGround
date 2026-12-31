@@ -35,6 +35,7 @@ namespace ScratchGround.IosCheck
             base.ViewDidLoad();
             View!.BackgroundColor = UIColor.FromRGB(0x8c, 0xaa, 0xc6);
             var check = new CheckView { TranslatesAutoresizingMaskIntoConstraints = false };
+            check.Tell();
             View.AddSubview(check);
             UILayoutGuide safe = View.SafeAreaLayoutGuide;
             NSLayoutConstraint.ActivateConstraints(
@@ -48,11 +49,45 @@ namespace ScratchGround.IosCheck
     public sealed class CheckView() : IosUiView(new IosUiHostOptions { AspectRenderer = new CheckAspects(), MultiTouch = true })
     {
         private readonly CheckScene scene = new();
-        private int frames;
+        private readonly HashSet<int> down = [];
+        private int frames, most;
+        private bool moved;
+
+        /// <summary>Tells Fingers, the UI test beside this app, which touches arrived.</summary>
+        public void Tell()
+        {
+            IsAccessibilityElement = true;
+            AccessibilityIdentifier = "check";
+            AccessibilityValue = $"taps {scene.Pressed}, fingers {most}, moved {(moved ? "yes" : "no")}";
+        }
+
+        protected override bool OnInput(UiInputEvent input)
+        {
+            switch (input.Kind)
+            {
+                case UiInputKind.PointerDown:
+                    down.Add(input.PointerId);
+                    most = Math.Max(most, down.Count);
+                    break;
+                case UiInputKind.PointerMoved:
+                    moved = true;
+                    break;
+                case UiInputKind.PointerUp or UiInputKind.PointerCaptureLost:
+                    down.Remove(input.PointerId);
+                    break;
+            }
+
+            Tell();
+            return false;
+        }
 
         protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) => scene.Describe(ui);
 
-        protected override void OnActivate(ArrangedElement element) => scene.Pressed++;
+        protected override void OnActivate(ArrangedElement element)
+        {
+            scene.Pressed++;
+            Tell();
+        }
 
         // Half a minute shows that it moves, and doesn't keep a build machine busy.
         protected override bool HasActiveAnimations() => scene.Seconds < 30;

@@ -1,0 +1,21 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		F10000000000000000000001 = {isa = PBXBuildFile; fileRef = F10000000000000000000002; };
+		F10000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fingers.swift; sourceTree = "<group>"; };
+		F10000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = Fingers.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		F10000000000000000000004 = {isa = PBXGroup; children = (F10000000000000000000002, F10000000000000000000003, ); sourceTree = "<group>"; };
+		F10000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (F10000000000000000000001, ); runOnlyForDeploymentPostprocessing = 0; };
+		F10000000000000000000006 = {isa = PBXNativeTarget; buildConfigurationList = F10000000000000000000008; buildPhases = (F10000000000000000000005, ); buildRules = ( ); dependencies = ( ); name = Fingers; productName = Fingers; productReference = F10000000000000000000003; productType = "com.apple.product-type.bundle.ui-testing"; };
+		F10000000000000000000007 = {isa = PBXProject; attributes = {LastUpgradeCheck = 2700; }; buildConfigurationList = F10000000000000000000009; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, ); mainGroup = F10000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (F10000000000000000000006, ); };
+		F10000000000000000000008 = {isa = XCConfigurationList; buildConfigurations = (F1000000000000000000000A, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		F10000000000000000000009 = {isa = XCConfigurationList; buildConfigurations = (F1000000000000000000000B, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		F1000000000000000000000A = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = com.hovrawl.scratchground.fingers; PRODUCT_NAME = "$(TARGET_NAME)"; }; name = Debug; };
+		F1000000000000000000000B = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_IDENTITY = "-"; IPHONEOS_DEPLOYMENT_TARGET = 18.2; ONLY_ACTIVE_ARCH = YES; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+	};
+	rootObject = F10000000000000000000007;
+}
