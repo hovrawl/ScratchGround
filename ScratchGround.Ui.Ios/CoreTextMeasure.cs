@@ -100,9 +100,18 @@ internal sealed class CoreTextMeasure : ITextRunMeasure
         return ((float)font.Ascender, -(float)font.Descender);
     }
 
-    internal static CTLine Line(TextStyle style, string text)
+    /// <summary>Forgets every width, for when the app adds fonts.</summary>
+    internal void Clear() => widths.Clear();
+
+    internal static CTLine Line(TextStyle style, string text, bool white = false)
     {
-        using var attributed = new NSAttributedString(text, new UIStringAttributes { Font = IosFonts.Font(style) });
+        var attributes = new UIStringAttributes { Font = IosFonts.Font(style) };
+        if (white)
+        {
+            attributes.ForegroundColor = UIColor.White;
+        }
+
+        using var attributed = new NSAttributedString(text, attributes);
         return new CTLine(attributed);
     }
 }

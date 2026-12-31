@@ -2,7 +2,7 @@
 
   <!-- The iPhone and iPad host for ScratchGround, on UIKit, Metal and Core Text. Not in ScratchGround.slnx, because
        building net11.0-ios needs a Mac with Xcode and the ios workload; .github/workflows/ios.yml builds it. The files
-       without UIKit in them (MetalQuads, MetalImages, TouchRouter) are also compiled into ScratchGround.Tests. -->
+       without UIKit in them (MetalQuads, MetalImages, PathOutline, TouchRouter) are also compiled into ScratchGround.Tests. -->
   <PropertyGroup>
     <TargetFramework>net11.0-ios</TargetFramework>
     <SupportedOSPlatformVersion>18.2</SupportedOSPlatformVersion>

@@ -27,7 +27,7 @@ internal sealed class MetalRenderer : IMetalTextures, IDisposable
     private int nextTexture;
     private int nextBuffer;
 
-    internal MetalRenderer(CAMetalLayer layer, bool opaque)
+    internal MetalRenderer(CAMetalLayer layer, bool opaque, TextLineService text, CoreInk ink)
     {
         this.layer = layer;
         layer.Device = shared.Device;
@@ -38,7 +38,7 @@ internal sealed class MetalRenderer : IMetalTextures, IDisposable
         using CGColorSpace? srgb = CGColorSpace.CreateSrgb();
         layer.ColorSpace = srgb;
         images = new MetalImages(this);
-        builder = new MetalQuadBuilder(images);
+        builder = new MetalQuadBuilder(images, text, ink);
     }
 
     /// <summary>Draws the frame and hands it to the screen.</summary>

@@ -21,8 +21,9 @@ internal interface IMetalTextures
 /// </remarks>
 internal sealed class MetalImages(IMetalTextures textures, int pageSize = 2048, int maxPages = 4) : IMetalImages
 {
-    // Larger than this on either side and an image has a texture to itself.
-    private const int LargestShared = 512;
+    // Larger than this and an image has a texture to itself. A long line of text still shares.
+    private const int WidestShared = 1024;
+    private const int TallestShared = 512;
 
     // How many frames an image with a texture of its own may go undrawn before the texture is released.
     private const int KeptFrames = 240;
@@ -88,7 +89,7 @@ internal sealed class MetalImages(IMetalTextures textures, int pageSize = 2048, 
         }
 
         // An image from a PixelSurface has a version above 0, and expects to change.
-        bool shared = image.Version == 0 && image.Width <= LargestShared && image.Height <= LargestShared;
+        bool shared = image.Version == 0 && image.Width <= WidestShared && image.Height <= TallestShared;
         MetalImageSlot slot = default;
         if (shared && !full && packer.TryAllocate(image.Width, image.Height, out GlyphAtlasSlot place))
         {

@@ -20,8 +20,8 @@ internal static class MetalShaders
             constant Quad *quads [[buffer(0)]], constant float2 &surface [[buffer(1)]])
         {
             Quad q = quads[index];
-            // One pixel more on each side for the soft edge, and an ellipse's outline reaches past its bounds.
-            float reach = 1 + (q.shape.x == 3 ? q.shape.z / 2 : 0);
+            // One pixel more on each side for the soft edge, and an outline centred on an edge reaches past it.
+            float reach = 1 + (q.shape.x == 3 || q.shape.x == 6 ? q.shape.z / 2 : 0);
             float2 low = max(q.bounds.xy - reach, q.clip.xy - 1);
             float2 high = min(q.bounds.zw + reach, q.clip.zw + 1);
             float2 at = float2(corner & 1 ? high.x : low.x, corner & 2 ? high.y : low.y);
@@ -64,6 +64,23 @@ internal static class MetalShaders
             return covered(float2(dot(q, along), q.y * along.x - q.x * along.y), float4(0, -width / 2, len, width / 2));
         }
 
+        // Part of a circle's outline, cut straight across at both ends.
+        static float on_arc(float2 p, float4 r, float2 turn, float width)
+        {
+            float radius = (r.z - r.x) / 2;
+            float2 q = p - (r.xy + r.zw) / 2;
+            float d = abs(length(q) - radius);
+            // Turned so that the middle of the arc points right; then only how far round p is matters.
+            float middle = turn.x + turn.y / 2, half_turn = turn.y / 2;
+            float2 m = float2(q.x * cos(middle) + q.y * sin(middle), abs(q.y * cos(middle) - q.x * sin(middle)));
+            // Distance past the end's own line, which only counts on the end's side.
+            float2 end = float2(cos(half_turn), sin(half_turn));
+            float past = m.y * end.x - m.x * end.y;
+            bool near_end = dot(m, end) > 0;
+            float inside = near_end ? clamp(0.5 - past, 0.0, 1.0) : (atan2(m.y, m.x) <= half_turn ? 1.0 : 0.0);
+            return clamp(width / 2 + 0.5 - d, 0.0, 1.0) * inside;
+        }
+
         fragment float4 quad_fragment(Point in [[stage_in]], constant Quad *quads [[buffer(0)]],
             texture2d<float> page [[texture(0)]])
         {
@@ -95,6 +112,9 @@ internal static class MetalShaders
                 }
                 case 4:
                     shown *= on_line(p, q.source, q.shape.z);
+                    break;
+                case 6:
+                    shown *= on_arc(p, q.bounds, q.source.xy, q.shape.z);
                     break;
                 default:
                 {

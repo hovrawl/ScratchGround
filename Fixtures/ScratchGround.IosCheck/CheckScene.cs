@@ -35,7 +35,17 @@ public sealed class CheckScene
                        Interaction = new ElementInteraction("press"),
                    }))
             {
+                Text(ui, "label", $"Tapped {Pressed}", new TextStyle("Any", 17, 600), new DrawColor(1, 1, 1));
             }
+
+            Text(ui, "wrapped", "Text that is too long for its line goes on to the next one, and a word breaks only when it has a line to itself. Accents and emoji too: Ångström, façade, 🛡️🔥.",
+                new TextStyle("Any", 15), Panel, wrap: true);
+            foreach (int weight in (int[])[400, 500, 600, 700])
+            {
+                Text(ui, "weight" + weight, $"Weight {weight} jgpqy 0123", new TextStyle("Any", 15, weight), Panel);
+            }
+
+            Text(ui, "code", "if (a != b) return 0;", new TextStyle("Cascadia Mono", 13), Panel);
 
             using (ui.OpenElement("track", new ElementOptions
                    {
@@ -55,7 +65,18 @@ public sealed class CheckScene
         }
     }
 
-    internal const float ShapesHeight = 330;
+    private static void Text(UiBuilder ui, string id, string text, TextStyle style, DrawColor color, bool wrap = false)
+    {
+        using (ui.OpenElement(id, new ElementOptions
+               {
+                   Layout = new ElementLayout(ElementDirection.Row, Padding: 0, Gap: 0) { Width = wrap ? ElementSize.Grow : ElementSize.Fit },
+                   Text = new ElementText(text, style, color, Wrap: wrap),
+               }))
+        {
+        }
+    }
+
+    internal const float ShapesHeight = 404;
 }
 
 /// <summary>The shapes, drawn from their own commands.</summary>
@@ -65,7 +86,7 @@ public sealed record ShapesAspect : IElementPaintAspect;
 public sealed class CheckAspects : ElementAspectRenderer
 {
     private static readonly PixelImage Checker = MakeChecker(8, 4);
-    private static readonly PixelImage Large = MakeChecker(600, 60);
+    private static readonly PixelImage Large = MakeChecker(1200, 120);
 
     /// <inheritdoc />
     public override IReadOnlyList<DrawCommand> CreateBackgroundCommands(ArrangedElement element)
@@ -115,6 +136,40 @@ public sealed class CheckAspects : ElementAspectRenderer
         yield return new ImageCommand(Place(110, 270, 60, 50), Checker);
         yield return new PopClipCommand();
         yield return new RoundedRectangleCommand(Place(0, 290, 310, 6), 3, red);
+
+        // Paths: a filled star with an outline, a hole, a curve, and a ring part way round.
+        yield return new PathCommand([Star(at.X + 25, at.Y + 330, 24)], Fill: gold, Stroke: navy, StrokeWidth: 2);
+        yield return new PathCommand([Star(at.X + 85, at.Y + 330, 24), Star(at.X + 85, at.Y + 330, 12)], Fill: red);
+        yield return new PathCommand([new PathFigure(new DrawPoint(at.X + 120, at.Y + 350),
+            [new CubicBezierToSegment(at.X + 140, at.Y + 290, at.X + 160, at.Y + 370, at.X + 180, at.Y + 310)], IsClosed: false)], Stroke: navy, StrokeWidth: 3);
+        yield return new EllipseCommand(Place(195, 306, 48, 48), Stroke: navy with { A = 0.3f }, StrokeWidth: 6);
+        yield return Ring(at.X + 219, at.Y + 330, 24, 0.7f, red);
+        yield return Ring(at.X + 280, at.Y + 330, 24, 0.2f, red);
+
+        // Styled runs, and one line that has to end early.
+        const string styled = "Plain, coloured, underlined, struck";
+        yield return new TextBoxCommand(styled, new TextStyle("Any", 14), Place(0, 362, 310, 20), false, navy, Runs: TextRuns.Create(styled.Length,
+            [new TextRun(7, 8, Color: red), new TextRun(17, 10, Underline: true), new TextRun(29, 6, Strikethrough: true, Background: gold)]));
+        yield return new TextBoxCommand("This label is much too long for the box it is in", new TextStyle("Any", 14), Place(0, 382, 200, 20), false, navy);
+    }
+
+    private static PathFigure Star(float x, float y, float radius)
+    {
+        DrawPoint Tip(int i)
+        {
+            float angle = i * MathF.PI / 5 - MathF.PI / 2, r = i % 2 == 0 ? radius : radius * 0.45f;
+            return new DrawPoint(x + r * MathF.Cos(angle), y + r * MathF.Sin(angle));
+        }
+
+        return new PathFigure(Tip(0), [.. Enumerable.Range(1, 9).Select(i => new LineToSegment(Tip(i).X, Tip(i).Y))]);
+    }
+
+    private static PathCommand Ring(float x, float y, float radius, float part, DrawColor color)
+    {
+        float end = part * MathF.Tau - MathF.PI / 2;
+        return new PathCommand([new PathFigure(new DrawPoint(x, y - radius),
+            [new ArcToSegment(x + radius * MathF.Cos(end), y + radius * MathF.Sin(end), radius, radius, IsLargeArc: part > 0.5f)], IsClosed: false)],
+            Stroke: color, StrokeWidth: 6);
     }
 
     private static PixelImage MakeChecker(int width, int height)
