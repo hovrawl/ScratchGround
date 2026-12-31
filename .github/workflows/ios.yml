@@ -1,0 +1,74 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+
+# Builds the iOS host (ScratchGround.Ui.Ios) on a Mac and runs Fixtures/ScratchGround.IosCheck in the simulator, which
+# draws one of everything. Mac runners cost nothing in a public repository. It publishes nothing.
+name: iOS host
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'ScratchGround.Ui.Ios/**'
+      - 'ScratchGround.Ui.Core/**'
+      - 'Fixtures/ScratchGround.IosCheck/**'
+      - '.github/workflows/ios.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+  DOTNET_NOLOGO: true
+  # These three belong together: each .NET iOS workload asks for one Xcode, and is for one SDK.
+  XCODE: '27.3'
+  SDK: '11.0.101'
+  WORKLOAD: '11.0.101.2'
+  APP: Fixtures/ScratchGround.IosCheck
+
+jobs:
+  simulator:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.SDK }}
+
+      - name: Choose Xcode and install the ios workload
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+          dotnet workload install ios --version "$WORKLOAD"
+
+      # The simulator takes minutes to start the first time, so it starts while the app builds.
+      - name: Build, and run it in the simulator
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone 18 Pro"))][0].udid')
+          xcrun simctl boot "$id"
+          dotnet build "$APP" -c Release -r iossimulator-arm64
+          app=$(find "$APP/bin/Release" -name "*.app" -type d | head -1)
+          xcrun simctl bootstatus "$id" >/dev/null
+          xcrun simctl install "$id" "$app"
+          mkdir -p artifacts
+          xcrun simctl launch --stdout="$PWD/artifacts/out.txt" --stderr="$PWD/artifacts/err.txt" "$id" com.hovrawl.scratchground.ioscheck
+          sleep 6
+          xcrun simctl io "$id" screenshot artifacts/check.png
+          cat artifacts/out.txt artifacts/err.txt || true
+          # Still running? A crash would leave a picture of the home screen.
+          xcrun simctl spawn "$id" launchctl list | grep com.hovrawl.scratchground.ioscheck
+          # The picture in the log (base64, in lines), for reviewers who can read logs but not artifacts.
+          base64 -i artifacts/check.png | fold -w 4000 | sed 's/^/SNAP check /'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-check
+          path: artifacts
+          retention-days: 7
