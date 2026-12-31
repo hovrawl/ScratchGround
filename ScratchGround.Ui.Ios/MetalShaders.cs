@@ -1,0 +1,111 @@
+namespace ScratchGround;
+
+/// <summary>The host's one shader pair, compiled when the first view appears. In step with <see cref="MetalQuad"/> and
+/// <see cref="MetalQuadKind"/>.</summary>
+internal static class MetalShaders
+{
+    internal const string Source = """
+        #include <metal_stdlib>
+        using namespace metal;
+
+        struct Quad { float4 bounds; float4 source; float4 color; float4 clip; float4 shape; };
+
+        struct Point
+        {
+            float4 position [[position]];
+            uint quad [[flat]];
+        };
+
+        vertex Point quad_vertex(uint corner [[vertex_id]], uint index [[instance_id]],
+            constant Quad *quads [[buffer(0)]], constant float2 &surface [[buffer(1)]])
+        {
+            Quad q = quads[index];
+            // One pixel more on each side for the soft edge, and an ellipse's outline reaches past its bounds.
+            float reach = 1 + (q.shape.x == 3 ? q.shape.z / 2 : 0);
+            float2 low = max(q.bounds.xy - reach, q.clip.xy - 1);
+            float2 high = min(q.bounds.zw + reach, q.clip.zw + 1);
+            float2 at = float2(corner & 1 ? high.x : low.x, corner & 2 ? high.y : low.y);
+            return { float4(at.x / surface.x * 2 - 1, 1 - at.y / surface.y * 2, 0, 1), index };
+        }
+
+        // How much of the pixel around p the rectangle covers.
+        static float covered(float2 p, float4 r)
+        {
+            float2 c = clamp(min(p + 0.5, r.zw) - max(p - 0.5, r.xy), 0.0, 1.0);
+            return c.x * c.y;
+        }
+
+        static float rounded(float2 p, float4 r, float radius)
+        {
+            float2 half_size = (r.zw - r.xy) / 2;
+            if (half_size.x <= 0 || half_size.y <= 0) return 0;
+            radius = min(radius, min(half_size.x, half_size.y));
+            if (radius <= 0) return covered(p, r);
+            float2 q = abs(p - (r.xy + r.zw) / 2) - (half_size - radius);
+            float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+            return clamp(0.5 - d, 0.0, 1.0);
+        }
+
+        // About how far p is from the ellipse's edge, below 0 inside.
+        static float from_ellipse(float2 p, float4 r)
+        {
+            float2 radii = (r.zw - r.xy) / 2, q = (p - (r.xy + r.zw) / 2) / radii;
+            float k0 = length(q), k1 = length(q / radii);
+            return k1 < 1e-6 ? -min(radii.x, radii.y) : k0 * (k0 - 1) / k1;
+        }
+
+        static float on_line(float2 p, float4 ends, float width)
+        {
+            float2 along = ends.zw - ends.xy;
+            float len = length(along);
+            if (len <= 0) return 0;
+            along /= len;
+            float2 q = p - ends.xy;
+            return covered(float2(dot(q, along), q.y * along.x - q.x * along.y), float4(0, -width / 2, len, width / 2));
+        }
+
+        fragment float4 quad_fragment(Point in [[stage_in]], constant Quad *quads [[buffer(0)]],
+            texture2d<float> page [[texture(0)]])
+        {
+            constexpr sampler smooth(coord::pixel, filter::linear, address::clamp_to_edge);
+            Quad q = quads[in.quad];
+            float2 p = in.position.xy;
+            float shown = covered(p, q.clip);
+            float4 color = q.color;
+            switch (int(q.shape.x))
+            {
+                case 0:
+                    shown *= rounded(p, q.bounds, q.shape.y);
+                    break;
+                case 1:
+                {
+                    float w = q.shape.z;
+                    float4 inside = q.bounds + float4(w, w, -w, -w);
+                    shown *= max(0.0, rounded(p, q.bounds, q.shape.y) - rounded(p, inside, max(0.0, q.shape.y - w)));
+                    break;
+                }
+                case 2:
+                    shown *= clamp(0.5 - from_ellipse(p, q.bounds), 0.0, 1.0);
+                    break;
+                case 3:
+                {
+                    float d = from_ellipse(p, q.bounds), half_width = q.shape.z / 2;
+                    shown *= clamp(min(d + 0.5, half_width) - max(d - 0.5, -half_width), 0.0, 1.0);
+                    break;
+                }
+                case 4:
+                    shown *= on_line(p, q.source, q.shape.z);
+                    break;
+                default:
+                {
+                    shown *= covered(p, q.bounds);
+                    float2 at = mix(q.source.xy, q.source.zw, (p - q.bounds.xy) / (q.bounds.zw - q.bounds.xy));
+                    // Half a pixel in from the edge, so a neighbour on the same page never bleeds in.
+                    color *= page.sample(smooth, clamp(at, q.source.xy + 0.5, q.source.zw - 0.5));
+                    break;
+                }
+            }
+            return color * shown;
+        }
+        """;
+}

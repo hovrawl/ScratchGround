@@ -1,47 +1,57 @@
-# ScratchGround.Ui.Ios (stub)
+# ScratchGround.Ui.Ios
 
-**Not built yet.** This folder marks where the iPadOS and iOS host for ScratchGround will live. It has a project file
-and no code, and it is left out of `ScratchGround.slnx`: building `net11.0-ios` needs a Mac with a current Xcode and
-the `ios` workload, which the Windows and Linux builds don't have.
+The iPhone and iPad host for ScratchGround: a `UIView` that draws a scene with Metal, built on
+[ScratchGround.Ui.Core](../ScratchGround.Ui.Core/) the same way [ScratchGround.Ui](../ScratchGround.Ui/) is the Windows
+host and [ScratchGround.Ui.Browser](../ScratchGround.Ui.Browser/) the browser one.
 
-## What it will be
+**Being built.** Shapes, pictures, clips and touch work. Text and paths come next. It is not published as a package.
 
-A bespoke host for iPad and iPhone on UIKit, built on [ScratchGround.Ui.Core](../ScratchGround.Ui.Core/) the same way
-[ScratchGround.Ui](../ScratchGround.Ui/) is the Windows host.
+```csharp
+public sealed class CounterView() : IosUiView(new IosUiHostOptions())
+{
+    private int taps;
+
+    protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) { /* the same as on the other hosts */ }
+
+    protected override void OnActivate(ArrangedElement element) => taps++;
+}
+```
+
+Add the view to a view controller like any other. It draws once it is on a window, at its own size, and is transparent
+where the scene draws nothing, so it can lie over a view of the app's own.
 
 | | |
 | --- | --- |
-| Package | `ScratchGround.Ui.Ios` |
 | Target | `net11.0-ios` (iOS and iPadOS 18.2 or later, the .NET 11 minimum) |
-| Host | `IosUiHost`: the plumbing between a `UIView` and the shared draw commands |
-| Surface the app uses | `IosUiView`: a `UIView` the app puts in its own view controller |
-| The app owns | Its app and scene delegates, view controllers, document picker, and how many scenes it has |
-
-UIKit hands an app views inside windows that the system sizes (split view, Stage Manager), so unlike Windows and
-macOS the surface is a view, not a window. One host covers iPad and iPhone: UIKit is the same on both, and the app
-decides its layout from the view's size. The host never takes over `UIApplicationMain`.
+| `IosUiView` | The view to subclass, with the hooks of `WindowsUiWindow` and `BrowserUiCanvas` |
+| `IosUiHost` | Redraw, size, clock and the text measurer, as `Host` on the view |
+| The app owns | Its app and scene delegates, view controllers, where the view sits (the safe area too), and its fonts |
 
 ## What the host does, and nothing more
 
-- **Frame clock:** a display link (`CADisplayLink`) drives frames only while something changed or an animation runs.
-- **Input:** touch, Apple Pencil (pressure, tilt, hover), trackpad and hardware keyboard, mapped to the shared input
-  types.
-- **Text input:** the software keyboard, dictation and IME through `UITextInput`.
-- **Scale:** the screen scale turned into DIPs, so scenes never see physical pixels.
-- **Drawing:** the shared draw command list replayed with Core Graphics first and Metal later, text with Core Text,
-  images with ImageIO, shared with the macOS host.
-- **Platform quirks** apps shouldn't see, such as routing paste through UIKit's own paste action so the Allow Paste
-  prompt behaves.
+- **Frame clock:** a display link that runs only while something changed or an animation runs, and never in the
+  background, where iOS ends apps that draw.
+- **Touch:** fingers, Pencil and a trackpad's pointer as `UiInputEvent`. `MultiTouch` sends each finger on its own.
+- **Scale:** scenes see DIPs, which on iOS are points.
+- **Drawing:** the shared draw command list turned into quads for one shader pair. Shapes are worked out in the shader.
+  Pictures share large textures, so an interface painted from many pieces draws in a call or two. A frame is drawn
+  whole or, when no command changed, not at all.
 
-iOS-only features (Pencil double tap and squeeze, scene sizing) stay on `IosUiHost`.
+Not there yet: text and paths, the on-screen keyboard and `UITextInput`, a hardware keyboard, Pencil pressure and hover,
+pinch without `MultiTouch`, and the clipboard.
 
-## Before work starts here
+## The files
 
-- A Mac that can run the Xcode that .NET 11's iOS workload needs (see the research note below).
-- The shared input types (with touch and pen) and the text composition model in the core, which the browser host also
-  needs for the software keyboard and IME.
+| | |
+| --- | --- |
+| `IosUiView`, `IosUiHost` | UIKit: the view, the clock, the scene's life |
+| `MetalRenderer`, `MetalShaders` | Metal: textures, the pipeline, a frame |
+| `CoreTextMeasure` | Fonts and text widths |
+| `MetalQuads`, `MetalImages`, `TouchRouter` | Plain C#: commands to quads, what goes in which texture, touches to input. Tested in `ScratchGround.Tests`. |
 
-Naming: `Ios` follows .NET's identifier casing for short platform names; `iOS` in type names is the alternative.
+It isn't in `ScratchGround.slnx`, because building `net11.0-ios` needs a Mac with Xcode and the `ios` workload.
+[The iOS workflow](../.github/workflows/ios.yml) builds it and runs
+[ScratchGround.IosCheck](../Fixtures/ScratchGround.IosCheck/) in the simulator, which draws one of everything.
 
-Background: [platform backends](../docs/research/platform-backends.md) and
-[ScratchGround on iPad and Mac](../docs/research/apple-ipad-and-mac.md).
+Why Metal from the start, not Core Graphics first: the first app to use this host redraws its whole screen from about
+1,700 commands a frame, nearly all of them pictures.

@@ -33,6 +33,18 @@ Read `AGENTS.md` for collaboration rules and `scratch.md` for the original goals
 | 19. Managed Clay port (`Hovrawl.Clay.Net` 0.6.0) | Merged to main (`73e4e74`); ScratchGround tests pass on Linux, Windows app checks pending | `ClayLayoutAdapter` uses the C# port of Clay from the clay.net repository instead of the native binding. Fit text uses `SizingAxis.FitShrink` instead of a horizontal clip, so the 100 Fit-label limit is gone |
 | 20. Documentation and build-time guards | In review (stacked PRs: `claude/docs-1-guards`, `-2-xml-comments`, `-3-guides`, `-4-readme`) | SGUI001–SGUI007 are build errors and ship inside the `ScratchGround.Ui` package; `WindowsUiHostOptions.LayoutCapacity`; XML docs on the whole public API (shipped as `ScratchGround.Ui.xml`); guides under `docs/`; a README in every project; the root README describes the solution and checkpoint status lives here |
 
+## iOS host (`ios/*`) — stacked PRs; not run on a real device yet
+
+- Why: The Adventurers Guild needs it for its iPhone and iPad app (that repository's `docs/ios/plan.md`).
+- Checkpoint 1 (`ios/1-host`): `ScratchGround.Ui.Ios` draws shapes, pictures and clips with Metal and sends touches.
+  `Fixtures/ScratchGround.IosCheck` draws one of everything, and `.github/workflows/ios.yml` runs it in the simulator
+  and keeps the picture.
+  - Decision: Metal at once, not Core Graphics first as planned before, because the Guild redraws about 1,700
+    commands a frame, most of them pictures.
+  - Nothing changes for the other hosts: the core only lets the new project see its internals.
+  - Checks: `IosHostTests` (quads, batches, clips, texture sharing, touches).
+- Next: text and paths (`ios/2-text`).
+
 ## App kit (`kit/*`) — stacked PRs; desktop validation pending
 
 - Why: the apps across ScratchGround, ScratchGround.Browser, Passenger Scratch and HomeSpace repeat the same habits

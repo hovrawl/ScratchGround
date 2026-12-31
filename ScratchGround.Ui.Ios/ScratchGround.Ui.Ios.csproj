@@ -1,12 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Stub: marks where the iPadOS and iOS host will live. It holds no code yet and is not in ScratchGround.slnx,
-       because building net11.0-ios needs a Mac with Xcode and the ios workload. See README.md for the intent. -->
+  <!-- The iPhone and iPad host for ScratchGround, on UIKit, Metal and Core Text. Not in ScratchGround.slnx, because
+       building net11.0-ios needs a Mac with Xcode and the ios workload; .github/workflows/ios.yml builds it. The files
+       without UIKit in them (MetalQuads, MetalImages, TouchRouter) are also compiled into ScratchGround.Tests. -->
   <PropertyGroup>
     <TargetFramework>net11.0-ios</TargetFramework>
     <SupportedOSPlatformVersion>18.2</SupportedOSPlatformVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>false</IsPackable>
     <PackageId>ScratchGround.Ui.Ios</PackageId>
   </PropertyGroup>

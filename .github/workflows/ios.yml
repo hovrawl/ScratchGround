@@ -1,0 +1,97 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+
+# Builds the iOS host (ScratchGround.Ui.Ios) on a Mac and runs Fixtures/ScratchGround.IosCheck in the simulator, which
+# draws one of everything. Mac runners cost nothing in a public repository. It publishes nothing.
+name: iOS host
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'ScratchGround.Ui.Ios/**'
+      - 'ScratchGround.Ui.Core/**'
+      - 'Fixtures/ScratchGround.IosCheck/**'
+      - '.github/workflows/ios.yml'
+
+permissions:
+  contents: read
+
+# One run for each commit: a Mac runner that hangs can take half an hour to cancel, and would hold up the next push.
+concurrency:
+  group: ios-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+  DOTNET_NOLOGO: true
+  # These three belong together: each .NET iOS workload asks for one Xcode, and is for one SDK.
+  XCODE: '27.3'
+  SDK: '11.0.101'
+  WORKLOAD: '11.0.101.2'
+  APP: Fixtures/ScratchGround.IosCheck
+
+jobs:
+  simulator:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.SDK }}
+
+      - name: Choose Xcode and install the ios workload
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+          dotnet workload install ios --version "$WORKLOAD"
+
+      # Before the simulator starts: Apple's asset compiler asks the simulator service about devices, and a build beside
+      # a starting simulator hung for as long as the job was allowed.
+      - name: Build
+        timeout-minutes: 10
+        run: |
+          dotnet build "$APP" -c Release -r iossimulator-arm64
+          echo "BUILT=$(find "$APP/bin/Release" -name "*.app" -type d | head -1)" >> "$GITHUB_ENV"
+
+      - name: Start the simulator
+        timeout-minutes: 8
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone 18 Pro"))][0].udid')
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id"
+
+      - name: Install and start the app
+        timeout-minutes: 4
+        run: |
+          mkdir -p artifacts
+          xcrun simctl install "$SIMULATOR" "$BUILT"
+          xcrun simctl launch --stdout="$PWD/artifacts/out.txt" --stderr="$PWD/artifacts/err.txt" "$SIMULATOR" com.hovrawl.scratchground.ioscheck
+          sleep 6
+
+      - name: Take its picture
+        timeout-minutes: 3
+        run: |
+          xcrun simctl io "$SIMULATOR" screenshot artifacts/check.png
+          # Still running? A crash would leave a picture of the home screen.
+          xcrun simctl spawn "$SIMULATOR" launchctl list | grep com.hovrawl.scratchground.ioscheck
+          # The picture in the log (base64, in lines), for reviewers who can read logs but not artifacts.
+          base64 -i artifacts/check.png | fold -w 4000 | sed 's/^/SNAP check /'
+
+      - name: What it wrote
+        if: always()
+        timeout-minutes: 2
+        run: |
+          cat artifacts/out.txt artifacts/err.txt || true
+          pkill -f ScratchGround.IosCheck || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        timeout-minutes: 3
+        with:
+          name: ios-check
+          path: artifacts
+          retention-days: 7

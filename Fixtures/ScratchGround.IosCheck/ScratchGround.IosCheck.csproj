@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A small app that draws one of everything through the iOS host, for the pictures the iOS workflow takes in the
+       simulator. Not in ScratchGround.slnx: building net11.0-ios needs a Mac with Xcode and the ios workload. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0-ios</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>18.2</SupportedOSPlatformVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <ApplicationId>com.hovrawl.scratchground.ioscheck</ApplicationId>
+    <ApplicationTitle>ScratchGround check</ApplicationTitle>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\ScratchGround.Ui.Ios\ScratchGround.Ui.Ios.csproj" />
+  </ItemGroup>
+
+</Project>
