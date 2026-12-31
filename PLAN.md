@@ -2512,8 +2512,8 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
 
 ## Fully rounded elements can be pressed anywhere (2026-12-31, branch fix/round-hit-test)
 
-- **Why**: hit-testing threw when an element's corners were half its height (or its width) or more, at about any place that
-  isn't a whole pixel: `Bottom` is rounded, so the two corner centres crossed by a hair and `Math.Clamp` refuses that. The
+- **Why**: hit-testing threw when an element's corners were half its height (or its width) or more, at many places
+  between whole pixels: `Bottom` is rounded, so the two corner centres crossed by a hair and `Math.Clamp` refuses that. The
   hosts stop on an exception from input, so moving over or tapping such a button ended the app (found in the Adventurers
   Guild).
 - **What changed**: `ElementFrame.ContainsRounded` measures how far a point is outside the corner centres with
