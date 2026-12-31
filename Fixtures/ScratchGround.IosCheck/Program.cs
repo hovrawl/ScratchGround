@@ -48,13 +48,24 @@ namespace ScratchGround.IosCheck
     public sealed class CheckView() : IosUiView(new IosUiHostOptions { AspectRenderer = new CheckAspects(), MultiTouch = true })
     {
         private readonly CheckScene scene = new();
+        private int frames;
 
         protected override void Describe(UiBuilder ui, ITextLayoutMeasurer layout) => scene.Describe(ui);
 
         protected override void OnActivate(ArrangedElement element) => scene.Pressed++;
 
-        protected override bool HasActiveAnimations() => true;
+        // Half a minute shows that it moves, and doesn't keep a build machine busy.
+        protected override bool HasActiveAnimations() => scene.Seconds < 30;
 
-        protected override void AdvanceAnimations(double elapsedSeconds, double deltaSeconds) => scene.Seconds = elapsedSeconds;
+        protected override void OnStarted() => Console.WriteLine($"First frame after {Host.NowSeconds:0.000} s, {Host.Width} by {Host.Height} at {Host.PixelsPerDip}x");
+
+        protected override void AdvanceAnimations(double elapsedSeconds, double deltaSeconds)
+        {
+            scene.Seconds = elapsedSeconds;
+            if (++frames % 60 == 0)
+            {
+                Console.WriteLine($"{frames} frames after {elapsedSeconds:0.0} s, {Environment.WorkingSet / 1048576} MB");
+            }
+        }
     }
 }

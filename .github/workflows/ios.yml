@@ -48,26 +48,49 @@ jobs:
           dotnet workload install ios --version "$WORKLOAD"
 
       # The simulator takes minutes to start the first time, so it starts while the app builds.
-      - name: Build, and run it in the simulator
+      - name: Build
+        timeout-minutes: 12
         run: |
           id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone 18 Pro"))][0].udid')
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id"
           dotnet build "$APP" -c Release -r iossimulator-arm64
-          app=$(find "$APP/bin/Release" -name "*.app" -type d | head -1)
-          xcrun simctl bootstatus "$id" >/dev/null
-          xcrun simctl install "$id" "$app"
+          echo "BUILT=$(find "$APP/bin/Release" -name "*.app" -type d | head -1)" >> "$GITHUB_ENV"
+
+      - name: Wait for the simulator
+        timeout-minutes: 8
+        run: xcrun simctl bootstatus "$SIMULATOR"
+
+      - name: Install and start the app
+        timeout-minutes: 4
+        run: |
           mkdir -p artifacts
-          xcrun simctl launch --stdout="$PWD/artifacts/out.txt" --stderr="$PWD/artifacts/err.txt" "$id" com.hovrawl.scratchground.ioscheck
+          # What the machine is doing, in the log if a later step hangs.
+          (while sleep 2; do date +%T; top -l 1 -n 6 -o mem -stats pid,command,cpu,mem | tail -n +4; done > artifacts/machine.txt 2>&1) > /dev/null 2>&1 < /dev/null &
+          xcrun simctl install "$SIMULATOR" "$BUILT"
+          xcrun simctl launch --stdout="$PWD/artifacts/out.txt" --stderr="$PWD/artifacts/err.txt" "$SIMULATOR" com.hovrawl.scratchground.ioscheck
           sleep 6
-          xcrun simctl io "$id" screenshot artifacts/check.png
-          cat artifacts/out.txt artifacts/err.txt || true
+
+      - name: Take its picture
+        timeout-minutes: 3
+        run: |
+          xcrun simctl io "$SIMULATOR" screenshot artifacts/check.png
           # Still running? A crash would leave a picture of the home screen.
-          xcrun simctl spawn "$id" launchctl list | grep com.hovrawl.scratchground.ioscheck
+          xcrun simctl spawn "$SIMULATOR" launchctl list | grep com.hovrawl.scratchground.ioscheck
           # The picture in the log (base64, in lines), for reviewers who can read logs but not artifacts.
           base64 -i artifacts/check.png | fold -w 4000 | sed 's/^/SNAP check /'
 
+      - name: What it wrote
+        if: always()
+        timeout-minutes: 2
+        run: |
+          cat artifacts/out.txt artifacts/err.txt || true
+          tail -60 artifacts/machine.txt || true
+          pkill -f ScratchGround.IosCheck || true
+
       - uses: actions/upload-artifact@v4
         if: always()
+        timeout-minutes: 3
         with:
           name: ios-check
           path: artifacts
