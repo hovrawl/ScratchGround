@@ -2509,3 +2509,14 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
   Fredoka in three weights was drawn with the Windows test harness of `testing/headless`: each weight, a wrapped row,
   characters the font lacks and system families came out right. **Not checked**: a variable font, a Native AOT build, a
   person's own computer.
+
+## Fully rounded elements can be pressed anywhere (2026-12-31, branch fix/round-hit-test)
+
+- **Why**: hit-testing threw when an element's corners were half its height (or its width) or more, at about any place that
+  isn't a whole pixel: `Bottom` is rounded, so the two corner centres crossed by a hair and `Math.Clamp` refuses that. The
+  hosts stop on an exception from input, so moving over or tapping such a button ended the app (found in the Adventurers
+  Guild).
+- **What changed**: `ElementFrame.ContainsRounded` measures how far a point is outside the corner centres with
+  `Math.Max`, which can't throw. `HitTest`, `ResolveCursor` and the test for a popup that captures the pointer all use it.
+- **Checked** on Linux: 4 new test cases in `ElementFrameTests` that fail without the fix, and the 801 tests that build
+  without the Windows host. **Not checked**: the full suite on Windows, a real window.

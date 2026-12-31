@@ -136,6 +136,50 @@ public class ElementFrameTests
     }
 
     [Theory]
+    [InlineData(21, 0)]
+    [InlineData(40, 0)]
+    [InlineData(21, 0.1f)]
+    public void FullyRoundedElementsAreHitWhereverTheyLand(float radius, float larger)
+    {
+        // Bottom is Y + Height rounded, so at some places the two corner centres of a side cross by a hair.
+        for (int step = 0; step < 4000; step++)
+        {
+            float at = -40 + step * 0.137f;
+            foreach (DrawRect bounds in new DrawRect[] { new(10, at, 176, radius * 2), new(at, 10, radius * 2, 176) })
+            {
+                ArrangedElement round = new("round", "round", bounds, new()
+                {
+                    Interaction = new("activate", radius + larger), Cursor = UiCursor.Pointer,
+                });
+                ElementFrame frame = new(new(-100, -100, 1000, 1000), [], [round]);
+                float x = bounds.X + bounds.Width / 2, y = bounds.Y + bounds.Height / 2;
+
+                Assert.Same(round, frame.HitTest(x, y));
+                Assert.Equal(UiCursor.Pointer, frame.ResolveCursor(x, y));
+                Assert.Null(frame.HitTest(bounds.X + 1, bounds.Y + 1));
+            }
+        }
+    }
+
+    [Fact]
+    public void AFullyRoundedPopupBlocksWhereverItLands()
+    {
+        for (int step = 0; step < 4000; step++)
+        {
+            DrawRect bounds = new(10, -40 + step * 0.137f, 176, 42);
+            ArrangedElement under = Interactive("under", new(-100, -100, 1000, 1000));
+            ArrangedElement popup = new("popup", "popup", bounds, new()
+            {
+                Background = new(new(1, 0, 0), Radius: 21), Floating = new() { CapturesPointer = true },
+            });
+            ElementFrame frame = new(new(-100, -100, 1000, 1000), [], [under, popup]);
+
+            Assert.Null(frame.HitTest(98, bounds.Y + 21));
+            Assert.Same(under, frame.HitTest(bounds.X + 1, bounds.Y + 1));
+        }
+    }
+
+    [Theory]
     [InlineData(0, 20)]
     [InlineData(20, 0)]
     [InlineData(0, 0)]
