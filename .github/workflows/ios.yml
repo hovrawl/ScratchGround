@@ -47,19 +47,21 @@ jobs:
           sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
           dotnet workload install ios --version "$WORKLOAD"
 
-      # The simulator takes minutes to start the first time, so it starts while the app builds.
+      # Before the simulator starts: Apple's asset compiler asks the simulator service about devices, and a build beside
+      # a starting simulator hung for as long as the job was allowed.
       - name: Build
-        timeout-minutes: 12
+        timeout-minutes: 10
+        run: |
+          dotnet build "$APP" -c Release -r iossimulator-arm64
+          echo "BUILT=$(find "$APP/bin/Release" -name "*.app" -type d | head -1)" >> "$GITHUB_ENV"
+
+      - name: Start the simulator
+        timeout-minutes: 8
         run: |
           id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone 18 Pro"))][0].udid')
           echo "SIMULATOR=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id"
-          dotnet build "$APP" -c Release -r iossimulator-arm64
-          echo "BUILT=$(find "$APP/bin/Release" -name "*.app" -type d | head -1)" >> "$GITHUB_ENV"
-
-      - name: Wait for the simulator
-        timeout-minutes: 8
-        run: xcrun simctl bootstatus "$SIMULATOR"
+          xcrun simctl bootstatus "$id"
 
       - name: Install and start the app
         timeout-minutes: 4
