@@ -21,6 +21,25 @@ public sealed record KitLayerAspect(DrawColor Color) : IElementPaintAspect;
 public sealed record KitSpinnerAspect(DrawColor Track, DrawColor Arc, float Turn, float StrokeWidth = 3) : IElementPaintAspect;
 
 /// <summary>
+/// An animated, draggable pill indicator painted in the underlay of a <see cref="KitNavBar"/> behind its tab items.
+/// Positions are expressed in DIPs relative to the bar's top-left corner (or as normalized fractions when
+/// <paramref name="Normalized"/> is true).
+/// </summary>
+public sealed record KitNavBarThumbAspect(
+    float X,
+    float Y,
+    float Width,
+    float Height,
+    float Radius,
+    DrawColor Fill,
+    DrawColor TopEdge,
+    DrawColor BottomEdge,
+    DrawColor ShadowColor,
+    float ShadowBlur = 5f,
+    float ShadowOffsetY = 1.5f,
+    bool Normalized = false) : IElementPaintAspect;
+
+/// <summary>
 /// The aspect renderer for the Kit's paint aspects. Give it to the host
 /// (<c>WindowsUiHostOptions.AspectRenderer</c> or <c>BrowserUiHostOptions.AspectRenderer</c>) and elements with a
 /// <see cref="KitIconAspect"/> draw their icon, <see cref="KitSpinnerAspect"/> a spinner and
@@ -101,7 +120,34 @@ public class KitAspectRenderer : ElementAspectRenderer
         List<DrawCommand>? commands = null;
         foreach (IElementPaintAspect aspect in aspects)
         {
-            if (aspect is KitIconAspect icon)
+            if (aspect is KitNavBarThumbAspect thumb)
+            {
+                float tx = thumb.Normalized ? bounds.X + padding.Left + thumb.X * slot.Width : bounds.X + thumb.X;
+                float ty = thumb.Normalized ? bounds.Y + padding.Top : bounds.Y + thumb.Y;
+                float tw = thumb.Normalized ? thumb.Width * slot.Width : thumb.Width;
+                float th = thumb.Normalized ? slot.Height : thumb.Height;
+                if (tw > 1f && th > 1f)
+                {
+                    var rect = new DrawRect(tx, ty, tw, th);
+                    CornerRadii corners = CornerRadii.All(thumb.Radius);
+                    var list = commands ??= [];
+                    if (thumb.ShadowColor.A > 0)
+                    {
+                        list.Add(new BoxShadowCommand(rect, corners, 0, thumb.ShadowOffsetY, thumb.ShadowBlur, 0, thumb.ShadowColor));
+                    }
+
+                    list.Add(new RoundedRectangleCommand(rect, thumb.Radius, thumb.Fill));
+                    if (thumb.TopEdge.A > 0 && thumb.BottomEdge.A > 0)
+                    {
+                        list.Add(new GradientBorderCommand(rect, corners, 1f, DrawBrush.Vertical(thumb.TopEdge, thumb.BottomEdge)));
+                    }
+                    else if (thumb.BottomEdge.A > 0)
+                    {
+                        list.Add(new RoundedBorderCommand(rect, thumb.Radius, 1f, thumb.BottomEdge));
+                    }
+                }
+            }
+            else if (aspect is KitIconAspect icon)
             {
                 IReadOnlyList<DrawCommand> drawn = icon.Icon.Draw(slot, icon.Color);
                 if (drawn.Count > 0)

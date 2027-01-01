@@ -17,8 +17,14 @@ public readonly record struct KitSelectChoice(string SelectId, string Value);
 /// </remarks>
 public sealed class KitOverlays
 {
+    private const string SelectSheetId = "kit-select-sheet";
+
     private readonly Dictionary<string, SelectSpec> selects = new(StringComparer.Ordinal);
+    private readonly KitSheetState selectSheet = new();
     private string? activeSelectId;
+    private string? closingSelectId;
+    private bool activeSelectIsSheet;
+    private bool animationsDriven;
 
     /// <summary>The popup controller used by <see cref="KitSelect"/> on wider viewports and by app menus.</summary>
     public KitPopups Popups { get; } = new();
@@ -42,8 +48,15 @@ public sealed class KitOverlays
     public bool HasActiveOverlay =>
         (Palette?.IsOpen == true) || OpenSheetId is not null || activeSelectId is not null || Popups.OpenId is not null;
 
-    /// <summary>True when any managed overlay (tooltips or notices) needs animation frames.</summary>
-    public bool NeedsFrames => (Tooltips?.IsWaiting == true) || (Notices?.NeedsFrames == true);
+    /// <summary>True when any managed overlay (tooltips, notices, or animated select sheet) needs animation frames.</summary>
+    public bool NeedsFrames
+    {
+        get
+        {
+            animationsDriven = true;
+            return (Tooltips?.IsWaiting == true) || (Notices?.NeedsFrames == true) || selectSheet.IsAnimating;
+        }
+    }
 
     /// <summary>True while the sheet with <paramref name="id"/> is open.</summary>
     public bool IsSheetOpen(string id) => string.Equals(OpenSheetId, id, StringComparison.Ordinal);
@@ -90,7 +103,19 @@ public sealed class KitOverlays
         bool closed = Popups.Close();
         if (activeSelectId is not null)
         {
+            if (activeSelectIsSheet && animationsDriven)
+            {
+                closingSelectId = activeSelectId;
+                selectSheet.Close();
+            }
+            else
+            {
+                selectSheet.Reset();
+                closingSelectId = null;
+            }
+
             activeSelectId = null;
+            activeSelectIsSheet = false;
             closed = true;
         }
 
@@ -129,6 +154,20 @@ public sealed class KitOverlays
             Tooltips.Update(input);
         }
 
+        // Route sheet drag gestures first when a select bottom sheet is visible.
+        if (activeSelectIsSheet && selectSheet.Update(input, SelectSheetId))
+        {
+            if (selectSheet.Dismissed && activeSelectId is not null)
+            {
+                closingSelectId = activeSelectId;
+                activeSelectId = null;
+                activeSelectIsSheet = false;
+                Popups.Close();
+            }
+
+            return true;
+        }
+
         if (input.Kind == UiInputKind.PointerDown && KitPointer.ActionAt(input) is { } action)
         {
             if (Notices is not null && Notices.TryHandle(action))
@@ -156,6 +195,13 @@ public sealed class KitOverlays
                 return true;
             }
 
+            // Tapping inside the sheet's own body or handle should never close it or pass through.
+            if (activeSelectIsSheet &&
+                (action == SelectSheetId + ":body" || action == SelectSheetId + ":handle"))
+            {
+                return true;
+            }
+
             if (action.StartsWith(KitSelect.TriggerPrefix, StringComparison.Ordinal))
             {
                 string selectId = action[KitSelect.TriggerPrefix.Length..];
@@ -166,7 +212,28 @@ public sealed class KitOverlays
                 else
                 {
                     activeSelectId = selectId;
-                    Popups.Open(KitSelect.PopupPrefix + selectId, input);
+                    closingSelectId = null;
+                    bool isTouchSheet = input.PointerKind == UiPointerKind.Touch &&
+                                        input.PresentedFrame is { } frame &&
+                                        frame.Viewport.Width < KitSheet.CompactThreshold;
+                    activeSelectIsSheet = isTouchSheet;
+                    if (isTouchSheet)
+                    {
+                        Popups.Close();
+                        if (animationsDriven)
+                        {
+                            selectSheet.Open(allowExpand: true);
+                        }
+                        else
+                        {
+                            selectSheet.OpenImmediate(allowExpand: true);
+                        }
+                    }
+                    else
+                    {
+                        selectSheet.Reset();
+                        Popups.Open(KitSelect.PopupPrefix + selectId, input);
+                    }
                 }
 
                 return true;
@@ -185,6 +252,13 @@ public sealed class KitOverlays
             {
                 ClosePopups();
                 return true;
+            }
+
+            if (activeSelectIsSheet)
+            {
+                // Keep taps inside the bottom sheet from falling through to the underlying scene or
+                // being misclassified as outside-popup clicks by KitPopups.
+                return input.Kind is UiInputKind.PointerDown or UiInputKind.PointerUp;
             }
 
             if (Popups.Update(input))
@@ -208,9 +282,10 @@ public sealed class KitOverlays
         return false;
     }
 
-    /// <summary>Advances managed timers (tooltips and notices). Returns true when the scene should describe again.</summary>
+    /// <summary>Advances managed timers and sheet animations. Returns true when the scene should describe again.</summary>
     public bool Advance(double now)
     {
+        animationsDriven = true;
         bool changed = false;
         if (Tooltips is not null)
         {
@@ -220,6 +295,15 @@ public sealed class KitOverlays
         if (Notices is not null)
         {
             changed |= Notices.Advance(now);
+        }
+
+        if (selectSheet.IsVisible || selectSheet.IsAnimating)
+        {
+            changed |= selectSheet.Advance(now);
+            if (!selectSheet.IsVisible)
+            {
+                closingSelectId = null;
+            }
         }
 
         return changed;
@@ -241,9 +325,10 @@ public sealed class KitOverlays
         ArgumentNullException.ThrowIfNull(ui);
         ArgumentNullException.ThrowIfNull(theme);
 
-        if (activeSelectId is { } selectId && selects.TryGetValue(selectId, out SelectSpec spec))
+        string? shownSelectId = activeSelectId ?? (selectSheet.IsVisible ? closingSelectId : null);
+        if (shownSelectId is not null && selects.TryGetValue(shownSelectId, out SelectSpec spec))
         {
-            DescribeSelectOverlay(ui, selectId, spec, theme, pointer);
+            DescribeSelectOverlay(ui, shownSelectId, spec, theme, pointer, isClosing: activeSelectId is null);
         }
 
         Palette?.Describe(ui, theme, pointer);
@@ -270,13 +355,30 @@ public sealed class KitOverlays
         selects[selectId] = new SelectSpec(title, selectedValue, options, width);
     }
 
-    private void DescribeSelectOverlay(UiBuilder ui, string selectId, SelectSpec spec, KitTheme theme, KitPointer? pointer)
+    private void DescribeSelectOverlay(UiBuilder ui, string selectId, SelectSpec spec, KitTheme theme, KitPointer? pointer, bool isClosing)
     {
-        bool useBottomSheet = ui.Viewport.IsKnown && ui.Viewport.Width < KitSheet.CompactThreshold && pointer?.IsTouch == true;
+        bool useBottomSheet = isClosing || activeSelectIsSheet ||
+            (ui.Viewport.IsKnown && ui.Viewport.Width < KitSheet.CompactThreshold && pointer?.IsTouch == true);
         if (useBottomSheet)
         {
+            if (!isClosing)
+            {
+                activeSelectIsSheet = true;
+                if (!selectSheet.IsOpen)
+                {
+                    if (animationsDriven)
+                    {
+                        selectSheet.Open(allowExpand: true);
+                    }
+                    else
+                    {
+                        selectSheet.OpenImmediate(allowExpand: true);
+                    }
+                }
+            }
+
             using (KitSheet.Open(ui, theme, spec.Title, KitSheetSide.Bottom, closeAction: KitSelect.SheetCloseAction,
-                       pointer: pointer, id: "kit-select-sheet"))
+                       pointer: pointer, id: SelectSheetId, state: selectSheet))
             {
                 for (int i = 0; i < spec.Options.Count; i++)
                 {

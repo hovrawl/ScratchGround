@@ -59,21 +59,21 @@ internal sealed record DesignerTheme(KitTheme Kit)
     public DrawColor On(DrawColor fill) =>
         fill == Kit.Accent ? Kit.OnAccent : fill == Kit.Danger ? Kit.OnDanger : Kit.Foreground;
 
-    /// <summary>The dark theme: the Designer's original navy.</summary>
+    /// <summary>The dark theme: Crafted Utility obsidian canvas with quiet specular surfaces and violet-indigo accents.</summary>
     public static DesignerTheme Dark { get; } = new(Compact(KitThemes.Dark))
     {
-        Viewport = new(0.038f, 0.048f, 0.075f),
+        Viewport = KitColors.FromRgb(0x07080b),
         Overflow = new(0.36f, 0.12f, 0.14f),
         Warning = new(0.36f, 0.27f, 0.10f),
-        TreeGuide = new(0.42f, 0.48f, 0.58f, 0.78f),
-        DragFill = new(0.14f, 0.26f, 0.44f, 0.94f),
-        DragBorder = new(0.55f, 0.80f, 1.0f),
+        TreeGuide = new(1f, 1f, 1f, 0.14f),
+        DragFill = KitColors.FromRgb(0x5b4ad6).WithAlpha(0.28f),
+        DragBorder = KitColors.FromRgb(0x8b7cf6),
         DragCancelFill = new(0.36f, 0.14f, 0.16f, 0.94f),
         DragCancelBorder = new(0.92f, 0.42f, 0.45f),
-        ArtboardBorder = new(0.26f, 0.33f, 0.46f),
-        Selection = new(0.32f, 0.72f, 1.00f, 0.96f),
-        PaddingGuide = new(0.36f, 0.88f, 0.62f, 0.70f),
-        GalleryBackdrop = new(0.16f, 0.18f, 0.24f),
+        ArtboardBorder = new(1f, 1f, 1f, 0.14f),
+        Selection = KitColors.FromRgb(0x8b7cf6).WithAlpha(0.96f),
+        PaddingGuide = new(0.24f, 0.84f, 0.55f, 0.72f),
+        GalleryBackdrop = KitColors.FromRgb(0x0e1015),
         Animation = new AnimationColors
         {
             Grid = new(0.18f, 0.23f, 0.34f, 0.85f),
@@ -102,21 +102,21 @@ internal sealed record DesignerTheme(KitTheme Kit)
         },
     };
 
-    /// <summary>The light theme: cool greys with the same blue.</summary>
+    /// <summary>The light theme: Crafted Utility cool paper canvas with elevated white panels and indigo accents.</summary>
     public static DesignerTheme Light { get; } = new(Compact(KitThemes.Light))
     {
-        Viewport = new(0.855f, 0.875f, 0.910f),
+        Viewport = KitColors.FromRgb(0xeceef3),
         Overflow = new(0.985f, 0.850f, 0.860f),
         Warning = new(0.990f, 0.920f, 0.740f),
-        TreeGuide = new(0.55f, 0.61f, 0.71f, 0.80f),
-        DragFill = new(0.860f, 0.915f, 0.990f, 0.96f),
-        DragBorder = new(0.13f, 0.38f, 0.76f),
+        TreeGuide = new(0.06f, 0.09f, 0.16f, 0.16f),
+        DragFill = KitColors.FromRgb(0x4f46e5).WithAlpha(0.14f),
+        DragBorder = KitColors.FromRgb(0x4f46e5),
         DragCancelFill = new(0.985f, 0.870f, 0.880f, 0.96f),
         DragCancelBorder = new(0.76f, 0.22f, 0.27f),
-        ArtboardBorder = new(0.60f, 0.66f, 0.76f),
-        Selection = new(0.08f, 0.48f, 0.94f, 0.96f),
-        PaddingGuide = new(0.16f, 0.72f, 0.46f, 0.85f),
-        GalleryBackdrop = new(0.875f, 0.890f, 0.920f),
+        ArtboardBorder = new(0.06f, 0.09f, 0.16f, 0.18f),
+        Selection = KitColors.FromRgb(0x4f46e5).WithAlpha(0.96f),
+        PaddingGuide = new(0.08f, 0.50f, 0.24f, 0.82f),
+        GalleryBackdrop = KitColors.FromRgb(0xf0f2f6),
         Animation = new AnimationColors
         {
             Grid = new(0.70f, 0.75f, 0.83f, 0.85f),

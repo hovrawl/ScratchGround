@@ -50,10 +50,8 @@ internal sealed partial class DesignerScene : IDisposable
     private DrawColor ChromeSurface => theme.Kit.Chrome;
     private DrawColor PanelSurface => theme.Kit.Panel;
     private DrawColor ViewportSurface => theme.Viewport;
-    private DrawColor PanelBorder => theme.Kit.PanelBorder;
-    // The edge of anything you can press or type in: at least 3:1 against the panels and bars it sits on (WCAG 1.4.11),
-    // so a field or button doesn't blur into its panel. Panels and bars keep the quieter PanelBorder.
-    private DrawColor ControlBorder => theme.Kit.ControlBorder;
+    private DrawColor PanelBorder => theme.Kit.SubtleBorder.A > 0 ? theme.Kit.SubtleBorder : theme.Kit.PanelBorder;
+    private DrawColor ControlBorder => theme.Kit.SubtleBorder.A > 0 ? theme.Kit.SubtleBorder : theme.Kit.ControlBorder;
     private DrawColor AccentFill => theme.Kit.Accent;
     private DrawColor AccentBorder => theme.Kit.AccentBorder;
     private DrawColor ButtonSurface => theme.Kit.Button;
@@ -64,14 +62,14 @@ internal sealed partial class DesignerScene : IDisposable
     private DrawColor Muted => theme.Kit.Muted;
     private DrawColor TreeGuideColor => theme.TreeGuide;
 
-    private static readonly TextStyle TitleStyle = new("Segoe UI", 14, 600);
-    private static readonly TextStyle HeadingStyle = new("Segoe UI", 11, 700);
-    private static readonly TextStyle BodyStyle = new("Segoe UI", 12);
-    private static readonly TextStyle SmallStyle = new("Segoe UI", 11, 600);
+    private static readonly TextStyle TitleStyle = new(TextStyle.SystemUi, 14, 600);
+    private static readonly TextStyle HeadingStyle = new(TextStyle.SystemUi, 11, 700);
+    private static readonly TextStyle BodyStyle = new(TextStyle.SystemUi, 12);
+    private static readonly TextStyle SmallStyle = new(TextStyle.SystemUi, 11, 600);
     // The type scale: one sans family for the interface (title, section heading, body, button label, caption) and
     // monospace only for code, values and names as they are written in code.
-    private static readonly TextStyle MonoStyle = new("Consolas", 11);
-    private static readonly TextStyle CaptionStyle = new("Segoe UI", 11);
+    private static readonly TextStyle MonoStyle = new(TextStyle.SystemMono, 11);
+    private static readonly TextStyle CaptionStyle = new(TextStyle.SystemUi, 11);
 
     private readonly Func<float, float, bool>? moveWindowByDips;
     private readonly bool windowControls;
