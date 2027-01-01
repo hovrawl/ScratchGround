@@ -2738,3 +2738,17 @@ to reason about).
   - **iOS (`ScratchGround.Ui.Ios`)**: Added `MetalQuadKind.Shadow` (analytic Gaussian SDF) and vertical gradient interpolation in `MetalQuads.cs` and `MetalShaders.cs`.
 - **Kit (`ScratchGround.Kit`)**: Wired `ElementShadow` and directional `HighlightEdge -> SubtleBorder` gradient rims onto `KitPopups`, `KitDialog`, `KitSheet`, and `KitNavBar`.
 - **Tests**: `RenderingDepthPrimitiveTests` (including WARP Direct2D rendering), `BrowserRendererTests`, `IosHostTests`, and updated PublicApi snapshots; full `ScratchGround.Tests` + `ScratchGround.Testing.Tests` pass.
+
+## UI/UX Upgrade — Phase 4: Live Procedural SDF Surfaces (2027-01-01, main)
+
+- **Core (`ScratchGround.Ui.Core`)**:
+  - Added `SurfaceShapeKind` (`RoundedBox`, `Pill`, `ChamferedBox`, `SlantedBox`), `SurfacePatternKind` (`None`, `HalftoneDots`, `MicroGrain`), `SurfaceStyle`, `SurfaceCommand`, and `SurfaceAspect` (automatically handled by the default `ElementAspectRenderer`).
+  - Wired `SurfaceCommand` through `RenderCommandBuffer`, `FrameCuller`, `FrameDirtyRegion` (both `DrawCommand` and `RenderCommand` paths), and `ElementPresentation`.
+- **Hosts**:
+  - **Windows (`ScratchGround.Ui`)**: `WindowsGraphicsDevice.DrawSurface` renders all four silhouettes natively with Direct2D vector geometries, soft Gaussian shadows, linear gradient fills, clipped procedural halftone dots / micro-grain, specular gloss caps, fading inner rim bevels, and crisp inset outlines (Native AOT safe, zero external shader-compiler DLLs).
+  - **Browser (`ScratchGround.Ui.Browser`)**: Added `OP_SURFACE = 17` to `BrowserCommandEncoder`, native Canvas 2D composite drawing in `scratchground.js`, and a dedicated single-quad live analytical GPU SDF shader (`SURFACE_PROGRAM`) in `scratchground-webgl.js`.
+  - **iOS (`ScratchGround.Ui.Ios`)**: Added `MetalQuadBuilder.AddSurface` rendering GPU SDF shadow, gradient fill, gloss pill, fading rim, and outline quads (and polygon paths for chamfered/slanted shapes).
+- **Kit & Style Bridges**:
+  - Added `KitSurfaces` (`CraftedCard`, `SoftTactileButton`, `StorybookButton`, `StorybookPanel`) in `ScratchGround.Kit`.
+  - Added `StyleSurfaces` (`StyleSurfaces.Create` / `StyleSurfaces.FromRecipe`) in `ScratchGround.Style` to turn any `StyleTheme` / `StyleRecipe` directly into a live, non-baked responsive `SurfaceStyle`.
+- **Tests**: `LiveSurfaceTests`, `BrowserRendererTests`, `PublicApiTests`, plus full `ScratchGround.Tests` and `ScratchGround.Testing.Tests` pass.

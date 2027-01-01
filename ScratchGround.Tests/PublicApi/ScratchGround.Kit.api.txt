@@ -614,6 +614,10 @@
   ScratchGround.Kit.KitSurfacePose :: Property Single Opacity
   ScratchGround.Kit.KitSurfacePose :: Property Single ScaleX
   ScratchGround.Kit.KitSurfacePose :: Property Single ScaleY
+  ScratchGround.Kit.KitSurfaces :: Method ScratchGround.SurfaceStyle CraftedCard(ScratchGround.Kit.KitTheme, System.Nullable`1[System.Single])
+  ScratchGround.Kit.KitSurfaces :: Method ScratchGround.SurfaceStyle SoftTactileButton(ScratchGround.Kit.KitTheme, Boolean, Boolean)
+  ScratchGround.Kit.KitSurfaces :: Method ScratchGround.SurfaceStyle StorybookButton(ScratchGround.DrawColor, ScratchGround.DrawColor, ScratchGround.DrawColor, Boolean)
+  ScratchGround.Kit.KitSurfaces :: Method ScratchGround.SurfaceStyle StorybookPanel(ScratchGround.DrawColor, ScratchGround.DrawColor, ScratchGround.DrawColor, Single)
   ScratchGround.Kit.KitText :: Method Void Icon(ScratchGround.UiBuilder, System.String, ScratchGround.Kit.KitIconShape, ScratchGround.DrawColor, Single)
   ScratchGround.Kit.KitText :: Method Void Label(ScratchGround.UiBuilder, System.String, System.String, ScratchGround.TextStyle, ScratchGround.DrawColor)
   ScratchGround.Kit.KitText :: Method Void Paragraph(ScratchGround.UiBuilder, System.String, System.String, ScratchGround.TextStyle, ScratchGround.DrawColor)
@@ -953,6 +957,7 @@ type static class ScratchGround.Kit.KitNavBar
 type static class ScratchGround.Kit.KitSelect
 type static class ScratchGround.Kit.KitSheet
 type static class ScratchGround.Kit.KitSurfaceAnimations
+type static class ScratchGround.Kit.KitSurfaces
 type static class ScratchGround.Kit.KitText
 type static class ScratchGround.Kit.KitThemeJson
 type static class ScratchGround.Kit.KitThemes

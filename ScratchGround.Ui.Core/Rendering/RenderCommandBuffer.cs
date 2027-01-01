@@ -21,7 +21,8 @@ internal enum RenderCommandKind : byte
     LinearGradientRect,
     GradientBorder,
     BoxShadow,
-    PushRoundedClip
+    PushRoundedClip,
+    Surface
 }
 
 internal readonly struct RenderCommand
@@ -176,6 +177,15 @@ internal sealed class RenderCommandBuffer
                         Kind = RenderCommandKind.PushRoundedClip,
                         Bounds = roundedClip.Bounds,
                         Payload = roundedClip
+                    });
+                    break;
+
+                case SurfaceCommand surface:
+                    commands.Add(new RenderCommand
+                    {
+                        Kind = RenderCommandKind.Surface,
+                        Bounds = surface.Bounds,
+                        Payload = surface
                     });
                     break;
 

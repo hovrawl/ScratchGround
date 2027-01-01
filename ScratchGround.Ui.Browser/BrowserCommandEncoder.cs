@@ -8,7 +8,7 @@ namespace ScratchGround;
 /// replays on the canvas, so drawing a frame is one call into JavaScript.
 /// </summary>
 /// <remarks>
-/// Text is laid out here, with the same <see cref="BrowserTextLayout"/> that measured it, and sent as one op per
+/// Text is laid out here, with the same <see cref="TextLineService"/> that measured it, and sent as one op per
 /// drawn row (or per styled run on a row), so JavaScript only places strings. Images are uploaded once per version
 /// and drawn by id. Keep the opcodes in step with wwwroot/scratchground.js.
 /// </remarks>
@@ -30,6 +30,7 @@ internal sealed class BrowserCommandEncoder
     internal const double GradientBorder = 14;
     internal const double BoxShadow = 15;
     internal const double PushRoundedClip = 16;
+    internal const double Surface = 17;
 
     private readonly TextLineService text;
     private readonly IBrowserImageCache images;
@@ -115,6 +116,9 @@ internal sealed class BrowserCommandEncoder
                     Add(shadow.Corners.TopLeft, shadow.Corners.TopRight, shadow.Corners.BottomRight, shadow.Corners.BottomLeft);
                     Add(shadow.OffsetX, shadow.OffsetY, shadow.BlurRadius, shadow.Spread);
                     AddColor(shadow.Color);
+                    break;
+                case SurfaceCommand surface:
+                    EncodeSurface(surface);
                     break;
                 case PushTransformCommand transform:
                     System.Numerics.Matrix3x2 m = transform.Effective;
@@ -453,6 +457,28 @@ internal sealed class BrowserCommandEncoder
         Add(brush.StartX, brush.StartY, brush.EndX, brush.EndY);
         AddColor(brush.StartColor);
         AddColor(brush.EndColor);
+    }
+
+    private void EncodeSurface(SurfaceCommand surface)
+    {
+        SurfaceStyle s = surface.Style;
+        Add(Surface, surface.Bounds);
+        Add((int)s.Shape);
+        Add(s.Corners.TopLeft, s.Corners.TopRight, s.Corners.BottomRight, s.Corners.BottomLeft);
+        Add(s.Chamfer, s.SlantDegrees);
+        AddBrush(s.Fill);
+        AddColor(s.OutlineColor);
+        Add(s.OutlineWidth);
+        AddColor(s.RimColor);
+        Add(s.RimWidth, s.RimFadeFraction);
+        AddColor(s.GlossColor);
+        Add(s.GlossHeightFraction, s.GlossSideInset);
+        Add((int)s.Pattern);
+        AddColor(s.PatternColor);
+        Add(s.PatternSpacing, s.PatternRadius, s.PatternFadeFrom, s.PatternFadeTo);
+        Add(s.ShadowOffsetX, s.ShadowOffsetY);
+        Add(s.ShadowBlur);
+        AddColor(s.ShadowColor);
     }
 
     private void AddOptionalColor(DrawColor? color)

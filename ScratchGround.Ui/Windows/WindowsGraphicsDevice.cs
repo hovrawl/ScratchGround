@@ -623,6 +623,349 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         }
     }
 
+    public void DrawSurface(ID2D1DeviceContext* context, SurfaceCommand command)
+    {
+        DrawRect bounds = command.Bounds;
+        SurfaceStyle style = command.Style;
+        if (style is null || bounds.Width <= 0 || bounds.Height <= 0)
+        {
+            return;
+        }
+
+        // 1. Soft drop shadow matching the surface silhouette.
+        if (style.HasShadow)
+        {
+            DrawSurfaceShadow(context, bounds, style);
+        }
+
+        float outlineW = MathF.Max(0f, style.OutlineWidth);
+        bool hasOutline = outlineW > 0f && style.OutlineColor.A > 0f;
+        DrawRect innerBounds = hasOutline && bounds.Width > outlineW * 2f && bounds.Height > outlineW * 2f
+            ? new DrawRect(bounds.X + outlineW, bounds.Y + outlineW, bounds.Width - outlineW * 2f, bounds.Height - outlineW * 2f)
+            : bounds;
+
+        ID2D1Geometry* outerGeom = CreateSurfaceGeometry(bounds, style, 0f);
+        ID2D1Geometry* innerGeom = hasOutline ? CreateSurfaceGeometry(bounds, style, outlineW) : outerGeom;
+        ID2D1Brush* fillBrush = null;
+        bool ownsFillBrush = false;
+
+        try
+        {
+            // 2. Crisp outer outline shell (painted underneath the inset inner body, matching StylePainter).
+            if (hasOutline)
+            {
+                var outlineCol = new D2D1_COLOR_F
+                {
+                    r = style.OutlineColor.R,
+                    g = style.OutlineColor.G,
+                    b = style.OutlineColor.B,
+                    a = style.OutlineColor.A
+                };
+                context->FillGeometry(outerGeom, (ID2D1Brush*)GetSolidBrush(outlineCol), null);
+            }
+
+            // 3. Body fill (solid or linear gradient).
+            if (style.Fill.StartColor.A > 0f || style.Fill.EndColor.A > 0f)
+            {
+                fillBrush = CreateBrush(context, innerBounds, style.Fill, out ownsFillBrush);
+                context->FillGeometry(innerGeom, fillBrush, null);
+            }
+
+            // 4. Clipped interior layers: procedural pattern, specular gloss cap, and fading inner rim.
+            bool hasPattern = style.Pattern != SurfacePatternKind.None && style.PatternColor.A > 0f;
+            bool hasGloss = style.GlossColor.A > 0f && style.GlossHeightFraction > 0f;
+            bool hasRim = style.RimColor.A > 0f && style.RimWidth > 0f;
+
+            if (hasPattern || hasGloss || hasRim)
+            {
+                var layerParams = new D2D1_LAYER_PARAMETERS1
+                {
+                    contentBounds = new D2D_RECT_F
+                    {
+                        left = bounds.X - 2f,
+                        top = bounds.Y - 2f,
+                        right = bounds.Right + 2f,
+                        bottom = bounds.Bottom + 2f
+                    },
+                    geometricMask = innerGeom,
+                    maskAntialiasMode = D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                    maskTransform = new D2D_MATRIX_3X2_F { Anonymous = new D2D_MATRIX_3X2_F._Anonymous_e__Union { Anonymous1 = new D2D_MATRIX_3X2_F._Anonymous_e__Union._Anonymous1_e__Struct { m11 = 1, m22 = 1 } } },
+                    opacity = 1f,
+                    opacityBrush = null,
+                    layerOptions = D2D1_LAYER_OPTIONS1.D2D1_LAYER_OPTIONS1_NONE
+                };
+
+                context->PushLayer(&layerParams, null);
+                try
+                {
+                    if (hasPattern)
+                    {
+                        DrawSurfacePattern(context, innerBounds, style);
+                    }
+
+                    if (hasGloss)
+                    {
+                        DrawSurfaceGloss(context, innerBounds, style);
+                    }
+
+                    if (hasRim)
+                    {
+                        DrawSurfaceRim(context, bounds, innerGeom, style, outlineW);
+                    }
+                }
+                finally
+                {
+                    context->PopLayer();
+                }
+            }
+        }
+        finally
+        {
+            if (ownsFillBrush)
+            {
+                WindowsComOwner.Release(fillBrush);
+            }
+
+            if (innerGeom != outerGeom)
+            {
+                WindowsComOwner.Release(innerGeom);
+            }
+
+            WindowsComOwner.Release(outerGeom);
+        }
+    }
+
+    private void DrawSurfaceShadow(ID2D1DeviceContext* context, DrawRect bounds, SurfaceStyle style)
+    {
+        float blur = MathF.Max(0f, style.ShadowBlur);
+        DrawRect shifted = new(bounds.X + style.ShadowOffsetX, bounds.Y + style.ShadowOffsetY, bounds.Width, bounds.Height);
+        if (blur <= 0.5f)
+        {
+            ID2D1Geometry* g = CreateSurfaceGeometry(shifted, style, 0f);
+            try
+            {
+                var c = new D2D1_COLOR_F { r = style.ShadowColor.R, g = style.ShadowColor.G, b = style.ShadowColor.B, a = style.ShadowColor.A };
+                context->FillGeometry(g, (ID2D1Brush*)GetSolidBrush(c), null);
+            }
+            finally
+            {
+                WindowsComOwner.Release(g);
+            }
+
+            return;
+        }
+
+        int steps = Math.Clamp((int)MathF.Ceiling(blur * 0.75f), 5, 12);
+        float totalWeight = 0f;
+        Span<float> weights = stackalloc float[steps];
+        for (int i = 0; i < steps; i++)
+        {
+            float t = (i + 0.5f) / steps;
+            float w = MathF.Exp(-3.2f * t * t);
+            weights[i] = w;
+            totalWeight += w;
+        }
+
+        for (int i = steps - 1; i >= 0; i--)
+        {
+            float t = (i + 0.5f) / steps;
+            float expand = blur * 1.4f * t;
+            float layerAlpha = style.ShadowColor.A * (weights[i] / totalWeight) * 1.35f;
+            if (layerAlpha <= 0.002f) continue;
+            DrawRect expanded = new(shifted.X - expand, shifted.Y - expand, shifted.Width + expand * 2f, shifted.Height + expand * 2f);
+            ID2D1Geometry* g = CreateSurfaceGeometry(expanded, style, -expand * 0.5f);
+            try
+            {
+                var c = new D2D1_COLOR_F { r = style.ShadowColor.R, g = style.ShadowColor.G, b = style.ShadowColor.B, a = MathF.Min(1f, layerAlpha) };
+                context->FillGeometry(g, (ID2D1Brush*)GetSolidBrush(c), null);
+            }
+            finally
+            {
+                WindowsComOwner.Release(g);
+            }
+        }
+    }
+
+    private void DrawSurfacePattern(ID2D1DeviceContext* context, DrawRect bounds, SurfaceStyle style)
+    {
+        float spacing = MathF.Max(style.PatternSpacing, 3f);
+        var color = new D2D1_COLOR_F
+        {
+            r = style.PatternColor.R,
+            g = style.PatternColor.G,
+            b = style.PatternColor.B,
+            a = style.PatternColor.A
+        };
+        ID2D1SolidColorBrush* brush = GetSolidBrush(color);
+
+        if (style.Pattern == SurfacePatternKind.HalftoneDots)
+        {
+            float maxR = MathF.Max(style.PatternRadius, 0.5f);
+            float fadeSpan = style.PatternFadeTo - style.PatternFadeFrom;
+            int rows = Math.Min((int)MathF.Ceiling(bounds.Height / spacing) + 1, 96);
+            int cols = Math.Min((int)MathF.Ceiling(bounds.Width / spacing) + 1, 128);
+            for (int row = 0; row < rows; row++)
+            {
+                float cy = bounds.Y + (row + 0.5f) * spacing;
+                float ny = bounds.Height > 0f ? Math.Clamp((cy - bounds.Y) / bounds.Height, 0f, 1f) : 0f;
+                float factor = MathF.Abs(fadeSpan) < 1e-4f
+                    ? 1f
+                    : Math.Clamp((ny - style.PatternFadeFrom) / fadeSpan, 0f, 1f);
+                float r = maxR * factor;
+                if (r < 0.25f) continue;
+
+                float xOffset = (row & 1) != 0 ? spacing * 0.5f : 0f;
+                for (int col = 0; col < cols; col++)
+                {
+                    float cx = bounds.X + col * spacing + xOffset;
+                    var ellipse = new D2D1_ELLIPSE { point = new D2D_POINT_2F { x = cx, y = cy }, radiusX = r, radiusY = r };
+                    context->FillEllipse(&ellipse, (ID2D1Brush*)brush);
+                }
+            }
+        }
+        else if (style.Pattern == SurfacePatternKind.MicroGrain)
+        {
+            float cell = MathF.Max(spacing * 0.5f, 3f);
+            int rows = Math.Min((int)MathF.Ceiling(bounds.Height / cell), 64);
+            int cols = Math.Min((int)MathF.Ceiling(bounds.Width / cell), 96);
+            for (int row = 0; row < rows; row++)
+            {
+                for (int col = 0; col < cols; col++)
+                {
+                    uint h = (uint)(row * 73856093 ^ col * 19349663);
+                    h ^= h >> 13;
+                    h *= 1274126177u;
+                    if ((h & 3u) != 0u) continue;
+                    float rx = bounds.X + col * cell + ((h >> 8) & 3u) * 0.5f;
+                    float ry = bounds.Y + row * cell + ((h >> 10) & 3u) * 0.5f;
+                    var rect = new D2D_RECT_F { left = rx, top = ry, right = rx + 1.25f, bottom = ry + 1.25f };
+                    context->FillRectangle(&rect, (ID2D1Brush*)brush);
+                }
+            }
+        }
+    }
+
+    private void DrawSurfaceGloss(ID2D1DeviceContext* context, DrawRect innerBounds, SurfaceStyle style)
+    {
+        float insetX = innerBounds.Height * Math.Clamp(style.GlossSideInset, 0f, 0.45f);
+        float glossW = innerBounds.Width - insetX * 2f;
+        float glossH = innerBounds.Height * Math.Clamp(style.GlossHeightFraction, 0.05f, 0.85f);
+        if (glossW <= 2f || glossH <= 1f) return;
+        float topY = innerBounds.Y + 1.5f;
+        var glossBounds = new DrawRect(innerBounds.X + insetX, topY, glossW, glossH);
+        var glossBrush = DrawBrush.Vertical(style.GlossColor, style.GlossColor with { A = style.GlossColor.A * 0.15f });
+        FillGradientRoundedRect(context, glossBounds, CornerRadii.All(glossH * 0.5f), glossBrush);
+    }
+
+    private void DrawSurfaceRim(ID2D1DeviceContext* context, DrawRect bounds, ID2D1Geometry* innerGeom, SurfaceStyle style, float outlineW)
+    {
+        float rimW = MathF.Max(0.5f, style.RimWidth);
+        DrawBrush rimBrushSpec = style.RimFadeFraction >= 0.99f
+            ? DrawBrush.Solid(style.RimColor)
+            : DrawBrush.Linear(style.RimColor, style.RimColor with { A = 0f },
+                0f, 0f, 0f, Math.Clamp(style.RimFadeFraction, 0.05f, 1f));
+        ID2D1Brush* rimBrush = CreateBrush(context, bounds, rimBrushSpec, out bool ownsRim);
+        try
+        {
+            context->DrawGeometry(innerGeom, rimBrush, rimW * 2f, null);
+        }
+        finally
+        {
+            if (ownsRim)
+            {
+                WindowsComOwner.Release(rimBrush);
+            }
+        }
+    }
+
+    private ID2D1Geometry* CreateSurfaceGeometry(DrawRect bounds, SurfaceStyle style, float inset)
+    {
+        DrawRect rect = inset == 0f
+            ? bounds
+            : new DrawRect(bounds.X + inset, bounds.Y + inset,
+                MathF.Max(1f, bounds.Width - inset * 2f), MathF.Max(1f, bounds.Height - inset * 2f));
+
+        switch (style.Shape)
+        {
+            case SurfaceShapeKind.Pill:
+                return CreateRoundedRectGeometry(rect, CornerRadii.All(MathF.Min(rect.Width, rect.Height) * 0.5f));
+
+            case SurfaceShapeKind.ChamferedBox:
+            {
+                float c = Math.Clamp(style.Chamfer - inset * 0.414f, 0f, MathF.Min(rect.Width, rect.Height) * 0.5f);
+                ID2D1PathGeometry* path = null;
+                ID2D1GeometrySink* sink = null;
+                Factory->CreatePathGeometry(&path);
+                try
+                {
+                    path->Open(&sink);
+                    sink->BeginFigure(new D2D_POINT_2F { x = rect.X + c, y = rect.Y }, D2D1_FIGURE_BEGIN.D2D1_FIGURE_BEGIN_FILLED);
+                    sink->AddLine(new D2D_POINT_2F { x = rect.Right - c, y = rect.Y });
+                    sink->AddLine(new D2D_POINT_2F { x = rect.Right, y = rect.Y + c });
+                    sink->AddLine(new D2D_POINT_2F { x = rect.Right, y = rect.Bottom - c });
+                    sink->AddLine(new D2D_POINT_2F { x = rect.Right - c, y = rect.Bottom });
+                    sink->AddLine(new D2D_POINT_2F { x = rect.X + c, y = rect.Bottom });
+                    sink->AddLine(new D2D_POINT_2F { x = rect.X, y = rect.Bottom - c });
+                    sink->AddLine(new D2D_POINT_2F { x = rect.X, y = rect.Y + c });
+                    sink->EndFigure(D2D1_FIGURE_END.D2D1_FIGURE_END_CLOSED);
+                    sink->Close();
+                    return (ID2D1Geometry*)path;
+                }
+                catch
+                {
+                    WindowsComOwner.Release(path);
+                    throw;
+                }
+                finally
+                {
+                    WindowsComOwner.Release(sink);
+                }
+            }
+
+            case SurfaceShapeKind.SlantedBox:
+            {
+                float skew = Math.Clamp(MathF.Tan(style.SlantDegrees * MathF.PI / 180f) * rect.Height, -rect.Width * 0.45f, rect.Width * 0.45f);
+                float a = MathF.Max(skew, 0f);
+                float b = MathF.Max(-skew, 0f);
+                ID2D1PathGeometry* path = null;
+                ID2D1GeometrySink* sink = null;
+                Factory->CreatePathGeometry(&path);
+                try
+                {
+                    path->Open(&sink);
+                    sink->BeginFigure(new D2D_POINT_2F { x = rect.X + a, y = rect.Y }, D2D1_FIGURE_BEGIN.D2D1_FIGURE_BEGIN_FILLED);
+                    sink->AddLine(new D2D_POINT_2F { x = rect.Right - b, y = rect.Y });
+                    sink->AddLine(new D2D_POINT_2F { x = rect.Right - a, y = rect.Bottom });
+                    sink->AddLine(new D2D_POINT_2F { x = rect.X + b, y = rect.Bottom });
+                    sink->EndFigure(D2D1_FIGURE_END.D2D1_FIGURE_END_CLOSED);
+                    sink->Close();
+                    return (ID2D1Geometry*)path;
+                }
+                catch
+                {
+                    WindowsComOwner.Release(path);
+                    throw;
+                }
+                finally
+                {
+                    WindowsComOwner.Release(sink);
+                }
+            }
+
+            default:
+            {
+                CornerRadii adjusted = inset == 0f
+                    ? style.Corners
+                    : new CornerRadii(
+                        MathF.Max(0f, style.Corners.TopLeft - inset),
+                        MathF.Max(0f, style.Corners.TopRight - inset),
+                        MathF.Max(0f, style.Corners.BottomRight - inset),
+                        MathF.Max(0f, style.Corners.BottomLeft - inset));
+                return CreateRoundedRectGeometry(rect, adjusted);
+            }
+        }
+    }
+
     public ID2D1Geometry* CreateRoundedRectGeometry(DrawRect bounds, CornerRadii corners)
     {
         float maxR = MathF.Min(bounds.Width, bounds.Height) * 0.5f;

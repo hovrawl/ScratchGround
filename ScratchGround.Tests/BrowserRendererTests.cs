@@ -33,7 +33,8 @@ public class BrowserRendererTests
             ["LINEAR_GRADIENT_RECT"] = BrowserCommandEncoder.LinearGradientRect,
             ["GRADIENT_BORDER"] = BrowserCommandEncoder.GradientBorder,
             ["BOX_SHADOW"] = BrowserCommandEncoder.BoxShadow,
-            ["PUSH_ROUNDED_CLIP"] = BrowserCommandEncoder.PushRoundedClip
+            ["PUSH_ROUNDED_CLIP"] = BrowserCommandEncoder.PushRoundedClip,
+            ["SURFACE"] = BrowserCommandEncoder.Surface
         };
 
         Assert.Equal(expected.OrderBy(pair => pair.Key), js.OrderBy(pair => pair.Key));

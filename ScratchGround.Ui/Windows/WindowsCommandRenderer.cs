@@ -137,6 +137,10 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
                         devices.DrawBoxShadow(context, (BoxShadowCommand)command.Payload!);
                         break;
 
+                    case RenderCommandKind.Surface:
+                        devices.DrawSurface(context, (SurfaceCommand)command.Payload!);
+                        break;
+
                     case RenderCommandKind.PopClip:
                     case RenderCommandKind.PopTransform:
                         PopScope(context);

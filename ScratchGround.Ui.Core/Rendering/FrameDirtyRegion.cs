@@ -331,11 +331,30 @@ internal static class FrameDirtyRegion
         {
             case RenderCommandKind.RoundedRectangle:
             case RenderCommandKind.RoundedBorder:
+            case RenderCommandKind.LinearGradientRect:
+            case RenderCommandKind.GradientBorder:
             case RenderCommandKind.Image:
             case RenderCommandKind.SharedTexture:
             case RenderCommandKind.TextBox:
             case RenderCommandKind.TextEditor:
                 return TryInflateRect(command.Bounds, AntialiasMarginDips, out left, out top, out right, out bottom);
+
+            case RenderCommandKind.BoxShadow:
+                if (command.Payload is BoxShadowCommand shadowCmd)
+                {
+                    float expand = MathF.Max(0, shadowCmd.Spread) + MathF.Max(0, shadowCmd.BlurRadius) * 2.5f + AntialiasMarginDips;
+                    return TryInflateRect(
+                        new DrawRect(shadowCmd.Bounds.X + shadowCmd.OffsetX, shadowCmd.Bounds.Y + shadowCmd.OffsetY,
+                            shadowCmd.Bounds.Width, shadowCmd.Bounds.Height),
+                        expand, out left, out top, out right, out bottom);
+                }
+
+                return ZeroBounds(out left, out top, out right, out bottom);
+
+            case RenderCommandKind.Surface:
+                return command.Payload is SurfaceCommand surfaceCmd
+                    ? TryInflateRect(surfaceCmd.ComputePaintBounds(), AntialiasMarginDips, out left, out top, out right, out bottom)
+                    : ZeroBounds(out left, out top, out right, out bottom);
 
             case RenderCommandKind.Ellipse:
                 if (!float.IsFinite(command.Scalar1) || command.Scalar1 < 0)
@@ -510,6 +529,9 @@ internal static class FrameDirtyRegion
                 return TryInflateRect(
                     new DrawRect(shadow.Bounds.X + shadow.OffsetX, shadow.Bounds.Y + shadow.OffsetY, shadow.Bounds.Width, shadow.Bounds.Height),
                     shadowExpand, out left, out top, out right, out bottom);
+
+            case SurfaceCommand surface:
+                return TryInflateRect(surface.ComputePaintBounds(), AntialiasMarginDips, out left, out top, out right, out bottom);
 
             case ImageCommand image:
                 return TryInflateRect(image.Bounds, AntialiasMarginDips, out left, out top, out right, out bottom);

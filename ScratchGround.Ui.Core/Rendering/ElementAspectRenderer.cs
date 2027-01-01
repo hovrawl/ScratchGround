@@ -23,23 +23,57 @@ public class ElementAspectRenderer
     public virtual IReadOnlyList<DrawCommand> CreateBackgroundCommands(ArrangedElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
+        SurfaceAspect? surface = FindSurfaceAspect(element.Options.PaintAspects);
         ElementShadow? shadow = element.Options.Shadow;
         ElementBackground? background = element.Options.Background;
-        if (shadow is null && background is null)
+        if (surface is null && shadow is null && background is null)
         {
             return Array.Empty<DrawCommand>();
         }
 
         DrawCommand? bgCommand = background is { } bg ? CreateBackgroundCommand(element.Bounds, bg) : null;
-        if (shadow is not { } sh)
+        DrawCommand? shadowCommand = null;
+        if (shadow is { } sh)
         {
-            return [bgCommand!];
+            CornerRadii shadowCorners = sh.Corners ?? background?.EffectiveCorners ?? CornerRadii.Zero;
+            shadowCommand = new BoxShadowCommand(element.Bounds, shadowCorners, sh.OffsetX, sh.OffsetY,
+                sh.BlurRadius, sh.Spread, sh.Color);
         }
 
-        CornerRadii shadowCorners = sh.Corners ?? background?.EffectiveCorners ?? CornerRadii.Zero;
-        var shadowCommand = new BoxShadowCommand(element.Bounds, shadowCorners, sh.OffsetX, sh.OffsetY,
-            sh.BlurRadius, sh.Spread, sh.Color);
-        return bgCommand is null ? [shadowCommand] : [shadowCommand, bgCommand];
+        if (surface is null)
+        {
+            if (shadowCommand is null)
+            {
+                return [bgCommand!];
+            }
+
+            return bgCommand is null ? [shadowCommand] : [shadowCommand, bgCommand];
+        }
+
+        var surfaceCommand = new SurfaceCommand(element.Bounds, surface.Style);
+        if (shadowCommand is null && bgCommand is null)
+        {
+            return [surfaceCommand];
+        }
+
+        var list = new List<DrawCommand>(3);
+        if (shadowCommand is not null) list.Add(shadowCommand);
+        if (bgCommand is not null) list.Add(bgCommand);
+        list.Add(surfaceCommand);
+        return list;
+    }
+
+    private static SurfaceAspect? FindSurfaceAspect(IReadOnlyList<IElementPaintAspect> aspects)
+    {
+        for (int i = 0; i < aspects.Count; i++)
+        {
+            if (aspects[i] is SurfaceAspect surface)
+            {
+                return surface;
+            }
+        }
+
+        return null;
     }
 
     internal static DrawCommand CreateBackgroundCommand(DrawRect bounds, ElementBackground background) =>

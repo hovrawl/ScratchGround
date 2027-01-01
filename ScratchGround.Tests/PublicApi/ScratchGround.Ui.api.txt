@@ -1454,6 +1454,126 @@
   ScratchGround.SubtreeTransform :: Property Single OffsetX
   ScratchGround.SubtreeTransform :: Property Single OffsetY
   ScratchGround.SubtreeTransform :: Property System.String ElementPath
+  ScratchGround.SurfaceAspect :: Constructor Void .ctor(ScratchGround.SurfaceStyle)
+  ScratchGround.SurfaceAspect :: Method Boolean Equals(ScratchGround.SurfaceAspect)
+  ScratchGround.SurfaceAspect :: Method Boolean Equals(System.Object)
+  ScratchGround.SurfaceAspect :: Method Boolean op_Equality(ScratchGround.SurfaceAspect, ScratchGround.SurfaceAspect)
+  ScratchGround.SurfaceAspect :: Method Boolean op_Inequality(ScratchGround.SurfaceAspect, ScratchGround.SurfaceAspect)
+  ScratchGround.SurfaceAspect :: Method Int32 GetHashCode()
+  ScratchGround.SurfaceAspect :: Method ScratchGround.SurfaceAspect <Clone>$()
+  ScratchGround.SurfaceAspect :: Method ScratchGround.SurfaceStyle get_Style()
+  ScratchGround.SurfaceAspect :: Method System.String ToString()
+  ScratchGround.SurfaceAspect :: Method Void Deconstruct(ScratchGround.SurfaceStyle ByRef)
+  ScratchGround.SurfaceAspect :: Method Void set_Style(ScratchGround.SurfaceStyle)
+  ScratchGround.SurfaceAspect :: Property ScratchGround.SurfaceStyle Style
+  ScratchGround.SurfaceCommand :: Constructor Void .ctor(ScratchGround.DrawRect, ScratchGround.SurfaceStyle)
+  ScratchGround.SurfaceCommand :: Method Boolean Equals(ScratchGround.DrawCommand)
+  ScratchGround.SurfaceCommand :: Method Boolean Equals(ScratchGround.SurfaceCommand)
+  ScratchGround.SurfaceCommand :: Method Boolean Equals(System.Object)
+  ScratchGround.SurfaceCommand :: Method Boolean PrintMembers(System.Text.StringBuilder)
+  ScratchGround.SurfaceCommand :: Method Boolean op_Equality(ScratchGround.SurfaceCommand, ScratchGround.SurfaceCommand)
+  ScratchGround.SurfaceCommand :: Method Boolean op_Inequality(ScratchGround.SurfaceCommand, ScratchGround.SurfaceCommand)
+  ScratchGround.SurfaceCommand :: Method Int32 GetHashCode()
+  ScratchGround.SurfaceCommand :: Method ScratchGround.DrawRect ComputePaintBounds()
+  ScratchGround.SurfaceCommand :: Method ScratchGround.DrawRect get_Bounds()
+  ScratchGround.SurfaceCommand :: Method ScratchGround.SurfaceCommand <Clone>$()
+  ScratchGround.SurfaceCommand :: Method ScratchGround.SurfaceStyle get_Style()
+  ScratchGround.SurfaceCommand :: Method System.String ToString()
+  ScratchGround.SurfaceCommand :: Method System.Type get_EqualityContract()
+  ScratchGround.SurfaceCommand :: Method Void Deconstruct(ScratchGround.DrawRect ByRef, ScratchGround.SurfaceStyle ByRef)
+  ScratchGround.SurfaceCommand :: Method Void set_Bounds(ScratchGround.DrawRect)
+  ScratchGround.SurfaceCommand :: Method Void set_Style(ScratchGround.SurfaceStyle)
+  ScratchGround.SurfaceCommand :: Property ScratchGround.DrawRect Bounds
+  ScratchGround.SurfaceCommand :: Property ScratchGround.SurfaceStyle Style
+  ScratchGround.SurfaceCommand :: Property System.Type EqualityContract
+  ScratchGround.SurfacePatternKind :: Field Int32 value__
+  ScratchGround.SurfacePatternKind :: Field ScratchGround.SurfacePatternKind HalftoneDots
+  ScratchGround.SurfacePatternKind :: Field ScratchGround.SurfacePatternKind MicroGrain
+  ScratchGround.SurfacePatternKind :: Field ScratchGround.SurfacePatternKind None
+  ScratchGround.SurfaceShapeKind :: Field Int32 value__
+  ScratchGround.SurfaceShapeKind :: Field ScratchGround.SurfaceShapeKind ChamferedBox
+  ScratchGround.SurfaceShapeKind :: Field ScratchGround.SurfaceShapeKind Pill
+  ScratchGround.SurfaceShapeKind :: Field ScratchGround.SurfaceShapeKind RoundedBox
+  ScratchGround.SurfaceShapeKind :: Field ScratchGround.SurfaceShapeKind SlantedBox
+  ScratchGround.SurfaceStyle :: Constructor Void .ctor()
+  ScratchGround.SurfaceStyle :: Method Boolean Equals(ScratchGround.SurfaceStyle)
+  ScratchGround.SurfaceStyle :: Method Boolean Equals(System.Object)
+  ScratchGround.SurfaceStyle :: Method Boolean get_HasShadow()
+  ScratchGround.SurfaceStyle :: Method Boolean op_Equality(ScratchGround.SurfaceStyle, ScratchGround.SurfaceStyle)
+  ScratchGround.SurfaceStyle :: Method Boolean op_Inequality(ScratchGround.SurfaceStyle, ScratchGround.SurfaceStyle)
+  ScratchGround.SurfaceStyle :: Method Int32 GetHashCode()
+  ScratchGround.SurfaceStyle :: Method ScratchGround.CornerRadii get_Corners()
+  ScratchGround.SurfaceStyle :: Method ScratchGround.DrawBrush get_Fill()
+  ScratchGround.SurfaceStyle :: Method ScratchGround.DrawColor get_GlossColor()
+  ScratchGround.SurfaceStyle :: Method ScratchGround.DrawColor get_OutlineColor()
+  ScratchGround.SurfaceStyle :: Method ScratchGround.DrawColor get_PatternColor()
+  ScratchGround.SurfaceStyle :: Method ScratchGround.DrawColor get_RimColor()
+  ScratchGround.SurfaceStyle :: Method ScratchGround.DrawColor get_ShadowColor()
+  ScratchGround.SurfaceStyle :: Method ScratchGround.SurfacePatternKind get_Pattern()
+  ScratchGround.SurfaceStyle :: Method ScratchGround.SurfaceShapeKind get_Shape()
+  ScratchGround.SurfaceStyle :: Method ScratchGround.SurfaceStyle <Clone>$()
+  ScratchGround.SurfaceStyle :: Method Single get_Chamfer()
+  ScratchGround.SurfaceStyle :: Method Single get_GlossHeightFraction()
+  ScratchGround.SurfaceStyle :: Method Single get_GlossSideInset()
+  ScratchGround.SurfaceStyle :: Method Single get_OutlineWidth()
+  ScratchGround.SurfaceStyle :: Method Single get_PatternFadeFrom()
+  ScratchGround.SurfaceStyle :: Method Single get_PatternFadeTo()
+  ScratchGround.SurfaceStyle :: Method Single get_PatternRadius()
+  ScratchGround.SurfaceStyle :: Method Single get_PatternSpacing()
+  ScratchGround.SurfaceStyle :: Method Single get_RimFadeFraction()
+  ScratchGround.SurfaceStyle :: Method Single get_RimWidth()
+  ScratchGround.SurfaceStyle :: Method Single get_ShadowBlur()
+  ScratchGround.SurfaceStyle :: Method Single get_ShadowOffsetX()
+  ScratchGround.SurfaceStyle :: Method Single get_ShadowOffsetY()
+  ScratchGround.SurfaceStyle :: Method Single get_SlantDegrees()
+  ScratchGround.SurfaceStyle :: Method System.String ToString()
+  ScratchGround.SurfaceStyle :: Method Void set_Chamfer(Single)
+  ScratchGround.SurfaceStyle :: Method Void set_Corners(ScratchGround.CornerRadii)
+  ScratchGround.SurfaceStyle :: Method Void set_Fill(ScratchGround.DrawBrush)
+  ScratchGround.SurfaceStyle :: Method Void set_GlossColor(ScratchGround.DrawColor)
+  ScratchGround.SurfaceStyle :: Method Void set_GlossHeightFraction(Single)
+  ScratchGround.SurfaceStyle :: Method Void set_GlossSideInset(Single)
+  ScratchGround.SurfaceStyle :: Method Void set_OutlineColor(ScratchGround.DrawColor)
+  ScratchGround.SurfaceStyle :: Method Void set_OutlineWidth(Single)
+  ScratchGround.SurfaceStyle :: Method Void set_Pattern(ScratchGround.SurfacePatternKind)
+  ScratchGround.SurfaceStyle :: Method Void set_PatternColor(ScratchGround.DrawColor)
+  ScratchGround.SurfaceStyle :: Method Void set_PatternFadeFrom(Single)
+  ScratchGround.SurfaceStyle :: Method Void set_PatternFadeTo(Single)
+  ScratchGround.SurfaceStyle :: Method Void set_PatternRadius(Single)
+  ScratchGround.SurfaceStyle :: Method Void set_PatternSpacing(Single)
+  ScratchGround.SurfaceStyle :: Method Void set_RimColor(ScratchGround.DrawColor)
+  ScratchGround.SurfaceStyle :: Method Void set_RimFadeFraction(Single)
+  ScratchGround.SurfaceStyle :: Method Void set_RimWidth(Single)
+  ScratchGround.SurfaceStyle :: Method Void set_ShadowBlur(Single)
+  ScratchGround.SurfaceStyle :: Method Void set_ShadowColor(ScratchGround.DrawColor)
+  ScratchGround.SurfaceStyle :: Method Void set_ShadowOffsetX(Single)
+  ScratchGround.SurfaceStyle :: Method Void set_ShadowOffsetY(Single)
+  ScratchGround.SurfaceStyle :: Method Void set_Shape(ScratchGround.SurfaceShapeKind)
+  ScratchGround.SurfaceStyle :: Method Void set_SlantDegrees(Single)
+  ScratchGround.SurfaceStyle :: Property Boolean HasShadow
+  ScratchGround.SurfaceStyle :: Property ScratchGround.CornerRadii Corners
+  ScratchGround.SurfaceStyle :: Property ScratchGround.DrawBrush Fill
+  ScratchGround.SurfaceStyle :: Property ScratchGround.DrawColor GlossColor
+  ScratchGround.SurfaceStyle :: Property ScratchGround.DrawColor OutlineColor
+  ScratchGround.SurfaceStyle :: Property ScratchGround.DrawColor PatternColor
+  ScratchGround.SurfaceStyle :: Property ScratchGround.DrawColor RimColor
+  ScratchGround.SurfaceStyle :: Property ScratchGround.DrawColor ShadowColor
+  ScratchGround.SurfaceStyle :: Property ScratchGround.SurfacePatternKind Pattern
+  ScratchGround.SurfaceStyle :: Property ScratchGround.SurfaceShapeKind Shape
+  ScratchGround.SurfaceStyle :: Property Single Chamfer
+  ScratchGround.SurfaceStyle :: Property Single GlossHeightFraction
+  ScratchGround.SurfaceStyle :: Property Single GlossSideInset
+  ScratchGround.SurfaceStyle :: Property Single OutlineWidth
+  ScratchGround.SurfaceStyle :: Property Single PatternFadeFrom
+  ScratchGround.SurfaceStyle :: Property Single PatternFadeTo
+  ScratchGround.SurfaceStyle :: Property Single PatternRadius
+  ScratchGround.SurfaceStyle :: Property Single PatternSpacing
+  ScratchGround.SurfaceStyle :: Property Single RimFadeFraction
+  ScratchGround.SurfaceStyle :: Property Single RimWidth
+  ScratchGround.SurfaceStyle :: Property Single ShadowBlur
+  ScratchGround.SurfaceStyle :: Property Single ShadowOffsetX
+  ScratchGround.SurfaceStyle :: Property Single ShadowOffsetY
+  ScratchGround.SurfaceStyle :: Property Single SlantDegrees
   ScratchGround.TextBoxCommand :: Constructor Void .ctor(System.String, ScratchGround.TextStyle, ScratchGround.DrawRect, Boolean, ScratchGround.DrawColor, Boolean, ScratchGround.TextRuns)
   ScratchGround.TextBoxCommand :: Method Boolean Equals(ScratchGround.DrawCommand)
   ScratchGround.TextBoxCommand :: Method Boolean Equals(ScratchGround.TextBoxCommand)
@@ -2805,6 +2925,8 @@ type enum ScratchGround.LayoutOverflowGrade
 type enum ScratchGround.PathFillRule
 type enum ScratchGround.ScrollAxis
 type enum ScratchGround.SharedTextureFormat
+type enum ScratchGround.SurfacePatternKind
+type enum ScratchGround.SurfaceShapeKind
 type enum ScratchGround.TextEditorKey
 type enum ScratchGround.TextLineBreaking
 type enum ScratchGround.UiColorScheme
@@ -2865,6 +2987,9 @@ type sealed class ScratchGround.ScrollModel
 type sealed class ScratchGround.SharedTextureCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.SharedTextureFrame
 type sealed class ScratchGround.SharedTextureSurface
+type sealed class ScratchGround.SurfaceAspect
+type sealed class ScratchGround.SurfaceCommand : ScratchGround.DrawCommand
+type sealed class ScratchGround.SurfaceStyle
 type sealed class ScratchGround.TextBoxCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.TextBuffer
 type sealed class ScratchGround.TextEditor

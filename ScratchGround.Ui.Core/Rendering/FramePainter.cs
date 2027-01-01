@@ -142,6 +142,19 @@ internal sealed class FramePainter
                         commandSources.Add(new(path));
                     }
 
+                    if (options.PaintAspects.Count > 0)
+                    {
+                        for (int aspectIndex = 0; aspectIndex < options.PaintAspects.Count; aspectIndex++)
+                        {
+                            if (options.PaintAspects[aspectIndex] is SurfaceAspect surfaceAspect)
+                            {
+                                commands.Add(new SurfaceCommand(element.Bounds, surfaceAspect.Style));
+                                commandSources.Add(new(path));
+                                break;
+                            }
+                        }
+                    }
+
                     if (options.SharedTexture is { } sharedTexture)
                     {
                         commands.Add(new SharedTextureCommand(element.Bounds, sharedTexture.Texture));

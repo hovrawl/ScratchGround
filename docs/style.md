@@ -1,9 +1,10 @@
 # Painted styles (ScratchGround.Style)
 
 `ScratchGround.Style` generates the pieces of a drawn, "storybook" look (outlined glossy buttons, dark dotted
-panels, slanted bands, badges) as pictures, from numbers. The library's drawing vocabulary is deliberately small:
-no gradients, shadows, blur or patterns. Instead of adding those to every host, this package paints them once into a
-`PixelImage`, which every host already draws. The package depends only on `ScratchGround.Ui.Core`.
+panels, slanted bands, badges) from numbers. You can either **bake** them once into `PixelImage` atlases (below) or
+render them **live and non-baked** at any size or DPI using `StyleSurfaces.Create(kind, role, state, theme)` with
+`SurfaceAspect` / `SurfaceCommand` (supported natively across Direct2D, WebGL 2 live SDF shader, Canvas 2D, and Metal).
+The package depends only on `ScratchGround.Ui.Core`.
 
 This page grows with the package. It covers, in order:
 

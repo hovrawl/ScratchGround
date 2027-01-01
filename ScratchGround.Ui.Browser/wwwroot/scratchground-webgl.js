@@ -34,6 +34,7 @@ const OP_LINEAR_GRADIENT_RECT = 13;
 const OP_GRADIENT_BORDER = 14;
 const OP_BOX_SHADOW = 15;
 const OP_PUSH_ROUNDED_CLIP = 16;
+const OP_SURFACE = 17;
 
 // Shape kinds, read by the fragment shader.
 const KIND_ROUND_RECT = 0, KIND_ROUND_BORDER = 1, KIND_ELLIPSE = 2, KIND_ELLIPSE_STROKE = 3, KIND_SOLID = 4,
@@ -163,6 +164,186 @@ void main() {
     outColor = vec4(0.0);
 }`;
 
+const SURFACE_VERTEX = `#version 300 es
+in vec4 aPos;
+in vec2 aLocal;
+uniform vec2 uViewport;
+out vec2 vLocal;
+void main() {
+    vLocal = aLocal;
+    gl_Position = vec4(aPos.x / uViewport.x * 2.0 - aPos.w, aPos.w - aPos.y / uViewport.y * 2.0, 0.0, aPos.w);
+}`;
+
+const SURFACE_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vLocal;
+uniform vec2 uViewport;
+uniform vec4 uClipRect;
+uniform vec3 uPlanes[${MAX_PLANES}];
+uniform int uPlaneCount;
+uniform vec2 uHalf;
+uniform int uShape;
+uniform vec4 uCorners;
+uniform vec2 uShapeParams; // x = chamfer, y = tan(slant)
+uniform vec4 uFillAxis; // sx, sy, ex, ey
+uniform vec4 uFillStart;
+uniform vec4 uFillEnd;
+uniform vec4 uOutlineColor;
+uniform float uOutlineWidth;
+uniform vec4 uRimColor;
+uniform vec2 uRimParams; // x = width, y = fadeFraction
+uniform vec4 uGlossColor;
+uniform vec2 uGlossParams; // x = heightFrac, y = sideInset
+uniform int uPatternKind;
+uniform vec4 uPatternColor;
+uniform vec4 uPatternParams; // spacing, radius, fadeFrom, fadeTo
+uniform vec4 uShadowColor;
+uniform vec3 uShadowParams; // ox, oy, blur
+out vec4 outColor;
+
+float sdRoundBox(vec2 p, vec2 b, vec4 r) {
+    vec2 rr = (p.x > 0.0) ? vec2(r.y, r.z) : vec2(r.x, r.w);
+    float rad = (p.y > 0.0) ? rr.y : rr.x;
+    rad = min(rad, min(b.x, b.y));
+    vec2 q = abs(p) - b + rad;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
+}
+
+float sdChamferBox(vec2 p, vec2 b, float c) {
+    c = clamp(c, 0.0, min(b.x, b.y));
+    vec2 q = abs(p) - b;
+    float dBox = max(q.x, q.y);
+    float dDiag = (q.x + q.y + c) * 0.70710678;
+    return max(dBox, dDiag);
+}
+
+float sdSlantBox(vec2 p, vec2 b, float tanSlant) {
+    float skew = clamp(tanSlant * (b.y * 2.0), -b.x * 0.9, b.x * 0.9);
+    float shiftedX = p.x + (p.y / max(b.y, 1.0)) * (skew * 0.5);
+    float halfW = max(1.0, b.x - abs(skew) * 0.5);
+    float dx = (abs(shiftedX) - halfW) / sqrt(1.0 + (skew / max(b.y * 2.0, 1.0)) * (skew / max(b.y * 2.0, 1.0)));
+    float dy = abs(p.y) - b.y;
+    return max(dx, dy);
+}
+
+float sdSurface(vec2 p, vec2 b) {
+    if (uShape == 1) {
+        float r = min(b.x, b.y);
+        return sdRoundBox(p, b, vec4(r));
+    }
+    if (uShape == 2) {
+        return sdChamferBox(p, b, uShapeParams.x);
+    }
+    if (uShape == 3) {
+        return sdSlantBox(p, b, uShapeParams.y);
+    }
+    return sdRoundBox(p, b, uCorners);
+}
+
+float aaCov(float d) {
+    float w = max(fwidth(d), 1e-4);
+    return clamp(0.5 - d / w, 0.0, 1.0);
+}
+
+vec4 over(vec4 top, vec4 bot) {
+    return top + bot * (1.0 - top.a);
+}
+
+void main() {
+    vec2 device = vec2(gl_FragCoord.x, uViewport.y - gl_FragCoord.y);
+    if (device.x < uClipRect.x || device.y < uClipRect.y || device.x >= uClipRect.z || device.y >= uClipRect.w) {
+        discard;
+    }
+    float clip = 1.0;
+    for (int i = 0; i < ${MAX_PLANES}; i++) {
+        if (i >= uPlaneCount) break;
+        clip *= clamp(dot(uPlanes[i], vec3(device, 1.0)) + 0.5, 0.0, 1.0);
+    }
+    if (clip <= 0.0) discard;
+
+    vec4 acc = vec4(0.0);
+
+    // 1. Analytic drop shadow
+    if (uShadowColor.a > 0.0) {
+        float ds = sdSurface(vLocal - uShadowParams.xy, uHalf);
+        float sigma = max(uShadowParams.z * 0.55, 0.5);
+        float t = clamp((ds / (sigma * 1.41421356)) * 1.12837917, -4.0, 4.0);
+        float sa = uShadowColor.a * (0.5 * (1.0 - tanh(t)));
+        acc = vec4(uShadowColor.rgb * sa, sa);
+    }
+
+    float dOuter = sdSurface(vLocal, uHalf);
+    float outerCov = aaCov(dOuter);
+    if (outerCov > 0.0) {
+        float ow = max(0.0, uOutlineWidth);
+        float dInner = dOuter + ow;
+        float innerCov = (ow > 0.0 && uOutlineColor.a > 0.0) ? aaCov(dInner) : outerCov;
+
+        // 2. Outline shell
+        if (ow > 0.0 && uOutlineColor.a > 0.0) {
+            float oa = uOutlineColor.a * outerCov;
+            acc = over(vec4(uOutlineColor.rgb * oa, oa), acc);
+        }
+
+        // 3. Body fill (linear gradient)
+        vec2 uv = clamp((vLocal + uHalf) / max(uHalf * 2.0, vec2(1.0)), 0.0, 1.0);
+        vec2 axis = uFillAxis.zw - uFillAxis.xy;
+        float lenSq = dot(axis, axis);
+        float gt = lenSq > 1e-6 ? clamp(dot(uv - uFillAxis.xy, axis) / lenSq, 0.0, 1.0) : 0.0;
+        vec4 fillCol = mix(uFillStart, uFillEnd, gt);
+        float fa = fillCol.a * innerCov;
+        acc = over(vec4(fillCol.rgb * fa, fa), acc);
+
+        // 4. Procedural pattern (halftone dots or micro-grain)
+        if (uPatternKind == 1 && uPatternColor.a > 0.0 && innerCov > 0.0) {
+            float sp = max(3.0, uPatternParams.x);
+            vec2 pos = vLocal + uHalf;
+            float row = floor(pos.y / sp);
+            vec2 cell = vec2(mod(pos.x + mod(row, 2.0) * (sp * 0.5), sp) - sp * 0.5, mod(pos.y, sp) - sp * 0.5);
+            float fadeSpan = uPatternParams.w - uPatternParams.z;
+            float fac = abs(fadeSpan) < 1e-4 ? 1.0 : clamp((uv.y - uPatternParams.z) / fadeSpan, 0.0, 1.0);
+            float rad = uPatternParams.y * fac;
+            if (rad > 0.2) {
+                float dDot = length(cell) - rad;
+                float da = uPatternColor.a * aaCov(dDot) * innerCov;
+                acc = over(vec4(uPatternColor.rgb * da, da), acc);
+            }
+        } else if (uPatternKind == 2 && uPatternColor.a > 0.0 && innerCov > 0.0) {
+            vec2 cell = floor((vLocal + uHalf) * 0.5);
+            float n = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+            if (n > 0.72) {
+                float ga = uPatternColor.a * innerCov;
+                acc = over(vec4(uPatternColor.rgb * ga, ga), acc);
+            }
+        }
+
+        // 5. Specular gloss pill
+        if (uGlossColor.a > 0.0 && uGlossParams.x > 0.0 && innerCov > 0.0) {
+            vec2 innerHalf = max(vec2(1.0), uHalf - ow);
+            float insetX = (innerHalf.y * 2.0) * clamp(uGlossParams.y, 0.0, 0.45);
+            float gh = innerHalf.y * clamp(uGlossParams.x, 0.05, 0.85);
+            float gw = innerHalf.x - insetX;
+            if (gw > 1.0 && gh > 0.5) {
+                vec2 gCenter = vec2(0.0, -innerHalf.y + 1.5 + gh);
+                float dg = sdRoundBox(vLocal - gCenter, vec2(gw, gh), vec4(gh));
+                float gFade = clamp((vLocal.y - (gCenter.y - gh)) / max(gh * 2.0, 1.0), 0.0, 1.0);
+                float ga = uGlossColor.a * mix(1.0, 0.15, gFade) * aaCov(dg) * innerCov;
+                acc = over(vec4(uGlossColor.rgb * ga, ga), acc);
+            }
+        }
+
+        // 6. Inner rim highlight
+        if (uRimColor.a > 0.0 && uRimParams.x > 0.0 && innerCov > 0.0) {
+            float rimMask = innerCov * (1.0 - aaCov(dInner + uRimParams.x));
+            float rimV = uRimParams.y >= 0.99 ? 1.0 : clamp(1.0 - uv.y / max(uRimParams.y, 0.05), 0.0, 1.0);
+            float ra = uRimColor.a * rimMask * rimV;
+            acc = over(vec4(uRimColor.rgb * ra, ra), acc);
+        }
+    }
+
+    outColor = acc * clip;
+}`;
+
 // Applies b first, then a: points go through b, then a. Matrices are [a, b, c, d, e, f] as Canvas 2D uses them.
 function multiply(a, b) {
     return [
@@ -251,7 +432,9 @@ class WebGLRenderer {
         const gl = this.gl;
         this.quadProgram = compile(gl, QUAD_VERTEX, QUAD_FRAGMENT);
         this.stencilProgram = compile(gl, STENCIL_VERTEX, STENCIL_FRAGMENT);
+        this.surfaceProgram = compile(gl, SURFACE_VERTEX, SURFACE_FRAGMENT);
         const q = this.quadProgram;
+        const s = this.surfaceProgram;
         this.u = {
             viewport: gl.getUniformLocation(q, "uViewport"),
             texture: gl.getUniformLocation(q, "uTexture"),
@@ -259,6 +442,30 @@ class WebGLRenderer {
             planes: gl.getUniformLocation(q, "uPlanes"),
             planeCount: gl.getUniformLocation(q, "uPlaneCount"),
             stencilViewport: gl.getUniformLocation(this.stencilProgram, "uViewport")
+        };
+        this.su = {
+            viewport: gl.getUniformLocation(s, "uViewport"),
+            clipRect: gl.getUniformLocation(s, "uClipRect"),
+            planes: gl.getUniformLocation(s, "uPlanes"),
+            planeCount: gl.getUniformLocation(s, "uPlaneCount"),
+            half: gl.getUniformLocation(s, "uHalf"),
+            shape: gl.getUniformLocation(s, "uShape"),
+            corners: gl.getUniformLocation(s, "uCorners"),
+            shapeParams: gl.getUniformLocation(s, "uShapeParams"),
+            fillAxis: gl.getUniformLocation(s, "uFillAxis"),
+            fillStart: gl.getUniformLocation(s, "uFillStart"),
+            fillEnd: gl.getUniformLocation(s, "uFillEnd"),
+            outlineColor: gl.getUniformLocation(s, "uOutlineColor"),
+            outlineWidth: gl.getUniformLocation(s, "uOutlineWidth"),
+            rimColor: gl.getUniformLocation(s, "uRimColor"),
+            rimParams: gl.getUniformLocation(s, "uRimParams"),
+            glossColor: gl.getUniformLocation(s, "uGlossColor"),
+            glossParams: gl.getUniformLocation(s, "uGlossParams"),
+            patternKind: gl.getUniformLocation(s, "uPatternKind"),
+            patternColor: gl.getUniformLocation(s, "uPatternColor"),
+            patternParams: gl.getUniformLocation(s, "uPatternParams"),
+            shadowColor: gl.getUniformLocation(s, "uShadowColor"),
+            shadowParams: gl.getUniformLocation(s, "uShadowParams")
         };
 
         this.quadVao = gl.createVertexArray();
@@ -289,6 +496,18 @@ class WebGLRenderer {
         const position = gl.getAttribLocation(this.stencilProgram, "aPos");
         gl.enableVertexAttribArray(position);
         gl.vertexAttribPointer(position, 4, gl.FLOAT, false, 16, 0);
+
+        this.surfaceVao = gl.createVertexArray();
+        gl.bindVertexArray(this.surfaceVao);
+        this.surfaceBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.surfaceBuffer);
+        this.surfaceVerts = new Float32Array(24);
+        const sPos = gl.getAttribLocation(this.surfaceProgram, "aPos");
+        const sLocal = gl.getAttribLocation(this.surfaceProgram, "aLocal");
+        gl.enableVertexAttribArray(sPos);
+        gl.vertexAttribPointer(sPos, 4, gl.FLOAT, false, 24, 0);
+        gl.enableVertexAttribArray(sLocal);
+        gl.vertexAttribPointer(sLocal, 2, gl.FLOAT, false, 24, 16);
         gl.bindVertexArray(null);
 
         // A 1x1 white texture stands in when a batch has no texture.
@@ -498,6 +717,10 @@ class WebGLRenderer {
                     this.box(ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4], color(ops, i + 5));
                     i += 9;
                     break;
+                case OP_SURFACE:
+                    this.drawSurface(ops, i);
+                    i += 58;
+                    break;
                 default:
                     throw new Error(`ScratchGround WebGL: unknown draw op ${ops[i]} at ${i}.`);
             }
@@ -636,6 +859,86 @@ class WebGLRenderer {
         this.indices.set([base, base + 1, base + 2, base, base + 2, base + 3], this.indexCount);
         this.indexCount += 6;
         this.frameQuads++;
+    }
+
+    drawSurface(ops, i) {
+        const x = ops[i + 1], y = ops[i + 2], w = ops[i + 3], h = ops[i + 4];
+        if (w <= 0 || h <= 0) return;
+        this.flush();
+        const gl = this.gl;
+        const su = this.su;
+        gl.useProgram(this.surfaceProgram);
+        this.program = this.surfaceProgram;
+        this.uniformsDirty = true;
+
+        const shOx = ops[i + 51], shOy = ops[i + 52], shBlur = Math.max(0, ops[i + 53]), shA = ops[i + 57];
+        const pad = shA > 0 ? shBlur * 2.4 + 2 : 2;
+        const padLeft = pad + Math.max(0, -shOx);
+        const padRight = pad + Math.max(0, shOx);
+        const padTop = pad + Math.max(0, -shOy);
+        const padBottom = pad + Math.max(0, shOy);
+
+        const cx = x + w * 0.5, cy = y + h * 0.5;
+        const hx = w * 0.5, hy = h * 0.5;
+        const x0 = -hx - padLeft, x1 = hx + padRight, y0 = -hy - padTop, y1 = hy + padBottom;
+        const m = this.matrix;
+        const v = this.surfaceVerts;
+        const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]];
+        for (let k = 0; k < 4; k++) {
+            const lx = corners[k][0], ly = corners[k][1];
+            const wx = cx + lx, wy = cy + ly;
+            const o = k * 6;
+            v[o] = m[0] * wx + m[2] * wy + m[4];
+            v[o + 1] = m[1] * wx + m[3] * wy + m[5];
+            v[o + 2] = 0;
+            v[o + 3] = 1;
+            v[o + 4] = lx;
+            v[o + 5] = ly;
+        }
+
+        gl.uniform2f(su.viewport, this.viewport[0], this.viewport[1]);
+        gl.uniform4f(su.clipRect, this.clipRect[0], this.clipRect[1], this.clipRect[2], this.clipRect[3]);
+        gl.uniform1i(su.planeCount, this.planes.length);
+        if (this.planes.length > 0) {
+            const flat = new Float32Array(MAX_PLANES * 3);
+            for (let k = 0; k < this.planes.length; k++) {
+                flat[k * 3] = this.planes[k][0];
+                flat[k * 3 + 1] = this.planes[k][1];
+                flat[k * 3 + 2] = this.planes[k][2];
+            }
+            gl.uniform3fv(su.planes, flat);
+        }
+
+        gl.uniform2f(su.half, hx, hy);
+        gl.uniform1i(su.shape, ops[i + 5]);
+        gl.uniform4f(su.corners, ops[i + 6], ops[i + 7], ops[i + 8], ops[i + 9]);
+        gl.uniform2f(su.shapeParams, ops[i + 10], Math.tan(ops[i + 11] * Math.PI / 180));
+        const isGrad = ops[i + 12] !== 0;
+        gl.uniform4f(su.fillAxis, ops[i + 13], ops[i + 14], ops[i + 15], ops[i + 16]);
+        gl.uniform4f(su.fillStart, ops[i + 17], ops[i + 18], ops[i + 19], ops[i + 20]);
+        if (isGrad) {
+            gl.uniform4f(su.fillEnd, ops[i + 21], ops[i + 22], ops[i + 23], ops[i + 24]);
+        } else {
+            gl.uniform4f(su.fillEnd, ops[i + 17], ops[i + 18], ops[i + 19], ops[i + 20]);
+        }
+        gl.uniform4f(su.outlineColor, ops[i + 25], ops[i + 26], ops[i + 27], ops[i + 28]);
+        gl.uniform1f(su.outlineWidth, ops[i + 29]);
+        gl.uniform4f(su.rimColor, ops[i + 30], ops[i + 31], ops[i + 32], ops[i + 33]);
+        gl.uniform2f(su.rimParams, ops[i + 34], ops[i + 35]);
+        gl.uniform4f(su.glossColor, ops[i + 36], ops[i + 37], ops[i + 38], ops[i + 39]);
+        gl.uniform2f(su.glossParams, ops[i + 40], ops[i + 41]);
+        gl.uniform1i(su.patternKind, ops[i + 42]);
+        gl.uniform4f(su.patternColor, ops[i + 43], ops[i + 44], ops[i + 45], ops[i + 46]);
+        gl.uniform4f(su.patternParams, ops[i + 47], ops[i + 48], ops[i + 49], ops[i + 50]);
+        gl.uniform4f(su.shadowColor, ops[i + 54], ops[i + 55], ops[i + 56], shA);
+        gl.uniform3f(su.shadowParams, shOx, shOy, shBlur);
+
+        gl.bindVertexArray(this.surfaceVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.surfaceBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, v, gl.STREAM_DRAW);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        this.frameQuads++;
+        this.frameFlushes++;
     }
 
     gradientQuad(x, y, w, h, kind, radius, width, ops, offset) {

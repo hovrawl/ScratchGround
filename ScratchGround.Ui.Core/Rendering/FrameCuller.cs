@@ -114,6 +114,7 @@ internal sealed class FrameCuller
         GradientBorderCommand c => Inflate(c.Bounds, c.Width),
         BoxShadowCommand c => Inflate(new DrawRect(c.Bounds.X + c.OffsetX, c.Bounds.Y + c.OffsetY, c.Bounds.Width, c.Bounds.Height),
             MathF.Max(0, c.Spread) + c.BlurRadius * 2f),
+        SurfaceCommand c => c.ComputePaintBounds(),
         ImageCommand c => c.Bounds,
         SharedTextureCommand c => c.Bounds,
         TextBoxCommand c => c.Bounds,

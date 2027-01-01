@@ -212,6 +212,9 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
                 case TextEditorCommand editor:
                     AddEditor(editor.Bounds, editor.Snapshot);
                     break;
+                case SurfaceCommand surface:
+                    AddSurface(surface);
+                    break;
                 default:
                     throw new NotSupportedException($"The iOS host can't draw {commands[i].GetType().Name}.");
             }
@@ -473,6 +476,120 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
         }
 
         AddInk(ink.Text(style, content, scale, color), x * scale, baseline * scale, color);
+    }
+
+    private void AddSurface(SurfaceCommand surface)
+    {
+        SurfaceStyle style = surface.Style;
+        DrawRect bounds = surface.Bounds;
+        if (style is null || bounds.Width <= 0 || bounds.Height <= 0)
+        {
+            return;
+        }
+
+        float radius = style.Shape == SurfaceShapeKind.Pill
+            ? MathF.Min(bounds.Width, bounds.Height) * 0.5f
+            : style.Corners.Max;
+
+        // 1. Soft analytic GPU shadow.
+        if (style.HasShadow)
+        {
+            Vector4 shadowBounds = Pixels(new DrawRect(
+                bounds.X + style.ShadowOffsetX, bounds.Y + style.ShadowOffsetY, bounds.Width, bounds.Height));
+            float sigma = MathF.Max(0.5f, style.ShadowBlur * 0.55f) * scale;
+            Add(MetalQuadKind.Shadow, shadowBounds, default, style.ShadowColor, radius * scale, sigma);
+        }
+
+        float outlineW = MathF.Max(0f, style.OutlineWidth);
+        bool hasOutline = outlineW > 0f && style.OutlineColor.A > 0f;
+
+        if (style.Shape is SurfaceShapeKind.ChamferedBox or SurfaceShapeKind.SlantedBox)
+        {
+            PathFigure figure = CreatePolygonFigure(bounds, style);
+            DrawColor fill = style.Fill.StartColor;
+            AddPath(new PathCommand([figure], fill.A > 0f ? fill : null,
+                hasOutline ? style.OutlineColor : null, hasOutline ? outlineW : 0f));
+            return;
+        }
+
+        // 2. Outer outline shell underneath inset body.
+        Vector4 outer = Pixels(bounds);
+        if (hasOutline)
+        {
+            Add(MetalQuadKind.Fill, outer, default, style.OutlineColor, radius * scale, 0);
+        }
+
+        DrawRect innerRect = hasOutline && bounds.Width > outlineW * 2f && bounds.Height > outlineW * 2f
+            ? new DrawRect(bounds.X + outlineW, bounds.Y + outlineW, bounds.Width - outlineW * 2f, bounds.Height - outlineW * 2f)
+            : bounds;
+        float innerRadius = MathF.Max(0f, radius - outlineW);
+        Vector4 inner = Pixels(innerRect);
+
+        // 3. Body fill (solid or vertical gradient).
+        if (style.Fill.Kind == DrawBrushKind.LinearGradient && style.Fill.StartColor != style.Fill.EndColor)
+        {
+            AddGradient(MetalQuadKind.Fill, inner, style.Fill.StartColor, style.Fill.EndColor, innerRadius * scale, 0);
+        }
+        else if (style.Fill.StartColor.A > 0f)
+        {
+            Add(MetalQuadKind.Fill, inner, default, style.Fill.StartColor, innerRadius * scale, 0);
+        }
+
+        // 4. Specular gloss pill.
+        if (style.GlossColor.A > 0f && style.GlossHeightFraction > 0f)
+        {
+            float insetX = innerRect.Height * Math.Clamp(style.GlossSideInset, 0f, 0.45f);
+            float glossW = innerRect.Width - insetX * 2f;
+            float glossH = innerRect.Height * Math.Clamp(style.GlossHeightFraction, 0.05f, 0.85f);
+            if (glossW > 2f && glossH > 1f)
+            {
+                var glossRect = new DrawRect(innerRect.X + insetX, innerRect.Y + 1.5f, glossW, glossH);
+                AddGradient(MetalQuadKind.Fill, Pixels(glossRect),
+                    style.GlossColor, style.GlossColor with { A = style.GlossColor.A * 0.15f },
+                    glossH * 0.5f * scale, 0);
+            }
+        }
+
+        // 5. Inner rim highlight (fades vertically when RimFadeFraction < 1).
+        if (style.RimColor.A > 0f && style.RimWidth > 0f)
+        {
+            if (style.RimFadeFraction >= 0.99f)
+            {
+                Add(MetalQuadKind.Ring, inner, default, style.RimColor, innerRadius * scale, style.RimWidth * scale);
+            }
+            else
+            {
+                AddGradient(MetalQuadKind.Ring, inner, style.RimColor, style.RimColor with { A = 0f },
+                    innerRadius * scale, style.RimWidth * scale);
+            }
+        }
+    }
+
+    private static PathFigure CreatePolygonFigure(DrawRect rect, SurfaceStyle style)
+    {
+        if (style.Shape == SurfaceShapeKind.ChamferedBox)
+        {
+            float c = Math.Clamp(style.Chamfer, 0f, MathF.Min(rect.Width, rect.Height) * 0.5f);
+            return new PathFigure(new DrawPoint(rect.X + c, rect.Y),
+            [
+                new LineToSegment(rect.Right - c, rect.Y),
+                new LineToSegment(rect.Right, rect.Y + c),
+                new LineToSegment(rect.Right, rect.Bottom - c),
+                new LineToSegment(rect.Right - c, rect.Bottom),
+                new LineToSegment(rect.X + c, rect.Bottom),
+                new LineToSegment(rect.X, rect.Bottom - c),
+                new LineToSegment(rect.X, rect.Y + c),
+            ]);
+        }
+
+        float skew = Math.Clamp(MathF.Tan(style.SlantDegrees * MathF.PI / 180f) * rect.Height, -rect.Width * 0.45f, rect.Width * 0.45f);
+        float a = MathF.Max(skew, 0f), b = MathF.Max(-skew, 0f);
+        return new PathFigure(new DrawPoint(rect.X + a, rect.Y),
+        [
+            new LineToSegment(rect.Right - b, rect.Y),
+            new LineToSegment(rect.Right - a, rect.Bottom),
+            new LineToSegment(rect.X + b, rect.Bottom),
+        ]);
     }
 
     private void AddLine(LineSegmentCommand line)

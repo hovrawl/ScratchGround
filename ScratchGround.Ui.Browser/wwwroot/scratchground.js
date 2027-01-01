@@ -34,6 +34,7 @@ const OP_LINEAR_GRADIENT_RECT = 13;
 const OP_GRADIENT_BORDER = 14;
 const OP_BOX_SHADOW = 15;
 const OP_PUSH_ROUNDED_CLIP = 16;
+const OP_SURFACE = 17;
 
 const EVENT_RESIZE = 0, EVENT_POINTER = 1, EVENT_LOST_CAPTURE = 2, EVENT_WHEEL = 3, EVENT_KEY = 4, EVENT_TEXT = 5,
     EVENT_FOCUS = 6, EVENT_CARET = 7, EVENT_PINCH = 8, EVENT_APPEARANCE = 9, EVENT_REDRAW = 10;
@@ -835,6 +836,11 @@ export function draw(hostId, opsView, strings, full, dirtyX, dirtyY, dirtyWidth,
                 i += 9;
                 break;
             }
+            case OP_SURFACE: {
+                drawSurface2D(ctx, ops, i);
+                i += 58;
+                break;
+            }
             default:
                 throw new Error(`ScratchGround: unknown draw op ${ops[i]} at ${i}.`);
         }
@@ -847,4 +853,159 @@ export function draw(hostId, opsView, strings, full, dirtyX, dirtyY, dirtyWidth,
     host.stats.frames++;
     host.stats.drawMs += elapsed;
     host.stats.lastMs = elapsed;
+}
+
+function surfacePath2D(ctx, x, y, w, h, shape, tl, tr, br, bl, chamfer, slantDeg, inset) {
+    const rx = x + inset, ry = y + inset;
+    const rw = Math.max(1, w - inset * 2), rh = Math.max(1, h - inset * 2);
+    if (shape === 1) {
+        const r = Math.min(rw, rh) * 0.5;
+        roundRectPath(ctx, rx, ry, rw, rh, r);
+        return;
+    }
+    if (shape === 2) {
+        const c = Math.max(0, Math.min(chamfer - inset * 0.414, Math.min(rw, rh) * 0.5));
+        ctx.beginPath();
+        ctx.moveTo(rx + c, ry);
+        ctx.lineTo(rx + rw - c, ry);
+        ctx.lineTo(rx + rw, ry + c);
+        ctx.lineTo(rx + rw, ry + rh - c);
+        ctx.lineTo(rx + rw - c, ry + rh);
+        ctx.lineTo(rx + c, ry + rh);
+        ctx.lineTo(rx, ry + rh - c);
+        ctx.lineTo(rx, ry + c);
+        ctx.closePath();
+        return;
+    }
+    if (shape === 3) {
+        const skew = Math.max(-rw * 0.45, Math.min(rw * 0.45, Math.tan(slantDeg * Math.PI / 180) * rh));
+        const a = Math.max(skew, 0), b = Math.max(-skew, 0);
+        ctx.beginPath();
+        ctx.moveTo(rx + a, ry);
+        ctx.lineTo(rx + rw - b, ry);
+        ctx.lineTo(rx + rw - a, ry + rh);
+        ctx.lineTo(rx + b, ry + rh);
+        ctx.closePath();
+        return;
+    }
+    roundRectCornersPath(ctx, rx, ry, rw, rh,
+        Math.max(0, tl - inset), Math.max(0, tr - inset), Math.max(0, br - inset), Math.max(0, bl - inset));
+}
+
+function drawSurface2D(ctx, ops, i) {
+    const x = ops[i + 1], y = ops[i + 2], w = ops[i + 3], h = ops[i + 4];
+    if (w <= 0 || h <= 0) return;
+    const shape = ops[i + 5];
+    const tl = ops[i + 6], tr = ops[i + 7], br = ops[i + 8], bl = ops[i + 9];
+    const chamfer = ops[i + 10], slantDeg = ops[i + 11];
+    const outlineA = ops[i + 28], outlineW = Math.max(0, ops[i + 29]);
+    const rimA = ops[i + 33], rimW = ops[i + 34], rimFade = ops[i + 35];
+    const glossA = ops[i + 39], glossHFrac = ops[i + 40], glossSide = ops[i + 41];
+    const patternKind = ops[i + 42], patA = ops[i + 46];
+    const patSpacing = Math.max(3, ops[i + 47]), patRadius = Math.max(0.5, ops[i + 48]);
+    const patFadeFrom = ops[i + 49], patFadeTo = ops[i + 50];
+    const shOx = ops[i + 51], shOy = ops[i + 52], shBlur = Math.max(0, ops[i + 53]), shA = ops[i + 57];
+
+    // 1. Soft drop shadow matching surface shape.
+    if (shA > 0 && (shBlur > 0 || shOx !== 0 || shOy !== 0)) {
+        ctx.save();
+        ctx.shadowColor = color(ops, i + 54);
+        ctx.shadowBlur = shBlur;
+        ctx.shadowOffsetX = shOx;
+        ctx.shadowOffsetY = shOy;
+        ctx.fillStyle = color(ops, i + 54);
+        surfacePath2D(ctx, x, y, w, h, shape, tl, tr, br, bl, chamfer, slantDeg, 0);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    const hasOutline = outlineW > 0 && outlineA > 0;
+    const inset = hasOutline ? outlineW : 0;
+    const ix = x + inset, iy = y + inset, iw = Math.max(1, w - inset * 2), ih = Math.max(1, h - inset * 2);
+
+    // 2. Crisp outline shell underneath inset body.
+    if (hasOutline) {
+        ctx.fillStyle = color(ops, i + 25);
+        surfacePath2D(ctx, x, y, w, h, shape, tl, tr, br, bl, chamfer, slantDeg, 0);
+        ctx.fill();
+    }
+
+    // 3. Body fill.
+    ctx.fillStyle = brushStyle(ctx, ix, iy, iw, ih, ops, i + 12);
+    surfacePath2D(ctx, x, y, w, h, shape, tl, tr, br, bl, chamfer, slantDeg, inset);
+    ctx.fill();
+
+    const hasPattern = patternKind > 0 && patA > 0;
+    const hasGloss = glossA > 0 && glossHFrac > 0;
+    const hasRim = rimA > 0 && rimW > 0;
+    if (!hasPattern && !hasGloss && !hasRim) return;
+
+    ctx.save();
+    surfacePath2D(ctx, x, y, w, h, shape, tl, tr, br, bl, chamfer, slantDeg, inset);
+    ctx.clip();
+
+    // 4. Procedural pattern (halftone dots or micro-grain).
+    if (hasPattern) {
+        ctx.fillStyle = color(ops, i + 43);
+        if (patternKind === 1) {
+            const fadeSpan = patFadeTo - patFadeFrom;
+            const rows = Math.min(Math.ceil(ih / patSpacing) + 1, 96);
+            const cols = Math.min(Math.ceil(iw / patSpacing) + 1, 128);
+            for (let r = 0; r < rows; r++) {
+                const cy = iy + (r + 0.5) * patSpacing;
+                const ny = Math.max(0, Math.min(1, (cy - iy) / ih));
+                const factor = Math.abs(fadeSpan) < 1e-4 ? 1 : Math.max(0, Math.min(1, (ny - patFadeFrom) / fadeSpan));
+                const rad = patRadius * factor;
+                if (rad < 0.25) continue;
+                const xOff = (r & 1) ? patSpacing * 0.5 : 0;
+                for (let c = 0; c < cols; c++) {
+                    ctx.beginPath();
+                    ctx.arc(ix + c * patSpacing + xOff, cy, rad, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        } else if (patternKind === 2) {
+            const cell = Math.max(3, patSpacing * 0.5);
+            const rows = Math.min(Math.ceil(ih / cell), 64);
+            const cols = Math.min(Math.ceil(iw / cell), 96);
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    let hval = Math.imul(r * 73856093 ^ c * 19349663, 1274126177) >>> 0;
+                    if ((hval & 3) !== 0) continue;
+                    ctx.fillRect(ix + c * cell + ((hval >>> 8) & 3) * 0.5, iy + r * cell + ((hval >>> 10) & 3) * 0.5, 1.25, 1.25);
+                }
+            }
+        }
+    }
+
+    // 5. Specular gloss pill.
+    if (hasGloss) {
+        const insetX = ih * Math.max(0, Math.min(0.45, glossSide));
+        const gw = iw - insetX * 2, gh = ih * Math.max(0.05, Math.min(0.85, glossHFrac));
+        if (gw > 2 && gh > 1) {
+            const gGrad = ctx.createLinearGradient(0, iy + 1.5, 0, iy + 1.5 + gh);
+            gGrad.addColorStop(0, color(ops, i + 36));
+            gGrad.addColorStop(1, `rgba(${Math.round(ops[i + 36] * 255)}, ${Math.round(ops[i + 37] * 255)}, ${Math.round(ops[i + 38] * 255)}, ${glossA * 0.15})`);
+            ctx.fillStyle = gGrad;
+            roundRectPath(ctx, ix + insetX, iy + 1.5, gw, gh, gh * 0.5);
+            ctx.fill();
+        }
+    }
+
+    // 6. Inner rim bevel highlight.
+    if (hasRim) {
+        if (rimFade >= 0.99) {
+            ctx.strokeStyle = color(ops, i + 30);
+        } else {
+            const rGrad = ctx.createLinearGradient(0, y, 0, y + h * Math.max(0.05, rimFade));
+            rGrad.addColorStop(0, color(ops, i + 30));
+            rGrad.addColorStop(1, `rgba(${Math.round(ops[i + 30] * 255)}, ${Math.round(ops[i + 31] * 255)}, ${Math.round(ops[i + 32] * 255)}, 0)`);
+            ctx.strokeStyle = rGrad;
+        }
+        ctx.lineWidth = Math.max(0.5, rimW) * 2;
+        surfacePath2D(ctx, x, y, w, h, shape, tl, tr, br, bl, chamfer, slantDeg, inset);
+        ctx.stroke();
+    }
+
+    ctx.restore();
 }
