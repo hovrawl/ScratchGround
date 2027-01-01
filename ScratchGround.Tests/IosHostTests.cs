@@ -82,6 +82,26 @@ public sealed class IosHostTests
     }
 
     [Fact]
+    public void PushTransformTranslatesQuadsAndPopsCleanly()
+    {
+        var quads = Builder(new MetalImages(new FakeTextures()));
+        var rect = new RoundedRectangleCommand(new DrawRect(10, 20, 30, 40), 0, Red);
+        ElementTransform translate = ElementTransform.Translate(5, 25);
+        quads.Build(
+        [
+            new PushTransformCommand(translate.Matrix, default),
+            rect,
+            new PopTransformCommand(),
+            rect,
+        ], 300, 300, 2);
+
+        MetalQuad[] drawn = quads.Quads.ToArray();
+        Assert.Equal(2, drawn.Length);
+        Assert.Equal(new Vector4(30, 90, 90, 170), drawn[0].Bounds);
+        Assert.Equal(new Vector4(20, 40, 80, 120), drawn[1].Bounds);
+    }
+
+    [Fact]
     public void ColoursArePremultipliedAndInvisibleOnesDropped()
     {
         var quads = Builder(new MetalImages(new FakeTextures()));

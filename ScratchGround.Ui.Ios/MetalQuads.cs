@@ -80,12 +80,14 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
 {
     private readonly List<MetalBatch> batches = [];
     private readonly Stack<Vector4> clips = [];
+    private readonly Stack<Vector2> transforms = [];
     private MetalQuad[] quads = new MetalQuad[256];
     private int count;
     private int batchStart;
     private int batchTexture = MetalBatch.NoTexture;
     private float scale = 1;
     private Vector4 clip;
+    private Vector2 offset;
 
     internal ReadOnlySpan<MetalQuad> Quads => quads.AsSpan(0, count);
 
@@ -101,11 +103,13 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
         DrawingClipScope.Validate(commands);
         batches.Clear();
         clips.Clear();
+        transforms.Clear();
         count = 0;
         batchStart = 0;
         batchTexture = MetalBatch.NoTexture;
         scale = pixelsPerDip;
         clip = new Vector4(0, 0, pixelWidth, pixelHeight);
+        offset = Vector2.Zero;
         for (int i = 0; i < commands.Count; i++)
         {
             switch (commands[i])
@@ -167,8 +171,12 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
                     Vector4 rc = Pixels(roundedClip.Bounds);
                     clip = new Vector4(Math.Max(clip.X, rc.X), Math.Max(clip.Y, rc.Y), Math.Min(clip.Z, rc.Z), Math.Min(clip.W, rc.W));
                     break;
-                case PushTransformCommand:
+                case PushTransformCommand pushTransform:
+                    transforms.Push(offset);
+                    offset += new Vector2(pushTransform.Effective.M31, pushTransform.Effective.M32);
+                    break;
                 case PopTransformCommand:
+                    offset = transforms.Pop();
                     break;
                 case LineSegmentCommand line:
                     AddLine(line);
@@ -269,21 +277,23 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
         }
 
         var outline = new PathOutline(path.Figures, scale);
+        float ox = outline.OriginX + offset.X * scale;
+        float oy = outline.OriginY + offset.Y * scale;
         float room = stroked ? path.StrokeWidth * scale * 2 : 0;
-        if (Hidden(new Vector4(outline.OriginX - room - 1, outline.OriginY - room - 1,
-                outline.OriginX + outline.Width + room + 1, outline.OriginY + outline.Height + room + 1)))
+        if (Hidden(new Vector4(ox - room - 1, oy - room - 1,
+                ox + outline.Width + room + 1, oy + outline.Height + room + 1)))
         {
             return;
         }
 
         if (path.Fill is { } fill)
         {
-            AddInk(ink.Path(outline, 0, path.FillRule), outline.OriginX, outline.OriginY, fill);
+            AddInk(ink.Path(outline, 0, path.FillRule), ox, oy, fill);
         }
 
         if (stroked)
         {
-            AddInk(ink.Path(outline, path.StrokeWidth * scale, path.FillRule), outline.OriginX, outline.OriginY, path.Stroke!.Value);
+            AddInk(ink.Path(outline, path.StrokeWidth * scale, path.FillRule), ox, oy, path.Stroke!.Value);
         }
     }
 
@@ -299,8 +309,10 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
         }
 
         float r = turn.RadiusX;
+        float cx = turn.CentreX + offset.X * scale;
+        float cy = turn.CentreY + offset.Y * scale;
         (float from, float sweep) = turn.Sweep < 0 ? (turn.Start + turn.Sweep, -turn.Sweep) : (turn.Start, turn.Sweep);
-        Add(MetalQuadKind.Arc, new Vector4(turn.CentreX - r, turn.CentreY - r, turn.CentreX + r, turn.CentreY + r),
+        Add(MetalQuadKind.Arc, new Vector4(cx - r, cy - r, cx + r, cy + r),
             new Vector4(from + turn.Rotation, sweep, 0, 0), path.Stroke!.Value, 0, path.StrokeWidth * scale);
         return true;
     }
@@ -425,8 +437,11 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
             ? bounds.Y + look.VerticalInset - editor.VerticalScroll
             : bounds.Y + (bounds.Height - text.MaxLineHeight(editor.Text, editor.Style, shape)) / 2;
         Vector4 before = clip;
-        clip = Intersect(clip, new Vector4(bounds.X + look.BorderWidth, bounds.Y + look.BorderWidth,
-            bounds.Right - look.BorderWidth - gutter, bounds.Bottom - look.BorderWidth) * scale);
+        clip = Intersect(clip, Pixels(new DrawRect(
+            bounds.X + look.BorderWidth,
+            bounds.Y + look.BorderWidth,
+            MathF.Max(0, bounds.Width - look.BorderWidth * 2 - gutter),
+            MathF.Max(0, bounds.Height - look.BorderWidth * 2))));
 
         if (editor.Focused && editor.SelectionLength > 0)
         {
@@ -441,8 +456,17 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
             TextLine line = layout.Lines[row];
             if (line.ContentLength > 0)
             {
-                AddText(layout.Style, editor.Text.Substring(line.Start, line.ContentLength), originX,
-                    originY + row * layout.LineHeight + layout.Ascent, look.TextColor);
+                float rowTop = originY + row * layout.LineHeight;
+                float baseline = rowTop + layout.Ascent;
+                if (editor.Runs is { } runs && line.VisibleLength > 0)
+                {
+                    AddStyledRow(layout, line, runs, originX, rowTop, baseline, look.TextColor);
+                }
+                else
+                {
+                    AddText(layout.Style, editor.Text.Substring(line.Start, line.ContentLength), originX,
+                        baseline, look.TextColor);
+                }
             }
         }
 
@@ -469,13 +493,15 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
     private void AddText(TextStyle style, string content, float x, float baseline, DrawColor color)
     {
         // Off the clip altogether, such as a row scrolled away: don't draw a picture of it.
+        float px = (x + offset.X) * scale;
+        float py = (baseline + offset.Y) * scale;
         float size = style.Size * scale;
-        if (color.A <= 0 || content.Length == 0 || baseline * scale + size < clip.Y || baseline * scale - 2 * size > clip.W)
+        if (color.A <= 0 || content.Length == 0 || py + size < clip.Y || py - 2 * size > clip.W)
         {
             return;
         }
 
-        AddInk(ink.Text(style, content, scale, color), x * scale, baseline * scale, color);
+        AddInk(ink.Text(style, content, scale, color), px, py, color);
     }
 
     private void AddSurface(SurfaceCommand surface)
@@ -599,7 +625,7 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
             throw new ArgumentOutOfRangeException(nameof(line), "A line's width must be above 0.");
         }
 
-        var source = new Vector4(line.StartX, line.StartY, line.EndX, line.EndY) * scale;
+        var source = new Vector4(line.StartX + offset.X, line.StartY + offset.Y, line.EndX + offset.X, line.EndY + offset.Y) * scale;
         float half = line.Width * scale / 2;
         var bounds = new Vector4(Math.Min(source.X, source.Z) - half, Math.Min(source.Y, source.W) - half,
             Math.Max(source.X, source.Z) + half, Math.Max(source.Y, source.W) + half);
@@ -667,7 +693,8 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
         batchTexture = MetalBatch.NoTexture;
     }
 
-    private Vector4 Pixels(DrawRect r) => new Vector4(r.X, r.Y, r.Right, r.Bottom) * scale;
+    private Vector4 Pixels(DrawRect r) =>
+        new Vector4(r.X + offset.X, r.Y + offset.Y, r.Right + offset.X, r.Bottom + offset.Y) * scale;
 
     private static Vector4 Intersect(Vector4 a, Vector4 b) => new(
         Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Min(a.Z, b.Z), Math.Min(a.W, b.W));
