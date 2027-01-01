@@ -381,11 +381,14 @@ public sealed class KitNavBarState
             selectedIndex = 0;
         }
 
+        bool groupChanged = lastSelectedAction is not null &&
+                            !string.Equals(lastSelectedAction, selectedAction, StringComparison.Ordinal);
+
         if (dragMode != DragMode.Horizontal && !string.Equals(lastSelectedAction, selectedAction, StringComparison.Ordinal))
         {
             lastSelectedAction = selectedAction;
             currentIndex = selectedIndex;
-            if (items[selectedIndex].SubItems is { Count: > 0 })
+            if (groupChanged && items[selectedIndex].SubItems is { Count: > 0 })
             {
                 subRowOpen = true;
             }
