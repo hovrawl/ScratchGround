@@ -10,7 +10,8 @@ on:
     branches: [research/ipad-compile]
     paths:
       - .github/workflows/ipad-try.yml
-      - docs/research/ipad-compile-spike/**/*.sh
+      - docs/research/ipad-compile-spike/Ios/*.sh
+      - docs/research/ipad-compile-spike/Web/*.sh
 
 permissions:
   actions: read
@@ -18,8 +19,9 @@ permissions:
   statuses: write
 
 env:
-  # The run of ipad-compile.yml whose builds to try.
-  BUILT: 53212886454
+  # The runs of ipad-compile.yml whose builds to try.
+  BUILT_WEB: 53212886454
+  BUILT_APP: 53217283431
   XCODE: '27.3'
   SPIKE: docs/research/ipad-compile-spike
   APP_ID: com.hovrawl.scratchground.ipadcompile
@@ -32,14 +34,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [measure, library, edit, debug, follow, safari-measure, safari-follow]
+        check: [measure, edit, debug, msbuild, follow, library, safari-follow]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: ${{ startsWith(matrix.check, 'safari') && 'web' || 'app' }}
           path: built
-          run-id: ${{ env.BUILT }}
+          run-id: ${{ startsWith(matrix.check, 'safari') && env.BUILT_WEB || env.BUILT_APP }}
           github-token: ${{ github.token }}
       - name: Start an iPad
         timeout-minutes: 8

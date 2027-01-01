@@ -1,5 +1,7 @@
 // The page: shows the app that the worker compiles. ?bench only measures. Otherwise it follows a branch:
 // ?repo=owner/name&branch=name&folders=a,b&project=path/to.csproj
+// The page only needs a runtime to show the app with. ?page=folder names a lighter one than the compiler's, which is
+// 60 MB of code for Safari to prepare; preparing it twice at once took longer than it had.
 const query = new URLSearchParams(location.search);
 const told = document.getElementById("told");
 
@@ -36,7 +38,7 @@ if (query.has("bench")) {
     say("DONE");
 } else {
     const started = performance.now();
-    const { dotnet } = await import("./_framework/dotnet.js");
+    const { dotnet } = await import(`./${query.get("page") ?? "_framework"}/dotnet.js`);
     const runtime = await dotnet.withApplicationArguments("page").create();
     const main = runtime.getConfig().mainAssemblyName;
     await runtime.runMain();

@@ -14,9 +14,9 @@ tell() {
 tell &
 teller=$!
 case $check in
-  measure|library)
-    small=$([ "$check" = measure ] && echo small)
-    xcrun simctl launch --stdout="$PWD/artifacts/out.txt" --stderr="$PWD/artifacts/err.txt" "$IPAD" "$APP_ID" bench $small &
+  measure|library|msbuild)
+    case $check in measure) args="bench small" ;; library) args="bench" ;; *) args="msbuild" ;; esac
+    xcrun simctl launch --stdout="$PWD/artifacts/out.txt" --stderr="$PWD/artifacts/err.txt" "$IPAD" "$APP_ID" $args &
     for _ in $(seq 90); do grep -qsE "SPIKE (DONE|THREW)" artifacts/*.txt && break; sleep 3; done
     cut -c1-900 artifacts/out.txt artifacts/err.txt
     xcrun simctl terminate "$IPAD" "$APP_ID"
@@ -27,8 +27,10 @@ case $check in
   follow) bash "$SPIKE/Ios/follow.sh" "$GITHUB_REPOSITORY" research/ipad-compile-loop ;;
   safari-measure) bash "$SPIKE/Web/safari.sh" built/ahead/wwwroot 8103 "?bench" safari-ahead "^LOG DONE" 200 ;;
   safari-follow)
+    cp -R built/interpreted/wwwroot/_framework built/ahead/wwwroot/_page
+    cp "$SPIKE"/Web/wwwroot/app.js built/ahead/wwwroot/
     sample=docs/research/ipad-compile-spike/Sample
-    bash "$SPIKE/Web/safari.sh" built/ahead/wwwroot 8104 "?api=http://localhost:8104/github&repo=$GITHUB_REPOSITORY&branch=research/ipad-compile-loop&folders=$sample/&project=$sample/Sample.App/Sample.App.csproj" safari-follow "^REPORT" 90 ;;
+    bash "$SPIKE/Web/safari.sh" built/ahead/wwwroot 8104 "?page=_page&api=http://localhost:8104/github&repo=$GITHUB_REPOSITORY&branch=research/ipad-compile-loop&folders=$sample/&project=$sample/Sample.App/Sample.App.csproj" safari-follow "^REPORT" 240 ;;
 esac
 result=$?
 kill $teller
