@@ -19,15 +19,22 @@ public sealed class KitOverlays
 {
     private const string SelectSheetId = "kit-select-sheet";
     private const string SelectScrollId = "kit-select-scroll";
+    private const float PickDragSlop = 10f;
 
     private readonly Dictionary<string, SelectSpec> selects = new(StringComparer.Ordinal);
     private readonly KitSheetState selectSheet = new();
-    private readonly ScrollArea selectSheetScroll = new(ElementAddress.Root(SelectSheetId).Child("sheet-card").Child(SelectScrollId));
-    private readonly ScrollArea selectPopupScroll = new(ElementAddress.Root(KitPopups.CardId).Child(SelectScrollId));
+    private ScrollArea selectSheetScroll = new(ElementAddress.Root(SelectSheetId).Child("sheet-card").Child(SelectScrollId));
+    private ScrollArea selectPopupScroll = new(ElementAddress.Root(KitPopups.CardId).Child(SelectScrollId));
+    private DrawRect? selectSheetScrollBounds;
     private string? activeSelectId;
     private string? closingSelectId;
     private bool activeSelectIsSheet;
     private bool animationsDriven;
+    private string? pendingPickSelectId;
+    private int pendingPickOptionIndex = -1;
+    private float pendingPickStartX;
+    private float pendingPickStartY;
+    private bool pendingPickCancelled;
 
     /// <summary>The popup controller used by <see cref="KitSelect"/> on wider viewports and by app menus.</summary>
     public KitPopups Popups { get; } = new();
@@ -51,13 +58,17 @@ public sealed class KitOverlays
     public bool HasActiveOverlay =>
         (Palette?.IsOpen == true) || OpenSheetId is not null || activeSelectId is not null || Popups.OpenId is not null;
 
-    /// <summary>True when any managed overlay (tooltips, notices, or animated select sheet) needs animation frames.</summary>
+    /// <summary>True when any managed overlay (tooltips, notices, select scroll fling, or animated select sheet) needs animation frames.</summary>
     public bool NeedsFrames
     {
         get
         {
             animationsDriven = true;
-            return (Tooltips?.IsWaiting == true) || (Notices?.NeedsFrames == true) || selectSheet.IsAnimating;
+            return (Tooltips?.IsWaiting == true) ||
+                   (Notices?.NeedsFrames == true) ||
+                   selectSheet.IsAnimating ||
+                   selectSheetScroll.IsFlinging ||
+                   selectPopupScroll.IsFlinging;
         }
     }
 
@@ -103,6 +114,7 @@ public sealed class KitOverlays
     /// <summary>Closes any open popup or select menu; returns true when one was open.</summary>
     public bool ClosePopups()
     {
+        ClearPendingPick();
         bool closed = Popups.Close();
         if (activeSelectId is not null)
         {
@@ -119,6 +131,7 @@ public sealed class KitOverlays
 
             activeSelectId = null;
             activeSelectIsSheet = false;
+            selectSheetScrollBounds = null;
             closed = true;
         }
 
@@ -157,41 +170,108 @@ public sealed class KitOverlays
             Tooltips.Update(input);
         }
 
-        // Route sheet drag gestures first when a select bottom sheet is visible.
+        // Route sheet and scroll drag gestures first when a select bottom sheet is visible.
         if (activeSelectIsSheet)
         {
             if (input.PresentedFrame is { } sheetFrame)
             {
-                selectSheetScroll.Measure(sheetFrame);
+                MeasureSelectScroll(sheetFrame, isSheet: true);
             }
 
-            if (selectSheet.Update(input, SelectSheetId))
+            bool touchInScrollableList =
+                selectSheetScroll.CanScroll &&
+                selectSheetScrollBounds is { } sb &&
+                input.X >= sb.X && input.X <= sb.Right &&
+                input.Y >= sb.Y && input.Y <= sb.Bottom;
+
+            // When the touch is inside a scrollable list (or an active list scroll is in progress),
+            // let the ScrollArea handle touch drag/fling first so dragging scrolls options instead of
+            // dragging the sheet or selecting the touched row.
+            if (selectSheetScroll.IsDragging || (touchInScrollableList && !selectSheet.IsDragging))
             {
-                if (selectSheet.Dismissed && activeSelectId is not null)
+                if (selectSheetScroll.HandleTouch(input) || selectSheetScroll.Wheel(input))
                 {
-                    closingSelectId = activeSelectId;
-                    activeSelectId = null;
-                    activeSelectIsSheet = false;
-                    Popups.Close();
+                    ClearPendingPick();
+                    return true;
+                }
+            }
+            else
+            {
+                if (selectSheet.Update(input, SelectSheetId))
+                {
+                    ClearPendingPick();
+                    if (selectSheet.Dismissed && activeSelectId is not null)
+                    {
+                        closingSelectId = activeSelectId;
+                        activeSelectId = null;
+                        activeSelectIsSheet = false;
+                        selectSheetScrollBounds = null;
+                        Popups.Close();
+                    }
+
+                    return true;
                 }
 
-                return true;
-            }
-
-            if (selectSheetScroll.HandleTouch(input) || selectSheetScroll.Wheel(input))
-            {
-                return true;
+                if (selectSheetScroll.HandleTouch(input) || selectSheetScroll.Wheel(input))
+                {
+                    ClearPendingPick();
+                    return true;
+                }
             }
         }
         else if (activeSelectId is not null)
         {
             if (input.PresentedFrame is { } popupFrame)
             {
-                selectPopupScroll.Measure(popupFrame);
+                MeasureSelectScroll(popupFrame, isSheet: false);
             }
 
             if (selectPopupScroll.Wheel(input) || selectPopupScroll.HandleTouch(input))
             {
+                ClearPendingPick();
+                return true;
+            }
+        }
+
+        // Track touch drag slop on a pending option tap so dragging on sheet contents never selects on release.
+        if (pendingPickSelectId is not null)
+        {
+            if (input.Kind == UiInputKind.PointerMoved)
+            {
+                if (MathF.Abs(input.X - pendingPickStartX) >= PickDragSlop ||
+                    MathF.Abs(input.Y - pendingPickStartY) >= PickDragSlop)
+                {
+                    pendingPickCancelled = true;
+                }
+
+                return true;
+            }
+
+            if (input.Kind == UiInputKind.PointerUp)
+            {
+                string pickId = pendingPickSelectId;
+                int pickIndex = pendingPickOptionIndex;
+                bool withinSlop = !pendingPickCancelled &&
+                                  MathF.Abs(input.X - pendingPickStartX) < PickDragSlop &&
+                                  MathF.Abs(input.Y - pendingPickStartY) < PickDragSlop;
+                ClearPendingPick();
+
+                if (withinSlop &&
+                    string.Equals(pickId, activeSelectId, StringComparison.Ordinal) &&
+                    selects.TryGetValue(pickId, out SelectSpec pendingSpec) &&
+                    pickIndex >= 0 && pickIndex < pendingSpec.Options.Count &&
+                    pendingSpec.Options[pickIndex].Enabled)
+                {
+                    SelectedChoice = new KitSelectChoice(pickId, pendingSpec.Options[pickIndex].Value);
+                    ClosePopups();
+                }
+
+                return true;
+            }
+
+            if (input.Kind == UiInputKind.PointerCaptureLost)
+            {
+                ClearPendingPick();
                 return true;
             }
         }
@@ -206,6 +286,18 @@ public sealed class KitOverlays
             if (activeSelectId is { } openSelect &&
                 TryParseSelectPick(action, openSelect, out int optionIndex))
             {
+                if (input.PointerKind == UiPointerKind.Touch)
+                {
+                    // Defer touch selection to PointerUp so touching an option row to drag-scroll never
+                    // immediately selects and closes the sheet on the initial contact point.
+                    pendingPickSelectId = openSelect;
+                    pendingPickOptionIndex = optionIndex;
+                    pendingPickStartX = input.X;
+                    pendingPickStartY = input.Y;
+                    pendingPickCancelled = false;
+                    return true;
+                }
+
                 if (selects.TryGetValue(openSelect, out SelectSpec spec) &&
                     optionIndex >= 0 && optionIndex < spec.Options.Count &&
                     spec.Options[optionIndex].Enabled)
@@ -336,6 +428,9 @@ public sealed class KitOverlays
             }
         }
 
+        changed |= selectSheetScroll.Advance(now);
+        changed |= selectPopupScroll.Advance(now);
+
         return changed;
     }
 
@@ -391,12 +486,79 @@ public sealed class KitOverlays
         ArgumentNullException.ThrowIfNull(frame);
         if (activeSelectIsSheet)
         {
-            selectSheetScroll.Measure(frame);
+            MeasureSelectScroll(frame, isSheet: true);
         }
         else if (activeSelectId is not null)
         {
-            selectPopupScroll.Measure(frame);
+            MeasureSelectScroll(frame, isSheet: false);
         }
+    }
+
+    private void ClearPendingPick()
+    {
+        pendingPickSelectId = null;
+        pendingPickOptionIndex = -1;
+        pendingPickCancelled = false;
+    }
+
+    private void MeasureSelectScroll(ElementFrame frame, bool isSheet)
+    {
+        string containerId = isSheet ? SelectSheetId : KitPopups.CardId;
+        ArrangedElement? scrollEl = null;
+        for (int i = frame.Elements.Count - 1; i >= 0; i--)
+        {
+            ArrangedElement candidate = frame.Elements[i];
+            if (string.Equals(candidate.Id, SelectScrollId, StringComparison.Ordinal) &&
+                candidate.Path.Contains(containerId, StringComparison.Ordinal))
+            {
+                scrollEl = candidate;
+                break;
+            }
+        }
+
+        if (isSheet)
+        {
+            selectSheetScrollBounds = scrollEl?.Bounds;
+        }
+
+        if (scrollEl is null)
+        {
+            return;
+        }
+
+        ScrollArea area = isSheet ? selectSheetScroll : selectPopupScroll;
+        ElementAddress resolved = ElementAddressFromPath(scrollEl.Path);
+        if (!area.Viewport.Equals(resolved))
+        {
+            float savedOffset = area.Offset;
+            area = new ScrollArea(resolved);
+            area.Model.ScrollTo(savedOffset);
+            if (isSheet)
+            {
+                selectSheetScroll = area;
+            }
+            else
+            {
+                selectPopupScroll = area;
+            }
+        }
+
+        area.Measure(frame);
+    }
+
+    private static ElementAddress ElementAddressFromPath(string path)
+    {
+        string[] parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        ElementAddress? address = null;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            string segment = parts[i];
+            int colon = segment.IndexOf(':');
+            string id = colon >= 0 ? segment[(colon + 1)..] : segment;
+            address = address is null ? ElementAddress.Root(id) : address.Child(id);
+        }
+
+        return address ?? ElementAddress.Root(SelectScrollId);
     }
 
     private void DescribeSelectOverlay(UiBuilder ui, string selectId, SelectSpec spec, KitTheme theme, KitPointer? pointer, bool isClosing)

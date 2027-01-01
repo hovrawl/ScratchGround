@@ -424,6 +424,7 @@
   ScratchGround.Kit.KitPalette :: Method Int32 get_VisibleRows()
   ScratchGround.Kit.KitPalette :: Method ScratchGround.ITextEditorLayout get_Layout()
   ScratchGround.Kit.KitPalette :: Method ScratchGround.Kit.KitPaletteMode get_Mode()
+  ScratchGround.Kit.KitPalette :: Method Single get_ScrollOffset()
   ScratchGround.Kit.KitPalette :: Method Single get_Width()
   ScratchGround.Kit.KitPalette :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitPaletteItem] Filter(System.Collections.Generic.IEnumerable`1[ScratchGround.Kit.KitPaletteItem], System.String, System.Collections.Generic.IReadOnlyList`1[System.String])
   ScratchGround.Kit.KitPalette :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitPaletteItem] get_Rows()
@@ -442,6 +443,7 @@
   ScratchGround.Kit.KitPalette :: Property Int32 VisibleRows
   ScratchGround.Kit.KitPalette :: Property ScratchGround.ITextEditorLayout Layout
   ScratchGround.Kit.KitPalette :: Property ScratchGround.Kit.KitPaletteMode Mode
+  ScratchGround.Kit.KitPalette :: Property Single ScrollOffset
   ScratchGround.Kit.KitPalette :: Property Single Width
   ScratchGround.Kit.KitPalette :: Property System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitPaletteItem] Rows
   ScratchGround.Kit.KitPalette :: Property System.Collections.Generic.IReadOnlyList`1[System.String] Recent

@@ -237,4 +237,68 @@ public sealed class KitMotionTests
 
         Assert.False(overlays.NeedsFrames);
     }
+
+    [Fact]
+    public void SelectBottomSheet_TouchDragOnOptionsScrollsInsteadOfSelecting_AndCleanTapSelectsOnRelease()
+    {
+        var overlays = new KitOverlays();
+        var pointer = new KitPointer();
+        KitSelectOption[] options = Enumerable.Range(0, 20)
+            .Select(i => new KitSelectOption($"e{i}", $"Essence {i}"))
+            .ToArray();
+
+        ElementFrame DescribeScene() => Arrange(ui =>
+        {
+            KitSelect.Describe(ui, "essence", "e0", options, Theme, overlays, pointer, name: "Essence");
+            overlays.Describe(ui, Theme, pointer);
+        });
+
+        // Open sheet via touch on compact phone width.
+        ElementFrame rest = DescribeScene();
+        ArrangedElement trigger = Assert.Single(rest.Elements, e => e.Id == "essence");
+        UiInputEvent downTrigger = Touch(UiInputKind.PointerDown, rest, trigger.Path, trigger.Bounds.X + 8, trigger.Bounds.Y + 8, 0.0);
+        pointer.Update(downTrigger);
+        Assert.True(overlays.Update(downTrigger));
+        Assert.True(overlays.IsSelectOpen("essence"));
+
+        ElementFrame openFrame = DescribeScene();
+        overlays.Measure(openFrame);
+
+        // Touch on option 3 and drag UP to scroll: MUST NOT select option 3 on PointerDown or PointerUp!
+        ArrangedElement opt3 = Assert.Single(openFrame.Elements, e => e.Id == "opt-3");
+        float ox = opt3.Bounds.X + opt3.Bounds.Width / 2f;
+        float oy = opt3.Bounds.Y + opt3.Bounds.Height / 2f;
+
+        Assert.True(overlays.Update(Touch(UiInputKind.PointerDown, openFrame, opt3.Path, ox, oy, 0.10)));
+        Assert.True(overlays.IsSelectOpen("essence"));
+        Assert.Null(overlays.SelectedChoice);
+
+        Assert.True(overlays.Update(Touch(UiInputKind.PointerMoved, openFrame, opt3.Path, ox, oy - 20f, 0.13)));
+        Assert.True(overlays.Update(Touch(UiInputKind.PointerMoved, openFrame, opt3.Path, ox, oy - 100f, 0.16)));
+        Assert.True(overlays.IsSelectOpen("essence"));
+        Assert.Null(overlays.SelectedChoice);
+
+        Assert.True(overlays.Update(Touch(UiInputKind.PointerUp, openFrame, opt3.Path, ox, oy - 100f, 0.20)));
+        Assert.True(overlays.IsSelectOpen("essence"));
+        Assert.Null(overlays.SelectedChoice);
+
+        // Content actually scrolled upward (opt-3 moved up after re-arranging).
+        ElementFrame scrolledFrame = DescribeScene();
+        ArrangedElement opt3After = Assert.Single(scrolledFrame.Elements, e => e.Id == "opt-3");
+        Assert.True(opt3After.Bounds.Y < opt3.Bounds.Y - 20f,
+            $"Expected list to scroll upward: before Y={opt3.Bounds.Y}, after Y={opt3After.Bounds.Y}");
+
+        // Clean tap (<10px movement) on option 5 selects it on PointerUp and closes the sheet.
+        ArrangedElement opt5 = Assert.Single(scrolledFrame.Elements, e => e.Id == "opt-5");
+        float tx = opt5.Bounds.X + opt5.Bounds.Width / 2f;
+        float ty = opt5.Bounds.Y + opt5.Bounds.Height / 2f;
+
+        Assert.True(overlays.Update(Touch(UiInputKind.PointerDown, scrolledFrame, opt5.Path, tx, ty, 0.50)));
+        Assert.Null(overlays.SelectedChoice);
+        Assert.True(overlays.IsSelectOpen("essence"));
+
+        Assert.True(overlays.Update(Touch(UiInputKind.PointerUp, scrolledFrame, opt5.Path, tx + 2f, ty + 2f, 0.55)));
+        Assert.Equal(new KitSelectChoice("essence", "e5"), overlays.SelectedChoice);
+        Assert.False(overlays.IsSelectOpen("essence"));
+    }
 }
