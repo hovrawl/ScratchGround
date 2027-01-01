@@ -56,7 +56,11 @@ namespace IpadCompile
             {
                 try
                 {
-                    await (arguments.Contains("bench") ? Bench.RunAsync(Say) : WatchAsync());
+                    Bench.SiteFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "site");
+                    int follow = Array.IndexOf(arguments, "follow");
+                    await (arguments.Contains("bench") ? Bench.RunAsync(Say, big: !arguments.Contains("small"))
+                        : arguments.Contains("debug") ? DebugAsync()
+                        : WatchAsync(follow < 0 ? null : (arguments[follow + 1], arguments[follow + 2])));
                     Say("DONE");
                 }
                 catch (Exception error)
@@ -73,39 +77,36 @@ namespace IpadCompile
         }
 
         /// <summary>
-        /// Builds and shows the sample, then follows a folder: whatever changes there is compiled and swapped in. The
-        /// folder is the app's own Documents/work, standing in for what a fetch from GitHub would write.
+        /// Builds and shows the sample, then follows what an agent does to it: on a GitHub branch, or in a folder the
+        /// app watches, for a test that runs by itself. Whatever changes is compiled here and swapped in.
         /// </summary>
-        private async Task WatchAsync()
+        private async Task WatchAsync((string Repository, string Branch)? github)
         {
             Compiler compiler = Toolchain.Create();
-            Workspace sample = Bench.Embedded("sample");
+            Workspace work = github is null ? Bench.Embedded("sample") : new Workspace();
+            var source = github is { } at
+                ? new GitHubSource(new HttpClient(), "https://api.github.com", at.Repository, at.Branch,
+                    path => path.StartsWith("docs/research/ipad-compile-spike/Sample/") && Path.GetExtension(path) is ".cs" or ".csproj" or ".props",
+                    Environment.GetEnvironmentVariable("GITHUB_TOKEN"))
+                : null;
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "work");
             Directory.CreateDirectory(folder);
-            Say($"watching {folder}");
+            Say(github is null ? "watching a folder" : $"following {github.Value.Branch} on GitHub");
             bool first = true;
             for (int build = 0; ;)
             {
-                bool changed = first;
-                foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                int changed = source is null ? await ReadFolderAsync(work, folder) : await source.PullAsync(work) ?? 0;
+                if (changed == 0 && !first)
                 {
-                    string path = Path.GetRelativePath(folder, file), text = await File.ReadAllTextAsync(file);
-                    if (sample.Files.GetValueOrDefault(path) != text)
-                    {
-                        sample.Set(path, text);
-                        changed = true;
-                    }
-                }
-
-                first = false;
-                if (!changed)
-                {
-                    await Task.Delay(200);
+                    await Task.Delay(source is null ? 200 : 2000);
                     continue;
                 }
 
-                BuildResult result = await compiler.BuildAsync(sample, Bench.SampleProject);
-                Say($"build {++build}: {(result.Succeeded ? "built" : "failed")} in {result.Milliseconds["total"]:0} ms");
+                first = false;
+                double pulled = clock.Elapsed.TotalMilliseconds;
+                BuildResult result = await compiler.BuildAsync(work, Bench.SampleProject);
+                Say($"build {++build}: {source?.Commit[..7]} {changed} files in {pulled:0} ms, {(result.Succeeded ? "built" : "failed")} in {result.Milliseconds["total"]:0} ms");
                 foreach (Problem problem in result.Problems)
                 {
                     Say(problem.ToString());
@@ -117,6 +118,60 @@ namespace IpadCompile
                     InvokeOnMainThread(() => Say(preview.Swap(PreviewLoader.Load(result, number))));
                 }
             }
+        }
+
+        private static async Task<int> ReadFolderAsync(Workspace work, string folder)
+        {
+            int changed = 0;
+            foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                string path = Path.GetRelativePath(folder, file), text = await File.ReadAllTextAsync(file);
+                if (work.Files.GetValueOrDefault(path) != text)
+                {
+                    work.Set(path, text);
+                    changed++;
+                }
+            }
+
+            return changed;
+        }
+
+        /// <summary>
+        /// Stops the running app at a line and keeps this app's own screen working meanwhile. Both are on the main
+        /// thread, so the stop runs the main loop from inside itself until it is told to go on, as an alert does.
+        /// </summary>
+        private async Task DebugAsync()
+        {
+            Workspace work = Bench.Embedded("sample");
+            Compiler compiler = Toolchain.Create(debuggable: true);
+            BuildResult result = await compiler.BuildAsync(work, Bench.SampleProject);
+            const string file = "docs/research/ipad-compile-spike/Sample/Sample.App/SampleApp.cs";
+            int line = 1 + Array.FindIndex(work.Files[file].Split('\n'), text => text.Contains("KitListRow.Describe"));
+            InvokeOnMainThread(() =>
+            {
+                int ticks = 0, stops = 0;
+                NSTimer.CreateRepeatingScheduledTimer(0.1, _ => ticks++);
+                Breakpoints.Stopped = stop =>
+                {
+                    Say($"stopped at {Path.GetFileName(stop.File)}:{stop.Line}");
+                    foreach ((string name, object? value) in stop.Locals)
+                    {
+                        Say($"  {name} = {Bench.Short(value)}");
+                    }
+
+                    int before = ticks;
+                    NSDate until = NSDate.FromTimeIntervalSinceNow(6);
+                    while (NSDate.Now.Compare(until) == NSComparisonResult.Ascending)
+                    {
+                        NSRunLoop.Main.RunUntil(NSRunLoopMode.Default, NSDate.FromTimeIntervalSinceNow(0.05));
+                    }
+
+                    Say($"going on after 6 s, in which this app's own timer ran {ticks - before} times");
+                    return ++stops < 2 ? Breakpoints.Next.StepOver : Breakpoints.Next.Continue;
+                };
+                Breakpoints.Set(compiler.Places, [(file, line)]);
+                Say(preview.Swap(PreviewLoader.Load(result, 1)));
+            });
         }
     }
 

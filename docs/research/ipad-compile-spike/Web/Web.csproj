@@ -23,13 +23,28 @@
     <Reference Include="$(NetCoreTargetingPackRoot)/Microsoft.NETCore.App.Ref/$(BundledNETCoreAppPackageVersion)/analyzers/dotnet/cs/System.Text.RegularExpressions.Generator.dll" />
   </ItemGroup>
 
-  <!-- -p:CompilerAot=true compiles Roslyn itself to WebAssembly ahead of time; everything else stays interpreted. -->
+  <!-- -p:CompilerAot=true compiles Roslyn, and the parts of .NET it leans on, to WebAssembly ahead of time. Everything
+       else stays interpreted, or the file is too big to optimise on a small build machine. -->
   <PropertyGroup Condition="'$(CompilerAot)' == 'true'">
     <RunAOTCompilation>true</RunAOTCompilation>
     <!-- The build insists on the trimmer here, so it runs and is told to keep everything. -->
     <PublishTrimmed>true</PublishTrimmed>
-    <TrimMode>copy</TrimMode>
+    <TrimMode>partial</TrimMode>
     <WasmStripILAfterAOT>false</WasmStripILAfterAOT>
   </PropertyGroup>
+
+  <Target Name="TrimNothing" AfterTargets="PrepareForILLink" Condition="'$(CompilerAot)' == 'true'">
+    <ItemGroup>
+      <TrimmerRootAssembly Include="@(ManagedAssemblyToLink->'%(Filename)')" RootMode="All" />
+    </ItemGroup>
+  </Target>
+  <Target Name="ChooseWhatToCompileAhead" BeforeTargets="_WasmAotCompileApp" Condition="'$(CompilerAot)' == 'true'">
+    <ItemGroup>
+      <CompiledAhead Include="Microsoft.CodeAnalysis;Microsoft.CodeAnalysis.CSharp;System.Private.CoreLib;System.Collections.Immutable;System.Reflection.Metadata;System.Linq;System.Collections;System.Collections.Concurrent;System.Runtime;Engine" />
+      <AllForAot Include="@(_WasmAssembliesInternal->'%(Filename)')" />
+      <AllForAot Remove="@(CompiledAhead)" />
+      <_AOT_InternalForceInterpretAssemblies Include="@(AllForAot->'%(Identity).dll')" />
+    </ItemGroup>
+  </Target>
 
 </Project>

@@ -56,6 +56,12 @@ public sealed class Compiler(
         public IReadOnlyList<Problem> Problems = [];
     }
 
+    /// <summary>Builds the app with a place to stop before each statement. See <see cref="DebugWeaver"/>.</summary>
+    public bool Debuggable { get; init; }
+
+    /// <summary>Every place the last debuggable build can stop at.</summary>
+    public List<(string File, int Line)> Places { get; } = [];
+
     private readonly Dictionary<string, State> states = new(StringComparer.Ordinal);
 
     public async Task<BuildResult> BuildAsync(Workspace workspace, string project)
@@ -65,6 +71,13 @@ public sealed class Compiler(
         var unsupported = new List<string>();
         var outputs = new List<CompiledAssembly>();
         var total = Stopwatch.StartNew();
+        if (Debuggable)
+        {
+            // Places are numbered across the whole app, so all of it is compiled each time.
+            Places.Clear();
+            states.Clear();
+        }
+
         bool succeeded = true;
         foreach (string path in Order(workspace, project, unsupported))
         {
@@ -128,7 +141,7 @@ public sealed class Compiler(
         {
             // One thread in the browser, and an iPad's interpreter gains little from more; Roslyn also waits on other
             // threads where the browser can't.
-            var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, concurrentBuild: false,
+            var options = new CSharpCompilationOptions(model.IsProgram ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary, concurrentBuild: false,
                 optimizationLevel: OptimizationLevel.Release, allowUnsafe: model.Unsafe, deterministic: true,
                 nullableContextOptions: model.Nullable ? NullableContextOptions.Enable : NullableContextOptions.Disable,
                 reportSuppressedDiagnostics: false);
@@ -189,6 +202,12 @@ public sealed class Compiler(
             Lap("generate");
         }
 
+        if (Debuggable)
+        {
+            complete = DebugWeaver.Weave((CSharpCompilation)complete, state.Trees.Values.Select(file => file.Tree).ToHashSet(), Places);
+            Lap("stops");
+        }
+
         using var pe = new MemoryStream();
         using var pdb = new MemoryStream();
         using var surface = new MemoryStream();
@@ -198,7 +217,7 @@ public sealed class Compiler(
             options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb, includePrivateMembers: false));
         Lap("emit");
         List<Problem> found = [.. emitted.Diagnostics.Where(Shown).Select(Tell)];
-        if (emitted.Success && analyzers.Count > 0)
+        if (emitted.Success && analyzers.Count > 0 && !Debuggable)
         {
             var with = new CompilationWithAnalyzers(complete, [.. analyzers],
                 new CompilationWithAnalyzersOptions(new AnalyzerOptions([]), null, concurrentAnalysis: false, logAnalyzerExecutionTime: false));

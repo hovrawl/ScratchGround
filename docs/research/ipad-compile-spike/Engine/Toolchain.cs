@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -9,7 +10,7 @@ namespace IpadCompile;
 /// and ScratchGround's own build rules. Nothing is downloaded and nothing comes from an SDK.</summary>
 public static class Toolchain
 {
-    public static Compiler Create(bool rules = true, bool withHost = true)
+    public static Compiler Create(bool rules = true, bool withHost = true, bool debuggable = false, Stream? shell = null)
     {
         Assembly here = typeof(Toolchain).Assembly;
         var framework = new List<MetadataReference>();
@@ -28,9 +29,26 @@ public static class Toolchain
             }
         }
 
+        // For a web app to upload, the shell brings what the app is compiled against, so the two always match.
+        if (shell is not null)
+        {
+            host.Clear();
+            using var zip = new ZipArchive(shell, ZipArchiveMode.Read, leaveOpen: true);
+            foreach (ZipArchiveEntry entry in zip.Entries.Where(entry => entry.Name.StartsWith("ScratchGround.") && entry.Name.EndsWith(".dll")))
+            {
+                using Stream stream = entry.Open();
+                using var copy = new MemoryStream();
+                stream.CopyTo(copy);
+                string name = Path.GetFileNameWithoutExtension(entry.Name);
+                host[name[..name.LastIndexOf('.')]] = MetadataReference.CreateFromImage(copy.ToArray());
+            }
+
+            shell.Position = 0;
+        }
+
         return new Compiler(framework, host,
             [new System.Text.Json.SourceGeneration.JsonSourceGenerator().AsSourceGenerator(),
              new System.Text.RegularExpressions.Generator.RegexGenerator().AsSourceGenerator()],
-            rules ? [new UiLayoutRulesAnalyzer(), new UiValueRulesAnalyzer(), new UiPerformanceRulesAnalyzer()] : []);
+            rules ? [new UiLayoutRulesAnalyzer(), new UiValueRulesAnalyzer(), new UiPerformanceRulesAnalyzer()] : []) { Debuggable = debuggable };
     }
 }

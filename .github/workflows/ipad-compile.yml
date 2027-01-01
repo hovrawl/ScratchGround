@@ -26,25 +26,61 @@ env:
   APP_ID: com.hovrawl.scratchground.ipadcompile
 
 jobs:
-  native:
-    runs-on: xcode-27
+  # The web shell, and the web route twice: Roslyn interpreted, and Roslyn compiled ahead of time.
+  web:
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.SDK }}
+      - run: dotnet workload install wasm-tools
+      - name: Publish
+        run: |
+          dotnet publish "$SPIKE/Template" -c Release -o /tmp/shell
+          (cd /tmp/shell/wwwroot && zip -qr /tmp/shell.zip .)
+          mkdir -p out && cp /tmp/shell.zip out/
+          dotnet publish "$SPIKE/Web" -c Release -p:CompressionEnabled=false -p:ShellZip=/tmp/shell.zip -o out/interpreted
+          rm -rf "$SPIKE"/Web/obj "$SPIKE"/Web/bin
+          dotnet publish "$SPIKE/Web" -c Release -p:CompressionEnabled=false -p:CompilerAot=true -p:ShellZip=/tmp/shell.zip -o out/ahead
+      - name: What a browser would download
+        run: |
+          size() { find "$1" -type f | while read -r f; do brotli -q 9 -c "$f" | wc -c; done | awk '{ n += $1 } END { printf "%.1f MB\n", n / 1048576 }'; }
+          command -v brotli || sudo apt-get install -y -q brotli > /dev/null
+          for site in /tmp/shell/wwwroot out/interpreted/wwwroot out/ahead/wwwroot; do echo "$site: $(du -sm "$site" | cut -f1) MB, brotli $(size "$site")"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: out
+          retention-days: 3
+
+  ipad:
+    needs: web
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.SDK }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: web
       - name: Choose Xcode and install the ios workload
         run: |
+          mkdir -p artifacts
           sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
           dotnet workload install ios --version "$WORKLOAD"
           sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
       - name: Build for the simulator
         timeout-minutes: 12
         run: |
-          mkdir -p artifacts
-          dotnet build "$SPIKE/Ios" -c Release -r iossimulator-arm64
-          echo "BUILT=$(find "$SPIKE/Ios/bin/Release" -path '*iossimulator*' -name "*.app" -type d | head -1)" >> "$GITHUB_ENV"
+          dotnet build "$SPIKE/Ios" -c Release -r iossimulator-arm64 -p:ShellZip="$PWD/web/shell.zip"
+          app=$(find "$SPIKE/Ios/bin/Release" -path '*iossimulator*' -name "*.app" -type d | head -1)
+          du -sm "$app"
+          echo "BUILT=$app" >> "$GITHUB_ENV"
       - name: Start an iPad
         timeout-minutes: 8
         run: |
@@ -54,27 +90,69 @@ jobs:
           xcrun simctl boot "$id"
           xcrun simctl bootstatus "$id"
           xcrun simctl install "$id" "$BUILT"
-      - name: Measure
-        timeout-minutes: 8
+      - name: Native, measure
+        timeout-minutes: 6
         run: |
           xcrun simctl launch --stdout="$PWD/artifacts/bench.txt" --stderr="$PWD/artifacts/bench-err.txt" "$IPAD" "$APP_ID" bench
-          for i in $(seq 90); do grep -qE "SPIKE (DONE|THREW)" artifacts/bench*.txt && break; sleep 4; done
-          cat artifacts/bench*.txt | cut -c1-900
+          for _ in $(seq 75); do grep -qE "SPIKE (DONE|THREW)" artifacts/bench*.txt && break; sleep 4; done
+          cut -c1-900 artifacts/bench*.txt
+          log show --last 2m --predicate 'process == "Ios"' --style compact 2>/dev/null | tail -5 || true
+          ls -lt ~/Library/Logs/DiagnosticReports | head -5; head -60 "$(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1)" | cut -c1-300 || true
           xcrun simctl terminate "$IPAD" "$APP_ID" || true
-      - name: Change the code while the app runs
-        timeout-minutes: 8
+      - name: Native, change the code while the app runs, then stop it at a line
+        if: ${{ !cancelled() && env.IPAD != '' }}
+        timeout-minutes: 6
         run: bash "$SPIKE/Ios/edit-while-running.sh"
-      - name: Build for a real iPad, unsigned, for its size
-        if: always()
-        timeout-minutes: 12
+      - name: Native, follow a branch
+        if: ${{ !cancelled() && env.IPAD != '' }}
+        timeout-minutes: 7
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash "$SPIKE/Ios/follow.sh" "$GITHUB_REPOSITORY" research/ipad-compile-loop
+      - name: Safari, the web app that the iPad app made
+        if: ${{ !cancelled() && env.IPAD != '' }}
+        timeout-minutes: 4
         run: |
-          dotnet build "$SPIKE/Ios" -c Release -r ios-arm64 -p:EnableCodeSigning=false
-          app=$(find "$SPIKE/Ios/bin/Release" -path '*ios-arm64*' -name "*.app" -type d | head -1)
-          du -sm "$app"; du -sk "$app"/* | sort -rn | head -25
-          (cd "$(dirname "$app")" && zip -qr /tmp/app.zip "$(basename "$app")") && ls -l /tmp/app.zip
+          site="$(xcrun simctl get_app_container "$IPAD" "$APP_ID" data)/Documents/site"
+          cp -R "$site" artifacts/site; du -sm artifacts/site
+          bash "$SPIKE/Web/safari.sh" "$site" 8101 "" safari-site nothing 25; rm -rf artifacts/site
+      - name: Safari, measure, interpreted
+        if: ${{ !cancelled() && env.IPAD != '' }}
+        timeout-minutes: 5
+        run: bash "$SPIKE/Web/safari.sh" web/interpreted/wwwroot 8102 "?bench" safari-interpreted "^LOG DONE" 200
+      - name: Safari, measure, compiled ahead
+        if: ${{ !cancelled() && env.IPAD != '' }}
+        timeout-minutes: 5
+        run: bash "$SPIKE/Web/safari.sh" web/ahead/wwwroot 8103 "?bench" safari-ahead "^LOG DONE" 200
+      - name: Safari, follow a branch
+        if: ${{ !cancelled() && env.IPAD != '' }}
+        timeout-minutes: 4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          sample=docs/research/ipad-compile-spike/Sample
+          bash "$SPIKE/Web/safari.sh" web/ahead/wwwroot 8104 "?api=http://localhost:8104/github&repo=$GITHUB_REPOSITORY&branch=research/ipad-compile-loop&folders=$sample/&project=$sample/Sample.App/Sample.App.csproj" safari-follow "^REPORT" 90
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: native
+          name: ipad
           path: artifacts
           retention-days: 7
+
+  # As it would go to a real iPad, unsigned, only to see how big it is.
+  size:
+    runs-on: xcode-27
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.SDK }}
+      - run: |
+          sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+          dotnet workload install ios --version "$WORKLOAD"
+      - run: |
+          time dotnet build "$SPIKE/Ios" -c Release -r ios-arm64 -p:EnableCodeSigning=false
+          app=$(find "$SPIKE/Ios/bin/Release" -path '*ios-arm64*' -name "*.app" -type d | head -1)
+          du -sm "$app"; du -sk "$app"/* | sort -rn | head -25
+          (cd "$(dirname "$app")" && zip -qr /tmp/app.zip "$(basename "$app")") && ls -l /tmp/app.zip

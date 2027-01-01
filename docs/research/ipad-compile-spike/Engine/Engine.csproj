@@ -23,10 +23,16 @@
     <EmbeddedResource Include="$(RefPack)/ref/net11.0/*.dll" LogicalName="ref/%(Filename)%(Extension)" />
     <!-- Sources to measure with: the sample app, and ScratchGround's own core and Kit. -->
     <EmbeddedResource Include="../Sample/**/*.cs;../Sample/**/*.csproj;../Sample/**/*.props" LogicalName="workspace/sample/docs/research/ipad-compile-spike/Sample/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Contract/*.cs;../Contract/*.csproj" LogicalName="workspace/sample/docs/research/ipad-compile-spike/Contract/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../../../ScratchGround.Ui.Core/**/*.cs;../../../../ScratchGround.Ui.Core/*.csproj" Exclude="../../../../**/obj/**;../../../../**/bin/**"
                       LogicalName="workspace/library/ScratchGround.Ui.Core/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../../../ScratchGround.Kit/**/*.cs;../../../../ScratchGround.Kit/*.csproj" Exclude="../../../../**/obj/**;../../../../**/bin/**"
                       LogicalName="workspace/library/ScratchGround.Kit/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- The web shell, published from Template and zipped first: -p:ShellZip=/path/to/shell.zip -->
+  <ItemGroup Condition="'$(ShellZip)' != ''">
+    <EmbeddedResource Include="$(ShellZip)" LogicalName="shell.zip" />
   </ItemGroup>
 
   <!-- Another repository to measure with, not committed here: -p:ExtraWorkspace=/path/to/clone/ -p:ExtraName=name -->

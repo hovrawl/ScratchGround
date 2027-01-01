@@ -43,6 +43,8 @@ public static class Bench
         BuildResult good = await Edit("sample, put right", compiler, sample, SampleProject, "docs/research/ipad-compile-spike/Sample/Sample.App/SampleApp.cs", "theme.Mutd", "theme.Muted");
 
         Run(good, say);
+        await DebugAsync(sample, say);
+        await PackAsync(sample, say);
 
         // Nothing but the compiler, the same lines on every platform: ScratchGround's own core and Kit, from source.
         if (big)
@@ -64,6 +66,9 @@ public static class Bench
             await Build($"{name}, first", compiler, other, project);
             await Edit($"{name}, edit in a method", compiler, other, project, edit, from, to);
             await Edit($"{name}, same again", compiler, other, project, edit, to, from);
+            Compiler stops = Toolchain.Create(debuggable: true);
+            await Build($"{name}, debuggable", stops, other, project);
+            say($"{name}: {stops.Places.Count} places to stop");
         }
 
         say($"at the end: {Memory()}");
@@ -102,6 +107,100 @@ public static class Bench
     }
 
     public static (string Name, string Project, string Edit, string From, string To)[] Extra { get; set; } = [];
+
+    /// <summary>Stops in the sample, looks around, steps, goes on.</summary>
+    private static async Task DebugAsync(Workspace sample, Action<string> say)
+    {
+        Compiler compiler = Toolchain.Create(debuggable: true);
+        BuildResult build = await compiler.BuildAsync(sample, SampleProject);
+        say($"debuggable: {(build.Succeeded ? "built" : "FAILED")} in {build.Milliseconds["total"]:0} ms, {compiler.Places.Count} places to stop, {build.Assemblies.Sum(a => a.Pe.Length) / 1024} KB");
+        foreach (Problem problem in build.Problems.Where(problem => problem.Severity == "error").Take(5))
+        {
+            say($"    {problem}");
+        }
+
+        if (!build.Succeeded)
+        {
+            return;
+        }
+
+        PreviewLoader.Loaded loaded = PreviewLoader.Load(build, 50);
+        var measure = new FixedMeasure();
+        const string File = "docs/research/ipad-compile-spike/Sample/Sample.App/SampleApp.cs";
+        int line = 1 + Array.FindIndex(sample.Files[File].Split('\n'), text => text.Contains("KitListRow.Describe"));
+        Breakpoints.Set(compiler.Places, []);
+        Describe();
+        var clock = Stopwatch.StartNew();
+        for (int i = 0; i < 200; i++)
+        {
+            Describe();
+        }
+
+        say($"debuggable, nothing to stop at: {clock.Elapsed.TotalMilliseconds / 200:0.00} ms to describe a frame");
+        int stops = 0;
+        Breakpoints.Stopped = stop =>
+        {
+            stops++;
+            string locals = string.Join(", ", stop.Locals.Select(local => $"{local.Name} = {Short(local.Value)}"));
+            if (stops <= 5)
+            {
+                say($"    stopped at {Path.GetFileName(stop.File)}:{stop.Line}, this = {stop.This?.GetType().Name ?? "none"}, {locals}");
+                if (stops == 1)
+                {
+                    say($"    called from {string.Join(" < ", stop.Stack.GetFrames().Take(3).Select(frame => $"{frame.GetMethod()?.DeclaringType?.Name}.{frame.GetMethod()?.Name}:{frame.GetFileLineNumber()}"))}");
+                }
+            }
+
+            return stops switch { 1 or 2 => Breakpoints.Next.StepOver, 3 => Breakpoints.Next.StepInto, _ => Breakpoints.Next.Continue };
+        };
+        int found = Breakpoints.Set(compiler.Places, [(File, line)]);
+        Describe();
+        say($"debuggable: {found} breakpoint set, {stops} stops in one frame");
+        Breakpoints.Set(compiler.Places, []);
+        Breakpoints.Stopped = _ => Breakpoints.Next.Continue;
+
+        void Describe() => loaded.App.Describe(new UiBuilder(), measure);
+    }
+
+    public static string Short(object? value) => (value?.ToString() ?? "null") is { Length: > 60 } text ? text[..60] + "..." : value?.ToString() ?? "null";
+
+    /// <summary>The whole upload of the sample as a web app of its own, made here.</summary>
+    private static async Task PackAsync(Workspace sample, Action<string> say)
+    {
+        using Stream? shell = typeof(Bench).Assembly.GetManifestResourceStream("shell.zip");
+        if (shell is null)
+        {
+            return;
+        }
+
+        var clock = Stopwatch.StartNew();
+        Compiler compiler = Toolchain.Create(shell: shell);
+        BuildResult build = await compiler.BuildAsync(sample, "docs/research/ipad-compile-spike/Sample/Sample.Web/Sample.Web.csproj");
+        foreach (Problem problem in build.Problems.Where(problem => problem.Severity == "error").Take(5))
+        {
+            say($"    {problem}");
+        }
+
+        double built = clock.Elapsed.TotalMilliseconds;
+        Dictionary<string, byte[]> site = WebPackage.Make(shell, build, new Dictionary<string, byte[]>());
+        string manifest = WebPackage.Manifest(site).ToJsonString();
+        say($"web upload: compiled in {built:0} ms, packed in {clock.Elapsed.TotalMilliseconds - built:0} ms, {site.Count} files, {site.Sum(f => (long)f.Value.Length) / 1048576} MB, " +
+            $"of which the app is {build.Assemblies.Sum(a => a.Pe.Length) / 1024} KB; manifest {manifest.Length / 1024} KB");
+        if (SiteFolder is { } folder)
+        {
+            foreach ((string path, byte[] bytes) in site)
+            {
+                string file = Path.Combine(folder, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                await File.WriteAllBytesAsync(file, bytes);
+            }
+
+            say($"web upload: written to {folder}");
+        }
+    }
+
+    /// <summary>Where to put the web upload, or null to only make it.</summary>
+    public static string? SiteFolder { get; set; }
 
     private static void Run(BuildResult build, Action<string> say)
     {

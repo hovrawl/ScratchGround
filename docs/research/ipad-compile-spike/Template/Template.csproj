@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!-- The web shell a build machine makes once for each ScratchGround version: .NET's browser runtime, the framework and
+       ScratchGround, with no app in it. The iPad puts a compiled app into a copy of it (Engine/WebPackage.cs). -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>Shell</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The app that goes in isn't known yet, so nothing can be trimmed for it. -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <WasmEnableWebcil>false</WasmEnableWebcil>
+    <CompressionEnabled>false</CompressionEnabled>
+    <DebugType>none</DebugType>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../../ScratchGround.Kit/ScratchGround.Kit.csproj" />
+    <ProjectReference Include="../../../../ScratchGround.Ui.Browser/ScratchGround.Ui.Browser.csproj" />
+  </ItemGroup>
+
+</Project>

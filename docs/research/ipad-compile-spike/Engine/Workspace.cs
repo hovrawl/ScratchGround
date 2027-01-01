@@ -37,6 +37,7 @@ public sealed record ProjectModel(
     bool ImplicitUsings,
     bool Nullable,
     bool Unsafe,
+    bool IsProgram,
     IReadOnlyList<string> Defines,
     IReadOnlyList<string> Friends,
     IReadOnlyList<string> Unsupported);
@@ -121,7 +122,7 @@ public static class ProjectReader
         return new ProjectModel(
             Get("AssemblyName", System.IO.Path.GetFileNameWithoutExtension(path)), path, sources, projects,
             Get("ImplicitUsings", "disable") is "enable" or "true", Get("Nullable", "disable") == "enable",
-            Get("AllowUnsafeBlocks", "false") == "true",
+            Get("AllowUnsafeBlocks", "false") == "true", Get("OutputType", "Library") is "Exe" or "WinExe",
             Get("DefineConstants", "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(define => !define.StartsWith('$')).ToArray(),
             project.Descendants("InternalsVisibleTo").Select(friend => friend.Attribute("Include")!.Value).ToArray(),
