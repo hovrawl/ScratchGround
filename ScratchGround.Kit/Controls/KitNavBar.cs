@@ -420,6 +420,8 @@ public sealed class KitNavBarState
         }
 
         DrawColor edge = theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.PanelBorder;
+        DrawColor topEdge = theme.IsDark ? theme.HighlightEdge : edge with { A = MathF.Max(edge.A, 0.11f) };
+        DrawColor bottomEdge = theme.IsDark ? edge : edge with { A = MathF.Min(1f, MathF.Max(edge.A * 1.45f, 0.16f)) };
         DrawColor shadow = theme.Shadow with { A = theme.Shadow.A * (IsDragging ? 0.70f : 0.38f) };
         float blur = IsDragging ? 10f : 4f;
         float offsetY = IsDragging ? 3f : 1f;
@@ -433,8 +435,8 @@ public sealed class KitNavBarState
                 Height: thumbHeight,
                 Radius: itemRadius,
                 Fill: theme.CardSelected,
-                TopEdge: theme.HighlightEdge,
-                BottomEdge: edge,
+                TopEdge: topEdge,
+                BottomEdge: bottomEdge,
                 ShadowColor: shadow,
                 ShadowBlur: blur,
                 ShadowOffsetY: offsetY,
@@ -450,8 +452,8 @@ public sealed class KitNavBarState
             Height: 1,
             Radius: itemRadius,
             Fill: theme.CardSelected,
-            TopEdge: theme.HighlightEdge,
-            BottomEdge: edge,
+            TopEdge: topEdge,
+            BottomEdge: bottomEdge,
             ShadowColor: shadow,
             ShadowBlur: blur,
             ShadowOffsetY: offsetY,
@@ -786,7 +788,7 @@ public static class KitNavBar
                    Background = new ElementBackground(theme.Chrome, barRadius),
                    Shadow = new ElementShadow(0, 6, 18, theme.Shadow),
                    Border = theme.HighlightEdge.A > 0
-                       ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, edge), 1, barRadius)
+                       ? ElementBorder.FromBrush(KitButtons.CraftedBorderBrush(theme, edge), 1, barRadius)
                        : new ElementBorder(edge, 1, barRadius),
                    Semantics = new ElementSemantics(UiRole.TabList, "Navigation"),
                }))

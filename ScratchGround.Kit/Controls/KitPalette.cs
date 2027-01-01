@@ -260,7 +260,7 @@ public sealed class KitPalette
                    Background = new ElementBackground(theme.Card, theme.Radius),
                    Shadow = new ElementShadow(0, 14, 34, theme.Shadow),
                    Border = theme.HighlightEdge.A > 0
-                       ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, paletteEdge), 1, theme.Radius)
+                       ? ElementBorder.FromBrush(KitButtons.CraftedBorderBrush(theme, paletteEdge), 1, theme.Radius)
                        : new ElementBorder(paletteEdge, 1, theme.Radius),
                    Interaction = new ElementInteraction(CardId, theme.Radius),
                    Semantics = new ElementSemantics(UiRole.Dialog),

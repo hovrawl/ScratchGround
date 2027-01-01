@@ -112,7 +112,7 @@ public static class KitSelect
                        ? new ElementShadow(0, 1, 3f, theme.Shadow with { A = theme.Shadow.A * 0.35f })
                        : null,
                    Border = crafted && !open
-                       ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, borderColor), 1, radius)
+                       ? ElementBorder.FromBrush(KitButtons.CraftedBorderBrush(theme, borderColor), 1, radius)
                        : new ElementBorder(borderColor, 1, radius),
                    Interaction = new ElementInteraction(triggerAction, radius),
                    Semantics = new ElementSemantics(

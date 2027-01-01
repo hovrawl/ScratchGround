@@ -492,7 +492,7 @@ public static class KitSheet
             Background = ElementBackground.FromBrush(DrawBrush.Solid(theme.Card), sheetCorners),
             Shadow = new ElementShadow(0, resolved == KitSheetSide.Bottom ? -6 : 8, 28, theme.Shadow with { A = theme.Shadow.A * openT }),
             Border = theme.HighlightEdge.A > 0
-                ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, sheetEdge), 1, sheetCorners)
+                ? ElementBorder.FromBrush(KitButtons.CraftedBorderBrush(theme, sheetEdge), 1, sheetCorners)
                 : ElementBorder.FromBrush(DrawBrush.Solid(sheetEdge), 1, sheetCorners),
             Transform = cardTransform,
             // Stops presses on the sheet body from reaching the scrim's close action.

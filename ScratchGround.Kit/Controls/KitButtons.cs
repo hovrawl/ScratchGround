@@ -114,9 +114,7 @@ public static class KitButtons
         ElementBorder? borderOption = edge is { } border
             ? crafted
                 ? ElementBorder.FromBrush(
-                    DrawBrush.Vertical(
-                        button.Kind == KitButtonKind.Accent ? new DrawColor(1f, 1f, 1f, 0.24f) : theme.HighlightEdge,
-                        border),
+                    CraftedBorderBrush(theme, border, isAccent: button.Kind == KitButtonKind.Accent),
                     1, radius)
                 : new ElementBorder(border, 1, radius)
             : null;
@@ -208,7 +206,7 @@ public static class KitButtons
                        : null,
                    Border = crafted
                        ? ElementBorder.FromBrush(
-                           DrawBrush.Vertical(selected ? new DrawColor(1f, 1f, 1f, 0.22f) : theme.HighlightEdge, pillEdge),
+                           CraftedBorderBrush(theme, pillEdge, isAccent: selected),
                            1, radius)
                        : new ElementBorder(pillEdge, 1, radius),
                    Interaction = new ElementInteraction(action, radius),
@@ -265,7 +263,7 @@ public static class KitButtons
                                : null,
                            Border = selected
                                ? theme.HighlightEdge.A > 0
-                                   ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, edge), 1, thumbRadius)
+                                   ? ElementBorder.FromBrush(CraftedBorderBrush(theme, edge), 1, thumbRadius)
                                    : new ElementBorder(edge, 1, thumbRadius)
                                : null,
                            Interaction = new ElementInteraction(segment.Action, thumbRadius),
@@ -359,5 +357,22 @@ public static class KitButtons
                 }
             }
         }
+    }
+
+    internal static DrawBrush CraftedBorderBrush(KitTheme theme, DrawColor edge, bool isAccent = false)
+    {
+        if (isAccent)
+        {
+            return DrawBrush.Vertical(new DrawColor(1f, 1f, 1f, 0.24f), edge);
+        }
+
+        if (theme.IsDark)
+        {
+            return DrawBrush.Vertical(theme.HighlightEdge, edge);
+        }
+
+        DrawColor topEdge = edge with { A = MathF.Max(edge.A, 0.11f) };
+        DrawColor bottomEdge = edge with { A = MathF.Min(1f, MathF.Max(edge.A * 1.45f, 0.16f)) };
+        return DrawBrush.Vertical(topEdge, bottomEdge);
     }
 }

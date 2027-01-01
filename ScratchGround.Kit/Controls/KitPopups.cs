@@ -140,7 +140,7 @@ public sealed class KitPopups
             Background = new ElementBackground(theme.Card, theme.Radius),
             Shadow = new ElementShadow(0, 8, 22, theme.Shadow),
             Border = theme.HighlightEdge.A > 0
-                ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder), 1, theme.Radius)
+                ? ElementBorder.FromBrush(KitButtons.CraftedBorderBrush(theme, theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder), 1, theme.Radius)
                 : new ElementBorder(theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder, 1, theme.Radius),
             // An interaction of its own, so a press on the card's padding counts as inside it.
             Interaction = new ElementInteraction(CardId, theme.Radius),

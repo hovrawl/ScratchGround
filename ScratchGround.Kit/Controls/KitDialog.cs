@@ -55,7 +55,7 @@ public static class KitDialog
             Background = new ElementBackground(theme.Card, theme.Radius + 4),
             Shadow = new ElementShadow(0, 14, 34, theme.Shadow),
             Border = theme.HighlightEdge.A > 0
-                ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder), 1, theme.Radius + 4)
+                ? ElementBorder.FromBrush(KitButtons.CraftedBorderBrush(theme, theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder), 1, theme.Radius + 4)
                 : new ElementBorder(theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder, 1, theme.Radius + 4),
             Semantics = new ElementSemantics(UiRole.Dialog),
         });
