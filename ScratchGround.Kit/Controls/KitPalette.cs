@@ -53,13 +53,22 @@ public sealed class KitPalette
     private const string FieldId = "kit-palette-query";
     private const string RowAction = "kit-palette-row:";
     private const int MostRecent = 8;
+    private const float TouchSlop = 6f;
     private readonly KitFields fields = new();
     private readonly List<string> recent = [];
     private readonly IReadOnlyList<KitPaletteMode> modes;
     private IReadOnlyList<KitPaletteItem> rows = [];
     private string filledFor = "\0";
-    private int top;
     private int selected = -1;
+    private float scrollOffset;
+    private float lastMaxScroll;
+    private float lastListViewportHeight = 360f;
+    private float lastRowStride = 36f;
+    private bool touchPending;
+    private bool touchDragging;
+    private int pendingRowIndex = -1;
+    private float touchStartY;
+    private float touchLastY;
 
     /// <summary>Creates a palette with its modes.</summary>
     /// <param name="modes">The modes, matched by prefix, longest first; one with an empty prefix catches the rest.</param>
@@ -119,6 +128,9 @@ public sealed class KitPalette
     /// <summary>The ids of the rows chosen last, newest first.</summary>
     public IReadOnlyList<string> Recent => recent;
 
+    /// <summary>The current vertical scroll offset of the results list in DIPs.</summary>
+    public float ScrollOffset => scrollOffset;
+
     /// <summary>The mode for the query as it stands.</summary>
     public KitPaletteMode Mode => ModeFor(Query);
 
@@ -142,6 +154,9 @@ public sealed class KitPalette
         IsOpen = true;
         Chosen = null;
         filledFor = "\0";
+        scrollOffset = 0f;
+        lastMaxScroll = 0f;
+        ResetTouchDrag();
     }
 
     /// <summary>Closes the palette; returns true when it was open.</summary>
@@ -152,6 +167,9 @@ public sealed class KitPalette
         fields.Blur();
         rows = [];
         selected = -1;
+        scrollOffset = 0f;
+        lastMaxScroll = 0f;
+        ResetTouchDrag();
         return was;
     }
 
@@ -202,16 +220,37 @@ public sealed class KitPalette
                 Move(step);
                 return true;
             case UiInputKind.PointerDown:
+                if (!InsideCard(input))
+                {
+                    Close();
+                    return true;
+                }
+
                 if (KitPointer.ActionAt(input) is { } action && action.StartsWith(RowAction, StringComparison.Ordinal) &&
                     int.TryParse(action.AsSpan(RowAction.Length), out int index))
                 {
+                    if (input.PointerKind == UiPointerKind.Touch)
+                    {
+                        touchPending = true;
+                        touchDragging = false;
+                        pendingRowIndex = index;
+                        touchStartY = input.Y;
+                        touchLastY = input.Y;
+                        return true;
+                    }
+
                     Choose(index);
                     return true;
                 }
 
-                if (!InsideCard(input))
+                if (input.PointerKind == UiPointerKind.Touch &&
+                    !(KitPointer.ActionAt(input) is { } fldAct && fldAct.StartsWith(KitFields.ActionPrefix, StringComparison.Ordinal)))
                 {
-                    Close();
+                    touchPending = true;
+                    touchDragging = false;
+                    pendingRowIndex = -1;
+                    touchStartY = input.Y;
+                    touchLastY = input.Y;
                     return true;
                 }
 
@@ -222,10 +261,41 @@ public sealed class KitPalette
                 }
 
                 return true;
+            case UiInputKind.PointerMoved when touchPending || touchDragging:
+                float totalDy = input.Y - touchStartY;
+                if (!touchDragging && MathF.Abs(totalDy) >= TouchSlop)
+                {
+                    touchDragging = true;
+                    touchPending = false;
+                }
+
+                if (touchDragging)
+                {
+                    float dy = input.Y - touchLastY;
+                    scrollOffset = Math.Clamp(scrollOffset - dy, 0f, MathF.Max(0f, lastMaxScroll));
+                }
+
+                touchLastY = input.Y;
+                return true;
+            case UiInputKind.PointerUp when touchPending || touchDragging:
+                bool wasDragging = touchDragging;
+                int rowToChoose = pendingRowIndex;
+                ResetTouchDrag();
+                if (!wasDragging && rowToChoose >= 0)
+                {
+                    Choose(rowToChoose);
+                }
+
+                return true;
+            case UiInputKind.PointerCaptureLost when touchPending || touchDragging:
+                ResetTouchDrag();
+                return true;
             case UiInputKind.PointerWheel when input.WheelDelta != 0:
-                top = Math.Clamp(top - Math.Sign(input.WheelDelta) * 3, 0, Math.Max(0, rows.Count - VisibleRows));
+                float wheelStep = MathF.Max(24f, lastRowStride * 3f);
+                scrollOffset = Math.Clamp(scrollOffset - Math.Sign(input.WheelDelta) * wheelStep, 0f, MathF.Max(0f, lastMaxScroll));
                 return true;
             case UiInputKind.FocusLost:
+                ResetTouchDrag();
                 return true;
         }
 
@@ -253,6 +323,14 @@ public sealed class KitPalette
         float x = view.IsKnown ? view.Width / 2 : width / 2 + 16;
         bool touch = pointer?.IsTouch == true;
         float rowHeight = theme.ControlHeightFor(touch);
+        float topMargin = view.IsKnown && view.Height < 520 ? 12f : 46f;
+        float bottomInset = view.IsKnown ? MathF.Ceiling(MathF.Max(0f, view.BottomInset)) : 0f;
+        float bottomReserve = bottomInset > 0f ? bottomInset + 12f : (view.IsKnown && view.Width < 600f ? 84f : 24f);
+        float availableCardHeight = view.IsKnown ? MathF.Max(rowHeight * 2 + 24f, view.Height - topMargin - bottomReserve) : 640f;
+        float maxVisibleListHeight = MathF.Floor(MathF.Min(VisibleRows * (rowHeight + 4f), MathF.Max(rowHeight, availableCardHeight - rowHeight - 20f)));
+        lastRowStride = rowHeight + 4f;
+        lastListViewportHeight = maxVisibleListHeight;
+
         DrawColor paletteEdge = theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder;
         using (ui.OpenElement(CardId, new ElementOptions
                {
@@ -264,7 +342,7 @@ public sealed class KitPalette
                        : new ElementBorder(paletteEdge, 1, theme.Radius),
                    Interaction = new ElementInteraction(CardId, theme.Radius),
                    Semantics = new ElementSemantics(UiRole.Dialog),
-                   Floating = new ElementFloating(FloatingAttach.Root, ElementAnchor.CenterTop, ElementAnchor.LeftTop, x, 46,
+                   Floating = new ElementFloating(FloatingAttach.Root, ElementAnchor.CenterTop, ElementAnchor.LeftTop, x, topMargin,
                        ZIndex: 115),
                }))
         {
@@ -273,30 +351,102 @@ public sealed class KitPalette
                        Layout = new ElementLayout(ElementDirection.Row) { Width = ElementSize.Grow },
                    }))
             {
-                fields.Describe(ui, FieldId, theme, touch);
-                if (Query.Length == 0)
-                {
-                    using (ui.OpenElement("placeholder", new ElementOptions
-                           {
-                               Layout = new ElementLayout { Sides = new ElementPadding(8, 0, 8, 0), Height = ElementSize.Fixed(rowHeight), AlignY = ElementAlign.Center },
-                               Text = new ElementText(Mode.Placeholder, theme.Type.Body, theme.Muted),
-                               Floating = new ElementFloating(FloatingAttach.Parent, CapturesPointer: false),
-                           }))
-                    {
-                    }
-                }
+                fields.Describe(ui, FieldId, theme, touch, placeholder: Mode.Placeholder);
             }
 
             if (rows.Count == 0)
             {
+                lastMaxScroll = 0f;
+                scrollOffset = 0f;
                 KitText.Label(ui, "empty", "No matches", theme.Type.Body, theme.Muted);
                 return;
             }
 
-            int end = Math.Min(rows.Count, top + VisibleRows);
-            for (int index = top; index < end; index++)
+            int rowLimit = Math.Min(rows.Count, 200);
+            float totalContentHeight = MeasureRowsHeight(rowLimit, rowHeight);
+            bool scrollable = totalContentHeight > maxVisibleListHeight + 0.5f;
+            lastMaxScroll = scrollable ? MathF.Max(0f, totalContentHeight - maxVisibleListHeight) : 0f;
+            scrollOffset = Math.Clamp(scrollOffset, 0f, lastMaxScroll);
+
+            if (!scrollable)
             {
-                DescribeRow(ui, theme, pointer, index, rowHeight);
+                using (ui.OpenElement("list", new ElementOptions
+                       {
+                           Layout = new ElementLayout(ElementDirection.Column, Gap: 4)
+                           {
+                               Width = ElementSize.Grow with { Shrink = true },
+                           },
+                           Semantics = new ElementSemantics(UiRole.List),
+                       }))
+                {
+                    for (int index = 0; index < rowLimit; index++)
+                    {
+                        DescribeRow(ui, theme, pointer, index, rowHeight);
+                    }
+                }
+                return;
+            }
+
+            using (ui.OpenElement("list-wrap", new ElementOptions
+                   {
+                       Layout = new ElementLayout(ElementDirection.Row, Gap: 4)
+                       {
+                           Width = ElementSize.Grow with { Shrink = true },
+                           Height = ElementSize.Fixed(maxVisibleListHeight),
+                       },
+                   }))
+            {
+                using (ui.OpenElement("list", new ElementOptions
+                       {
+                           Layout = new ElementLayout(ElementDirection.Column, Gap: 4)
+                           {
+                               Width = ElementSize.Grow with { Shrink = true },
+                               Height = ElementSize.Fixed(maxVisibleListHeight),
+                           },
+                           Clip = new ElementClip(Horizontal: false, Vertical: true)
+                           {
+                               ScrollsY = true,
+                               OffsetY = scrollOffset,
+                           },
+                           Semantics = new ElementSemantics(UiRole.ScrollArea),
+                       }))
+                {
+                    for (int index = 0; index < rowLimit; index++)
+                    {
+                        DescribeRow(ui, theme, pointer, index, rowHeight);
+                    }
+                }
+
+                float thumbHeight = MathF.Max(22f, MathF.Floor(maxVisibleListHeight * (maxVisibleListHeight / totalContentHeight)));
+                float thumbTrack = MathF.Max(0f, maxVisibleListHeight - thumbHeight);
+                float thumbTop = lastMaxScroll > 0f ? MathF.Floor(thumbTrack * (scrollOffset / lastMaxScroll)) : 0f;
+                using (ui.OpenElement("scrollbar", new ElementOptions
+                       {
+                           Layout = new ElementLayout(ElementDirection.Column)
+                           {
+                               Width = ElementSize.Fixed(4),
+                               Height = ElementSize.Fixed(maxVisibleListHeight),
+                           },
+                       }))
+                {
+                    if (thumbTop > 0f)
+                    {
+                        using (ui.OpenElement("thumb-pad", new ElementOptions
+                               {
+                                   Layout = new ElementLayout { Width = ElementSize.Fixed(4), Height = ElementSize.Fixed(thumbTop) },
+                               }))
+                        {
+                        }
+                    }
+
+                    using (ui.OpenElement("thumb", new ElementOptions
+                           {
+                               Layout = new ElementLayout { Width = ElementSize.Fixed(4), Height = ElementSize.Fixed(thumbHeight) },
+                               Background = new ElementBackground(theme.Muted with { A = 0.45f }, 2f),
+                           }))
+                    {
+                    }
+                }
             }
         }
     }
@@ -467,7 +617,7 @@ public sealed class KitPalette
         KitPaletteMode mode = ModeFor(query);
         string rest = query.StartsWith(mode.Prefix, StringComparison.Ordinal) ? query[mode.Prefix.Length..] : query;
         rows = mode.Find(rest) ?? [];
-        top = 0;
+        scrollOffset = 0f;
         selected = -1;
         Move(1);
     }
@@ -507,14 +657,34 @@ public sealed class KitPalette
     private void Select(int index)
     {
         selected = index;
-        if (index < top)
+        float rowTop = index * lastRowStride;
+        float rowBottom = rowTop + lastRowStride;
+        if (rowTop < scrollOffset)
         {
-            top = index;
+            scrollOffset = MathF.Max(0f, rowTop);
         }
-        else if (index >= top + VisibleRows)
+        else if (rowBottom > scrollOffset + lastListViewportHeight)
         {
-            top = index - VisibleRows + 1;
+            scrollOffset = MathF.Max(0f, rowBottom - lastListViewportHeight);
         }
+    }
+
+    private void ResetTouchDrag()
+    {
+        touchPending = false;
+        touchDragging = false;
+        pendingRowIndex = -1;
+    }
+
+    private float MeasureRowsHeight(int count, float rowHeight)
+    {
+        float total = 0f;
+        for (int i = 0; i < count; i++)
+        {
+            total += rows[i].Heading ? rowHeight * 0.8f : rowHeight;
+            if (i + 1 < count) total += 4f;
+        }
+        return total;
     }
 
     private void Choose(int index)
@@ -574,7 +744,13 @@ public sealed class KitPalette
         {
             if (element.Id == CardId)
             {
-                return path == element.Path || path.StartsWith(element.Path + "/", StringComparison.Ordinal);
+                if (path == element.Path || path.StartsWith(element.Path + "/", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                DrawRect b = element.Bounds;
+                return input.X >= b.X && input.X <= b.Right && input.Y >= b.Y && input.Y <= b.Bottom;
             }
         }
 
