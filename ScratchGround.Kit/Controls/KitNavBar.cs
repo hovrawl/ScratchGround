@@ -794,6 +794,7 @@ public static class KitNavBar
             if (popoverSubItems is { Count: > 0 } && subProgress > 0.04f)
             {
                 var segments = BuildSubSegments(popoverSubItems);
+                float segTrackRadius = (MathF.Max(theme.ControlHeightFor(touch) - 4, 28) + 6f) / 2f;
                 float slideY = (1f - subProgress) * 14f;
                 using (ui.OpenElement(id + "-sub-wrap", new ElementOptions
                        {
@@ -802,6 +803,7 @@ public static class KitNavBar
                                Width = ElementSize.Fit,
                                AlignX = ElementAlign.Center,
                            },
+                           Background = new ElementBackground(theme.Panel, segTrackRadius),
                            Floating = new ElementFloating(
                                FloatingAttach.Parent,
                                ElementAnchor.CenterBottom,
