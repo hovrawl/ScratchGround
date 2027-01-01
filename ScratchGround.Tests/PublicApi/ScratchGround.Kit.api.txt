@@ -17,6 +17,7 @@
   ScratchGround.Kit.KitButton :: Method ScratchGround.Kit.KitButton <Clone>$()
   ScratchGround.Kit.KitButton :: Method ScratchGround.Kit.KitButtonKind get_Kind()
   ScratchGround.Kit.KitButton :: Method ScratchGround.Kit.KitIconShape get_Icon()
+  ScratchGround.Kit.KitButton :: Method System.Nullable`1[System.Single] get_Radius()
   ScratchGround.Kit.KitButton :: Method System.String ToString()
   ScratchGround.Kit.KitButton :: Method System.String get_Action()
   ScratchGround.Kit.KitButton :: Method System.String get_Label()
@@ -29,10 +30,12 @@
   ScratchGround.Kit.KitButton :: Method Void set_Kind(ScratchGround.Kit.KitButtonKind)
   ScratchGround.Kit.KitButton :: Method Void set_Label(System.String)
   ScratchGround.Kit.KitButton :: Method Void set_Name(System.String)
+  ScratchGround.Kit.KitButton :: Method Void set_Radius(System.Nullable`1[System.Single])
   ScratchGround.Kit.KitButton :: Property Boolean Enabled
   ScratchGround.Kit.KitButton :: Property Boolean Grow
   ScratchGround.Kit.KitButton :: Property ScratchGround.Kit.KitButtonKind Kind
   ScratchGround.Kit.KitButton :: Property ScratchGround.Kit.KitIconShape Icon
+  ScratchGround.Kit.KitButton :: Property System.Nullable`1[System.Single] Radius
   ScratchGround.Kit.KitButton :: Property System.String Action
   ScratchGround.Kit.KitButton :: Property System.String Label
   ScratchGround.Kit.KitButton :: Property System.String Name
@@ -84,7 +87,7 @@
   ScratchGround.Kit.KitFields :: Method System.String Text(System.String)
   ScratchGround.Kit.KitFields :: Method System.String get_Committed()
   ScratchGround.Kit.KitFields :: Method System.String get_FocusedId()
-  ScratchGround.Kit.KitFields :: Method Void Describe(ScratchGround.UiBuilder, System.String, ScratchGround.Kit.KitTheme, Boolean, System.Nullable`1[System.Single])
+  ScratchGround.Kit.KitFields :: Method Void Describe(ScratchGround.UiBuilder, System.String, ScratchGround.Kit.KitTheme, Boolean, System.Nullable`1[System.Single], System.String, System.Nullable`1[System.Single])
   ScratchGround.Kit.KitFields :: Method Void Focus(System.String, Boolean)
   ScratchGround.Kit.KitFields :: Method Void set_Layout(ScratchGround.ITextEditorLayout)
   ScratchGround.Kit.KitFields :: Property Boolean HasFocus
@@ -123,16 +126,19 @@
   ScratchGround.Kit.KitIconShape :: Method Single get_StrokeWidth()
   ScratchGround.Kit.KitIconShape :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.DrawCommand] Draw(ScratchGround.DrawRect, ScratchGround.DrawColor)
   ScratchGround.Kit.KitIconShape :: Property Single StrokeWidth
+  ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Chat()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Check()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_ChevronDown()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_ChevronLeft()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_ChevronRight()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_ChevronUp()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Close()
+  ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Code()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Download()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Error()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_ExternalLink()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Folder()
+  ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_GitBranch()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Info()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Maximize()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Menu()
@@ -145,21 +151,25 @@
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Restore()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Screen()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Search()
+  ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Send()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Settings()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Sun()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Trash()
   ScratchGround.Kit.KitIcons :: Method ScratchGround.Kit.KitIconShape get_Warning()
   ScratchGround.Kit.KitIcons :: Method System.Collections.Generic.IReadOnlyList`1[System.ValueTuple`2[System.String,ScratchGround.Kit.KitIconShape]] get_All()
+  ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Chat
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Check
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape ChevronDown
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape ChevronLeft
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape ChevronRight
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape ChevronUp
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Close
+  ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Code
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Download
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Error
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape ExternalLink
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Folder
+  ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape GitBranch
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Info
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Maximize
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Menu
@@ -172,6 +182,7 @@
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Restore
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Screen
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Search
+  ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Send
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Settings
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Sun
   ScratchGround.Kit.KitIcons :: Property ScratchGround.Kit.KitIconShape Trash

@@ -768,17 +768,24 @@ export function draw(hostId, opsView, strings, full, dirtyX, dirtyY, dirtyWidth,
                 const x = ops[i + 1], y = ops[i + 2], w = ops[i + 3], h = ops[i + 4];
                 const spread = ops[i + 12];
                 const sx = x - spread, sy = y - spread, sw = Math.max(0, w + spread * 2), sh = Math.max(0, h + spread * 2);
-                ctx.save();
-                ctx.shadowColor = color(ops, i + 13);
-                ctx.shadowBlur = Math.max(0, ops[i + 11]);
-                ctx.shadowOffsetX = ops[i + 9];
-                ctx.shadowOffsetY = ops[i + 10];
-                ctx.fillStyle = color(ops, i + 13);
-                roundRectCornersPath(ctx, sx, sy, sw, sh,
-                    Math.max(0, ops[i + 5] + spread), Math.max(0, ops[i + 6] + spread),
-                    Math.max(0, ops[i + 7] + spread), Math.max(0, ops[i + 8] + spread));
-                ctx.fill();
-                ctx.restore();
+                const ox = ops[i + 9], oy = ops[i + 10], blur = Math.max(0, ops[i + 11]);
+                if (sw > 0 && sh > 0) {
+                    // Draw an opaque caster far off-canvas so Canvas 2D renders the shadow at the true
+                    // shadowColor alpha (avoiding fillAlpha * shadowAlpha double-multiplication) and
+                    // scale shadow offset/blur by dpr because Canvas 2D shadow metrics are in device pixels.
+                    const off = 100000;
+                    ctx.save();
+                    ctx.shadowColor = color(ops, i + 13);
+                    ctx.shadowBlur = blur * dpr;
+                    ctx.shadowOffsetX = (ox + off) * dpr;
+                    ctx.shadowOffsetY = oy * dpr;
+                    ctx.fillStyle = "#000";
+                    roundRectCornersPath(ctx, sx - off, sy, sw, sh,
+                        Math.max(0, ops[i + 5] + spread), Math.max(0, ops[i + 6] + spread),
+                        Math.max(0, ops[i + 7] + spread), Math.max(0, ops[i + 8] + spread));
+                    ctx.fill();
+                    ctx.restore();
+                }
                 i += 17;
                 break;
             }
@@ -837,7 +844,7 @@ export function draw(hostId, opsView, strings, full, dirtyX, dirtyY, dirtyWidth,
                 break;
             }
             case OP_SURFACE: {
-                drawSurface2D(ctx, ops, i);
+                drawSurface2D(ctx, ops, i, dpr);
                 i += 58;
                 break;
             }
@@ -892,7 +899,7 @@ function surfacePath2D(ctx, x, y, w, h, shape, tl, tr, br, bl, chamfer, slantDeg
         Math.max(0, tl - inset), Math.max(0, tr - inset), Math.max(0, br - inset), Math.max(0, bl - inset));
 }
 
-function drawSurface2D(ctx, ops, i) {
+function drawSurface2D(ctx, ops, i, dpr = 1) {
     const x = ops[i + 1], y = ops[i + 2], w = ops[i + 3], h = ops[i + 4];
     if (w <= 0 || h <= 0) return;
     const shape = ops[i + 5];
@@ -906,15 +913,16 @@ function drawSurface2D(ctx, ops, i) {
     const patFadeFrom = ops[i + 49], patFadeTo = ops[i + 50];
     const shOx = ops[i + 51], shOy = ops[i + 52], shBlur = Math.max(0, ops[i + 53]), shA = ops[i + 57];
 
-    // 1. Soft drop shadow matching surface shape.
+    // 1. Soft drop shadow matching surface shape (off-canvas opaque caster avoids double-alpha and scales by dpr).
     if (shA > 0 && (shBlur > 0 || shOx !== 0 || shOy !== 0)) {
+        const off = 100000;
         ctx.save();
         ctx.shadowColor = color(ops, i + 54);
-        ctx.shadowBlur = shBlur;
-        ctx.shadowOffsetX = shOx;
-        ctx.shadowOffsetY = shOy;
-        ctx.fillStyle = color(ops, i + 54);
-        surfacePath2D(ctx, x, y, w, h, shape, tl, tr, br, bl, chamfer, slantDeg, 0);
+        ctx.shadowBlur = shBlur * dpr;
+        ctx.shadowOffsetX = (shOx + off) * dpr;
+        ctx.shadowOffsetY = shOy * dpr;
+        ctx.fillStyle = "#000";
+        surfacePath2D(ctx, x - off, y, w, h, shape, tl, tr, br, bl, chamfer, slantDeg, 0);
         ctx.fill();
         ctx.restore();
     }

@@ -83,7 +83,10 @@ public sealed class KitFields
     /// <param name="touch">True to use the touch height (and a 16 px text size, which stops phones zooming).</param>
     /// <param name="height">The field's height; null for the control height, or several lines for a multi-line
     /// field.</param>
-    public void Describe(UiBuilder ui, string id, KitTheme theme, bool touch = false, float? height = null)
+    /// <param name="placeholder">Optional muted placeholder text shown while the field is empty.</param>
+    /// <param name="cornerRadius">Optional corner radius override (e.g., pill-shaped search or chat composer).</param>
+    public void Describe(UiBuilder ui, string id, KitTheme theme, bool touch = false, float? height = null,
+        string? placeholder = null, float? cornerRadius = null)
     {
         ArgumentNullException.ThrowIfNull(ui);
         ArgumentNullException.ThrowIfNull(theme);
@@ -94,16 +97,65 @@ public sealed class KitFields
 
         bool focused = FocusedId == id;
         float fieldHeight = height ?? (editor.MultiLine ? editor.LineHeight * 4 + 16 : theme.ControlHeightFor(touch));
-        using (ui.OpenElement("field-" + id, new ElementOptions
+        float radius = cornerRadius ?? theme.ControlRadius;
+        DrawColor restEdge = theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder;
+        TextEditorSnapshot snapshot = editor.Snapshot(focused && caretBlink.Visible) with
         {
-            Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(fieldHeight) },
-            Background = new ElementBackground(theme.Input, theme.ControlRadius),
-            Border = new ElementBorder(focused ? theme.Focus : theme.ControlBorder, focused ? 2 : 1, theme.ControlRadius),
-            EditableText = editor.Snapshot(focused && caretBlink.Visible),
-            Interaction = new ElementInteraction(ActionPrefix + id, theme.ControlRadius),
-            Cursor = UiCursor.Text,
+            Appearance = theme.EditorAppearance(radius) with { BorderColor = restEdge },
+        };
+        bool showPlaceholder = !string.IsNullOrEmpty(placeholder) && editor.Text.Length == 0;
+
+        if (!showPlaceholder)
+        {
+            using (ui.OpenElement("field-" + id, new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(fieldHeight) },
+                Background = new ElementBackground(theme.Input, radius),
+                Border = new ElementBorder(focused ? theme.Focus : restEdge, focused ? 2 : 1, radius),
+                EditableText = snapshot,
+                Interaction = new ElementInteraction(ActionPrefix + id, radius),
+                Cursor = UiCursor.Text,
+            }))
+            {
+            }
+
+            return;
+        }
+
+        using (ui.OpenElement("field-wrap-" + id, new ElementOptions
+        {
+            Layout = new ElementLayout(ElementDirection.Row)
+            {
+                Width = ElementSize.Grow with { Shrink = true },
+                Height = ElementSize.Fixed(fieldHeight),
+            },
         }))
         {
+            using (ui.OpenElement("field-" + id, new ElementOptions
+            {
+                Layout = new ElementLayout { Width = ElementSize.Grow with { Shrink = true }, Height = ElementSize.Fixed(fieldHeight) },
+                Background = new ElementBackground(theme.Input, radius),
+                Border = new ElementBorder(focused ? theme.Focus : restEdge, focused ? 2 : 1, radius),
+                EditableText = snapshot,
+                Interaction = new ElementInteraction(ActionPrefix + id, radius),
+                Cursor = UiCursor.Text,
+            }))
+            {
+            }
+
+            using (ui.OpenElement("placeholder-" + id, new ElementOptions
+            {
+                Layout = new ElementLayout
+                {
+                    Sides = new ElementPadding(radius > 14 ? 14 : 10, 0, 10, 0),
+                    Height = ElementSize.Fixed(fieldHeight),
+                    AlignY = ElementAlign.Center,
+                },
+                Text = new ElementText(placeholder!, theme.Type.Body, theme.Muted),
+                Floating = new ElementFloating(FloatingAttach.Parent, CapturesPointer: false),
+            }))
+            {
+            }
         }
     }
 

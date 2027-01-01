@@ -88,6 +88,8 @@ public static class KitSelect
         DrawColor ink = chosenLabel is null ? theme.Muted : theme.Foreground;
         DrawColor restEdge = theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder;
         DrawColor borderColor = open ? theme.Focus : restEdge;
+        DrawColor fill = open ? theme.CardSelected : theme.Button;
+        bool crafted = theme.HighlightEdge.A > 0;
 
         using (ui.OpenElement(id, new ElementOptions
                {
@@ -98,8 +100,20 @@ public static class KitSelect
                        Sides = new ElementPadding(compact ? 12 : 11, 0, compact ? 10 : 9, 0),
                        AlignY = ElementAlign.Center,
                    },
-                   Background = new ElementBackground(open ? theme.CardSelected : theme.Button, radius),
-                   Border = new ElementBorder(borderColor, 1, radius),
+                   Background = crafted && !open
+                       ? new ElementBackground(fill, radius)
+                       {
+                           Brush = DrawBrush.Vertical(
+                               theme.IsDark ? KitColors.Mix(fill, new DrawColor(1f, 1f, 1f), 0.04f) : fill,
+                               KitColors.Mix(fill, theme.Panel, theme.IsDark ? 0.35f : 0.45f)),
+                       }
+                       : new ElementBackground(fill, radius),
+                   Shadow = crafted && theme.Shadow.A > 0
+                       ? new ElementShadow(0, 1, 3.5f, theme.Shadow with { A = theme.Shadow.A * 0.45f })
+                       : null,
+                   Border = crafted && !open
+                       ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, borderColor), 1, radius)
+                       : new ElementBorder(borderColor, 1, radius),
                    Interaction = new ElementInteraction(triggerAction, radius),
                    Semantics = new ElementSemantics(
                        UiRole.Button,

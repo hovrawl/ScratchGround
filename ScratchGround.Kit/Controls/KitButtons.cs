@@ -38,6 +38,9 @@ public sealed record KitButton(string Action)
 
     /// <summary>True to fill the row's width instead of fitting its content.</summary>
     public bool Grow { get; init; }
+
+    /// <summary>Optional corner radius override (e.g., <c>height / 2</c> for a circular or pill button).</summary>
+    public float? Radius { get; init; }
 }
 
 /// <summary>A choice to describe with <see cref="KitButtons.Segmented"/>.</summary>
@@ -63,7 +66,7 @@ public static class KitButtons
         ArgumentNullException.ThrowIfNull(button);
         ArgumentNullException.ThrowIfNull(theme);
         float height = theme.ControlHeightFor(pointer?.IsTouch == true);
-        float radius = theme.ControlRadius;
+        float radius = button.Radius is { } r ? MathF.Min(r, height / 2f) : theme.ControlRadius;
         DrawColor quietEdge = theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder;
         (DrawColor fill, DrawColor? edge, DrawColor ink) = button.Kind switch
         {
@@ -82,6 +85,44 @@ public static class KitButtons
 
         DrawColor? layer = button.Enabled ? pointer?.LayerFor(button.Action, theme) : null;
         bool labelled = button.Label is not null;
+        bool crafted = button.Enabled && button.Kind != KitButtonKind.Quiet && theme.HighlightEdge.A > 0;
+        ElementBackground background = crafted
+            ? button.Kind switch
+            {
+                KitButtonKind.Accent => new ElementBackground(fill, radius)
+                {
+                    Brush = DrawBrush.Vertical(
+                        KitColors.Mix(fill, new DrawColor(1f, 1f, 1f), 0.12f),
+                        KitColors.Mix(fill, new DrawColor(0f, 0f, 0f), 0.08f)),
+                },
+                KitButtonKind.Normal => new ElementBackground(fill, radius)
+                {
+                    Brush = DrawBrush.Vertical(
+                        theme.IsDark ? KitColors.Mix(fill, new DrawColor(1f, 1f, 1f), 0.04f) : fill,
+                        KitColors.Mix(fill, theme.Panel, theme.IsDark ? 0.35f : 0.45f)),
+                },
+                _ => new ElementBackground(fill, radius),
+            }
+            : new ElementBackground(fill, radius);
+
+        ElementBorder? borderOption = edge is { } border
+            ? crafted
+                ? ElementBorder.FromBrush(
+                    DrawBrush.Vertical(
+                        button.Kind == KitButtonKind.Accent ? new DrawColor(1f, 1f, 1f, 0.24f) : theme.HighlightEdge,
+                        border),
+                    1, radius)
+                : new ElementBorder(border, 1, radius)
+            : null;
+
+        ElementShadow? shadow = crafted && theme.Shadow.A > 0
+            ? new ElementShadow(
+                0,
+                button.Kind == KitButtonKind.Accent ? 2f : 1f,
+                button.Kind == KitButtonKind.Accent ? 7f : 3.5f,
+                theme.Shadow with { A = theme.Shadow.A * (button.Kind == KitButtonKind.Accent ? 0.85f : 0.50f) })
+            : null;
+
         using (ui.OpenElement(id, new ElementOptions
                {
                    Layout = new ElementLayout(ElementDirection.Row, Gap: 7)
@@ -92,8 +133,9 @@ public static class KitButtons
                        AlignX = ElementAlign.Center,
                        AlignY = ElementAlign.Center,
                    },
-                   Background = new ElementBackground(fill, radius),
-                   Border = edge is { } border ? new ElementBorder(border, 1, radius) : null,
+                   Background = background,
+                   Shadow = shadow,
+                   Border = borderOption,
                    Interaction = button.Enabled ? new ElementInteraction(button.Action, radius) : null,
                    Semantics = new ElementSemantics(UiRole.Button, button.Name, button.Enabled ? UiStates.None : UiStates.Disabled),
                    PaintAspects = layer is { } color ? [new KitLayerAspect(color)] : [],
@@ -128,6 +170,22 @@ public static class KitButtons
         float radius = height / 2;
         DrawColor? layer = pointer?.LayerFor(action, theme);
         DrawColor restEdge = theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder;
+        DrawColor pillFill = selected ? theme.Accent : theme.Button;
+        DrawColor pillEdge = selected ? theme.AccentBorder : restEdge;
+        bool crafted = theme.HighlightEdge.A > 0;
+        ElementBackground pillBg = crafted
+            ? selected
+                ? new ElementBackground(pillFill, radius)
+                {
+                    Brush = DrawBrush.Vertical(
+                        KitColors.Mix(pillFill, new DrawColor(1f, 1f, 1f), 0.10f),
+                        KitColors.Mix(pillFill, new DrawColor(0f, 0f, 0f), 0.08f)),
+                }
+                : new ElementBackground(pillFill, radius)
+                {
+                    Brush = DrawBrush.Vertical(pillFill, KitColors.Mix(pillFill, theme.Panel, 0.35f)),
+                }
+            : new ElementBackground(pillFill, radius);
         using (ui.OpenElement(id, new ElementOptions
                {
                    Layout = new ElementLayout(ElementDirection.Row)
@@ -138,8 +196,15 @@ public static class KitButtons
                        AlignX = ElementAlign.Center,
                        AlignY = ElementAlign.Center,
                    },
-                   Background = new ElementBackground(selected ? theme.Accent : theme.Button, radius),
-                   Border = new ElementBorder(selected ? theme.AccentBorder : restEdge, 1, radius),
+                   Background = pillBg,
+                   Shadow = crafted && theme.Shadow.A > 0
+                       ? new ElementShadow(0, 1, 3.5f, theme.Shadow with { A = theme.Shadow.A * 0.45f })
+                       : null,
+                   Border = crafted
+                       ? ElementBorder.FromBrush(
+                           DrawBrush.Vertical(selected ? new DrawColor(1f, 1f, 1f, 0.22f) : theme.HighlightEdge, pillEdge),
+                           1, radius)
+                       : new ElementBorder(pillEdge, 1, radius),
                    Interaction = new ElementInteraction(action, radius),
                    Semantics = new ElementSemantics(UiRole.Button, States: selected ? UiStates.Selected : UiStates.None),
                    PaintAspects = layer is { } color ? [new KitLayerAspect(color)] : [],
@@ -189,7 +254,14 @@ public static class KitButtons
                                AlignY = ElementAlign.Center,
                            },
                            Background = selected ? new ElementBackground(theme.Card, thumbRadius) : null,
-                           Border = selected ? new ElementBorder(edge, 1, thumbRadius) : null,
+                           Shadow = selected && theme.Shadow.A > 0
+                               ? new ElementShadow(0, 1, 3.5f, theme.Shadow with { A = theme.Shadow.A * 0.6f })
+                               : null,
+                           Border = selected
+                               ? theme.HighlightEdge.A > 0
+                                   ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, edge), 1, thumbRadius)
+                                   : new ElementBorder(edge, 1, thumbRadius)
+                               : null,
                            Interaction = new ElementInteraction(segment.Action, thumbRadius),
                            Semantics = new ElementSemantics(UiRole.RadioButton, segment.Label,
                                selected ? UiStates.Selected | UiStates.Checked : UiStates.None),

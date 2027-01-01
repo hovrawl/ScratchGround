@@ -170,6 +170,37 @@ public static class KitIcons
         p.Line(10.25f, 5.75f, 5.75f, 10.25f);
     });
 
+    /// <summary>A speech bubble: chat or messages.</summary>
+    public static KitIconShape Chat { get; } = KitIconShape.Create(p =>
+    {
+        p.Closed(2.5f, 3.25f, 13.5f, 3.25f, 13.5f, 10.75f, 6.75f, 10.75f, 3.5f, 13.5f, 4.25f, 10.75f, 2.5f, 10.75f);
+    });
+
+    /// <summary>Angle brackets and slash: code or source editor.</summary>
+    public static KitIconShape Code { get; } = KitIconShape.Create(p =>
+    {
+        p.Poly(5.25f, 4.5f, 2, 8, 5.25f, 11.5f);
+        p.Poly(10.75f, 4.5f, 14, 8, 10.75f, 11.5f);
+        p.Line(9.25f, 3.5f, 6.75f, 12.5f);
+    });
+
+    /// <summary>A forked branch: version control or Git.</summary>
+    public static KitIconShape GitBranch { get; } = KitIconShape.Create(p =>
+    {
+        p.Circle(4.5f, 3.75f, 1.5f);
+        p.Circle(4.5f, 12.25f, 1.5f);
+        p.Circle(11.5f, 5.5f, 1.5f);
+        p.Line(4.5f, 5.25f, 4.5f, 10.75f);
+        p.Poly(11.5f, 7, 11.5f, 8.75f, 4.5f, 10.5f);
+    });
+
+    /// <summary>An upward arrow: send a message or submit.</summary>
+    public static KitIconShape Send { get; } = KitIconShape.Create(p =>
+    {
+        p.Line(8, 12.75f, 8, 3.5f);
+        p.Poly(4.25f, 7, 8, 3.25f, 11.75f, 7);
+    });
+
     /// <summary>Every stock icon by name, for galleries and tests.</summary>
     public static IReadOnlyList<(string Name, KitIconShape Icon)> All { get; } =
     [
@@ -179,6 +210,7 @@ public static class KitIcons
         (nameof(Settings), Settings), (nameof(ChevronUp), ChevronUp), (nameof(ChevronDown), ChevronDown),
         (nameof(ChevronLeft), ChevronLeft), (nameof(ChevronRight), ChevronRight), (nameof(Download), Download),
         (nameof(Folder), Folder), (nameof(ExternalLink), ExternalLink), (nameof(Info), Info),
-        (nameof(Warning), Warning), (nameof(Error), Error),
+        (nameof(Warning), Warning), (nameof(Error), Error), (nameof(Chat), Chat), (nameof(Code), Code),
+        (nameof(GitBranch), GitBranch), (nameof(Send), Send),
     ];
 }

@@ -253,11 +253,15 @@ public sealed class KitPalette
         float x = view.IsKnown ? view.Width / 2 : width / 2 + 16;
         bool touch = pointer?.IsTouch == true;
         float rowHeight = theme.ControlHeightFor(touch);
+        DrawColor paletteEdge = theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder;
         using (ui.OpenElement(CardId, new ElementOptions
                {
                    Layout = new ElementLayout(ElementDirection.Column, Padding: 6, Gap: 4) { Width = ElementSize.Fixed(width) },
                    Background = new ElementBackground(theme.Card, theme.Radius),
-                   Border = new ElementBorder(theme.ControlBorder, 1, theme.Radius),
+                   Shadow = new ElementShadow(0, 14, 34, theme.Shadow),
+                   Border = theme.HighlightEdge.A > 0
+                       ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, paletteEdge), 1, theme.Radius)
+                       : new ElementBorder(paletteEdge, 1, theme.Radius),
                    Interaction = new ElementInteraction(CardId, theme.Radius),
                    Semantics = new ElementSemantics(UiRole.Dialog),
                    Floating = new ElementFloating(FloatingAttach.Root, ElementAnchor.CenterTop, ElementAnchor.LeftTop, x, 46,

@@ -46,6 +46,8 @@ public static class KitThemes
         Name = LightName,
         IsDark = false,
         Type = KitTypeScale.Comfortable(),
+        Radius = 14,
+        ControlRadius = 9,
         Window = KitColors.FromRgb(0xf4f5f7),
         Chrome = KitColors.FromRgb(0xffffff),
         Panel = KitColors.FromRgb(0xeef0f4),
@@ -75,7 +77,7 @@ public static class KitThemes
         Scrim = new(0.06f, 0.09f, 0.16f, 0.36f),
         Selection = KitColors.FromRgb(0x4f46e5).WithAlpha(0.22f),
         ScrollThumb = new(0.06f, 0.09f, 0.16f, 0.28f),
-        Shadow = new(0.06f, 0.09f, 0.16f, 0.14f),
+        Shadow = new(0.06f, 0.09f, 0.16f, 0.16f),
     };
 
     /// <summary>The default dark theme: Crafted Utility obsidian canvas, elevated charcoal surfaces, quiet specular hairlines and violet-indigo accent.</summary>
@@ -84,6 +86,8 @@ public static class KitThemes
         Name = DarkName,
         IsDark = true,
         Type = KitTypeScale.Comfortable(),
+        Radius = 14,
+        ControlRadius = 9,
         Window = KitColors.FromRgb(0x0b0c0f),
         Chrome = KitColors.FromRgb(0x14161b),
         Panel = KitColors.FromRgb(0x121419),
@@ -113,7 +117,7 @@ public static class KitThemes
         Scrim = new(0f, 0f, 0f, 0.56f),
         Selection = KitColors.FromRgb(0x8b7cf6).WithAlpha(0.32f),
         ScrollThumb = new(1f, 1f, 1f, 0.24f),
-        Shadow = new(0f, 0f, 0f, 0.52f),
+        Shadow = new(0f, 0f, 0f, 0.56f),
     };
 
     /// <summary>Warm stone micro-skeuomorphic light theme inspired by Things 3 and Craft.</summary>
