@@ -39,7 +39,7 @@ public static class KitDialog
             {
                 Width = ElementSize.Grow,
                 Height = ElementSize.Grow,
-                Sides = new ElementPadding(16, 16, 16, 16 + MathF.Max(0, bottomInset)),
+                Sides = new ElementPadding(16, 16, 16, 16 + MathF.Ceiling(MathF.Max(0, bottomInset))),
                 AlignX = ElementAlign.Center,
                 AlignY = ElementAlign.Center,
             },

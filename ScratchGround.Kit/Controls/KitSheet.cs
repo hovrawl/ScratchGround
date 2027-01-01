@@ -234,7 +234,7 @@ public sealed class KitSheetState
                     Close();
                     Dismissed = true;
                 }
-                else if (allowExpand && !IsExpanded && (dragOffsetY < -50f || velocityY < -480f))
+                else if (allowExpand && !IsExpanded && (dragOffsetY < -50f || (dragOffsetY < -12f && velocityY < -480f)))
                 {
                     IsExpanded = true;
                 }
@@ -460,8 +460,9 @@ public static class KitSheet
                 }
 
                 // Lifting up or latching expanded raises the handle and list upward while keeping the bottom anchored.
+                // Round to whole DIPs because ElementPadding requires integer logical units.
                 float expandExtra = expandT * MathF.Min(220f, viewHeight * 0.28f);
-                extraBottomSkirt = dragUp + expandExtra;
+                extraBottomSkirt = MathF.Round(dragUp + expandExtra);
             }
             else if (resolved == KitSheetSide.Right)
             {
