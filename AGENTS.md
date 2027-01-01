@@ -42,6 +42,8 @@ Read `README.md`, `ScratchGround.Ui/README.md`, `docs/` (start at `docs/README.m
 
 Run `dotnet build` after code/configuration changes. Use the Windows desktop to validate visual and interactive behavior when available; otherwise ask the user to run the explicit manual checklist and mark it unverified.
 
+When building or refining UI in ScratchGround apps or `ScratchGround.Kit`, follow the `scratchground-ux` skill: prefer `KitSelect` / `KitSheet` / `KitOverlays` / `KitScrollView` over cycling pills or layout-pushing inline panels, avoid nested bordered wireframes, verify responsive fit with `HeadlessApp` (`AssertNoOverflowAsync` / `AssertUxHealthAsync`), and visually inspect screens with `ScratchGround.Mcp` when available.
+
 Do not run `dotnet run` through a command tool that cannot safely host an indefinitely running GUI process. Let the user launch it interactively instead.
 
 Introduce focused automated tests for pure logic when that logic appears (coordinate conversion, hit-testing, layout-command translation, animation math). Do not add a test framework solely to assert that a window handle was created.
