@@ -1,6 +1,22 @@
 namespace ScratchGround.Kit;
 
-/// <summary>One destination in a <see cref="KitNavBar"/> bottom bar or side rail.</summary>
+/// <summary>How a <see cref="KitNavBar.BottomBar"/> reveals a tab's <see cref="KitNavItem.SubItems"/>.</summary>
+public enum KitNavSubMenuMode
+{
+    /// <summary>
+    /// Press-to-open floating overlay above the bar (never pushes layout content). Shows an up/down chevron
+    /// affordance on the bar; tapping the chevron or active tab toggles the floating sub-menu.
+    /// </summary>
+    Popover,
+
+    /// <summary>
+    /// Drag-up bottom drawer: shows a grab bar pill on top of the capsule; dragging upward (or tapping the
+    /// handle / active tab) lifts the primary tabs and reveals the second sub-row beneath them inside the capsule.
+    /// </summary>
+    Drawer,
+}
+
+/// <summary>One destination in a <see cref="KitNavBar"/> bottom bar, top bar, or side rail.</summary>
 /// <param name="Id">The element id of the tab item.</param>
 /// <param name="Label">The visible label (and semantic name).</param>
 /// <param name="Action">The action sent when selected.</param>
@@ -44,8 +60,22 @@ public sealed class KitNavBarState
     private float subDragStartProgress;
     private float subRowProgress = 1f;
     private bool subRowOpen = true;
+    private KitNavSubMenuMode activeMode = KitNavSubMenuMode.Popover;
+    private bool pendingPopoverDismiss;
     private double lastAdvanceTime = double.NaN;
     private string? lastSelectedAction;
+
+    /// <summary>Creates a navigation bar animation state with the sub-row initially open.</summary>
+    public KitNavBarState()
+    {
+    }
+
+    /// <summary>Creates a navigation bar animation state with the specified initial sub-row visibility.</summary>
+    public KitNavBarState(bool subRowOpen)
+    {
+        this.subRowOpen = subRowOpen;
+        subRowProgress = subRowOpen ? 1f : 0f;
+    }
 
     /// <summary>True while the user is actively dragging the selection pill horizontally along the bar.</summary>
     public bool IsDragging => dragMode == DragMode.Horizontal;
@@ -106,8 +136,24 @@ public sealed class KitNavBarState
                 }
 
                 ArrangedElement? bar = FindElementById(frame, navBarId);
+                ArrangedElement? popover = activeMode == KitNavSubMenuMode.Popover
+                    ? FindElementById(frame, navBarId + "-sub-wrap")
+                    : null;
+
+                if (popover is not null && subRowOpen && Contains(popover.Bounds, input.X, input.Y))
+                {
+                    pendingPopoverDismiss = true;
+                    return false;
+                }
+
                 if (bar is null || !Contains(bar.Bounds, input.X, input.Y))
                 {
+                    if (activeMode == KitNavSubMenuMode.Popover && subRowOpen)
+                    {
+                        subRowOpen = false;
+                        return true;
+                    }
+
                     return false;
                 }
 
@@ -117,6 +163,14 @@ public sealed class KitNavBarState
                 {
                     ToggleSubRow();
                     return true;
+                }
+
+                // In Drawer mode, tapping a sub-item below the primary tabs should pass straight through to Activate.
+                if (activeMode == KitNavSubMenuMode.Drawer &&
+                    FindElementById(frame, navBarId + "-sub-wrap") is { } drawerSub &&
+                    Contains(drawerSub.Bounds, input.X, input.Y))
+                {
+                    return false;
                 }
 
                 pointerDown = true;
@@ -190,6 +244,13 @@ public sealed class KitNavBarState
                     return true;
                 }
 
+                return false;
+            }
+
+            case UiInputKind.PointerUp or UiInputKind.PointerCaptureLost when pendingPopoverDismiss:
+            {
+                pendingPopoverDismiss = false;
+                subRowOpen = false;
                 return false;
             }
 
@@ -302,8 +363,9 @@ public sealed class KitNavBarState
         return true;
     }
 
-    internal void SyncSelection(IReadOnlyList<KitNavItem> items, string? selectedAction)
+    internal void SyncSelection(IReadOnlyList<KitNavItem> items, string? selectedAction, KitNavSubMenuMode mode)
     {
+        activeMode = mode;
         int selectedIndex = -1;
         for (int i = 0; i < items.Count; i++)
         {
@@ -506,7 +568,11 @@ public sealed class KitNavBarState
 /// </summary>
 public static class KitNavBar
 {
-    /// <summary>Describes a horizontal capsule-style bottom tab bar with optional animated/draggable pill and sub-row.</summary>
+    /// <summary>
+    /// Describes a horizontal capsule-style bottom tab bar with optional animated/draggable pill and two-tier sub-menu.
+    /// Wraps the Popover (press-to-open floating overlay above) and Drawer (drag-up bar revealing a second row beneath)
+    /// sub-menu widgets via <paramref name="subMenuMode"/>.
+    /// </summary>
     public static void BottomBar(
         UiBuilder ui,
         string id,
@@ -515,75 +581,179 @@ public static class KitNavBar
         KitTheme theme,
         KitPointer? pointer = null,
         KitNavBarState? state = null,
-        string? selectedSubAction = null)
+        string? selectedSubAction = null,
+        KitNavSubMenuMode subMenuMode = KitNavSubMenuMode.Popover)
     {
         ArgumentNullException.ThrowIfNull(ui);
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(theme);
 
-        state?.SyncSelection(items, selectedAction);
+        state?.SyncSelection(items, selectedAction, subMenuMode);
         string? highlightedAction = state?.IsDragging == true ? state.HoveredAction : selectedAction;
+        IReadOnlyList<KitNavItem>? activeSubItems = FindSubItems(items, highlightedAction);
 
-        IReadOnlyList<KitNavItem>? activeSubItems = null;
-        for (int i = 0; i < items.Count; i++)
+        if (activeSubItems is not { Count: > 0 })
         {
-            if (string.Equals(items[i].Action, highlightedAction, StringComparison.Ordinal))
-            {
-                activeSubItems = items[i].SubItems;
-                break;
-            }
-        }
-
-        float subProgress = state is not null ? state.SubRowProgress : 1f;
-        bool hasSubItems = activeSubItems is { Count: > 0 };
-
-        if (!hasSubItems)
-        {
-            DescribeCapsuleBar(ui, id, items, highlightedAction, theme, pointer, state, showSubHandle: false);
+            DescribeCapsuleFrame(ui, id, items, highlightedAction, theme, pointer, state,
+                headerMode: null,
+                popoverSubItems: null,
+                drawerSubItems: null,
+                selectedSubAction: null,
+                subProgress: 0f);
             return;
         }
 
-        using (ui.OpenElement(id + "-dock", new ElementOptions
-               {
-                   Layout = new ElementLayout(ElementDirection.Column, Gap: 6)
-                   {
-                       Width = ElementSize.Grow with { Shrink = true },
-                       AlignX = ElementAlign.Center,
-                   },
-               }))
+        float subProgress = state is not null ? state.SubRowProgress : 1f;
+        if (subMenuMode == KitNavSubMenuMode.Drawer)
         {
-            if (subProgress > 0.04f)
-            {
-                var segments = new KitSegment[activeSubItems!.Count];
-                for (int i = 0; i < activeSubItems.Count; i++)
-                {
-                    segments[i] = new KitSegment(activeSubItems[i].Label, activeSubItems[i].Action);
-                }
-
-                float slideY = (1f - subProgress) * 28f;
-                using (ui.OpenElement(id + "-sub-wrap", new ElementOptions
-                       {
-                           Layout = new ElementLayout(ElementDirection.Row)
-                           {
-                               Width = ElementSize.Fit,
-                               AlignX = ElementAlign.Center,
-                           },
-                           Transform = slideY > 0.25f ? ElementTransform.Translate(0f, slideY) : null,
-                           Shadow = theme.Shadow.A > 0
-                               ? new ElementShadow(0, 4, 14, theme.Shadow with { A = theme.Shadow.A * 0.45f * subProgress })
-                               : null,
-                       }))
-                {
-                    KitButtons.Segmented(ui, id + "-sub", segments, selectedSubAction, theme, pointer);
-                }
-            }
-
-            DescribeCapsuleBar(ui, id, items, highlightedAction, theme, pointer, state, showSubHandle: true);
+            DrawerBottomBar(ui, id, items, highlightedAction, activeSubItems, selectedSubAction, subProgress, theme, pointer, state);
+        }
+        else
+        {
+            PopoverBottomBar(ui, id, items, highlightedAction, activeSubItems, selectedSubAction, subProgress, theme, pointer, state);
         }
     }
 
-    private static void DescribeCapsuleBar(
+    /// <summary>
+    /// Describes a horizontal two-tier navigation bar for wide/landscape screens: primary group segments followed by
+    /// a right-pointing chevron and the active group's <see cref="KitNavItem.SubItems"/> inline to the right
+    /// (or stacked cleanly below when <paramref name="inlineSubMenu"/> is false).
+    /// </summary>
+    public static void TopBar(
+        UiBuilder ui,
+        string id,
+        IReadOnlyList<KitNavItem> items,
+        string? selectedAction,
+        KitTheme theme,
+        KitPointer? pointer = null,
+        string? selectedSubAction = null,
+        bool inlineSubMenu = true)
+    {
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(theme);
+
+        var primary = new KitSegment[items.Count];
+        for (int i = 0; i < items.Count; i++)
+        {
+            primary[i] = new KitSegment(items[i].Label, items[i].Action);
+        }
+
+        IReadOnlyList<KitNavItem>? activeSubItems = FindSubItems(items, selectedAction);
+        if (activeSubItems is not { Count: > 0 })
+        {
+            KitButtons.Segmented(ui, id + "-groups", primary, selectedAction, theme, pointer);
+            return;
+        }
+
+        var subSegments = new KitSegment[activeSubItems.Count];
+        for (int i = 0; i < activeSubItems.Count; i++)
+        {
+            subSegments[i] = new KitSegment(activeSubItems[i].Label, activeSubItems[i].Action);
+        }
+
+        if (inlineSubMenu)
+        {
+            using (ui.OpenElement(id, new ElementOptions
+                   {
+                       Layout = new ElementLayout(ElementDirection.Row, Gap: 8)
+                       {
+                           Width = ElementSize.Fit,
+                           AlignY = ElementAlign.Center,
+                       },
+                   }))
+            {
+                KitButtons.Segmented(ui, id + "-groups", primary, selectedAction, theme, pointer);
+                KitText.Icon(ui, id + "-chevron", KitIcons.ChevronRight, theme.Muted, size: 14);
+                KitButtons.Segmented(ui, id + "-sub", subSegments, selectedSubAction, theme, pointer);
+            }
+
+            return;
+        }
+
+        using (ui.OpenElement(id, new ElementOptions
+               {
+                   Layout = new ElementLayout(ElementDirection.Column, Gap: 6)
+                   {
+                       Width = ElementSize.Fit,
+                   },
+               }))
+        {
+            KitButtons.Segmented(ui, id + "-groups", primary, selectedAction, theme, pointer);
+            KitButtons.Segmented(ui, id + "-sub", subSegments, selectedSubAction, theme, pointer);
+        }
+    }
+
+    private static IReadOnlyList<KitNavItem>? FindSubItems(IReadOnlyList<KitNavItem> items, string? action)
+    {
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (string.Equals(items[i].Action, action, StringComparison.Ordinal))
+            {
+                return items[i].SubItems;
+            }
+        }
+
+        return null;
+    }
+
+    private static void PopoverBottomBar(
+        UiBuilder ui,
+        string id,
+        IReadOnlyList<KitNavItem> items,
+        string? highlightedAction,
+        IReadOnlyList<KitNavItem> activeSubItems,
+        string? selectedSubAction,
+        float subProgress,
+        KitTheme theme,
+        KitPointer? pointer,
+        KitNavBarState? state)
+    {
+        DescribeCapsuleFrame(
+            ui,
+            id,
+            items,
+            highlightedAction,
+            theme,
+            pointer,
+            state,
+            headerMode: KitNavSubMenuMode.Popover,
+            popoverSubItems: activeSubItems,
+            drawerSubItems: null,
+            selectedSubAction: selectedSubAction,
+            subProgress: subProgress);
+    }
+
+    private static void DrawerBottomBar(
+        UiBuilder ui,
+        string id,
+        IReadOnlyList<KitNavItem> items,
+        string? highlightedAction,
+        IReadOnlyList<KitNavItem> activeSubItems,
+        string? selectedSubAction,
+        float subProgress,
+        KitTheme theme,
+        KitPointer? pointer,
+        KitNavBarState? state)
+    {
+        DescribeCapsuleFrame(
+            ui,
+            id,
+            items,
+            highlightedAction,
+            theme,
+            pointer,
+            state,
+            headerMode: KitNavSubMenuMode.Drawer,
+            popoverSubItems: null,
+            drawerSubItems: activeSubItems,
+            selectedSubAction: selectedSubAction,
+            subProgress: subProgress);
+    }
+
+    private static void DescribeCapsuleFrame(
         UiBuilder ui,
         string id,
         IReadOnlyList<KitNavItem> items,
@@ -591,13 +761,18 @@ public static class KitNavBar
         KitTheme theme,
         KitPointer? pointer,
         KitNavBarState? state,
-        bool showSubHandle)
+        KitNavSubMenuMode? headerMode,
+        IReadOnlyList<KitNavItem>? popoverSubItems,
+        IReadOnlyList<KitNavItem>? drawerSubItems,
+        string? selectedSubAction,
+        float subProgress)
     {
         float barRadius = theme.Radius + 10;
         float itemRadius = theme.Radius + 6;
         bool touch = pointer?.IsTouch == true;
         float itemHeight = MathF.Max(theme.ControlHeightFor(touch), 46);
         KitNavBarThumbAspect? thumbAspect = state?.CreateThumbAspect(items, itemRadius, theme);
+        DrawColor edge = theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.PanelBorder;
 
         using (ui.OpenElement(id, new ElementOptions
                {
@@ -608,12 +783,64 @@ public static class KitNavBar
                    Background = new ElementBackground(theme.Chrome, barRadius),
                    Shadow = new ElementShadow(0, 6, 18, theme.Shadow),
                    Border = theme.HighlightEdge.A > 0
-                       ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.PanelBorder), 1, barRadius)
-                       : new ElementBorder(theme.PanelBorder, 1, barRadius),
+                       ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, edge), 1, barRadius)
+                       : new ElementBorder(edge, 1, barRadius),
                    Semantics = new ElementSemantics(UiRole.TabList, "Navigation"),
                }))
         {
-            if (showSubHandle)
+            if (popoverSubItems is { Count: > 0 } && subProgress > 0.04f)
+            {
+                var segments = BuildSubSegments(popoverSubItems);
+                float slideY = (1f - subProgress) * 14f;
+                using (ui.OpenElement(id + "-sub-wrap", new ElementOptions
+                       {
+                           Layout = new ElementLayout(ElementDirection.Row)
+                           {
+                               Width = ElementSize.Fit,
+                               AlignX = ElementAlign.Center,
+                           },
+                           Floating = new ElementFloating(
+                               FloatingAttach.Parent,
+                               ElementAnchor.CenterBottom,
+                               ElementAnchor.CenterTop,
+                               OffsetX: 0f,
+                               OffsetY: -8f + slideY,
+                               ZIndex: 40),
+                           Shadow = theme.Shadow.A > 0
+                               ? new ElementShadow(0, 6, 18, theme.Shadow with { A = theme.Shadow.A * 0.65f * subProgress })
+                               : null,
+                       }))
+                {
+                    KitButtons.Segmented(ui, id + "-sub", segments, selectedSubAction, theme, pointer);
+                }
+            }
+
+            if (headerMode == KitNavSubMenuMode.Popover)
+            {
+                bool open = state?.IsSubRowOpen ?? true;
+                using (ui.OpenElement(id + "-handle-row", new ElementOptions
+                       {
+                           Layout = new ElementLayout(ElementDirection.Row)
+                           {
+                               Width = ElementSize.Grow,
+                               Sides = new ElementPadding(0, 3, 0, 0),
+                               AlignX = ElementAlign.Center,
+                               AlignY = ElementAlign.Center,
+                           },
+                           Interaction = new ElementInteraction(id + ":sub-toggle"),
+                           Semantics = new ElementSemantics(UiRole.Button, open ? "Hide sub-pages" : "Show sub-pages"),
+                           Cursor = UiCursor.Pointer,
+                       }))
+                {
+                    KitText.Icon(
+                        ui,
+                        "chevron",
+                        open ? KitIcons.ChevronDown : KitIcons.ChevronUp,
+                        open ? theme.Accent : theme.Muted,
+                        size: 13);
+                }
+            }
+            else if (headerMode == KitNavSubMenuMode.Drawer)
             {
                 using (ui.OpenElement(id + "-handle-row", new ElementOptions
                        {
@@ -681,7 +908,49 @@ public static class KitNavBar
                     }
                 }
             }
+
+            if (drawerSubItems is { Count: > 0 } && subProgress > 0.04f)
+            {
+                var segments = BuildSubSegments(drawerSubItems);
+                float segHeight = MathF.Max(theme.ControlHeightFor(touch) - 4, 28) + 6f;
+                float fullDrawerHeight = segHeight + 16f;
+                float currentHeight = MathF.Max(1f, MathF.Floor(fullDrawerHeight * subProgress));
+
+                using (ui.OpenElement(id + "-sub-wrap", new ElementOptions
+                       {
+                           Layout = new ElementLayout(ElementDirection.Column, Gap: 6)
+                           {
+                               Width = ElementSize.Grow with { Shrink = true },
+                               Height = ElementSize.Fixed(currentHeight),
+                               Sides = new ElementPadding(8, 0, 8, 8),
+                               AlignX = ElementAlign.Center,
+                           },
+                           Clip = new ElementClip(Horizontal: false, Vertical: true),
+                       }))
+                {
+                    using (ui.OpenElement("divider", new ElementOptions
+                           {
+                               Layout = new ElementLayout { Width = ElementSize.Grow, Height = ElementSize.Fixed(1) },
+                               Background = new ElementBackground(edge with { A = edge.A * 0.65f }),
+                           }))
+                    {
+                    }
+
+                    KitButtons.Segmented(ui, id + "-sub", segments, selectedSubAction, theme, pointer);
+                }
+            }
         }
+    }
+
+    private static KitSegment[] BuildSubSegments(IReadOnlyList<KitNavItem> subItems)
+    {
+        var segments = new KitSegment[subItems.Count];
+        for (int i = 0; i < subItems.Count; i++)
+        {
+            segments[i] = new KitSegment(subItems[i].Label, subItems[i].Action);
+        }
+
+        return segments;
     }
 
     /// <summary>Describes a vertical navigation rail for tablet and desktop shells.</summary>

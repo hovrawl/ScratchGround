@@ -98,25 +98,61 @@ public sealed class KitMotionTests
         ];
 
         var navState = new KitNavBarState();
-        ElementFrame open = Arrange(ui => KitNavBar.BottomBar(ui, "nav", nested, "grp:combat", Theme, state: navState, selectedSubAction: "page:essences"));
+        ElementFrame open = Arrange(ui => KitNavBar.BottomBar(ui, "nav", nested, "grp:combat", Theme, state: navState, selectedSubAction: "page:essences", subMenuMode: KitNavSubMenuMode.Drawer));
         Assert.True(navState.IsSubRowOpen);
+        ArrangedElement itemsRow = Assert.Single(open.Elements, e => e.Id == "nav-items");
+        ArrangedElement drawerSub = Assert.Single(open.Elements, e => e.Id == "nav-sub-wrap");
+        Assert.True(drawerSub.Bounds.Y >= itemsRow.Bounds.Bottom - 0.5f,
+            $"Drawer sub-row should sit beneath primary tabs: sub.Y={drawerSub.Bounds.Y}, items.Bottom={itemsRow.Bounds.Bottom}");
         Assert.Contains(open.Elements, e => e.Id == "nav-sub");
 
         // Drag vertically DOWN on the nav bar to tuck the sub-row away.
         ArrangedElement bar = Assert.Single(open.Elements, e => e.Id == "nav");
         float cx = bar.Bounds.X + bar.Bounds.Width / 2f;
-        float cy = bar.Bounds.Y + bar.Bounds.Height / 2f;
-        navState.Update(Touch(UiInputKind.PointerDown, open, bar.Path, cx, cy, 0.0), "nav", nested);
+        float cy = itemsRow.Bounds.Y + itemsRow.Bounds.Height / 2f;
+        navState.Update(Touch(UiInputKind.PointerDown, open, itemsRow.Path, cx, cy, 0.0), "nav", nested);
         Assert.True(navState.Update(Touch(UiInputKind.PointerMoved, open, bar.Path, cx, cy + 48f, 0.05), "nav", nested));
         Assert.True(navState.IsDraggingSubRow);
         Assert.True(navState.Update(Touch(UiInputKind.PointerUp, open, bar.Path, cx, cy + 48f, 0.10), "nav", nested));
         Assert.False(navState.IsSubRowOpen);
 
         // Drag vertically UP on the nav bar to reveal the sub-row again.
-        navState.Update(Touch(UiInputKind.PointerDown, open, bar.Path, cx, cy, 0.20), "nav", nested);
+        navState.Update(Touch(UiInputKind.PointerDown, open, itemsRow.Path, cx, cy, 0.20), "nav", nested);
         Assert.True(navState.Update(Touch(UiInputKind.PointerMoved, open, bar.Path, cx, cy - 48f, 0.25), "nav", nested));
         Assert.True(navState.Update(Touch(UiInputKind.PointerUp, open, bar.Path, cx, cy - 48f, 0.30), "nav", nested));
         Assert.True(navState.IsSubRowOpen);
+
+        // Popover mode overlays above the bar without pushing layout height, shows a chevron, and dismisses on outside tap.
+        var popState = new KitNavBarState(subRowOpen: false);
+        ElementFrame popClosed = Arrange(ui => KitNavBar.BottomBar(ui, "pnav", nested, "grp:combat", Theme, state: popState, selectedSubAction: "page:essences", subMenuMode: KitNavSubMenuMode.Popover));
+        float closedHeight = Assert.Single(popClosed.Elements, e => e.Id == "pnav").Bounds.Height;
+        Assert.DoesNotContain(popClosed.Elements, e => e.Id == "pnav-sub-wrap");
+
+        popState.OpenSubRow();
+        for (double t = 0.0; t <= 1.0; t += 0.016)
+        {
+            popState.Advance(t);
+        }
+
+        ElementFrame popOpen = Arrange(ui => KitNavBar.BottomBar(ui, "pnav", nested, "grp:combat", Theme, state: popState, selectedSubAction: "page:essences", subMenuMode: KitNavSubMenuMode.Popover));
+        ArrangedElement popBar = Assert.Single(popOpen.Elements, e => e.Id == "pnav");
+        ArrangedElement popSub = Assert.Single(popOpen.Elements, e => e.Id == "pnav-sub-wrap");
+        Assert.Equal(closedHeight, popBar.Bounds.Height, precision: 1);
+        Assert.NotNull(popSub.Options.Floating);
+        Assert.True(popSub.Bounds.Bottom <= popBar.Bounds.Y + 0.5f,
+            $"Popover sub-menu should float above the bar: sub.Bottom={popSub.Bounds.Bottom}, bar.Y={popBar.Bounds.Y}");
+
+        // Tapping outside the popover and bar dismisses the popover overlay.
+        Assert.True(popState.Update(Touch(UiInputKind.PointerDown, popOpen, null, 10f, popBar.Bounds.Bottom + 40f, 1.1), "pnav", nested));
+        Assert.False(popState.IsSubRowOpen);
+
+        // TopBar places the sub-menu inline to the right of primary groups with a right chevron.
+        ElementFrame topFrame = Arrange(ui => KitNavBar.TopBar(ui, "tnav", nested, "grp:combat", Theme, selectedSubAction: "page:essences"), width: 1180, height: 800);
+        ArrangedElement groups = Assert.Single(topFrame.Elements, e => e.Id == "tnav-groups");
+        ArrangedElement chev = Assert.Single(topFrame.Elements, e => e.Id == "tnav-chevron");
+        ArrangedElement topSub = Assert.Single(topFrame.Elements, e => e.Id == "tnav-sub");
+        Assert.True(chev.Bounds.X >= groups.Bounds.Right - 0.5f);
+        Assert.True(topSub.Bounds.X >= chev.Bounds.Right - 0.5f);
 
         // PillGroup wraps wide merchant tags onto multiple rows inside 340 DIPs with zero overflow.
         KitPillItem[] merchants =

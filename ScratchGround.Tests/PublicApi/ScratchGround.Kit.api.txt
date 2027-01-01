@@ -242,9 +242,11 @@
   ScratchGround.Kit.KitMenuItem :: Property ScratchGround.Kit.KitIconShape Icon
   ScratchGround.Kit.KitMenuItem :: Property System.String Action
   ScratchGround.Kit.KitMenuItem :: Property System.String Label
-  ScratchGround.Kit.KitNavBar :: Method Void BottomBar(ScratchGround.UiBuilder, System.String, System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitNavItem], System.String, ScratchGround.Kit.KitTheme, ScratchGround.Kit.KitPointer, ScratchGround.Kit.KitNavBarState, System.String)
+  ScratchGround.Kit.KitNavBar :: Method Void BottomBar(ScratchGround.UiBuilder, System.String, System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitNavItem], System.String, ScratchGround.Kit.KitTheme, ScratchGround.Kit.KitPointer, ScratchGround.Kit.KitNavBarState, System.String, ScratchGround.Kit.KitNavSubMenuMode)
   ScratchGround.Kit.KitNavBar :: Method Void Rail(ScratchGround.UiBuilder, System.String, System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitNavItem], System.String, ScratchGround.Kit.KitTheme, ScratchGround.Kit.KitPointer, Single)
+  ScratchGround.Kit.KitNavBar :: Method Void TopBar(ScratchGround.UiBuilder, System.String, System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitNavItem], System.String, ScratchGround.Kit.KitTheme, ScratchGround.Kit.KitPointer, System.String, Boolean)
   ScratchGround.Kit.KitNavBarState :: Constructor Void .ctor()
+  ScratchGround.Kit.KitNavBarState :: Constructor Void .ctor(Boolean)
   ScratchGround.Kit.KitNavBarState :: Method Boolean Advance(Double)
   ScratchGround.Kit.KitNavBarState :: Method Boolean Update(ScratchGround.UiInputEvent ByRef, System.String, System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitNavItem])
   ScratchGround.Kit.KitNavBarState :: Method Boolean get_IsAnimating()
@@ -332,6 +334,9 @@
   ScratchGround.Kit.KitNavItem :: Property System.String Action
   ScratchGround.Kit.KitNavItem :: Property System.String Id
   ScratchGround.Kit.KitNavItem :: Property System.String Label
+  ScratchGround.Kit.KitNavSubMenuMode :: Field Int32 value__
+  ScratchGround.Kit.KitNavSubMenuMode :: Field ScratchGround.Kit.KitNavSubMenuMode Drawer
+  ScratchGround.Kit.KitNavSubMenuMode :: Field ScratchGround.Kit.KitNavSubMenuMode Popover
   ScratchGround.Kit.KitNotice :: Constructor Void .ctor(Int32, System.String, ScratchGround.Kit.KitNoticeKind)
   ScratchGround.Kit.KitNotice :: Method Boolean Equals(ScratchGround.Kit.KitNotice)
   ScratchGround.Kit.KitNotice :: Method Boolean Equals(System.Object)
@@ -1045,6 +1050,7 @@
 type abstract class ScratchGround.Kit.KitCardWindow : ScratchGround.WindowsUiWindow
 type class ScratchGround.Kit.KitAspectRenderer : ScratchGround.ElementAspectRenderer
 type enum ScratchGround.Kit.KitButtonKind
+type enum ScratchGround.Kit.KitNavSubMenuMode
 type enum ScratchGround.Kit.KitNoticeKind
 type enum ScratchGround.Kit.KitNoticePlacement
 type enum ScratchGround.Kit.KitResizeEdge
