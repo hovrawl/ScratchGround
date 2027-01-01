@@ -14,6 +14,7 @@ on:
       - '!docs/research/ipad-compile-spike/**/*.md'
 
 permissions:
+  actions: read
   contents: read
 
 env:
@@ -23,11 +24,13 @@ env:
   SDK: '11.0.101'
   WORKLOAD: '11.0.101.2'
   SPIKE: docs/research/ipad-compile-spike
-  APP_ID: com.hovrawl.scratchground.ipadcompile
+  # The run whose web builds to keep using until a commit message says [web].
+  WEB_RUN: 53212886454
 
 jobs:
   # The web shell, and the web route twice: Roslyn interpreted, and Roslyn compiled ahead of time.
   web:
+    if: contains(github.event.head_commit.message, '[web]')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -60,8 +63,28 @@ jobs:
           path: out
           retention-days: 3
 
+  # The part of the SDK that a build with MSBuild opens, and the project it builds.
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.SDK }}
+      - run: |
+          mkdir sdk
+          bash "$SPIKE/MsBuild/pack-sdk.sh" "$DOTNET_ROOT" sdk/sdk.zip
+          (cd "$SPIKE/MsBuild/Project" && zip -qr - .) > sdk/project.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk
+          path: sdk
+          retention-days: 3
+
   app:
-    needs: web
+    needs: [web, sdk]
+    if: ${{ !cancelled() && needs.sdk.result == 'success' && needs.web.result != 'failure' }}
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -73,11 +96,17 @@ jobs:
         with:
           name: shell
           path: web
+          run-id: ${{ needs.web.result == 'success' && github.run_id || env.WEB_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk
+          path: sdk
       - name: Build for the simulator
         run: |
           sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
           dotnet workload install ios --version "$WORKLOAD"
-          dotnet build "$SPIKE/Ios" -c Release -r iossimulator-arm64 -p:ShellZip="$PWD/web/shell.zip"
+          dotnet build "$SPIKE/Ios" -c Release -r iossimulator-arm64 -p:ShellZip="$PWD/web/shell.zip" -p:SdkZips="$PWD/sdk"
           app=$(find "$SPIKE/Ios/bin/Release" -path '*iossimulator*' -name "*.app" -type d | head -1)
           du -sm "$app"; ls "$app" | grep -v "\.dll$"; ls -la "$app/Frameworks" || true
           ditto -c -k --keepParent "$app" app.zip

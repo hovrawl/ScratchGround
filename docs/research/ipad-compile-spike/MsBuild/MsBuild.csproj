@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- MSBuild itself, as a library inside an app: the SDK's own assemblies, referenced from the SDK that builds this. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="VendoredBuild.cs" />
+    <Reference Include="$(MSBuildBinPath)/Microsoft.Build.dll;$(MSBuildBinPath)/Microsoft.Build.Framework.dll;$(MSBuildBinPath)/Microsoft.Build.Utilities.Core.dll;$(MSBuildBinPath)/Microsoft.Build.Tasks.Core.dll;$(MSBuildBinPath)/Roslyn/Microsoft.Build.Tasks.CodeAnalysis.dll" />
+  </ItemGroup>
+
+</Project>

@@ -51,7 +51,7 @@ namespace IpadCompile
                 told.BottomAnchor.ConstraintEqualTo(View.BottomAnchor), told.HeightAnchor.ConstraintEqualTo(View.HeightAnchor, 0.3f),
             ]);
 
-            string[] arguments = Environment.GetCommandLineArgs();
+            string[] arguments = NSProcessInfo.ProcessInfo.Arguments; // .NET's own list is empty on iOS
             _ = Task.Run(async () =>
             {
                 try
@@ -60,6 +60,7 @@ namespace IpadCompile
                     int follow = Array.IndexOf(arguments, "follow");
                     await (arguments.Contains("bench") ? Bench.RunAsync(Say, big: !arguments.Contains("small"))
                         : arguments.Contains("debug") ? DebugAsync()
+                        : arguments.Contains("msbuild") ? Task.Run(MsBuild)
                         : WatchAsync(follow < 0 ? null : (arguments[follow + 1], arguments[follow + 2])));
                     Say("DONE");
                 }
@@ -118,6 +119,17 @@ namespace IpadCompile
                     InvokeOnMainThread(() => Say(preview.Swap(PreviewLoader.Load(result, number))));
                 }
             }
+        }
+
+        /// <summary>The same kind of project, built by MSBuild itself inside this app.</summary>
+        private void MsBuild()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "sdk"), project = Path.Combine(Path.GetTempPath(), "project");
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            System.IO.Compression.ZipFile.ExtractToDirectory(NSBundle.MainBundle.PathForResource("sdk", "zip")!, folder, true);
+            System.IO.Compression.ZipFile.ExtractToDirectory(NSBundle.MainBundle.PathForResource("project", "zip")!, project, true);
+            Say($"msbuild, unpacked the SDK: {clock.ElapsedMilliseconds} ms");
+            VendoredBuild.Measure(Directory.GetDirectories(Path.Combine(folder, "sdk"))[0], Path.Combine(project, "Sample.Data/Sample.Data.csproj"), Path.Combine(project, "Sample.Data/Errands.cs"), Say);
         }
 
         private static async Task<int> ReadFolderAsync(Workspace work, string folder)

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Packs the part of an installed .NET SDK that a build opens: pack-sdk.sh <dotnet folder> <zip>. The list is what one
+# build on Linux opened, by strace, for the SDK version in ipad-compile.yml.
+set -eu
+list="$(cd "$(dirname "$0")" && pwd)/sdk-files.txt"
+out="$(mktemp -d)"
+(cd "$1" && tar cf - -T "$list") | tar xf - -C "$out"
+(cd "$out" && zip -qr - .) > "$2"
+du -sm "$out" "$2"

@@ -22,10 +22,17 @@
 
   <ItemGroup>
     <ProjectReference Include="../Engine/Engine.csproj" />
+    <ProjectReference Include="../MsBuild/MsBuild.csproj" />
     <ProjectReference Include="../../../../ScratchGround.Ui.Ios/ScratchGround.Ui.Ios.csproj" />
     <!-- The generators the engine uses. -->
     <Reference Include="$(NetCoreTargetingPackRoot)/Microsoft.NETCore.App.Ref/$(BundledNETCoreAppPackageVersion)/analyzers/dotnet/cs/System.Text.Json.SourceGeneration.dll" />
     <Reference Include="$(NetCoreTargetingPackRoot)/Microsoft.NETCore.App.Ref/$(BundledNETCoreAppPackageVersion)/analyzers/dotnet/cs/System.Text.RegularExpressions.Generator.dll" />
+  </ItemGroup>
+
+  <!-- What MSBuild needs beside itself: -p:SdkZips=<folder with sdk.zip and project.zip> -->
+  <ItemGroup Condition="'$(SdkZips)' != ''">
+    <BundleResource Include="$(SdkZips)/sdk.zip" LogicalName="sdk.zip" />
+    <BundleResource Include="$(SdkZips)/project.zip" LogicalName="project.zip" />
   </ItemGroup>
 
 </Project>
