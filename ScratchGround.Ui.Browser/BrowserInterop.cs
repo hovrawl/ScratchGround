@@ -69,6 +69,9 @@ internal static partial class BrowserInterop
     [return: JSMarshalAs<JSType.Array<JSType.Number>>]
     internal static partial double[] FontMetrics(string font);
 
+    [JSImport("loadFont", ModuleName)]
+    internal static partial Task LoadFont(string family, string weight, byte[] bytes);
+
     [JSImport("uploadImage", ModuleName)]
     internal static partial void UploadImage(int hostId, int imageId, int width, int height,
         [JSMarshalAs<JSType.MemoryView>] Span<byte> rgbaPixels);

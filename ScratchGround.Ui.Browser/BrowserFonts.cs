@@ -27,6 +27,18 @@ internal sealed class BrowserFonts
         builder.Append(style.Weight.ToString(CultureInfo.InvariantCulture)).Append(' ')
             .Append(style.Size.ToString("0.###", CultureInfo.InvariantCulture)).Append("px ");
         string family = style.Family.Replace("\"", "", StringComparison.Ordinal);
+        if (string.Equals(family, TextStyle.SystemUi, StringComparison.OrdinalIgnoreCase))
+        {
+            builder.Append("system-ui, -apple-system, \"Segoe UI Variable\", \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif");
+            return builder.ToString();
+        }
+
+        if (string.Equals(family, TextStyle.SystemMono, StringComparison.OrdinalIgnoreCase))
+        {
+            builder.Append("ui-monospace, \"Cascadia Mono\", \"SF Mono\", Menlo, Consolas, \"Liberation Mono\", monospace");
+            return builder.ToString();
+        }
+
         builder.Append('"').Append(family).Append('"');
         // Windows family names don't exist on most other systems; fall back to the system's own equivalent so text
         // still has the right character (proportional, monospace or emoji).

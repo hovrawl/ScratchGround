@@ -12,6 +12,8 @@ internal abstract class BrowserPage
     /// <summary>Loads what the page needs before the first <see cref="Mount"/>.</summary>
     internal abstract Task Load();
 
+    internal virtual Task LoadFont(string family, string weight, byte[] bytes) => Task.CompletedTask;
+
     internal abstract Task Mount(int hostId, string canvasId, Func<int, string?, bool> onEvent, Action<double> onFrame);
     internal abstract void ReadEvent(Span<double> into);
     internal abstract void Unmount(int hostId);
@@ -63,6 +65,9 @@ internal sealed class JsBrowserPage : BrowserPage
 
         return moduleLoad;
     }
+
+    internal override Task LoadFont(string family, string weight, byte[] bytes) =>
+        BrowserInterop.LoadFont(family, weight, bytes);
 
     internal override Task Mount(int hostId, string canvasId, Func<int, string?, bool> onEvent,
         Action<double> onFrame) => BrowserInterop.Mount(hostId, canvasId, onEvent, onFrame);

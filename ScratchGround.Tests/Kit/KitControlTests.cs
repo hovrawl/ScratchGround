@@ -120,14 +120,15 @@ public class KitControlTests
     }
 
     [Fact]
-    public void ASegmentedChoiceDrawsOnlyTheChosenPillInTheAccent()
+    public void ASegmentedChoiceDrawsOnlyTheChosenThumbInAUnifiedTrack()
     {
         ElementFrame frame = Arrange(ui => KitButtons.Segmented(ui, "theme",
             [new KitSegment("Light", "theme:light"), new KitSegment("Dark", "theme:dark"), new KitSegment("System", "theme:system")],
             "theme:dark", Theme));
 
-        Assert.Equal(Theme.Button, Find(frame, "option-0").Options.Background!.Value.Color);
-        Assert.Equal(Theme.Accent, Find(frame, "option-1").Options.Background!.Value.Color);
+        Assert.Equal(Theme.Panel, Find(frame, "theme").Options.Background!.Value.Color);
+        Assert.Null(Find(frame, "option-0").Options.Background);
+        Assert.Equal(Theme.Card, Find(frame, "option-1").Options.Background!.Value.Color);
         Assert.Equal("theme:system", Find(frame, "option-2").Options.Interaction!.Value.Action);
     }
 

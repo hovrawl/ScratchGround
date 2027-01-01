@@ -2654,3 +2654,22 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
   - Installed global `scratchground-ux` skill and linked it from `AGENTS.md`; updated `docs/kit.md` and `ScratchGround.Kit.api.txt`.
 - **Checked**: `ScratchGround.Testing.Tests` 69/69 passed (including 4 new Kit & UX health tests); `ScratchGround.Tests`
   Kit/Analyzer/PublicApi subset 92/92 passed.
+
+## Phase 2: Crafted Utility Kit defaults, platform-resolved system fonts and browser font bundling (2027-01-01)
+
+- **Why**: Default `ScratchGround.Kit` themes had loud 3:1 `ControlBorder` outlines everywhere, compressed heading
+  hierarchy, hardcoded `"Segoe UI"` across hosts, and separate outlined pills for `KitButtons.Segmented`.
+- **What changed**:
+  - `ScratchGround.Ui.Core/Text/TextContracts.cs`: added `TextStyle.SystemUi` (`"system-ui"`) and `TextStyle.SystemMono`
+    (`"ui-monospace"`).
+  - `ScratchGround.Ui/Windows/WindowsTextService.cs`: resolves `SystemUi` to `Segoe UI Variable Text` (fallback
+    `Segoe UI`) and `SystemMono` to `Cascadia Mono` (fallback `Consolas`).
+  - `ScratchGround.Ui.Browser/`: resolves `SystemUi`/`SystemMono` as unquoted CSS keywords with full fallback chains;
+    added `BrowserFontFace` and `BrowserUiHostOptions.Fonts` loaded via `FontFace` into `document.fonts` on mount.
+  - `ScratchGround.Kit/Theming/`: added `SubtleBorder`, `HighlightEdge`, and `Secondary` slots (30 total), widened
+    `KitTypeScale` hierarchy (`Title: 19`, `Heading: 16`, `DefaultFamily = TextStyle.SystemUi`), raised `TouchControlHeight`
+    to 44 DIP, refreshed `Light` and `Dark` to Crafted Utility palettes, and added `SoftTactile`.
+  - `ScratchGround.Kit/Controls/`: `KitButtons`, `KitPopups`, `KitDialog`, `KitSelect` use `SubtleBorder` at rest;
+    `KitButtons.Segmented` renders a unified pill track with a lifted thumb.
+- **Checked**: `ScratchGround.Testing.Tests` 69/69 passed; `ScratchGround.Tests` 1481/1481 passed (including
+  `DesignerPaintTests`, `KitThemeTests`, `KitControlTests`, and updated PublicApi snapshots).

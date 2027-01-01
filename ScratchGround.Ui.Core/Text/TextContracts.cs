@@ -6,10 +6,17 @@ namespace ScratchGround;
 /// measuring and drawing throw <see cref="ArgumentOutOfRangeException"/> (rule SGUI007 catches constant values).
 /// Nothing checks this when the style is built, so a bad style fails later, during layout or drawing.
 /// </remarks>
-/// <param name="Family">Font family name, for example <c>"Segoe UI"</c>.</param>
+/// <param name="Family">Font family name, for example <see cref="SystemUi"/> or <c>"Inter"</c>.</param>
 /// <param name="Size">Font size in logical units (DIPs); finite and above 0.</param>
 /// <param name="Weight">Font weight from 1 through 999; 400 is regular and 700 bold.</param>
-public readonly record struct TextStyle(string Family, float Size, int Weight = 400);
+public readonly record struct TextStyle(string Family, float Size, int Weight = 400)
+{
+    /// <summary>Platform-resolved system UI font (Segoe UI Variable on Windows, SF Pro on Apple, <c>system-ui</c> on Web).</summary>
+    public const string SystemUi = "system-ui";
+
+    /// <summary>Platform-resolved system monospace font (Cascadia Mono / Consolas on Windows, SF Mono on Apple, <c>ui-monospace</c> on Web).</summary>
+    public const string SystemMono = "ui-monospace";
+}
 
 /// <summary>The size of laid-out text, in logical units.</summary>
 /// <param name="Width">Width in logical units (DIPs).</param>

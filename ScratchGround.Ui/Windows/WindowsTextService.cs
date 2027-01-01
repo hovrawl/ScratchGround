@@ -22,6 +22,8 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
     private readonly WindowsTextLayoutCache<TextLayoutKey, CachedLayout> layouts;
     private readonly TextLineBreaking lineBreaking;
     private readonly WindowsBundledFonts? bundledFonts;
+    private readonly string systemUiFamily;
+    private readonly string systemMonoFamily;
     private DirectWriteRunMeasure? runMeasure;
 
     private readonly record struct TextLayoutKey(
@@ -64,6 +66,8 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         PInvoke.DWriteCreateFactory(DWRITE_FACTORY_TYPE.DWRITE_FACTORY_TYPE_SHARED, &factoryId, &created)
             .ThrowOnFailure();
         factory = (IDWriteFactory*)created;
+        systemUiFamily = HasSystemFont("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
+        systemMonoFamily = HasSystemFont("Cascadia Mono") ? "Cascadia Mono" : "Consolas";
         if (fonts is not { Count: > 0 })
         {
             return;
@@ -653,7 +657,8 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
         }
 
         IDWriteTextFormat* format = null;
-        fixed (char* family = style.Family)
+        string resolvedFamily = ResolveFamily(style.Family);
+        fixed (char* family = resolvedFamily)
         fixed (char* localeName = locale)
         {
             factory->CreateTextFormat(
@@ -669,6 +674,51 @@ internal sealed unsafe class WindowsTextService : ITextEditorLayout, IDisposable
 
         formats[style] = (nint)format;
         return format;
+    }
+
+    private string ResolveFamily(string family)
+    {
+        if (string.Equals(family, TextStyle.SystemUi, StringComparison.OrdinalIgnoreCase))
+        {
+            return systemUiFamily;
+        }
+
+        if (string.Equals(family, TextStyle.SystemMono, StringComparison.OrdinalIgnoreCase))
+        {
+            return systemMonoFamily;
+        }
+
+        return family;
+    }
+
+    private bool HasSystemFont(string familyName)
+    {
+        IDWriteFontCollection* collection = null;
+        try
+        {
+            factory->GetSystemFontCollection(&collection, false);
+            if (collection is null)
+            {
+                return false;
+            }
+
+            uint index = 0;
+            BOOL exists = false;
+            fixed (char* name = familyName)
+            {
+                collection->FindFamilyName(name, &index, &exists);
+            }
+
+            return exists;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            WindowsComOwner.Release(collection);
+        }
     }
 
     private IDWriteInlineObject* GetTrimmingSign(TextStyle style, IDWriteTextFormat* format)

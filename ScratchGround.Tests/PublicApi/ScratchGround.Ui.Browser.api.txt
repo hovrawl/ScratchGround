@@ -1,3 +1,20 @@
+  ScratchGround.BrowserFontFace :: Constructor Void .ctor(System.String, System.ReadOnlyMemory`1[System.Byte], System.String)
+  ScratchGround.BrowserFontFace :: Method Boolean Equals(ScratchGround.BrowserFontFace)
+  ScratchGround.BrowserFontFace :: Method Boolean Equals(System.Object)
+  ScratchGround.BrowserFontFace :: Method Boolean op_Equality(ScratchGround.BrowserFontFace, ScratchGround.BrowserFontFace)
+  ScratchGround.BrowserFontFace :: Method Boolean op_Inequality(ScratchGround.BrowserFontFace, ScratchGround.BrowserFontFace)
+  ScratchGround.BrowserFontFace :: Method Int32 GetHashCode()
+  ScratchGround.BrowserFontFace :: Method System.ReadOnlyMemory`1[System.Byte] get_Bytes()
+  ScratchGround.BrowserFontFace :: Method System.String ToString()
+  ScratchGround.BrowserFontFace :: Method System.String get_Family()
+  ScratchGround.BrowserFontFace :: Method System.String get_Weight()
+  ScratchGround.BrowserFontFace :: Method Void Deconstruct(System.String ByRef, System.ReadOnlyMemory`1[System.Byte] ByRef, System.String ByRef)
+  ScratchGround.BrowserFontFace :: Method Void set_Bytes(System.ReadOnlyMemory`1[System.Byte])
+  ScratchGround.BrowserFontFace :: Method Void set_Family(System.String)
+  ScratchGround.BrowserFontFace :: Method Void set_Weight(System.String)
+  ScratchGround.BrowserFontFace :: Property System.ReadOnlyMemory`1[System.Byte] Bytes
+  ScratchGround.BrowserFontFace :: Property System.String Family
+  ScratchGround.BrowserFontFace :: Property System.String Weight
   ScratchGround.BrowserUiCanvas :: Constructor Void .ctor(ScratchGround.BrowserUiHostOptions)
   ScratchGround.BrowserUiCanvas :: Method Boolean HasActiveAnimations()
   ScratchGround.BrowserUiCanvas :: Method Boolean IsTextEditorFocused()
@@ -56,6 +73,7 @@
   ScratchGround.BrowserUiHostOptions :: Method ScratchGround.BrowserUiHostOptions <Clone>$()
   ScratchGround.BrowserUiHostOptions :: Method ScratchGround.ElementAspectRenderer get_AspectRenderer()
   ScratchGround.BrowserUiHostOptions :: Method ScratchGround.LayoutCapacity get_LayoutCapacity()
+  ScratchGround.BrowserUiHostOptions :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.BrowserFontFace] get_Fonts()
   ScratchGround.BrowserUiHostOptions :: Method System.Nullable`1[ScratchGround.DrawColor] get_ClearColor()
   ScratchGround.BrowserUiHostOptions :: Method System.String ToString()
   ScratchGround.BrowserUiHostOptions :: Method System.String get_CanvasId()
@@ -64,14 +82,17 @@
   ScratchGround.BrowserUiHostOptions :: Method Void set_CanvasId(System.String)
   ScratchGround.BrowserUiHostOptions :: Method Void set_CaretBlinkMilliseconds(Int32)
   ScratchGround.BrowserUiHostOptions :: Method Void set_ClearColor(System.Nullable`1[ScratchGround.DrawColor])
+  ScratchGround.BrowserUiHostOptions :: Method Void set_Fonts(System.Collections.Generic.IReadOnlyList`1[ScratchGround.BrowserFontFace])
   ScratchGround.BrowserUiHostOptions :: Method Void set_LayoutCapacity(ScratchGround.LayoutCapacity)
   ScratchGround.BrowserUiHostOptions :: Method Void set_MultiTouch(Boolean)
   ScratchGround.BrowserUiHostOptions :: Property Boolean MultiTouch
   ScratchGround.BrowserUiHostOptions :: Property Int32 CaretBlinkMilliseconds
   ScratchGround.BrowserUiHostOptions :: Property ScratchGround.ElementAspectRenderer AspectRenderer
   ScratchGround.BrowserUiHostOptions :: Property ScratchGround.LayoutCapacity LayoutCapacity
+  ScratchGround.BrowserUiHostOptions :: Property System.Collections.Generic.IReadOnlyList`1[ScratchGround.BrowserFontFace] Fonts
   ScratchGround.BrowserUiHostOptions :: Property System.Nullable`1[ScratchGround.DrawColor] ClearColor
   ScratchGround.BrowserUiHostOptions :: Property System.String CanvasId
 type abstract class ScratchGround.BrowserUiCanvas
 type sealed class ScratchGround.BrowserUiHost
 type sealed class ScratchGround.BrowserUiHostOptions
+type struct ScratchGround.BrowserFontFace

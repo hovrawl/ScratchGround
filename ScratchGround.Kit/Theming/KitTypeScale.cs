@@ -26,31 +26,32 @@ public sealed record KitTypeScale(
     TextStyle Button,
     TextStyle Field)
 {
-    /// <summary>The family the built-in scales use.</summary>
-    public const string DefaultFamily = "Segoe UI";
+    /// <summary>The family the built-in scales use: platform-resolved system UI font (Segoe UI Variable on Windows,
+    /// SF Pro on Apple, <c>system-ui</c> on Web). Override via <see cref="WithFamily"/>.</summary>
+    public const string DefaultFamily = TextStyle.SystemUi;
 
     /// <summary>The smallest field size that iOS Safari doesn't zoom into.</summary>
     public const float TouchFieldSize = 16;
 
-    /// <summary>The roomy scale: 14 body text, 17 titles, 16 fields.</summary>
+    /// <summary>The roomy scale: 14 body text, 19 titles, 16 headings and fields.</summary>
     /// <param name="family">The font family; <see cref="DefaultFamily"/> when not given.</param>
     public static KitTypeScale Comfortable(string family = DefaultFamily) => new(
         family,
-        Title: new(family, 17, 650),
-        Heading: new(family, 15, 650),
+        Title: new(family, 19, 650),
+        Heading: new(family, 16, 600),
         Section: new(family, 11, 700),
         Body: new(family, 14),
         BodyStrong: new(family, 14, 600),
-        Caption: new(family, 12),
+        Caption: new(family, 12, 450),
         Button: new(family, 13, 600),
         Field: new(family, 16));
 
-    /// <summary>The dense scale for tool windows: 12 body text, 15 titles, 13 fields.</summary>
+    /// <summary>The dense scale for tool windows: 12 body text, 16 titles, 13 fields.</summary>
     /// <param name="family">The font family; <see cref="DefaultFamily"/> when not given.</param>
     public static KitTypeScale Compact(string family = DefaultFamily) => new(
         family,
-        Title: new(family, 15, 650),
-        Heading: new(family, 13, 650),
+        Title: new(family, 16, 650),
+        Heading: new(family, 14, 600),
         Section: new(family, 10, 700),
         Body: new(family, 12),
         BodyStrong: new(family, 12, 600),

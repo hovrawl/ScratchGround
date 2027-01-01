@@ -521,6 +521,17 @@ export function fontMetrics(font) {
     return [m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent, m.fontBoundingBoxDescent ?? m.actualBoundingBoxDescent];
 }
 
+export async function loadFont(family, weight, bytes) {
+    if (typeof FontFace === "undefined" || !document.fonts) {
+        return;
+    }
+    const copy = new Uint8Array(bytes.length);
+    copy.set(bytes);
+    const face = new FontFace(family, copy.buffer, { weight: weight || "100 900" });
+    await face.load();
+    document.fonts.add(face);
+}
+
 export function uploadImage(hostId, imageId, width, height, pixels) {
     const host = hosts.get(hostId);
     if (!host) {

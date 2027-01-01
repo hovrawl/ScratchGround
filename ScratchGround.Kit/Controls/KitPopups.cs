@@ -138,7 +138,7 @@ public sealed class KitPopups
                 Width = ElementSize.Fixed(MathF.Min(width, viewWidth - 16)),
             },
             Background = new ElementBackground(theme.Card, theme.Radius),
-            Border = new ElementBorder(theme.ControlBorder, 1, theme.Radius),
+            Border = new ElementBorder(theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder, 1, theme.Radius),
             // An interaction of its own, so a press on the card's padding counts as inside it.
             Interaction = new ElementInteraction(CardId, theme.Radius),
             Semantics = new ElementSemantics(UiRole.Group),

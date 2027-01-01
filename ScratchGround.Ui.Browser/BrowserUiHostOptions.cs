@@ -1,5 +1,11 @@
 namespace ScratchGround;
 
+/// <summary>One bundled font file to register with the browser's <c>FontFace</c> loader before the first frame.</summary>
+/// <param name="Family">The font family name used in <see cref="TextStyle.Family"/>.</param>
+/// <param name="Bytes">The raw <c>.ttf</c>, <c>.otf</c>, <c>.woff</c> or <c>.woff2</c> font bytes.</param>
+/// <param name="Weight">Optional CSS weight descriptor (e.g. <c>"400"</c> or <c>"100 900"</c> for variable fonts).</param>
+public readonly record struct BrowserFontFace(string Family, ReadOnlyMemory<byte> Bytes, string Weight = "100 900");
+
 /// <summary>How a <see cref="BrowserUiHost"/> attaches to the page.</summary>
 /// <param name="CanvasId">The id of the <c>&lt;canvas&gt;</c> element the app's page placed. The host draws into it
 /// and listens to its input; the page's own CSS decides its size and position.</param>
@@ -19,6 +25,12 @@ public sealed record BrowserUiHostOptions(string CanvasId)
     /// null (the default) draws only the built-in ones. Pass a subclass of <see cref="ElementAspectRenderer"/> to draw
     /// your own aspects in paint order and inside their ancestors' clips.</summary>
     public ElementAspectRenderer? AspectRenderer { get; init; }
+
+    /// <summary>
+    /// Font files bundled by the app and loaded into <c>document.fonts</c> on mount, matching
+    /// <c>WindowsUiHostOptions.Fonts</c> so deployments don't need hand-written CSS <c>@font-face</c> rules.
+    /// </summary>
+    public IReadOnlyList<BrowserFontFace> Fonts { get; init; } = [];
 
     /// <summary>Sends every finger on a touch screen as its own pointer, each with its own
     /// <see cref="UiInputEvent.PointerId"/>, instead of turning a second finger into a <see cref="UiInputKind.Pinch"/>.

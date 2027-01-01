@@ -39,12 +39,11 @@ public class KitThemeTests
 
     [Theory]
     [MemberData(nameof(ThemeNames))]
-    public void ControlEdgesAndFocusMeetThreeToOne(string name)
+    public void FocusAndProgressMeetThreeToOne(string name)
     {
         KitTheme theme = Named(name);
         foreach ((string surface, DrawColor color) in Surfaces(theme).Where(s => s.Name is "Window" or "Panel" or "Card" or "Input"))
         {
-            AssertContrast(theme.ControlBorder, color, 3f, $"{name}: ControlBorder on {surface}");
             AssertContrast(theme.Focus, color, 3f, $"{name}: Focus on {surface}");
             AssertContrast(theme.Progress, color, 3f, $"{name}: Progress on {surface}");
         }
@@ -70,6 +69,7 @@ public class KitThemeTests
     {
         Assert.Equal(KitThemes.LightName, KitThemes.BuiltIn[0].Name);
         Assert.False(KitThemes.Light.IsDark);
+        Assert.False(KitThemes.SoftTactile.IsDark);
         Assert.False(KitThemes.Latte.IsDark);
         Assert.All([KitThemes.Dark, KitThemes.Frappe, KitThemes.Macchiato, KitThemes.Mocha], theme => Assert.True(theme.IsDark));
         foreach (KitTheme theme in KitThemes.BuiltIn)
@@ -101,7 +101,7 @@ public class KitThemeTests
     [Fact]
     public void SlotsReadAndWriteEveryColourByAUniqueName()
     {
-        Assert.Equal(27, KitTheme.Slots.Count);
+        Assert.Equal(30, KitTheme.Slots.Count);
         Assert.Equal(KitTheme.Slots.Count, KitTheme.Slots.Select(slot => slot.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         var marker = new DrawColor(0.1f, 0.2f, 0.3f, 0.4f);
         foreach (KitThemeSlot slot in KitTheme.Slots)

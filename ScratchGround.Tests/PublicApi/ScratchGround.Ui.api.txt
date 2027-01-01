@@ -1519,6 +1519,8 @@
   ScratchGround.TextSize :: Property Single Height
   ScratchGround.TextSize :: Property Single Width
   ScratchGround.TextStyle :: Constructor Void .ctor(System.String, Single, Int32)
+  ScratchGround.TextStyle :: Field System.String SystemMono
+  ScratchGround.TextStyle :: Field System.String SystemUi
   ScratchGround.TextStyle :: Method Boolean Equals(ScratchGround.TextStyle)
   ScratchGround.TextStyle :: Method Boolean Equals(System.Object)
   ScratchGround.TextStyle :: Method Boolean op_Equality(ScratchGround.TextStyle, ScratchGround.TextStyle)

@@ -64,12 +64,13 @@ public static class KitButtons
         ArgumentNullException.ThrowIfNull(theme);
         float height = theme.ControlHeightFor(pointer?.IsTouch == true);
         float radius = theme.ControlRadius;
+        DrawColor quietEdge = theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder;
         (DrawColor fill, DrawColor? edge, DrawColor ink) = button.Kind switch
         {
             KitButtonKind.Accent => (theme.Accent, (DrawColor?)theme.AccentBorder, theme.OnAccent),
             KitButtonKind.Danger => (theme.Danger, theme.DangerBorder, theme.OnDanger),
             KitButtonKind.Quiet => (new DrawColor(0, 0, 0, 0), null, theme.Foreground),
-            _ => (theme.Button, theme.ControlBorder, theme.Foreground),
+            _ => (theme.Button, quietEdge, theme.Foreground),
         };
 
         if (!button.Enabled)
@@ -123,9 +124,10 @@ public static class KitButtons
     {
         ArgumentNullException.ThrowIfNull(ui);
         ArgumentNullException.ThrowIfNull(theme);
-        float height = theme.ControlHeightFor(pointer?.IsTouch == true) - 4;
+        float height = MathF.Max(theme.ControlHeightFor(pointer?.IsTouch == true) - 4, 28);
         float radius = height / 2;
         DrawColor? layer = pointer?.LayerFor(action, theme);
+        DrawColor restEdge = theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder;
         using (ui.OpenElement(id, new ElementOptions
                {
                    Layout = new ElementLayout(ElementDirection.Row)
@@ -137,7 +139,7 @@ public static class KitButtons
                        AlignY = ElementAlign.Center,
                    },
                    Background = new ElementBackground(selected ? theme.Accent : theme.Button, radius),
-                   Border = new ElementBorder(selected ? theme.AccentBorder : theme.ControlBorder, 1, radius),
+                   Border = new ElementBorder(selected ? theme.AccentBorder : restEdge, 1, radius),
                    Interaction = new ElementInteraction(action, radius),
                    Semantics = new ElementSemantics(UiRole.Button, States: selected ? UiStates.Selected : UiStates.None),
                    PaintAspects = layer is { } color ? [new KitLayerAspect(color)] : [],
@@ -147,9 +149,9 @@ public static class KitButtons
         }
     }
 
-    /// <summary>A row of pills where one is chosen, such as Light, Dark and System.</summary>
+    /// <summary>A unified pill track of mutually exclusive choices where one thumb is lifted, such as Light, Dark and System.</summary>
     /// <param name="ui">The builder to describe into.</param>
-    /// <param name="id">The row's id; each pill is <c>option-</c> and its index.</param>
+    /// <param name="id">The row's id; each option is <c>option-</c> and its index.</param>
     /// <param name="segments">The choices, in order.</param>
     /// <param name="selectedAction">The action of the chosen one, or null for none.</param>
     /// <param name="theme">The theme to draw it in.</param>
@@ -159,15 +161,46 @@ public static class KitButtons
     {
         ArgumentNullException.ThrowIfNull(ui);
         ArgumentNullException.ThrowIfNull(segments);
+        ArgumentNullException.ThrowIfNull(theme);
+        float height = MathF.Max(theme.ControlHeightFor(pointer?.IsTouch == true) - 4, 28);
+        float thumbRadius = height / 2f;
+        float trackRadius = (height + 6) / 2f;
+        DrawColor edge = theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.PanelBorder;
         using (ui.OpenElement(id, new ElementOptions
                {
-                   Layout = new ElementLayout(ElementDirection.Row, Gap: 4) { AlignY = ElementAlign.Center },
+                   Layout = new ElementLayout(ElementDirection.Row, Padding: 3, Gap: 2) { AlignY = ElementAlign.Center },
+                   Background = new ElementBackground(theme.Panel, trackRadius),
+                   Border = new ElementBorder(edge, 1, trackRadius),
                }))
         {
             for (int index = 0; index < segments.Count; index++)
             {
                 KitSegment segment = segments[index];
-                Pill(ui, "option-" + index, segment.Label, segment.Action, segment.Action == selectedAction, theme, pointer);
+                bool selected = segment.Action == selectedAction;
+                DrawColor? layer = pointer?.LayerFor(segment.Action, theme);
+                using (ui.OpenElement("option-" + index, new ElementOptions
+                       {
+                           Layout = new ElementLayout(ElementDirection.Row)
+                           {
+                               Width = ElementSize.Fit with { Shrink = true },
+                               Height = ElementSize.Fixed(height),
+                               Sides = new ElementPadding(12, 0, 12, 0),
+                               AlignX = ElementAlign.Center,
+                               AlignY = ElementAlign.Center,
+                           },
+                           Background = selected ? new ElementBackground(theme.Card, thumbRadius) : null,
+                           Border = selected ? new ElementBorder(edge, 1, thumbRadius) : null,
+                           Interaction = new ElementInteraction(segment.Action, thumbRadius),
+                           Semantics = new ElementSemantics(UiRole.RadioButton, segment.Label,
+                               selected ? UiStates.Selected | UiStates.Checked : UiStates.None),
+                           PaintAspects = layer is { } color ? [new KitLayerAspect(color)] : [],
+                           Cursor = UiCursor.Pointer,
+                       }))
+                {
+                    KitText.Label(ui, "label", segment.Label,
+                        theme.Type.Caption with { Weight = selected ? 650 : 500 },
+                        selected ? theme.Foreground : theme.Muted);
+                }
             }
         }
     }

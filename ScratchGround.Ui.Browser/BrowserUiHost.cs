@@ -28,6 +28,7 @@ public sealed class BrowserUiHost : IDisposable
 
     private readonly FrameCore core = new();
     private readonly UiBuilder describeBuilder = new();
+    private readonly CanvasFontMeasure fontMeasure;
     private readonly TextLineService text;
     private readonly BrowserImageCache images;
     private readonly BrowserCommandEncoder encoder;
@@ -79,7 +80,8 @@ public sealed class BrowserUiHost : IDisposable
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.CanvasId);
         Options = options;
-        text = new TextLineService(new CanvasFontMeasure(this));
+        fontMeasure = new CanvasFontMeasure(this);
+        text = new TextLineService(fontMeasure);
         core.SetUpLayout(text, options.LayoutCapacity, options.AspectRenderer);
         images = new BrowserImageCache(this);
         encoder = new BrowserCommandEncoder(text, images);
@@ -239,6 +241,18 @@ public sealed class BrowserUiHost : IDisposable
         scene = canvas;
         present ??= canvas.InvokePresentFrame;
         await page.Load();
+        if (Options.Fonts.Count > 0)
+        {
+            foreach (BrowserFontFace font in Options.Fonts)
+            {
+                if (!string.IsNullOrWhiteSpace(font.Family) && !font.Bytes.IsEmpty)
+                {
+                    await page.LoadFont(font.Family, font.Weight, font.Bytes.ToArray());
+                }
+            }
+
+            fontMeasure.Clear();
+        }
         id = ++nextId;
         mounted = true;
         startMilliseconds = page.Now();

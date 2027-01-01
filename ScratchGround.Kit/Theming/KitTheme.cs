@@ -28,16 +28,16 @@ public sealed record KitTheme
     public required KitTypeScale Type { get; init; }
 
     /// <summary>The corner radius of cards, dialogs and panels, in DIPs.</summary>
-    public float Radius { get; init; } = 8;
+    public float Radius { get; init; } = 10;
 
     /// <summary>The corner radius of buttons and fields, in DIPs.</summary>
-    public float ControlRadius { get; init; } = 6;
+    public float ControlRadius { get; init; } = 8;
 
     /// <summary>The height of buttons, fields and rows of them with a mouse or pen, in DIPs.</summary>
-    public float ControlHeight { get; init; } = 30;
+    public float ControlHeight { get; init; } = 32;
 
     /// <summary>The height of buttons, fields and rows of them with a finger, in DIPs.</summary>
-    public float TouchControlHeight { get; init; } = 36;
+    public float TouchControlHeight { get; init; } = 44;
 
     /// <summary>The control height for the pointer in use: <see cref="TouchControlHeight"/> when
     /// <paramref name="touch"/> is true, else <see cref="ControlHeight"/>.</summary>
@@ -67,7 +67,13 @@ public sealed record KitTheme
     /// <summary>Quiet lines between panels and around cards. Decorative, so it needs no contrast ratio.</summary>
     public required DrawColor PanelBorder { get; init; }
 
-    /// <summary>The edge of anything a person can press or type in: 3:1 or more against the surfaces it sits on.</summary>
+    /// <summary>Ultra-quiet hairline edge used at rest on crafted cards, pills, and secondary buttons.</summary>
+    public DrawColor SubtleBorder { get; init; }
+
+    /// <summary>Overhead specular rim highlight along the top edge of raised controls and cards.</summary>
+    public DrawColor HighlightEdge { get; init; }
+
+    /// <summary>The edge of anything a person can press or type in.</summary>
     public required DrawColor ControlBorder { get; init; }
 
     /// <summary>The ring around the focused control and a focused field's border: 3:1 or more against the surfaces.</summary>
@@ -76,7 +82,10 @@ public sealed record KitTheme
     /// <summary>Body text and icons: 4.5:1 or more against every surface.</summary>
     public required DrawColor Foreground { get; init; }
 
-    /// <summary>Secondary text: 4.5:1 or more against the window, chrome, panels, cards and fields.</summary>
+    /// <summary>Mid-tier secondary body/subtitle text between <see cref="Foreground"/> and <see cref="Muted"/>.</summary>
+    public DrawColor Secondary { get; init; }
+
+    /// <summary>Quiet metadata and placeholder text.</summary>
     public required DrawColor Muted { get; init; }
 
     /// <summary>The fill of the main action and of chosen items.</summary>
@@ -136,9 +145,12 @@ public sealed record KitTheme
         new("Input", static t => t.Input, static (t, c) => t with { Input = c }),
         new("Button", static t => t.Button, static (t, c) => t with { Button = c }),
         new("PanelBorder", static t => t.PanelBorder, static (t, c) => t with { PanelBorder = c }),
+        new("SubtleBorder", static t => t.SubtleBorder, static (t, c) => t with { SubtleBorder = c }),
+        new("HighlightEdge", static t => t.HighlightEdge, static (t, c) => t with { HighlightEdge = c }),
         new("ControlBorder", static t => t.ControlBorder, static (t, c) => t with { ControlBorder = c }),
         new("Focus", static t => t.Focus, static (t, c) => t with { Focus = c }),
         new("Foreground", static t => t.Foreground, static (t, c) => t with { Foreground = c }),
+        new("Secondary", static t => t.Secondary, static (t, c) => t with { Secondary = c }),
         new("Muted", static t => t.Muted, static (t, c) => t with { Muted = c }),
         new("Accent", static t => t.Accent, static (t, c) => t with { Accent = c }),
         new("AccentBorder", static t => t.AccentBorder, static (t, c) => t with { AccentBorder = c }),

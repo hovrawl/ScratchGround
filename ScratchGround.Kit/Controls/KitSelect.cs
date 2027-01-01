@@ -86,7 +86,8 @@ public static class KitSelect
         float radius = compact ? height / 2f : theme.ControlRadius;
         DrawColor? layer = pointer?.LayerFor(triggerAction, theme);
         DrawColor ink = chosenLabel is null ? theme.Muted : theme.Foreground;
-        DrawColor borderColor = open ? theme.Focus : theme.ControlBorder;
+        DrawColor restEdge = theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder;
+        DrawColor borderColor = open ? theme.Focus : restEdge;
 
         using (ui.OpenElement(id, new ElementOptions
                {

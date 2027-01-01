@@ -636,6 +636,7 @@
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_DangerBorder()
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_Focus()
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_Foreground()
+  ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_HighlightEdge()
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_Hover()
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_Input()
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_Muted()
@@ -647,8 +648,10 @@
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_Progress()
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_Scrim()
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_ScrollThumb()
+  ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_Secondary()
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_Selection()
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_Shadow()
+  ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_SubtleBorder()
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_Success()
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_Warning()
   ScratchGround.Kit.KitTheme :: Method ScratchGround.DrawColor get_Window()
@@ -676,6 +679,7 @@
   ScratchGround.Kit.KitTheme :: Method Void set_DangerBorder(ScratchGround.DrawColor)
   ScratchGround.Kit.KitTheme :: Method Void set_Focus(ScratchGround.DrawColor)
   ScratchGround.Kit.KitTheme :: Method Void set_Foreground(ScratchGround.DrawColor)
+  ScratchGround.Kit.KitTheme :: Method Void set_HighlightEdge(ScratchGround.DrawColor)
   ScratchGround.Kit.KitTheme :: Method Void set_Hover(ScratchGround.DrawColor)
   ScratchGround.Kit.KitTheme :: Method Void set_Input(ScratchGround.DrawColor)
   ScratchGround.Kit.KitTheme :: Method Void set_IsDark(Boolean)
@@ -690,8 +694,10 @@
   ScratchGround.Kit.KitTheme :: Method Void set_Radius(Single)
   ScratchGround.Kit.KitTheme :: Method Void set_Scrim(ScratchGround.DrawColor)
   ScratchGround.Kit.KitTheme :: Method Void set_ScrollThumb(ScratchGround.DrawColor)
+  ScratchGround.Kit.KitTheme :: Method Void set_Secondary(ScratchGround.DrawColor)
   ScratchGround.Kit.KitTheme :: Method Void set_Selection(ScratchGround.DrawColor)
   ScratchGround.Kit.KitTheme :: Method Void set_Shadow(ScratchGround.DrawColor)
+  ScratchGround.Kit.KitTheme :: Method Void set_SubtleBorder(ScratchGround.DrawColor)
   ScratchGround.Kit.KitTheme :: Method Void set_Success(ScratchGround.DrawColor)
   ScratchGround.Kit.KitTheme :: Method Void set_TouchControlHeight(Single)
   ScratchGround.Kit.KitTheme :: Method Void set_Type(ScratchGround.Kit.KitTypeScale)
@@ -709,6 +715,7 @@
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor DangerBorder
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor Focus
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor Foreground
+  ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor HighlightEdge
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor Hover
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor Input
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor Muted
@@ -720,8 +727,10 @@
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor Progress
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor Scrim
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor ScrollThumb
+  ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor Secondary
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor Selection
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor Shadow
+  ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor SubtleBorder
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor Success
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor Warning
   ScratchGround.Kit.KitTheme :: Property ScratchGround.DrawColor Window
@@ -762,6 +771,7 @@
   ScratchGround.Kit.KitThemes :: Field System.String LightName
   ScratchGround.Kit.KitThemes :: Field System.String MacchiatoName
   ScratchGround.Kit.KitThemes :: Field System.String MochaName
+  ScratchGround.Kit.KitThemes :: Field System.String SoftTactileName
   ScratchGround.Kit.KitThemes :: Method ScratchGround.Kit.KitTheme Find(System.String, System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitTheme])
   ScratchGround.Kit.KitThemes :: Method ScratchGround.Kit.KitTheme Resolve(ScratchGround.Kit.KitThemePreference, ScratchGround.UiAppearance, ScratchGround.Kit.KitTheme, ScratchGround.Kit.KitTheme)
   ScratchGround.Kit.KitThemes :: Method ScratchGround.Kit.KitTheme get_Dark()
@@ -770,6 +780,7 @@
   ScratchGround.Kit.KitThemes :: Method ScratchGround.Kit.KitTheme get_Light()
   ScratchGround.Kit.KitThemes :: Method ScratchGround.Kit.KitTheme get_Macchiato()
   ScratchGround.Kit.KitThemes :: Method ScratchGround.Kit.KitTheme get_Mocha()
+  ScratchGround.Kit.KitThemes :: Method ScratchGround.Kit.KitTheme get_SoftTactile()
   ScratchGround.Kit.KitThemes :: Method System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitTheme] get_BuiltIn()
   ScratchGround.Kit.KitThemes :: Property ScratchGround.Kit.KitTheme Dark
   ScratchGround.Kit.KitThemes :: Property ScratchGround.Kit.KitTheme Frappe
@@ -777,6 +788,7 @@
   ScratchGround.Kit.KitThemes :: Property ScratchGround.Kit.KitTheme Light
   ScratchGround.Kit.KitThemes :: Property ScratchGround.Kit.KitTheme Macchiato
   ScratchGround.Kit.KitThemes :: Property ScratchGround.Kit.KitTheme Mocha
+  ScratchGround.Kit.KitThemes :: Property ScratchGround.Kit.KitTheme SoftTactile
   ScratchGround.Kit.KitThemes :: Property System.Collections.Generic.IReadOnlyList`1[ScratchGround.Kit.KitTheme] BuiltIn
   ScratchGround.Kit.KitTooltips :: Constructor Void .ctor()
   ScratchGround.Kit.KitTooltips :: Field Double DelaySeconds

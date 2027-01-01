@@ -53,7 +53,7 @@ public static class KitDialog
                 Width = ElementSize.Fixed(MathF.Max(0, MathF.Min(width, viewWidth - 32f))),
             },
             Background = new ElementBackground(theme.Card, theme.Radius + 4),
-            Border = new ElementBorder(theme.ControlBorder, 1, theme.Radius + 4),
+            Border = new ElementBorder(theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.ControlBorder, 1, theme.Radius + 4),
             Semantics = new ElementSemantics(UiRole.Dialog),
         });
         return new DialogScope(scrim, card);
