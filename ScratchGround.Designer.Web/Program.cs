@@ -9,3 +9,6 @@ await JSHost.ImportAsync(WebDialogs.ModuleName, WebDialogs.ModuleUrl);
 var canvas = new DesignerCanvas("designer");
 await canvas.MountAsync();
 await canvas.RestoreWorkingCopyAsync();
+#if UI_AUTOMATION
+await ScratchGround.Automation.UiAutomation.AttachAsync(canvas);
+#endif

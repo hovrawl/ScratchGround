@@ -2534,3 +2534,107 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
   `Math.Max`, which can't throw. `HitTest`, `ResolveCursor` and the test for a popup that captures the pointer all use it.
 - **Checked** on Linux: 4 new test cases in `ElementFrameTests` that fail without the fix, and the 801 tests that build
   without the Windows host. **Not checked**: the full suite on Windows, a real window.
+
+## UX testing 1: headless test package (2026-12-30, branch testing/headless)
+
+- **What changed**: `ScratchGround.Testing` runs a `BrowserUiCanvas` with no window or browser. `HeadlessApp` starts it,
+  finds elements by id, address, text or action, taps, types, drags, pinches, scrolls and resizes, and moves the clock.
+  A failed step lists the steps before it and the elements on screen. Guide: `docs/testing.md`.
+- **How**: `BrowserUiHost` now reaches the page through `BrowserPage` (`BrowserPage.cs`, internal). `JsBrowserPage` is the
+  real one and calls the same `BrowserInterop` methods as before; `HeadlessPage` in the new package stands in for it and
+  sends the events `scratchground.js` sends. So tests run the host's own press, capture, focus and frame code, and no
+  copy of it exists. The public API of the browser host is unchanged.
+- **Tests**: `ScratchGround.Testing.Tests` (net11.0, any system) covers the driver, the web demo and the Designer's touch
+  gestures. `.github/workflows/tests.yml` runs it on Linux and `ScratchGround.Tests` on Windows, on every pull request.
+- **Checked** (GitHub Actions on this branch): 40 passed on Linux with 1 skipped (the Designer fault below); all 1445 of `ScratchGround.Tests` pass
+  on Windows, after two tests that assumed Linux paths and line endings were corrected and the API snapshots took in
+  `MultiTouch` and `PointerId`, merged earlier without them.
+- **Decided**: no extra renderer for tests. Pictures come from real hosts: Playwright for browser apps, Windows for
+  Windows apps.
+- **Found by it and fixed next**: (1) in the Designer on a phone, scrolling the sheet with a finger that starts on a
+  hierarchy row moved that element in the scene; a finger now has to pass the scroll distance before a row moves; (2) in
+  the web demo, a sideways wheel over the swatches never scrolled them, because `DemoCanvas` looked for `/swatches/` in a
+  path that reads `/n8:swatches/`; (3) in the web demo, the focused field stayed behind an on-screen keyboard, because
+  `ScrollArea.EnsureVisible` counts the covered part of the page as in view. `DemoCanvas` in ScratchGround.Apps has the
+  same two fixes on the branch testing/demo-faults.
+- **Not checked**: the browser host in a real browser after the `BrowserPage` change; the package is not published.
+- **Next**: browser tests with pictures (Playwright, the driver's tree handed to the page, picture comparison).
+
+## UX testing 2: browser tests with pictures (2026-12-30, branch testing/headless)
+
+- **What changed**: `ScratchGround.Testing.Browser` runs a published web app in a real browser through Playwright, with the
+  same steps as the headless app and with pictures. `ScratchGround.Automation` is the app's side: a canvas attaches it
+  once, and the page can then ask for the frame. The browser tests run the web demo and the web Designer.
+- **How**: both kinds of app are a `UiApp`, which holds the steps, the waits, the failure messages and the checks; a kind
+  adds input, time and pictures. `FrameWire` sends each element's place, text, action, clipping, floating and padding as
+  JSON and builds an `ElementFrame` from it, so finding, hit testing and overflow checks are the same code as in the app.
+  Fingers and pens go through Chromium's own protocol. A published folder is handed to the browser without a server.
+- **Pictures**: `AssertPictureAsync` compares with a PNG beside the test, per system, with a little room, and retries for
+  two seconds. `[pictures]` in a commit message on a testing/ branch has CI take new ones and commit them. With
+  `SCRATCHGROUND_REPORTS` set, a failure leaves a page with its steps, pictures and elements.
+- **Renamed** (nothing here is published): `HeadlessElement` is `UiElement`, `HeadlessAppException` is `UiTestException`,
+  `HeadlessModifiers` is `UiModifiers`, and `FindOverflow` and `AssertNoOverflow` are async, since a live app has to be asked.
+- **Core**: `IUiAutomationHost` (public, internal members) is what a host offers; it costs nothing until something attaches.
+- **Not shipped by accident**: a Release build that references `ScratchGround.Automation` fails with SGAUTO01 unless built
+  with `-p:UiAutomation=true`. The deployed Designer doesn't reference it.
+- **Checked** (GitHub Actions): the headless tests on Linux, the browser tests in Chromium with a mouse, a finger, a pen and
+  a keyboard, and `ScratchGround.Tests` on Windows. This also ran the `BrowserPage` change of step 1 in a real browser.
+- **Not checked**: Firefox and WebKit, which can be chosen but have no tests; the packages are not published.
+- **Next**: Windows tests with pictures.
+
+## UX testing 3: Windows tests with pictures (2026-12-30, branch testing/headless)
+
+- **What changed**: `ScratchGround.Testing.Windows` runs a Windows app's own window in a test, with the same steps as the
+  headless and browser apps and with pictures. The app needs no changes. The tests run a small window and the desktop
+  Designer.
+- **How**: `WindowsUiHost.Automation.cs` gives a test a way onto the window's thread (a posted message, so work waits its
+  turn behind input and frames), input as window messages, and a picture of the frame on screen drawn into a bitmap. Key
+  presses go through `TranslateMessage`, so they type what the keyboard's layout says.
+- **On a computer in use**: once a test takes a window over, the desk's own mouse, keyboard, focus and theme changes are
+  left out, and drawing uses WARP, so results don't depend on who is at the computer or its graphics card. None of this
+  runs in an app no test has taken over; `WindowsGraphicsDevice` still uses the graphics card there.
+- **Core**: `IUiAutomationHost` now also takes input (`AutomatedInput`) and gives pictures, for both hosts.
+- **Checked** (GitHub Actions, windows-2025): taps, hover, wheel, typing (with accents and an emoji), Ctrl+Shift+S, resizing,
+  an animation, an app that throws, renaming an element in the Designer from the keyboard, no overflow in the Designer
+  with DirectWrite's own text widths, and five pictures. `ScratchGround.Tests` passes on Windows with the host changes.
+- **Not checked**: other scales than 100%, and a graphics card, which these tests leave out on purpose.
+- **Two tests that failed now and then on a busy Windows runner** (`ProjectFileWatcher_DebouncesChangesAndAutoRefreshesDesignerScene`
+  and `AppIdsForSingleInstanceAreChecked`, once each) wait for background work; they now give it 30 seconds instead of 5.
+- **Limits**: file dialogs can't be answered; no fingers or pens, because the host takes a mouse.
+- **Next**: the MCP server.
+
+## UX testing 4: MCP server (2026-12-30, branch testing/headless)
+
+- **What changed**: `ScratchGround.Mcp` is an MCP server that lets an assistant start, read, use and picture an app: `tree`,
+  `inspect`, `tap`, `drag`, `type`, `wait`, `screenshot`, `overflow`, `log` and the rest. `docs/mcp.md` says how to set it up.
+- **How**: it uses the same steps as the tests (`UiApp`). A web app it starts runs in Playwright. A Windows app, or a page or
+  window somebody has open, connects to the server: `UiAutomation.AttachAsync` opens a WebSocket to a port on the same
+  computer when the environment variable or page address gives it one, with a token made up for that run.
+- **Safety**: an app opens no port and connects nowhere but its own computer; the server starts only what
+  `scratchground-apps.json` lists; a Release build that references `ScratchGround.Automation` fails unless it is built with
+  `-p:UiAutomation=true`.
+- **The Designer** attaches in Debug builds, so an assistant can use it. Its Release build has none of this.
+- **Checked** (GitHub Actions): a real MCP client over the protocol on Linux; the web demo started in Chromium; a page
+  opened outside the server; the desktop Designer on Windows, started, used and pictured.
+- **Not checked**: with an assistant's own app rather than the test's MCP client.
+- **Left out** of the first plan: frame timings, use from a plain command line, and connecting a headless test to the server.
+- **Limits**: an app that connects itself has no two-finger gestures, and a page can't be resized. A page has to come from
+  this computer, or the browser may refuse the connection.
+- **Next**: roles and names.
+
+## UX testing 5: roles and names (2026-12-30, branch testing/headless)
+
+- **What changed**: `ElementOptions.Semantics` says what an element is and what to call it (`ElementSemantics`, `UiRole`,
+  `UiStates`). Tests find elements with `app.GetByRole(UiRole.Button, "Close")`, an assistant with `role=button:Close`, and
+  `tree` and `inspect` show them.
+- **How**: nothing has to be given for the common cases. An interaction makes a button named by the text in it, editable text
+  a text box with its value and focus, text is text, and a scrolling clip a scroll area. The rest is optional data on the
+  element. It isn't used for drawing or layout.
+- **Kit and Designer**: Kit buttons, pills, menus, the palette and dialogs give theirs, and `KitButton.Name` names an icon-only
+  one. The Designer's icon buttons use the name they already had for the status bar.
+- **Fixed on the way**: the first tap with a finger could miss its button in the Designer. Touch makes the buttons bigger,
+  and that moved them while the finger was still down. The size now changes when the finger lifts.
+- **Checked**: headless tests on Linux and Windows, over the MCP connection, and the public API lists.
+- **Not done**: screen readers. This is the data they need, but a Windows UI Automation provider and a mirror in the page
+  still wait on decisions in the accessibility note (`docs/research/accessibility.md` on draft PR 25).
+- **Next**: Nathan's review of the branch.

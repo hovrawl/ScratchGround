@@ -15,7 +15,7 @@ public sealed class StyleBakeTests
     {
         byte[] hash = StyleBake.ComputeHash(Json, ReadFont);
         Assert.Equal(32, hash.Length);
-        Assert.Equal(hash, StyleBake.ComputeHash(Json.Replace("\n", "\r\n"), ReadFont));
+        Assert.Equal(hash, StyleBake.ComputeHash(Json.ReplaceLineEndings("\r\n"), ReadFont));
         string edited = StyleJson.Write(StyleGallery.Document with { Theme = StyleGallery.Document.Theme with { Gloss = 0.3f } });
         Assert.NotEqual(hash, StyleBake.ComputeHash(edited, ReadFont));
         Assert.NotEqual(hash, StyleBake.ComputeHash(Json, f => [.. ReadFont(f), 0]));

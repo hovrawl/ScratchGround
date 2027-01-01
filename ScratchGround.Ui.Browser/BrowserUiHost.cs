@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices.JavaScript;
-
 namespace ScratchGround;
 
 /// <summary>
@@ -25,7 +23,7 @@ namespace ScratchGround;
 /// </remarks>
 public sealed class BrowserUiHost : IDisposable
 {
-    private static Task? moduleLoad;
+    private const int AutomatedPointerId = 1_000_000;
     private static int nextId;
 
     private readonly FrameCore core = new();
@@ -36,6 +34,7 @@ public sealed class BrowserUiHost : IDisposable
     private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly double[]? clearColor;
     private readonly double[] eventArgs = new double[BrowserEvents.MaxArguments];
+    private BrowserPage page = JsBrowserPage.Instance;
     private BrowserUiCanvas? scene;
     private Func<ElementFrame, ElementFrame>? present;
     private int id;
@@ -80,11 +79,11 @@ public sealed class BrowserUiHost : IDisposable
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.CanvasId);
         Options = options;
-        text = new TextLineService(new CanvasFontMeasure());
+        text = new TextLineService(new CanvasFontMeasure(this));
         core.SetUpLayout(text, options.LayoutCapacity, options.AspectRenderer);
         images = new BrowserImageCache(this);
         encoder = new BrowserCommandEncoder(text, images);
-        Clipboard = new BrowserTextClipboard();
+        Clipboard = new BrowserTextClipboard(this);
         clearColor = options.ClearColor is { } color ? [color.R, color.G, color.B, color.A] : null;
     }
 
@@ -108,7 +107,7 @@ public sealed class BrowserUiHost : IDisposable
     public bool IsMounted => mounted;
 
     /// <summary>Seconds since the host was mounted, on the clock its input and animation hooks use.</summary>
-    public double NowSeconds => mounted ? Seconds(BrowserInterop.Now()) : 0;
+    public double NowSeconds => mounted ? Seconds(page.Now()) : 0;
 
     /// <summary>The text layout the host measures and draws with, for <see cref="TextEditor"/> calls outside
     /// <see cref="BrowserUiCanvas.Describe"/>.</summary>
@@ -125,6 +124,34 @@ public sealed class BrowserUiHost : IDisposable
 
     internal int Id => id;
 
+    /// <summary>The page this host is on. The real one unless a test sets another before mounting.</summary>
+    internal BrowserPage Page
+    {
+        get => page;
+        set => page = scene is null
+            ? value
+            : throw new InvalidOperationException("The page can only be changed before the host is mounted.");
+    }
+
+    /// <summary>The frame on screen, for tests and tools; null before the first one.</summary>
+    internal ElementFrame? PresentedFrame => core.Frame;
+
+    /// <summary>Whether the scene asked for animation frames after the last input or frame.</summary>
+    internal bool IsAnimating => animating;
+
+    /// <summary>Whether a frame has been asked for and not drawn yet.</summary>
+    internal bool IsFramePending => frameRequested;
+
+    /// <summary>Calls <paramref name="arranged"/> with each frame before <paramref name="canvas"/> presents it; null
+    /// stops. The canvas is the one this host is for, mounted or not.</summary>
+    internal void WatchArranged(BrowserUiCanvas canvas, Action<ElementFrame>? arranged) => present = arranged is null
+        ? canvas.InvokePresentFrame
+        : frame =>
+        {
+            arranged(frame);
+            return canvas.InvokePresentFrame(frame);
+        };
+
     /// <summary>Asks for a redraw: the scene is described and drawn on the next animation frame.</summary>
     /// <remarks>Call it when app state changes outside an input hook, for example when data loads. Calls before the
     /// next frame share one redraw.</remarks>
@@ -135,7 +162,7 @@ public sealed class BrowserUiHost : IDisposable
     {
         if (mounted)
         {
-            BrowserInterop.Focus(id);
+            page.Focus(id);
         }
     }
 
@@ -181,7 +208,7 @@ public sealed class BrowserUiHost : IDisposable
         mounted = false;
         try
         {
-            BrowserInterop.Unmount(id);
+            page.Unmount(id);
         }
         finally
         {
@@ -210,17 +237,17 @@ public sealed class BrowserUiHost : IDisposable
         }
 
         scene = canvas;
-        present = canvas.InvokePresentFrame;
-        await LoadModule();
+        present ??= canvas.InvokePresentFrame;
+        await page.Load();
         id = ++nextId;
         mounted = true;
-        startMilliseconds = BrowserInterop.Now();
+        startMilliseconds = page.Now();
         try
         {
-            await BrowserInterop.Mount(id, Options.CanvasId, HandleEvent, HandleFrame);
+            await page.Mount(id, Options.CanvasId, HandleEvent, HandleFrame);
             if (Options.MultiTouch)
             {
-                BrowserInterop.SetMultiTouch(id, true);
+                page.SetMultiTouch(id, true);
             }
         }
         catch
@@ -230,18 +257,8 @@ public sealed class BrowserUiHost : IDisposable
         }
     }
 
-    private static Task LoadModule()
-    {
-        // NetWasm binds imported modules at build time and needs the name and URL as constants, so there is one URL:
-        // the package's static web asset.
-        if (moduleLoad is null || moduleLoad.IsFaulted)
-            moduleLoad = JSHost.ImportAsync(BrowserInterop.ModuleName, BrowserInterop.ModuleUrl);
-
-        return moduleLoad;
-    }
-
     /// <summary>The single entry for everything but frames: scratchground.js calls it with an event kind and, for
-    /// keys and text, a string; the event's numbers are read back with <see cref="BrowserInterop.ReadEvent"/>.</summary>
+    /// keys and text, a string; the event's numbers are read back with <see cref="BrowserPage.ReadEvent"/>.</summary>
     /// <returns>For keys, wheel and text, whether the scene handled it, so the page's default action is
     /// stopped.</returns>
     internal bool HandleEvent(int kind, string? text)
@@ -254,7 +271,7 @@ public sealed class BrowserUiHost : IDisposable
         double[] a = eventArgs;
         if (BrowserEvents.HasArguments(kind))
         {
-            BrowserInterop.ReadEvent(a);
+            page.ReadEvent(a);
         }
 
         switch (kind)
@@ -288,6 +305,55 @@ public sealed class BrowserUiHost : IDisposable
                 return false;
             default:
                 return false;
+        }
+    }
+
+    /// <summary>Handles input that didn't come from the page, for tools that use a running app.</summary>
+    internal void Automate(in AutomatedInput input)
+    {
+        // The page's own pointers have small ids. One it doesn't know can't be captured there, which is harmless.
+        int pointerId = AutomatedPointerId + input.PointerId;
+        int modifiers = (input.Shift ? 1 : 0) | (input.Control ? 2 : 0) | (input.Alt ? 4 : 0) | (input.Meta ? 8 : 0);
+        int button = input.Button switch { UiPointerButton.Middle => 1, UiPointerButton.Secondary => 2, _ => 0 };
+        switch (input.Kind)
+        {
+            case AutomatedInputKind.PointerMove:
+                HandlePointer(0, input.X, input.Y, -1, (int)input.Pointer, pointerId, modifiers);
+                break;
+            case AutomatedInputKind.PointerDown:
+                HandleFocus(true);
+                HandlePointer(1, input.X, input.Y, button, (int)input.Pointer, pointerId, modifiers);
+                break;
+            case AutomatedInputKind.PointerUp:
+                HandlePointer(2, input.X, input.Y, button, (int)input.Pointer, pointerId, modifiers);
+                break;
+            case AutomatedInputKind.PointerCancel:
+                HandlePointer(4, -1, -1, 0, (int)input.Pointer, pointerId, modifiers);
+                break;
+            case AutomatedInputKind.Wheel:
+                // What a browser reports for that many notches: 100 pixels each, down and right being positive.
+                HandleWheel(input.X, input.Y, input.IsHorizontal ? input.WheelDelta / 1.2 : 0,
+                    input.IsHorizontal ? 0 : -input.WheelDelta / 1.2, 0, modifiers);
+                break;
+            case AutomatedInputKind.KeyDown or AutomatedInputKind.KeyUp:
+                HandleFocus(true);
+                HandleKey(input.Kind == AutomatedInputKind.KeyDown, BrowserKeys.ToCode(input.Key), input.IsRepeat, modifiers);
+                if (input.Kind == AutomatedInputKind.KeyDown && !input.Control && !input.Alt && !input.Meta &&
+                    BrowserKeys.TextFor(input.Key, input.Shift) is { } typed)
+                {
+                    HandleText(typed);
+                }
+
+                break;
+            case AutomatedInputKind.Text:
+                HandleFocus(true);
+                HandleText(input.Text ?? "");
+                break;
+            case AutomatedInputKind.ColorScheme:
+                HandleAppearance(input.ColorScheme switch { UiColorScheme.Light => 1, UiColorScheme.Dark => 2, _ => 0 });
+                break;
+            default:
+                throw new NotSupportedException("The page decides how big its canvas is.");
         }
     }
 
@@ -589,7 +655,7 @@ public sealed class BrowserUiHost : IDisposable
     {
         if (mounted)
         {
-            BrowserInterop.UploadImage(id, imageId, width, height, rgba);
+            page.UploadImage(id, imageId, width, height, rgba);
         }
     }
 
@@ -597,7 +663,7 @@ public sealed class BrowserUiHost : IDisposable
     {
         if (mounted)
         {
-            BrowserInterop.ReleaseImage(id, imageId);
+            page.ReleaseImage(id, imageId);
         }
     }
 
@@ -641,7 +707,7 @@ public sealed class BrowserUiHost : IDisposable
         encoder.Encode(frame.Commands);
         bool full = dirty.Kind == DirtyRegionKind.FullSurface;
         PixelDirtyRect rect = dirty.Rect;
-        BrowserInterop.Draw(id, encoder.OpsBuffer, encoder.StringsArray(), full, rect.Left, rect.Top, rect.Width,
+        page.Draw(id, encoder.OpsBuffer, encoder.StringsArray(), full, rect.Left, rect.Top, rect.Width,
             rect.Height, clearColor);
         images.EndFrame();
         core.MarkRendered();
@@ -685,7 +751,7 @@ public sealed class BrowserUiHost : IDisposable
     private void Capture(int pointerId)
     {
         capturedPointerId = pointerId;
-        BrowserInterop.SetPointerCapture(id, pointerId, true);
+        page.SetPointerCapture(id, pointerId, true);
     }
 
     private void ReleaseCapture()
@@ -694,7 +760,7 @@ public sealed class BrowserUiHost : IDisposable
         {
             capturedPointerId = null;
             releasedPointerId = pointerId;
-            BrowserInterop.SetPointerCapture(id, pointerId, false);
+            page.SetPointerCapture(id, pointerId, false);
         }
     }
 
@@ -703,7 +769,7 @@ public sealed class BrowserUiHost : IDisposable
         if (mounted && !frameRequested)
         {
             frameRequested = true;
-            BrowserInterop.RequestFrame(id);
+            page.RequestFrame(id);
         }
     }
 
@@ -740,18 +806,18 @@ public sealed class BrowserUiHost : IDisposable
             // Keys and text go through a hidden text field while an editor is focused, so input methods, on-screen
             // keyboards and paste work; the canvas takes keys otherwise.
             textInput = editorFocused;
-            BrowserInterop.SetTextInput(id, editorFocused);
+            page.SetTextInput(id, editorFocused);
         }
 
         bool shouldRun = focused && editorFocused;
         if (shouldRun && (!caretRunning || restart))
         {
-            BrowserInterop.SetCaretTimer(id, Math.Max(50, Options.CaretBlinkMilliseconds));
+            page.SetCaretTimer(id, Math.Max(50, Options.CaretBlinkMilliseconds));
             caretRunning = true;
         }
         else if (!shouldRun && caretRunning)
         {
-            BrowserInterop.SetCaretTimer(id, 0);
+            page.SetCaretTimer(id, 0);
             caretRunning = false;
         }
     }
@@ -767,7 +833,7 @@ public sealed class BrowserUiHost : IDisposable
         if (next != appliedCursor)
         {
             appliedCursor = next;
-            BrowserInterop.SetCursor(id, CssCursor(next));
+            page.SetCursor(id, next);
         }
     }
 
@@ -850,13 +916,13 @@ public sealed class BrowserUiHost : IDisposable
 
 /// <summary>The browser clipboard for <see cref="TextEditor"/>: copy and cut write through the async Clipboard API;
 /// paste arrives as text input (see <see cref="BrowserUiHost.Clipboard"/>).</summary>
-internal sealed class BrowserTextClipboard : ITextClipboard
+internal sealed class BrowserTextClipboard(BrowserUiHost host) : ITextClipboard
 {
     public string? ReadText() => null;
 
     public bool TryWriteText(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return BrowserInterop.WriteClipboard(text);
+        return host.Page.WriteClipboard(text);
     }
 }

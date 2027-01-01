@@ -51,12 +51,11 @@ internal sealed class BrowserFonts
     }
 }
 
-/// <summary>Measures runs with the canvas, through scratchground.js, and caches every answer. Line breaking, carets
+/// <summary>Measures runs with the page's canvas and caches every answer. Line breaking, carets
 /// and hit tests come from Core's <see cref="TextLineLayout"/> over these widths.</summary>
-internal sealed class CanvasFontMeasure : ITextRunMeasure
+internal sealed class CanvasFontMeasure(BrowserUiHost host) : ITextRunMeasure
 {
     private const int MaxCachedWidths = 32768;
-    private readonly BrowserFonts fonts = new();
     private readonly Dictionary<(TextStyle Style, string Text), float> widths = [];
     private readonly Dictionary<TextStyle, (float Ascent, float Descent)> metrics = [];
 
@@ -77,7 +76,7 @@ internal sealed class CanvasFontMeasure : ITextRunMeasure
             widths.Clear();
         }
 
-        width = (float)BrowserInterop.MeasureText(fonts.Font(style), text);
+        width = (float)host.Page.MeasureText(style, text);
         widths[(style, text)] = width;
         return width;
     }
@@ -89,8 +88,7 @@ internal sealed class CanvasFontMeasure : ITextRunMeasure
             return value;
         }
 
-        double[] measured = BrowserInterop.FontMetrics(fonts.Font(style));
-        value = ((float)measured[0], (float)measured[1]);
+        value = host.Page.FontMetrics(style);
         metrics[style] = value;
         return value;
     }

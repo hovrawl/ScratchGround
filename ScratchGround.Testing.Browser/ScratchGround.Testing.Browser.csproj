@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Runs a published ScratchGround web app in a real browser for tests: Playwright drives the browser, and the app's
+       own ScratchGround.Automation says what is on its canvas. The same steps as ScratchGround.Testing's headless app,
+       plus pictures. Test projects reference it; apps don't. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>ScratchGround.Testing</RootNamespace>
+    <PackageId>ScratchGround.Testing.Browser</PackageId>
+    <Version>0.3.0</Version>
+    <Authors>hovrawl</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Description>Tests for ScratchGround web apps in a real browser, with pictures. Uses Playwright.</Description>
+    <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Playwright" Version="1.66.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Testing\ScratchGround.Testing.csproj" />
+  </ItemGroup>
+
+</Project>

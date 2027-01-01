@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Runs a ScratchGround Windows app's own window in a test: the real message loop, DirectWrite text and Direct2D drawing,
+       with the same steps as ScratchGround.Testing's headless app, plus pictures. Test projects reference it; apps
+       don't. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>ScratchGround.Testing</RootNamespace>
+    <PackageId>ScratchGround.Testing.Windows</PackageId>
+    <Version>0.3.0</Version>
+    <Authors>hovrawl</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Description>Tests for ScratchGround Windows apps in their own window, with pictures.</Description>
+    <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Testing\ScratchGround.Testing.csproj" />
+    <ProjectReference Include="..\ScratchGround.Ui\ScratchGround.Ui.csproj" />
+  </ItemGroup>
+
+</Project>

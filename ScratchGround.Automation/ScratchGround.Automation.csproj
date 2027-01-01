@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- Lets a test or a tool read a running app: the elements on screen, by id, text and action. For debug and test
+       builds; build/ScratchGround.Automation.targets fails a Release build that still has it. The Razor SDK is only here
+       to ship wwwroot/automation.js as a static web asset. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <RootNamespace>ScratchGround.Automation</RootNamespace>
+    <PackageId>ScratchGround.Automation</PackageId>
+    <Version>0.3.0</Version>
+    <Authors>hovrawl</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Description>Lets tests and tools read a running ScratchGround app. For debug builds only.</Description>
+    <RepositoryUrl>https://github.com/hovrawl/ScratchGround</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="build\ScratchGround.Automation.targets" Pack="true" PackagePath="buildTransitive\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScratchGround.Ui.Core\ScratchGround.Ui.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ScratchGround.Testing" />
+    <InternalsVisibleTo Include="ScratchGround.Testing.Browser" />
+    <InternalsVisibleTo Include="ScratchGround.Testing.Windows" />
+    <InternalsVisibleTo Include="ScratchGround.Testing.Tests" />
+    <InternalsVisibleTo Include="ScratchGround.Mcp" />
+    <InternalsVisibleTo Include="ScratchGround.Mcp.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -28,7 +28,10 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         new(MaxCachedPathGeometries, WindowsComOwner.Release);
     private readonly Dictionary<(nint Context, DrawColor Color), nint> cachedSolidBrushes = [];
 
-    public WindowsGraphicsDevice()
+    /// <summary>Creates the device.</summary>
+    /// <param name="software">Whether to draw on the processor (WARP) rather than the graphics card, so tests draw the same
+    /// on every machine.</param>
+    public WindowsGraphicsDevice(bool software = false)
     {
         try
         {
@@ -36,7 +39,7 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
             ID3D11DeviceContext* d3dContext = null;
             PInvoke.D3D11CreateDevice(
                 null,
-                D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_HARDWARE,
+                software ? D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_HARDWARE,
                 default,
                 D3D11_CREATE_DEVICE_FLAG.D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                 null,
@@ -384,6 +387,84 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         }
 
         return !deviceLost;
+    }
+
+    /// <summary>Draws into a picture instead of a window's surface, and reads it back.</summary>
+    /// <returns>Rows of RGBA bytes, not premultiplied.</returns>
+    internal byte[] DrawPicture<TState>(int width, int height, uint dpi, TState state, WindowsDeviceContextDraw<TState> draw)
+    {
+        ID2D1Bitmap1* target = null;
+        ID2D1Bitmap1* readable = null;
+        try
+        {
+            var size = new D2D_SIZE_U { width = (uint)width, height = (uint)height };
+            var properties = new D2D1_BITMAP_PROPERTIES1
+            {
+                pixelFormat = new D2D1_PIXEL_FORMAT
+                {
+                    format = DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode = D2D1_ALPHA_MODE.D2D1_ALPHA_MODE_PREMULTIPLIED
+                },
+                dpiX = dpi,
+                dpiY = dpi,
+                bitmapOptions = D2D1_BITMAP_OPTIONS.D2D1_BITMAP_OPTIONS_TARGET
+            };
+            Context->CreateBitmap(size, null, 0, &properties, &target);
+            Context->SetTarget((ID2D1Image*)target);
+            try
+            {
+                Context->SetDpi(dpi, dpi);
+                var identity = new D2D_MATRIX_3X2_F { m11 = 1, m22 = 1 };
+                var transparent = new D2D1_COLOR_F();
+                Context->BeginDraw();
+                try
+                {
+                    Context->SetTransform(&identity);
+                    Context->Clear(&transparent);
+                    draw(state, Context);
+                }
+                finally
+                {
+                    HRESULT endResult = Context->EndDraw(null, null);
+                    endResult.ThrowOnFailure();
+                }
+            }
+            finally
+            {
+                Context->SetTarget(null);
+            }
+
+            properties.bitmapOptions = D2D1_BITMAP_OPTIONS.D2D1_BITMAP_OPTIONS_CPU_READ
+                                       | D2D1_BITMAP_OPTIONS.D2D1_BITMAP_OPTIONS_CANNOT_DRAW;
+            Context->CreateBitmap(size, null, 0, &properties, &readable);
+            readable->CopyFromBitmap(null, (ID2D1Bitmap*)target, null);
+            D2D1_MAPPED_RECT mapped = default;
+            readable->Map(D2D1_MAP_OPTIONS.D2D1_MAP_OPTIONS_READ, &mapped);
+            byte[] rgba = new byte[width * height * 4];
+            for (int y = 0; y < height; y++)
+            {
+                byte* row = mapped.bits + (nint)y * (nint)mapped.pitch;
+                for (int x = 0; x < width; x++)
+                {
+                    int to = (y * width + x) * 4;
+                    int alpha = row[x * 4 + 3];
+                    rgba[to] = Straight(row[x * 4 + 2], alpha);
+                    rgba[to + 1] = Straight(row[x * 4 + 1], alpha);
+                    rgba[to + 2] = Straight(row[x * 4], alpha);
+                    rgba[to + 3] = (byte)alpha;
+                }
+            }
+
+            readable->Unmap();
+            return rgba;
+        }
+        finally
+        {
+            WindowsComOwner.Release(readable);
+            WindowsComOwner.Release(target);
+        }
+
+        static byte Straight(int value, int alpha) => alpha == 0 ? (byte)0 : (byte)Math.Min(255, (value * 255 + alpha / 2) / alpha);
     }
 
     public void FillRoundedRectangle(ID2D1DeviceContext* context, DrawRect bounds, float radius, D2D1_COLOR_F color)

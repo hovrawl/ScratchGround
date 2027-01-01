@@ -45,6 +45,7 @@ Every field is optional and they combine freely, with two limits: an element wit
 | `SharedTexture` | `ElementSharedTexture` | no | A GPU texture from another process |
 | `EditableText` | `TextEditorSnapshot` | no | A `TextEditor` field |
 | `Interaction` | `ElementInteraction` | no | Makes the element a hit-test target |
+| `Semantics` | `ElementSemantics` | no | What the element is and is called; see [roles and names](#roles-and-names) |
 | `Cursor` | `UiCursor?` | no | Cursor shown over the element |
 | `Floating` | `ElementFloating` | lifts it out of flow | Popups, overlays, tooltips |
 | `Clip` | `ElementClip` | lets it shrink | Cuts children off at the bounds; scrolls them |
@@ -168,6 +169,22 @@ protected override void OnActivate(ArrangedElement element)
 Interaction only makes the element a target. Hover, pressed and focus looks are yours: keep the state in the app
 (see [concepts](concepts.md#ids-paths-and-addresses)) and describe the element differently. Keyboard activation
 (Enter, Space) is not built in.
+
+## Roles and names
+
+`Semantics` says what an element is and what to call it, for tests and assistants. Screen readers don't read it yet. It
+changes nothing on screen.
+
+Most elements need none: one with an `Interaction` is a button named by the text in it, one with `EditableText` a text box,
+one with `Text` text. Give it where that is wrong or not enough:
+
+```csharp
+Semantics = new ElementSemantics(UiRole.Button, "Close window")                                    // a button with only an icon
+Semantics = new ElementSemantics(UiRole.Tab, States: active ? UiStates.Selected : UiStates.None)  // named by its label
+```
+
+The [Kit's](../kit.md) buttons, pills, menus, palette and dialogs give theirs. A Kit button without a label has no name, so set
+its `Name`.
 
 ## Cursor
 

@@ -53,7 +53,7 @@ namespace ScratchGround;
 /// }
 /// </code>
 /// </example>
-public abstract class BrowserUiCanvas : IDisposable
+public abstract class BrowserUiCanvas : IDisposable, IUiAutomationHost
 {
     private bool disposed;
 
@@ -106,6 +106,27 @@ public abstract class BrowserUiCanvas : IDisposable
             DisposeApplicationResources();
         }
     }
+
+    /// <summary>The host, for ScratchGround.Testing, which mounts the canvas on a stand-in for the page.</summary>
+    internal BrowserUiHost CanvasHost => Host;
+
+    string IUiAutomationHost.AutomationName => Host.Options.CanvasId;
+    ElementFrame? IUiAutomationHost.PresentedFrame => Host.PresentedFrame;
+    float IUiAutomationHost.PixelScale => (float)Host.DevicePixelRatio;
+    bool IUiAutomationHost.IsAnimating => Host.IsAnimating;
+    bool IUiAutomationHost.IsFramePending => Host.IsFramePending;
+    Exception? IUiAutomationHost.StoppedBy => Host.Stopped.Exception?.InnerException;
+    void IUiAutomationHost.WatchArranged(Action<ElementFrame>? arranged) => Host.WatchArranged(this, arranged);
+    void IUiAutomationHost.Automate(in AutomatedInput input) => Host.Automate(input);
+
+    // The page has one thread, so this is already on it.
+    Task IUiAutomationHost.AutomateAsync(Action action)
+    {
+        action();
+        return Task.CompletedTask;
+    }
+
+    (int Width, int Height, byte[] Rgba)? IUiAutomationHost.DrawPicture() => null;
 
     internal void InvokeDescribe(UiBuilder ui, ITextLayoutMeasurer layout) => Describe(ui, layout);
     internal void InvokeActivate(ArrangedElement element) => OnActivate(element);

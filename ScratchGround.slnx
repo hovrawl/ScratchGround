@@ -11,11 +11,21 @@
   <Project Path="ScratchGround.Designer/ScratchGround.Designer.csproj" />
   <Project Path="ScratchGround.Designer.Web/ScratchGround.Designer.Web.csproj" />
   <Project Path="ScratchGround.Designer.Agent/ScratchGround.Designer.Agent.csproj" />
+  <Project Path="ScratchGround.Automation/ScratchGround.Automation.csproj" />
+  <Project Path="ScratchGround.Testing/ScratchGround.Testing.csproj" />
+  <Project Path="ScratchGround.Testing.Browser/ScratchGround.Testing.Browser.csproj" />
+  <Project Path="ScratchGround.Testing.Browser.Tests/ScratchGround.Testing.Browser.Tests.csproj" />
+  <Project Path="ScratchGround.Testing.Tests/ScratchGround.Testing.Tests.csproj" />
+  <Project Path="ScratchGround.Testing.Windows/ScratchGround.Testing.Windows.csproj" />
+  <Project Path="ScratchGround.Testing.Windows.Tests/ScratchGround.Testing.Windows.Tests.csproj" />
+  <Project Path="ScratchGround.Mcp/ScratchGround.Mcp.csproj" />
+  <Project Path="ScratchGround.Mcp.Tests/ScratchGround.Mcp.Tests.csproj" />
   <Project Path="ScratchGround.Tests/ScratchGround.Tests.csproj" />
   <Project Path="ScratchGround.Benchmarks/ScratchGround.Benchmarks.csproj" />
   <Folder Name="/Fixtures/">
     <Project Path="Fixtures/ScratchGround.Consumer/ScratchGround.Consumer.csproj" />
     <Project Path="Fixtures/ScratchGround.Dock/ScratchGround.Dock.csproj" />
+    <Project Path="Fixtures/ScratchGround.Testing.App/ScratchGround.Testing.App.csproj" />
     <Project Path="Fixtures/ScratchGround.Web.Scenes/ScratchGround.Web.Scenes.csproj" />
   </Folder>
 </Solution>

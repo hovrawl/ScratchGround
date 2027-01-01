@@ -54,6 +54,7 @@ public static class KitDialog
             },
             Background = new ElementBackground(theme.Card, theme.Radius + 4),
             Border = new ElementBorder(theme.ControlBorder, 1, theme.Radius + 4),
+            Semantics = new ElementSemantics(UiRole.Dialog),
         });
         return new DialogScope(scrim, card);
     }

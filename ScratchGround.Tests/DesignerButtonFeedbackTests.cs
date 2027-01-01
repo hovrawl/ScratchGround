@@ -106,6 +106,10 @@ public sealed class DesignerButtonFeedbackTests
         Assert.True(touch >= 36 && mouse >= 28 && touch > mouse);
 
         Pointer(scene, frame, UiInputKind.PointerDown, Element(frame, "btn-save").Path, UiPointerKind.Mouse);
+        frame = Present(scene);
+        // Not while it is held, or the button would move from under the pointer.
+        Assert.Equal(touch, Element(frame, "btn-save").Bounds.Height);
+        Pointer(scene, frame, UiInputKind.PointerUp, Element(frame, "btn-save").Path, UiPointerKind.Mouse);
         Assert.Equal(mouse, Element(Present(scene), "btn-save").Bounds.Height);
     }
 
