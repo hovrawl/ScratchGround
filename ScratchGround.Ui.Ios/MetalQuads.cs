@@ -20,6 +20,8 @@ internal enum MetalQuadKind
     /// <summary>Part of a circle's outline: <see cref="MetalQuad.Source"/> is the start angle and the turn, in
     /// radians, clockwise from the right.</summary>
     Arc,
+    /// <summary>An analytic Gaussian soft drop shadow behind a rounded rectangle; <see cref="MetalQuad.Shape"/>.Z is sigma.</summary>
+    Shadow,
 }
 
 /// <summary>One shape on the screen, as the shader reads it: 80 bytes, everything in physical pixels.</summary>
@@ -118,6 +120,55 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
                             border.Width * scale);
                     }
 
+                    break;
+                case LinearGradientRectCommand gradRect:
+                    if (gradRect.Brush.Kind == DrawBrushKind.LinearGradient && gradRect.Brush.StartColor != gradRect.Brush.EndColor)
+                    {
+                        AddGradient(MetalQuadKind.Fill, Pixels(gradRect.Bounds), gradRect.Brush.StartColor,
+                            gradRect.Brush.EndColor, gradRect.Corners.Max * scale, 0);
+                    }
+                    else
+                    {
+                        Add(MetalQuadKind.Fill, Pixels(gradRect.Bounds), default, gradRect.Brush.StartColor,
+                            gradRect.Corners.Max * scale, 0);
+                    }
+
+                    break;
+                case GradientBorderCommand gradBorder:
+                    if (gradBorder.Width > 0)
+                    {
+                        if (gradBorder.Brush.Kind == DrawBrushKind.LinearGradient && gradBorder.Brush.StartColor != gradBorder.Brush.EndColor)
+                        {
+                            AddGradient(MetalQuadKind.Ring, Pixels(gradBorder.Bounds), gradBorder.Brush.StartColor,
+                                gradBorder.Brush.EndColor, gradBorder.Corners.Max * scale, gradBorder.Width * scale);
+                        }
+                        else
+                        {
+                            Add(MetalQuadKind.Ring, Pixels(gradBorder.Bounds), default, gradBorder.Brush.StartColor,
+                                gradBorder.Corners.Max * scale, gradBorder.Width * scale);
+                        }
+                    }
+
+                    break;
+                case BoxShadowCommand shadow:
+                {
+                    float spread = shadow.Spread * scale;
+                    float blur = MathF.Max(0.5f, shadow.BlurRadius * scale * 0.55f);
+                    Vector4 b = Pixels(new DrawRect(
+                        shadow.Bounds.X + shadow.OffsetX - shadow.Spread,
+                        shadow.Bounds.Y + shadow.OffsetY - shadow.Spread,
+                        MathF.Max(0, shadow.Bounds.Width + shadow.Spread * 2),
+                        MathF.Max(0, shadow.Bounds.Height + shadow.Spread * 2)));
+                    Add(MetalQuadKind.Shadow, b, default, shadow.Color, MathF.Max(0, shadow.Corners.Max * scale + spread), blur);
+                    break;
+                }
+                case PushRoundedClipCommand roundedClip:
+                    clips.Push(clip);
+                    Vector4 rc = Pixels(roundedClip.Bounds);
+                    clip = new Vector4(Math.Max(clip.X, rc.X), Math.Max(clip.Y, rc.Y), Math.Min(clip.Z, rc.Z), Math.Min(clip.W, rc.W));
+                    break;
+                case PushTransformCommand:
+                case PopTransformCommand:
                     break;
                 case LineSegmentCommand line:
                     AddLine(line);
@@ -440,8 +491,8 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
 
     private void Add(MetalQuadKind kind, Vector4 bounds, Vector4 source, DrawColor color, float radius, float width)
     {
-        // An outline centred on an edge reaches past it; everything else stays inside.
-        float reach = kind is MetalQuadKind.EllipseRing or MetalQuadKind.Arc ? width / 2 : 0;
+        // An outline centred on an edge reaches past it; shadows reach past by 3*sigma; everything else stays inside.
+        float reach = kind == MetalQuadKind.Shadow ? width * 3f : kind is MetalQuadKind.EllipseRing or MetalQuadKind.Arc ? width / 2 : 0;
         if (color.A <= 0 || Hidden(bounds + new Vector4(-reach, -reach, reach, reach)))
         {
             return;
@@ -455,6 +506,27 @@ internal sealed class MetalQuadBuilder(IMetalImages images, TextLineService text
         float a = color.A;
         quads[count++] = new MetalQuad(bounds, source, new Vector4(color.R * a, color.G * a, color.B * a, a), clip,
             new Vector4((float)kind, radius, width, 0));
+    }
+
+    private void AddGradient(MetalQuadKind kind, Vector4 bounds, DrawColor startColor, DrawColor endColor, float radius, float width)
+    {
+        if ((startColor.A <= 0 && endColor.A <= 0) || Hidden(bounds))
+        {
+            return;
+        }
+
+        if (count == quads.Length)
+        {
+            Array.Resize(ref quads, count * 2);
+        }
+
+        float a1 = startColor.A, a2 = endColor.A;
+        quads[count++] = new MetalQuad(
+            bounds,
+            new Vector4(endColor.R * a2, endColor.G * a2, endColor.B * a2, a2),
+            new Vector4(startColor.R * a1, startColor.G * a1, startColor.B * a1, a1),
+            clip,
+            new Vector4((float)kind, radius, width, 1));
     }
 
     private bool Hidden(Vector4 b)

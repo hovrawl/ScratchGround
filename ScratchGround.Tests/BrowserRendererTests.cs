@@ -29,7 +29,11 @@ public class BrowserRendererTests
             ["TEXT"] = BrowserCommandEncoder.Text,
             ["FILL_RECT"] = BrowserCommandEncoder.FillRect,
             ["PUSH_TRANSFORM"] = BrowserCommandEncoder.PushTransform,
-            ["POP_TRANSFORM"] = BrowserCommandEncoder.PopTransform
+            ["POP_TRANSFORM"] = BrowserCommandEncoder.PopTransform,
+            ["LINEAR_GRADIENT_RECT"] = BrowserCommandEncoder.LinearGradientRect,
+            ["GRADIENT_BORDER"] = BrowserCommandEncoder.GradientBorder,
+            ["BOX_SHADOW"] = BrowserCommandEncoder.BoxShadow,
+            ["PUSH_ROUNDED_CLIP"] = BrowserCommandEncoder.PushRoundedClip
         };
 
         Assert.Equal(expected.OrderBy(pair => pair.Key), js.OrderBy(pair => pair.Key));

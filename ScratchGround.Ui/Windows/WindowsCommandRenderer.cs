@@ -56,6 +56,9 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
     public void DrawPrepared(ID2D1DeviceContext* context, uint dpi) =>
         Draw(commandBuffer.Commands, context, dpi);
 
+    internal byte[] RenderToRgba(IReadOnlyList<DrawCommand> commands, int width, int height, uint dpi = 96) =>
+        devices.DrawPicture(width, height, dpi, (this, commands), static (state, context) => state.Item1.Draw(state.commands, context));
+
     public void Draw(IReadOnlyList<DrawCommand> commands, ID2D1DeviceContext* context)
     {
         commandBuffer.Encode(commands);
@@ -110,6 +113,28 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
 
                     case RenderCommandKind.PushClip:
                         PushClip(context, command.Bounds);
+                        break;
+
+                    case RenderCommandKind.PushRoundedClip:
+                        PushRoundedClip(context, (PushRoundedClipCommand)command.Payload!);
+                        break;
+
+                    case RenderCommandKind.LinearGradientRect:
+                    {
+                        var rect = (LinearGradientRectCommand)command.Payload!;
+                        devices.FillGradientRoundedRect(context, rect.Bounds, rect.Corners, rect.Brush);
+                        break;
+                    }
+
+                    case RenderCommandKind.GradientBorder:
+                    {
+                        var border = (GradientBorderCommand)command.Payload!;
+                        devices.FillGradientBorder(context, border.Bounds, border.Corners, border.Width, border.Brush);
+                        break;
+                    }
+
+                    case RenderCommandKind.BoxShadow:
+                        devices.DrawBoxShadow(context, (BoxShadowCommand)command.Payload!);
                         break;
 
                     case RenderCommandKind.PopClip:
@@ -193,6 +218,33 @@ internal sealed unsafe class WindowsCommandRenderer(WindowsGraphicsDevice device
 
     private readonly Stack<Scope> scopes = new();
     private int transformDepth;
+
+    private void PushRoundedClip(ID2D1DeviceContext* context, PushRoundedClipCommand clip)
+    {
+        if (!clip.Corners.HasRadius)
+        {
+            PushClip(context, clip.Bounds);
+            return;
+        }
+
+        ID2D1Geometry* geometry = devices.CreateRoundedRectGeometry(clip.Bounds, clip.Corners);
+        var parameters = new D2D1_LAYER_PARAMETERS1
+        {
+            contentBounds = new D2D_RECT_F
+            {
+                left = float.NegativeInfinity,
+                top = float.NegativeInfinity,
+                right = float.PositiveInfinity,
+                bottom = float.PositiveInfinity
+            },
+            geometricMask = geometry,
+            maskAntialiasMode = D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            maskTransform = new D2D_MATRIX_3X2_F { m11 = 1, m22 = 1 },
+            opacity = 1
+        };
+        context->PushLayer(&parameters, null);
+        scopes.Push(new Scope(ScopeKind.LayerClip, default, (nint)geometry));
+    }
 
     private void PushClip(ID2D1DeviceContext* context, DrawRect bounds)
     {

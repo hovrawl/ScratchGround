@@ -39,7 +39,10 @@ public static class KitNavBar
                        Width = ElementSize.Grow with { Shrink = true },
                    },
                    Background = new ElementBackground(theme.Chrome, barRadius),
-                   Border = new ElementBorder(theme.PanelBorder, 1, barRadius),
+                   Shadow = new ElementShadow(0, 6, 18, theme.Shadow),
+                   Border = theme.HighlightEdge.A > 0
+                       ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.PanelBorder), 1, barRadius)
+                       : new ElementBorder(theme.PanelBorder, 1, barRadius),
                    Semantics = new ElementSemantics(UiRole.TabList, "Navigation"),
                }))
         {

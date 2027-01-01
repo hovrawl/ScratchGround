@@ -128,9 +128,17 @@ internal sealed class FramePainter
                 if (!step.IsExit)
                 {
                     EnterTransforms(nodes, step.NodeIndex, element, commands, commandSources);
+                    if (options.Shadow is { } shadow)
+                    {
+                        CornerRadii corners = shadow.Corners ?? options.Background?.EffectiveCorners ?? CornerRadii.Zero;
+                        commands.Add(new BoxShadowCommand(element.Bounds, corners, shadow.OffsetX, shadow.OffsetY,
+                            shadow.BlurRadius, shadow.Spread, shadow.Color));
+                        commandSources.Add(new(path));
+                    }
+
                     if (options.Background is { } background)
                     {
-                        commands.Add(new RoundedRectangleCommand(element.Bounds, background.Radius, background.Color));
+                        commands.Add(ElementAspectRenderer.CreateBackgroundCommand(element.Bounds, background));
                         commandSources.Add(new(path));
                     }
 
@@ -160,10 +168,13 @@ internal sealed class FramePainter
                         commandSources.Add(new(path));
                     }
 
-                    if (options.Clip is not null)
+                    if (options.Clip is { } clip)
                     {
                         // Its children are drawn inside its bounds; its own border, drawn on exit, is not cut.
-                        commands.Add(new PushClipCommand(element.Bounds));
+                        CornerRadii clipCorners = clip.EffectiveCorners;
+                        commands.Add(clipCorners.HasRadius
+                            ? new PushRoundedClipCommand(element.Bounds, clipCorners)
+                            : new PushClipCommand(element.Bounds));
                         commandSources.Add(new(path));
                     }
                 }
@@ -177,7 +188,7 @@ internal sealed class FramePainter
 
                     if (options.Border is { Width: > 0 } border)
                     {
-                        commands.Add(new RoundedBorderCommand(element.Bounds, border.Radius, border.Width, border.Color));
+                        commands.Add(ElementAspectRenderer.CreateBorderCommand(element.Bounds, border));
                         commandSources.Add(new(path));
                     }
 
@@ -200,9 +211,12 @@ internal sealed class FramePainter
                     AppendCommands(aspectRenderer.CreateBackgroundCommands(element), path, commands, commandSources);
                     AppendCommands(aspectRenderer.CreateUnderlayCommands(element), path, commands, commandSources);
                     AppendCommands(aspectRenderer.CreateTextCommands(element), path, commands, commandSources);
-                    if (node.Options.Clip is not null)
+                    if (node.Options.Clip is { } customClip)
                     {
-                        commands.Add(new PushClipCommand(element.Bounds));
+                        CornerRadii clipCorners = customClip.EffectiveCorners;
+                        commands.Add(clipCorners.HasRadius
+                            ? new PushRoundedClipCommand(element.Bounds, clipCorners)
+                            : new PushClipCommand(element.Bounds));
                         commandSources.Add(new(path));
                     }
                 }

@@ -496,8 +496,20 @@ internal static class FrameDirtyRegion
             case RoundedRectangleCommand rounded:
                 return TryInflateRect(rounded.Bounds, AntialiasMarginDips, out left, out top, out right, out bottom);
 
+            case LinearGradientRectCommand gradientRect:
+                return TryInflateRect(gradientRect.Bounds, AntialiasMarginDips, out left, out top, out right, out bottom);
+
             case RoundedBorderCommand border:
                 return TryInflateRect(border.Bounds, AntialiasMarginDips, out left, out top, out right, out bottom);
+
+            case GradientBorderCommand gradientBorder:
+                return TryInflateRect(gradientBorder.Bounds, AntialiasMarginDips, out left, out top, out right, out bottom);
+
+            case BoxShadowCommand shadow:
+                float shadowExpand = MathF.Max(0, shadow.Spread) + MathF.Max(0, shadow.BlurRadius) * 2.5f + AntialiasMarginDips;
+                return TryInflateRect(
+                    new DrawRect(shadow.Bounds.X + shadow.OffsetX, shadow.Bounds.Y + shadow.OffsetY, shadow.Bounds.Width, shadow.Bounds.Height),
+                    shadowExpand, out left, out top, out right, out bottom);
 
             case ImageCommand image:
                 return TryInflateRect(image.Bounds, AntialiasMarginDips, out left, out top, out right, out bottom);
@@ -541,6 +553,7 @@ internal static class FrameDirtyRegion
                 return TryGetPathBounds(path, out left, out top, out right, out bottom);
 
             case PushClipCommand:
+            case PushRoundedClipCommand:
             case PopClipCommand:
             default:
                 left = top = right = bottom = 0;

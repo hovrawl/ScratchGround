@@ -192,13 +192,31 @@ public readonly record struct ElementLayout(
 /// <see cref="ElementInteraction"/>) and where a floating element blocks the pointer. Use a finite radius of 0 or
 /// more; layout does not check it.
 /// </remarks>
-/// <param name="Color">The fill colour.</param>
-/// <param name="Radius">The corner radius in logical units (DIPs).</param>
-public readonly record struct ElementBackground(DrawColor Color, float Radius = 0);
+/// <param name="Color">The fill colour (used when <see cref="Brush"/> is null).</param>
+/// <param name="Radius">The corner radius in logical units (DIPs), used when <see cref="Corners"/> is null.</param>
+public readonly record struct ElementBackground(DrawColor Color, float Radius = 0)
+{
+    /// <summary>Optional explicit brush (solid or linear gradient). When set, overrides <see cref="Color"/>.</summary>
+    public DrawBrush? Brush { get; init; }
+
+    /// <summary>Optional independent corner radii. When set, overrides <see cref="Radius"/>.</summary>
+    public CornerRadii? Corners { get; init; }
+
+    /// <summary>The effective corner radii.</summary>
+    public CornerRadii EffectiveCorners => Corners ?? CornerRadii.All(Radius);
+
+    /// <summary>Creates a gradient or explicit-brush background with a uniform corner radius.</summary>
+    public static ElementBackground FromBrush(DrawBrush brush, float radius = 0) =>
+        new(brush.StartColor, radius) { Brush = brush };
+
+    /// <summary>Creates a gradient or explicit-brush background with per-corner radii.</summary>
+    public static ElementBackground FromBrush(DrawBrush brush, CornerRadii corners) =>
+        new(brush.StartColor, corners.Max) { Brush = brush, Corners = corners };
+}
 
 /// <summary>
-/// A uniform border drawn inside the element's bounds, over its children. Paint-only: it does not reserve layout
-/// space (add padding for that) or change hit-testing.
+/// A uniform or gradient-stroked border drawn inside the element's bounds, over its children. Paint-only: it does not
+/// reserve layout space (add padding for that) or change hit-testing.
 /// </summary>
 /// <remarks>
 /// <paramref name="Width"/> and <paramref name="Radius"/> must be finite and 0 or more (rule SGUI007); otherwise
@@ -206,10 +224,43 @@ public readonly record struct ElementBackground(DrawColor Color, float Radius = 
 /// <see cref="ArgumentOutOfRangeException"/>. A width of 0 draws nothing. The border is not cut by the element's
 /// own <see cref="ElementOptions.Clip"/>.
 /// </remarks>
-/// <param name="Color">The border colour.</param>
+/// <param name="Color">The border colour (used when <see cref="Brush"/> is null).</param>
 /// <param name="Width">The border thickness in logical units (DIPs).</param>
-/// <param name="Radius">The outer corner radius in logical units (DIPs).</param>
-public readonly record struct ElementBorder(DrawColor Color, float Width = 1, float Radius = 0);
+/// <param name="Radius">The outer corner radius in logical units (DIPs), used when <see cref="Corners"/> is null.</param>
+public readonly record struct ElementBorder(DrawColor Color, float Width = 1, float Radius = 0)
+{
+    /// <summary>Optional explicit brush (solid or linear gradient, such as a top-edge specular highlight fading down).</summary>
+    public DrawBrush? Brush { get; init; }
+
+    /// <summary>Optional independent corner radii. When set, overrides <see cref="Radius"/>.</summary>
+    public CornerRadii? Corners { get; init; }
+
+    /// <summary>The effective outer corner radii.</summary>
+    public CornerRadii EffectiveCorners => Corners ?? CornerRadii.All(Radius);
+
+    /// <summary>Creates an explicit-brush border with a uniform corner radius.</summary>
+    public static ElementBorder FromBrush(DrawBrush brush, float width = 1, float radius = 0) =>
+        new(brush.StartColor, width, radius) { Brush = brush };
+
+    /// <summary>Creates an explicit-brush border with per-corner radii.</summary>
+    public static ElementBorder FromBrush(DrawBrush brush, float width, CornerRadii corners) =>
+        new(brush.StartColor, width, corners.Max) { Brush = brush, Corners = corners };
+}
+
+/// <summary>A soft elevation shadow painted behind an element's bounds. Paint-only: it does not affect layout.</summary>
+/// <param name="OffsetX">Horizontal shadow offset in logical units (DIPs).</param>
+/// <param name="OffsetY">Vertical shadow offset in logical units (DIPs).</param>
+/// <param name="BlurRadius">Softness blur radius in logical units (DIPs).</param>
+/// <param name="Color">Shadow colour and opacity.</param>
+/// <param name="Spread">Expands or contracts the shadow caster in DIPs before blurring.</param>
+/// <param name="Corners">Optional shadow corner radii; defaults to the element's background corners when null.</param>
+public readonly record struct ElementShadow(
+    float OffsetX,
+    float OffsetY,
+    float BlurRadius,
+    DrawColor Color,
+    float Spread = 0,
+    CornerRadii? Corners = null);
 
 /// <summary>
 /// Text drawn in the element's bounds. <paramref name="Runs"/> style ranges of it (colour, weight, italic,
@@ -352,6 +403,15 @@ public readonly record struct ElementClip(bool Horizontal = true, bool Vertical 
     /// <see cref="ScrollsX"/>, it changes no layout or drawing.
     /// </summary>
     public bool ScrollsY { get; init; }
+
+    /// <summary>Optional uniform corner radius for rounded clipping, in logical units (DIPs).</summary>
+    public float Radius { get; init; }
+
+    /// <summary>Optional independent corner radii for rounded clipping. Overrides <see cref="Radius"/> when set.</summary>
+    public CornerRadii? Corners { get; init; }
+
+    /// <summary>The effective clip corner radii.</summary>
+    public CornerRadii EffectiveCorners => Corners ?? CornerRadii.All(Radius);
 }
 
 /// <summary>
@@ -495,6 +555,9 @@ public sealed record ElementOptions
 
     /// <summary>A fill behind the content. Paint-only.</summary>
     public ElementBackground? Background { get; init; }
+
+    /// <summary>A soft elevation drop shadow painted behind the background. Paint-only.</summary>
+    public ElementShadow? Shadow { get; init; }
 
     /// <summary>A border drawn inside the bounds, over the children. Paint-only.</summary>
     public ElementBorder? Border { get; init; }

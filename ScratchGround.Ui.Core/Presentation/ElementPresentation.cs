@@ -477,6 +477,23 @@ public static class ElementPresentation
         {
             Bounds = MapBounds(clip.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
         },
+        PushRoundedClipCommand roundedClip => roundedClip with
+        {
+            Bounds = MapBounds(roundedClip.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
+        },
+        LinearGradientRectCommand gradRect => gradRect with
+        {
+            Bounds = MapBounds(gradRect.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
+        },
+        GradientBorderCommand gradBorder => gradBorder with
+        {
+            Bounds = MapBounds(gradBorder.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot),
+            Width = ScaleMetric(gradBorder.Width, metricScale)
+        },
+        BoxShadowCommand shadow => shadow with
+        {
+            Bounds = MapBounds(shadow.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
+        },
         PopClipCommand => command,
         PushTransformCommand transform => transform with
         {
@@ -581,6 +598,10 @@ public static class ElementPresentation
                 Figures = TranslateFigures(path.Figures, offsetX, offsetY)
             },
             PushClipCommand clip => clip with { Bounds = Translate(clip.Bounds, offsetX, offsetY) },
+            PushRoundedClipCommand roundedClip => roundedClip with { Bounds = Translate(roundedClip.Bounds, offsetX, offsetY) },
+            LinearGradientRectCommand gradRect => gradRect with { Bounds = Translate(gradRect.Bounds, offsetX, offsetY) },
+            GradientBorderCommand gradBorder => gradBorder with { Bounds = Translate(gradBorder.Bounds, offsetX, offsetY) },
+            BoxShadowCommand shadow => shadow with { Bounds = Translate(shadow.Bounds, offsetX, offsetY) },
             PopClipCommand => command,
             PushTransformCommand transform => transform with
             {

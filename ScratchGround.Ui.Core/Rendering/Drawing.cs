@@ -30,6 +30,75 @@ public readonly record struct DrawRect(float X, float Y, float Width, float Heig
 /// <param name="Y">Vertical position in logical units (DIPs).</param>
 public readonly record struct DrawPoint(float X, float Y);
 
+/// <summary>Independent corner radii for the four corners of a rectangle, in logical units (DIPs).</summary>
+/// <param name="TopLeft">Top-left corner radius.</param>
+/// <param name="TopRight">Top-right corner radius.</param>
+/// <param name="BottomRight">Bottom-right corner radius.</param>
+/// <param name="BottomLeft">Bottom-left corner radius.</param>
+public readonly record struct CornerRadii(float TopLeft, float TopRight, float BottomRight, float BottomLeft)
+{
+    /// <summary>Square corners (0 on every corner).</summary>
+    public static CornerRadii Zero => default;
+
+    /// <summary>The same corner radius on all four corners.</summary>
+    public static CornerRadii All(float radius) => new(radius, radius, radius, radius);
+
+    /// <summary>Rounded top corners and square bottom corners.</summary>
+    public static CornerRadii Top(float radius) => new(radius, radius, 0, 0);
+
+    /// <summary>Square top corners and rounded bottom corners.</summary>
+    public static CornerRadii Bottom(float radius) => new(0, 0, radius, radius);
+
+    /// <summary>True when all four corners share the same radius.</summary>
+    public bool IsUniform => TopLeft == TopRight && TopLeft == BottomRight && TopLeft == BottomLeft;
+
+    /// <summary>True when any corner radius is greater than 0.</summary>
+    public bool HasRadius => TopLeft > 0 || TopRight > 0 || BottomRight > 0 || BottomLeft > 0;
+
+    /// <summary>The largest corner radius among the four corners.</summary>
+    public float Max => MathF.Max(MathF.Max(TopLeft, TopRight), MathF.Max(BottomRight, BottomLeft));
+}
+
+/// <summary>How a <see cref="DrawBrush"/> paints a shape.</summary>
+public enum DrawBrushKind : byte
+{
+    /// <summary>A single uniform colour.</summary>
+    Solid,
+
+    /// <summary>A linear colour gradient from <see cref="DrawBrush.StartColor"/> to <see cref="DrawBrush.EndColor"/>.</summary>
+    LinearGradient,
+}
+
+/// <summary>
+/// Explicit fill or border brush: either a solid colour or a two-stop linear gradient specified in normalized
+/// 0..1 coordinates of the drawn shape's bounds. Construct explicitly with <see cref="Solid"/>,
+/// <see cref="Vertical"/>, <see cref="Horizontal"/>, or <see cref="Linear"/>.
+/// </summary>
+public readonly record struct DrawBrush(
+    DrawBrushKind Kind,
+    DrawColor StartColor,
+    DrawColor EndColor,
+    float StartX = 0,
+    float StartY = 0,
+    float EndX = 0,
+    float EndY = 1)
+{
+    /// <summary>Creates a solid-colour brush.</summary>
+    public static DrawBrush Solid(DrawColor color) => new(DrawBrushKind.Solid, color, color, 0, 0, 0, 1);
+
+    /// <summary>Creates a top-to-bottom linear gradient brush.</summary>
+    public static DrawBrush Vertical(DrawColor top, DrawColor bottom) =>
+        new(DrawBrushKind.LinearGradient, top, bottom, 0, 0, 0, 1);
+
+    /// <summary>Creates a left-to-right linear gradient brush.</summary>
+    public static DrawBrush Horizontal(DrawColor left, DrawColor right) =>
+        new(DrawBrushKind.LinearGradient, left, right, 0, 0, 1, 0);
+
+    /// <summary>Creates a linear gradient between two normalized points in the target shape's bounds (0..1).</summary>
+    public static DrawBrush Linear(DrawColor start, DrawColor end, float startX, float startY, float endX, float endY) =>
+        new(DrawBrushKind.LinearGradient, start, end, startX, startY, endX, endY);
+}
+
 /// <summary>How a filled <see cref="PathCommand"/> decides which areas are inside when figures overlap or cross.</summary>
 public enum PathFillRule
 {
@@ -267,6 +336,42 @@ public sealed record TextBoxCommand(
 /// <param name="Snapshot">The editor state to draw, from <see cref="TextEditor.Snapshot(bool)"/>.</param>
 public sealed record TextEditorCommand(DrawRect Bounds, TextEditorSnapshot Snapshot) : DrawCommand;
 
+/// <summary>Fills a rectangle with independent corner radii using a solid or linear-gradient <see cref="DrawBrush"/>.</summary>
+/// <param name="Bounds">The rectangle in logical units (DIPs).</param>
+/// <param name="Corners">The corner radii in logical units (DIPs).</param>
+/// <param name="Brush">The fill brush.</param>
+public sealed record LinearGradientRectCommand(DrawRect Bounds, CornerRadii Corners, DrawBrush Brush) : DrawCommand;
+
+/// <summary>Draws an inner border with independent corner radii using a solid or linear-gradient <see cref="DrawBrush"/>
+/// (for example, an overhead top-edge specular rim fading to a quiet bottom edge).</summary>
+/// <param name="Bounds">The outer edge of the border in logical units (DIPs).</param>
+/// <param name="Corners">The outer corner radii in logical units (DIPs).</param>
+/// <param name="Width">Border thickness in logical units (DIPs), measured inwards.</param>
+/// <param name="Brush">The stroke brush.</param>
+public sealed record GradientBorderCommand(DrawRect Bounds, CornerRadii Corners, float Width, DrawBrush Brush) : DrawCommand;
+
+/// <summary>Draws a soft elevation drop shadow behind a rounded rectangle.</summary>
+/// <param name="Bounds">The caster rectangle in logical units (DIPs).</param>
+/// <param name="Corners">The caster corner radii in logical units (DIPs).</param>
+/// <param name="OffsetX">Horizontal shadow offset in logical units (DIPs).</param>
+/// <param name="OffsetY">Vertical shadow offset in logical units (DIPs).</param>
+/// <param name="BlurRadius">Softness blur radius in logical units (DIPs); 0 or more.</param>
+/// <param name="Spread">Expands (positive) or contracts (negative) the shadow box before blurring, in DIPs.</param>
+/// <param name="Color">The shadow colour and opacity.</param>
+public sealed record BoxShadowCommand(
+    DrawRect Bounds,
+    CornerRadii Corners,
+    float OffsetX,
+    float OffsetY,
+    float BlurRadius,
+    float Spread,
+    DrawColor Color) : DrawCommand;
+
+/// <summary>Begins a scoped rounded-rectangle drawing clip in logical units (DIPs), closed by <see cref="PopClipCommand"/>.</summary>
+/// <param name="Bounds">The clip rectangle in logical units (DIPs).</param>
+/// <param name="Corners">The clip corner radii in logical units (DIPs).</param>
+public sealed record PushRoundedClipCommand(DrawRect Bounds, CornerRadii Corners) : DrawCommand;
+
 internal static class DrawingClipScope
 {
     [ThreadStatic]
@@ -286,16 +391,12 @@ internal static class DrawingClipScope
             switch (commands[index])
             {
                 case PushClipCommand clip:
-                    DrawRect bounds = clip.Bounds;
-                    if (!float.IsFinite(bounds.X) || !float.IsFinite(bounds.Y) ||
-                        !float.IsFinite(bounds.Width) || !float.IsFinite(bounds.Height) ||
-                        bounds.Width < 0 || bounds.Height < 0 ||
-                        !float.IsFinite(bounds.Right) || !float.IsFinite(bounds.Bottom))
-                    {
-                        throw new ArgumentOutOfRangeException(nameof(commands),
-                            "Clip bounds must be finite with non-negative dimensions and finite edges.");
-                    }
+                    ValidateClipBounds(clip.Bounds);
+                    open.Add(false);
+                    break;
 
+                case PushRoundedClipCommand roundedClip:
+                    ValidateClipBounds(roundedClip.Bounds);
                     open.Add(false);
                     break;
 
@@ -349,6 +450,18 @@ internal static class DrawingClipScope
             throw new InvalidOperationException(transformOpen
                 ? "Every transform must be closed before the frame ends."
                 : "Every drawing clip must be closed before the frame ends.");
+        }
+    }
+
+    private static void ValidateClipBounds(DrawRect bounds)
+    {
+        if (!float.IsFinite(bounds.X) || !float.IsFinite(bounds.Y) ||
+            !float.IsFinite(bounds.Width) || !float.IsFinite(bounds.Height) ||
+            bounds.Width < 0 || bounds.Height < 0 ||
+            !float.IsFinite(bounds.Right) || !float.IsFinite(bounds.Bottom))
+        {
+            throw new ArgumentOutOfRangeException(nameof(bounds),
+                "Clip bounds must be finite with non-negative dimensions and finite edges.");
         }
     }
 }

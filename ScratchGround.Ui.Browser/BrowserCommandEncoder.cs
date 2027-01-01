@@ -26,6 +26,10 @@ internal sealed class BrowserCommandEncoder
     internal const double FillRect = 10;
     internal const double PushTransform = 11;
     internal const double PopTransform = 12;
+    internal const double LinearGradientRect = 13;
+    internal const double GradientBorder = 14;
+    internal const double BoxShadow = 15;
+    internal const double PushRoundedClip = 16;
 
     private readonly TextLineService text;
     private readonly IBrowserImageCache images;
@@ -90,6 +94,27 @@ internal sealed class BrowserCommandEncoder
                     break;
                 case PopClipCommand:
                     Add(PopClip);
+                    break;
+                case PushRoundedClipCommand roundedClip:
+                    Add(PushRoundedClip, roundedClip.Bounds);
+                    Add(roundedClip.Corners.TopLeft, roundedClip.Corners.TopRight, roundedClip.Corners.BottomRight, roundedClip.Corners.BottomLeft);
+                    break;
+                case LinearGradientRectCommand gradRect:
+                    Add(LinearGradientRect, gradRect.Bounds);
+                    Add(gradRect.Corners.TopLeft, gradRect.Corners.TopRight, gradRect.Corners.BottomRight, gradRect.Corners.BottomLeft);
+                    AddBrush(gradRect.Brush);
+                    break;
+                case GradientBorderCommand gradBorder:
+                    Add(GradientBorder, gradBorder.Bounds);
+                    Add(gradBorder.Corners.TopLeft, gradBorder.Corners.TopRight, gradBorder.Corners.BottomRight, gradBorder.Corners.BottomLeft);
+                    Add(gradBorder.Width);
+                    AddBrush(gradBorder.Brush);
+                    break;
+                case BoxShadowCommand shadow:
+                    Add(BoxShadow, shadow.Bounds);
+                    Add(shadow.Corners.TopLeft, shadow.Corners.TopRight, shadow.Corners.BottomRight, shadow.Corners.BottomLeft);
+                    Add(shadow.OffsetX, shadow.OffsetY, shadow.BlurRadius, shadow.Spread);
+                    AddColor(shadow.Color);
                     break;
                 case PushTransformCommand transform:
                     System.Numerics.Matrix3x2 m = transform.Effective;
@@ -421,6 +446,14 @@ internal sealed class BrowserCommandEncoder
     }
 
     private void AddColor(DrawColor color) => Add(color.R, color.G, color.B, color.A);
+
+    private void AddBrush(DrawBrush brush)
+    {
+        Add(brush.Kind == DrawBrushKind.LinearGradient ? 1 : 0);
+        Add(brush.StartX, brush.StartY, brush.EndX, brush.EndY);
+        AddColor(brush.StartColor);
+        AddColor(brush.EndColor);
+    }
 
     private void AddOptionalColor(DrawColor? color)
     {

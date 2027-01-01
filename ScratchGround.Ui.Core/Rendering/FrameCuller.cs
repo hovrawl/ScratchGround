@@ -78,6 +78,14 @@ internal sealed class FrameCuller
                 }
 
                 return true;
+            case PushRoundedClipCommand pushRounded:
+                clips.Push(visible);
+                if (transformDepth == 0)
+                {
+                    visible = Intersect(visible, pushRounded.Bounds);
+                }
+
+                return true;
             case PopClipCommand:
                 visible = clips.Count > 0 ? clips.Pop() : viewport;
                 return true;
@@ -102,6 +110,10 @@ internal sealed class FrameCuller
     private static DrawRect? Bounds(DrawCommand command) => command switch
     {
         RoundedRectangleCommand c => c.Bounds,
+        LinearGradientRectCommand c => c.Bounds,
+        GradientBorderCommand c => Inflate(c.Bounds, c.Width),
+        BoxShadowCommand c => Inflate(new DrawRect(c.Bounds.X + c.OffsetX, c.Bounds.Y + c.OffsetY, c.Bounds.Width, c.Bounds.Height),
+            MathF.Max(0, c.Spread) + c.BlurRadius * 2f),
         ImageCommand c => c.Bounds,
         SharedTextureCommand c => c.Bounds,
         TextBoxCommand c => c.Bounds,

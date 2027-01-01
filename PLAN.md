@@ -2725,3 +2725,16 @@ to reason about).
   scratch canvas sized to the entry, with no `getImageData`. JavaScript time per frame on the board fell from about
   72 ms to 3 ms (headless, software GL), with 15 draw calls a frame instead of about 280.
 - **Not checked:** NetWasm (the module's dynamic import), real phones and iPads.
+
+## UI/UX Upgrade — Phase 3: Core Depth & Polish Primitives (2027-01-01, main)
+
+- **Core (`ScratchGround.Ui.Core`)**:
+  - Added `CornerRadii` (per-corner radii with `All`, `Top`, `Bottom`, `Left`, `Right` helpers), explicit `DrawBrush` (`Solid`, `Vertical`, `Horizontal`, `Linear` — no implicit `DrawColor` conversion), `ElementShadow`, and `ElementOptions.Shadow`.
+  - Extended `ElementBackground`, `ElementBorder`, and `ElementClip` with `Brush` and `Corners` while preserving existing uniform-radius solid constructors and fast paths (`RoundedRectangleCommand` / `RoundedBorderCommand` / `PushClipCommand`).
+  - Added `LinearGradientRectCommand`, `GradientBorderCommand`, `BoxShadowCommand`, and `PushRoundedClipCommand` across `FramePainter`, `ElementAspectRenderer`, `FrameCuller`, `FrameDirtyRegion`, `RenderCommandBuffer`, `ElementPresentation`, and `DrawingClipScope.Validate`.
+- **Hosts**:
+  - **Windows (`ScratchGround.Ui`)**: `WindowsGraphicsDevice` renders linear gradient fills and borders via `ID2D1LinearGradientBrush` + per-corner `ID2D1PathGeometry`, soft drop shadows via Gaussian-weighted multi-ring feathering, and `PushRoundedClip` via `ID2D1DeviceContext::PushLayer` with a rounded geometry mask.
+  - **Browser (`ScratchGround.Ui.Browser`)**: Encodes opcodes 13–16 (`LINEAR_GRADIENT_RECT`, `GRADIENT_BORDER`, `BOX_SHADOW`, `PUSH_ROUNDED_CLIP`) in `BrowserCommandEncoder`, replayed in both `scratchground.js` (Canvas 2D) and `scratchground-webgl.js` (WebGL 2 vertex-interpolated gradients + analytic `tanh` Gaussian shadow shader).
+  - **iOS (`ScratchGround.Ui.Ios`)**: Added `MetalQuadKind.Shadow` (analytic Gaussian SDF) and vertical gradient interpolation in `MetalQuads.cs` and `MetalShaders.cs`.
+- **Kit (`ScratchGround.Kit`)**: Wired `ElementShadow` and directional `HighlightEdge -> SubtleBorder` gradient rims onto `KitPopups`, `KitDialog`, `KitSheet`, and `KitNavBar`.
+- **Tests**: `RenderingDepthPrimitiveTests` (including WARP Direct2D rendering), `BrowserRendererTests`, `IosHostTests`, and updated PublicApi snapshots; full `ScratchGround.Tests` + `ScratchGround.Testing.Tests` pass.

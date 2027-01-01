@@ -94,6 +94,15 @@ public static class KitSheet
             ? MathF.Min(MathF.Max(size, viewWidth), viewWidth)
             : MathF.Min(size, MathF.Max(240, viewWidth - 24));
 
+        CornerRadii sheetCorners = resolved switch
+        {
+            KitSheetSide.Bottom => CornerRadii.Top(theme.Radius + 6),
+            KitSheetSide.Right => new CornerRadii(theme.Radius + 6, 0, 0, theme.Radius + 6),
+            KitSheetSide.Left => new CornerRadii(0, theme.Radius + 6, theme.Radius + 6, 0),
+            _ => CornerRadii.All(theme.Radius + 4),
+        };
+        DrawColor sheetEdge = theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.PanelBorder;
+
         UiBuilder.ElementScope card = ui.OpenElement("sheet-card", new ElementOptions
         {
             Layout = new ElementLayout(ElementDirection.Column, Padding: 16, Gap: 12)
@@ -101,8 +110,11 @@ public static class KitSheet
                 Width = ElementSize.Fixed(MathF.Floor(cardWidth)),
                 Height = resolved == KitSheetSide.Bottom ? ElementSize.Fit : ElementSize.Grow,
             },
-            Background = new ElementBackground(theme.Card, theme.Radius + 4),
-            Border = new ElementBorder(theme.PanelBorder, 1, theme.Radius + 4),
+            Background = ElementBackground.FromBrush(DrawBrush.Solid(theme.Card), sheetCorners),
+            Shadow = new ElementShadow(0, resolved == KitSheetSide.Bottom ? -6 : 8, 28, theme.Shadow),
+            Border = theme.HighlightEdge.A > 0
+                ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, sheetEdge), 1, sheetCorners)
+                : ElementBorder.FromBrush(DrawBrush.Solid(sheetEdge), 1, sheetCorners),
             // Stops presses on the sheet body from reaching the scrim's close action.
             Interaction = new ElementInteraction(id + ":body", theme.Radius + 4),
             Semantics = new ElementSemantics(UiRole.Dialog, title),

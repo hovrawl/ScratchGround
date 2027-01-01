@@ -30,10 +30,14 @@ const OP_TEXT = 9;
 const OP_FILL_RECT = 10;
 const OP_PUSH_TRANSFORM = 11;
 const OP_POP_TRANSFORM = 12;
+const OP_LINEAR_GRADIENT_RECT = 13;
+const OP_GRADIENT_BORDER = 14;
+const OP_BOX_SHADOW = 15;
+const OP_PUSH_ROUNDED_CLIP = 16;
 
 // Shape kinds, read by the fragment shader.
 const KIND_ROUND_RECT = 0, KIND_ROUND_BORDER = 1, KIND_ELLIPSE = 2, KIND_ELLIPSE_STROKE = 3, KIND_SOLID = 4,
-    KIND_BOX = 5, KIND_TEXT = 6, KIND_IMAGE = 7;
+    KIND_BOX = 5, KIND_TEXT = 6, KIND_IMAGE = 7, KIND_SHADOW = 8;
 
 const MAX_PLANES = 8;
 const FLOATS_PER_VERTEX = 18; // pos 4, local 2, half 2, shape 4, uv 2, color 4
@@ -136,6 +140,11 @@ void main() {
     } else if (kind == ${KIND_IMAGE}) {
         outColor = texture(uTexture, vUv) * vColor.a * clip;
         return;
+    } else if (kind == ${KIND_SHADOW}) {
+        float d = roundRect(vLocal, vHalf, radius);
+        float sigma = max(width, 0.5);
+        float t = clamp((d / (sigma * 1.41421356)) * 1.12837917, -4.0, 4.0);
+        alpha = 0.5 * (1.0 - tanh(t));
     }
     outColor = vColor * (alpha * clip);
 }`;
@@ -415,6 +424,38 @@ class WebGLRenderer {
                     this.pushClip(ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4]);
                     i += 5;
                     break;
+                case OP_PUSH_ROUNDED_CLIP:
+                    this.pushClip(ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4]);
+                    i += 9;
+                    break;
+                case OP_LINEAR_GRADIENT_RECT: {
+                    const x = ops[i + 1], y = ops[i + 2], w = ops[i + 3], h = ops[i + 4];
+                    const r = Math.max(ops[i + 5], ops[i + 6], ops[i + 7], ops[i + 8]);
+                    this.gradientQuad(x, y, w, h, KIND_ROUND_RECT, r, 0, ops, i + 9);
+                    i += 22;
+                    break;
+                }
+                case OP_GRADIENT_BORDER: {
+                    const x = ops[i + 1], y = ops[i + 2], w = ops[i + 3], h = ops[i + 4];
+                    const r = Math.max(ops[i + 5], ops[i + 6], ops[i + 7], ops[i + 8]);
+                    this.gradientQuad(x, y, w, h, KIND_ROUND_BORDER, r, ops[i + 9], ops, i + 10);
+                    i += 23;
+                    break;
+                }
+                case OP_BOX_SHADOW: {
+                    const x = ops[i + 1], y = ops[i + 2], w = ops[i + 3], h = ops[i + 4];
+                    const r = Math.max(ops[i + 5], ops[i + 6], ops[i + 7], ops[i + 8]);
+                    const ox = ops[i + 9], oy = ops[i + 10], blur = Math.max(0, ops[i + 11]), spread = ops[i + 12];
+                    const sw = Math.max(0, w + spread * 2), sh = Math.max(0, h + spread * 2);
+                    if (sw > 0 && sh > 0) {
+                        const pad = blur * 2.2 + 2;
+                        this.useTexture(null);
+                        this.quad(x + ox + w / 2, y + oy + h / 2, sw / 2, sh / 2, pad, pad,
+                            KIND_SHADOW, Math.max(0, r + spread), Math.max(0.5, blur * 0.55), color(ops, i + 13));
+                    }
+                    i += 17;
+                    break;
+                }
                 case OP_POP_CLIP:
                 case OP_POP_TRANSFORM:
                     this.pop();
@@ -591,6 +632,37 @@ class WebGLRenderer {
             const u = uv ? (corner === 0 || corner === 3 ? uv[0] : uv[2]) : 0;
             const v = uv ? (corner < 2 ? uv[1] : uv[3]) : 0;
             this.vertex(cx + lx, cy + ly, lx, ly, halfX, halfY, kind, radius, width, u, v, color);
+        }
+        this.indices.set([base, base + 1, base + 2, base, base + 2, base + 3], this.indexCount);
+        this.indexCount += 6;
+        this.frameQuads++;
+    }
+
+    gradientQuad(x, y, w, h, kind, radius, width, ops, offset) {
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        const isGrad = ops[offset] !== 0;
+        const c1 = color(ops, offset + 5);
+        const c2 = isGrad ? color(ops, offset + 9) : c1;
+        const sx = ops[offset + 1], sy = ops[offset + 2], ex = ops[offset + 3], ey = ops[offset + 4];
+        const dx = ex - sx, dy = ey - sy, lenSq = dx * dx + dy * dy;
+        const sample = (ux, uy) => {
+            if (!isGrad || lenSq < 1e-6) return c1;
+            const t = Math.max(0, Math.min(1, ((ux - sx) * dx + (uy - sy) * dy) / lenSq));
+            return [c1[0] + (c2[0] - c1[0]) * t, c1[1] + (c2[1] - c1[1]) * t,
+                    c1[2] + (c2[2] - c1[2]) * t, c1[3] + (c2[3] - c1[3]) * t];
+        };
+        const cornerColors = [sample(0, 0), sample(1, 0), sample(1, 1), sample(0, 1)];
+        this.useTexture(null);
+        const base = this.reserve(4, 6);
+        const halfX = w / 2, halfY = h / 2, cx = x + halfX, cy = y + halfY;
+        const pad = 1.5;
+        const ex_ = halfX + pad, ey_ = halfY + pad;
+        for (let corner = 0; corner < 4; corner++) {
+            const lx = corner === 0 || corner === 3 ? -ex_ : ex_;
+            const ly = corner < 2 ? -ey_ : ey_;
+            this.vertex(cx + lx, cy + ly, lx, ly, halfX, halfY, kind, radius, width, 0, 0, cornerColors[corner]);
         }
         this.indices.set([base, base + 1, base + 2, base, base + 2, base + 3], this.indexCount);
         this.indexCount += 6;

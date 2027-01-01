@@ -69,6 +69,40 @@
   ScratchGround.BoundsTransition :: Property Boolean IsRunning
   ScratchGround.BoundsTransition :: Property ScratchGround.DrawRect Target
   ScratchGround.BoundsTransition :: Property ScratchGround.DrawRect Value
+  ScratchGround.BoxShadowCommand :: Constructor Void .ctor(ScratchGround.DrawRect, ScratchGround.CornerRadii, Single, Single, Single, Single, ScratchGround.DrawColor)
+  ScratchGround.BoxShadowCommand :: Method Boolean Equals(ScratchGround.BoxShadowCommand)
+  ScratchGround.BoxShadowCommand :: Method Boolean Equals(ScratchGround.DrawCommand)
+  ScratchGround.BoxShadowCommand :: Method Boolean Equals(System.Object)
+  ScratchGround.BoxShadowCommand :: Method Boolean PrintMembers(System.Text.StringBuilder)
+  ScratchGround.BoxShadowCommand :: Method Boolean op_Equality(ScratchGround.BoxShadowCommand, ScratchGround.BoxShadowCommand)
+  ScratchGround.BoxShadowCommand :: Method Boolean op_Inequality(ScratchGround.BoxShadowCommand, ScratchGround.BoxShadowCommand)
+  ScratchGround.BoxShadowCommand :: Method Int32 GetHashCode()
+  ScratchGround.BoxShadowCommand :: Method ScratchGround.BoxShadowCommand <Clone>$()
+  ScratchGround.BoxShadowCommand :: Method ScratchGround.CornerRadii get_Corners()
+  ScratchGround.BoxShadowCommand :: Method ScratchGround.DrawColor get_Color()
+  ScratchGround.BoxShadowCommand :: Method ScratchGround.DrawRect get_Bounds()
+  ScratchGround.BoxShadowCommand :: Method Single get_BlurRadius()
+  ScratchGround.BoxShadowCommand :: Method Single get_OffsetX()
+  ScratchGround.BoxShadowCommand :: Method Single get_OffsetY()
+  ScratchGround.BoxShadowCommand :: Method Single get_Spread()
+  ScratchGround.BoxShadowCommand :: Method System.String ToString()
+  ScratchGround.BoxShadowCommand :: Method System.Type get_EqualityContract()
+  ScratchGround.BoxShadowCommand :: Method Void Deconstruct(ScratchGround.DrawRect ByRef, ScratchGround.CornerRadii ByRef, Single ByRef, Single ByRef, Single ByRef, Single ByRef, ScratchGround.DrawColor ByRef)
+  ScratchGround.BoxShadowCommand :: Method Void set_BlurRadius(Single)
+  ScratchGround.BoxShadowCommand :: Method Void set_Bounds(ScratchGround.DrawRect)
+  ScratchGround.BoxShadowCommand :: Method Void set_Color(ScratchGround.DrawColor)
+  ScratchGround.BoxShadowCommand :: Method Void set_Corners(ScratchGround.CornerRadii)
+  ScratchGround.BoxShadowCommand :: Method Void set_OffsetX(Single)
+  ScratchGround.BoxShadowCommand :: Method Void set_OffsetY(Single)
+  ScratchGround.BoxShadowCommand :: Method Void set_Spread(Single)
+  ScratchGround.BoxShadowCommand :: Property ScratchGround.CornerRadii Corners
+  ScratchGround.BoxShadowCommand :: Property ScratchGround.DrawColor Color
+  ScratchGround.BoxShadowCommand :: Property ScratchGround.DrawRect Bounds
+  ScratchGround.BoxShadowCommand :: Property Single BlurRadius
+  ScratchGround.BoxShadowCommand :: Property Single OffsetX
+  ScratchGround.BoxShadowCommand :: Property Single OffsetY
+  ScratchGround.BoxShadowCommand :: Property Single Spread
+  ScratchGround.BoxShadowCommand :: Property System.Type EqualityContract
   ScratchGround.CacheTrimStage :: Field Byte value__
   ScratchGround.CacheTrimStage :: Field ScratchGround.CacheTrimStage Active
   ScratchGround.CacheTrimStage :: Field ScratchGround.CacheTrimStage Deep
@@ -98,6 +132,37 @@
   ScratchGround.ClickCounter :: Constructor Void .ctor(Double, Int32, Int32)
   ScratchGround.ClickCounter :: Method Int32 Register(Double, Int32, Int32)
   ScratchGround.ClickCounter :: Method Void Reset()
+  ScratchGround.CornerRadii :: Constructor Void .ctor(Single, Single, Single, Single)
+  ScratchGround.CornerRadii :: Method Boolean Equals(ScratchGround.CornerRadii)
+  ScratchGround.CornerRadii :: Method Boolean Equals(System.Object)
+  ScratchGround.CornerRadii :: Method Boolean get_HasRadius()
+  ScratchGround.CornerRadii :: Method Boolean get_IsUniform()
+  ScratchGround.CornerRadii :: Method Boolean op_Equality(ScratchGround.CornerRadii, ScratchGround.CornerRadii)
+  ScratchGround.CornerRadii :: Method Boolean op_Inequality(ScratchGround.CornerRadii, ScratchGround.CornerRadii)
+  ScratchGround.CornerRadii :: Method Int32 GetHashCode()
+  ScratchGround.CornerRadii :: Method ScratchGround.CornerRadii All(Single)
+  ScratchGround.CornerRadii :: Method ScratchGround.CornerRadii Bottom(Single)
+  ScratchGround.CornerRadii :: Method ScratchGround.CornerRadii Top(Single)
+  ScratchGround.CornerRadii :: Method ScratchGround.CornerRadii get_Zero()
+  ScratchGround.CornerRadii :: Method Single get_BottomLeft()
+  ScratchGround.CornerRadii :: Method Single get_BottomRight()
+  ScratchGround.CornerRadii :: Method Single get_Max()
+  ScratchGround.CornerRadii :: Method Single get_TopLeft()
+  ScratchGround.CornerRadii :: Method Single get_TopRight()
+  ScratchGround.CornerRadii :: Method System.String ToString()
+  ScratchGround.CornerRadii :: Method Void Deconstruct(Single ByRef, Single ByRef, Single ByRef, Single ByRef)
+  ScratchGround.CornerRadii :: Method Void set_BottomLeft(Single)
+  ScratchGround.CornerRadii :: Method Void set_BottomRight(Single)
+  ScratchGround.CornerRadii :: Method Void set_TopLeft(Single)
+  ScratchGround.CornerRadii :: Method Void set_TopRight(Single)
+  ScratchGround.CornerRadii :: Property Boolean HasRadius
+  ScratchGround.CornerRadii :: Property Boolean IsUniform
+  ScratchGround.CornerRadii :: Property ScratchGround.CornerRadii Zero
+  ScratchGround.CornerRadii :: Property Single BottomLeft
+  ScratchGround.CornerRadii :: Property Single BottomRight
+  ScratchGround.CornerRadii :: Property Single Max
+  ScratchGround.CornerRadii :: Property Single TopLeft
+  ScratchGround.CornerRadii :: Property Single TopRight
   ScratchGround.CubicBezierToSegment :: Constructor Void .ctor(Single, Single, Single, Single, Single, Single)
   ScratchGround.CubicBezierToSegment :: Method Boolean Equals(ScratchGround.CubicBezierToSegment)
   ScratchGround.CubicBezierToSegment :: Method Boolean Equals(ScratchGround.PathSegment)
@@ -129,6 +194,42 @@
   ScratchGround.CubicBezierToSegment :: Property Single EndX
   ScratchGround.CubicBezierToSegment :: Property Single EndY
   ScratchGround.CubicBezierToSegment :: Property System.Type EqualityContract
+  ScratchGround.DrawBrush :: Constructor Void .ctor(ScratchGround.DrawBrushKind, ScratchGround.DrawColor, ScratchGround.DrawColor, Single, Single, Single, Single)
+  ScratchGround.DrawBrush :: Method Boolean Equals(ScratchGround.DrawBrush)
+  ScratchGround.DrawBrush :: Method Boolean Equals(System.Object)
+  ScratchGround.DrawBrush :: Method Boolean op_Equality(ScratchGround.DrawBrush, ScratchGround.DrawBrush)
+  ScratchGround.DrawBrush :: Method Boolean op_Inequality(ScratchGround.DrawBrush, ScratchGround.DrawBrush)
+  ScratchGround.DrawBrush :: Method Int32 GetHashCode()
+  ScratchGround.DrawBrush :: Method ScratchGround.DrawBrush Horizontal(ScratchGround.DrawColor, ScratchGround.DrawColor)
+  ScratchGround.DrawBrush :: Method ScratchGround.DrawBrush Linear(ScratchGround.DrawColor, ScratchGround.DrawColor, Single, Single, Single, Single)
+  ScratchGround.DrawBrush :: Method ScratchGround.DrawBrush Solid(ScratchGround.DrawColor)
+  ScratchGround.DrawBrush :: Method ScratchGround.DrawBrush Vertical(ScratchGround.DrawColor, ScratchGround.DrawColor)
+  ScratchGround.DrawBrush :: Method ScratchGround.DrawBrushKind get_Kind()
+  ScratchGround.DrawBrush :: Method ScratchGround.DrawColor get_EndColor()
+  ScratchGround.DrawBrush :: Method ScratchGround.DrawColor get_StartColor()
+  ScratchGround.DrawBrush :: Method Single get_EndX()
+  ScratchGround.DrawBrush :: Method Single get_EndY()
+  ScratchGround.DrawBrush :: Method Single get_StartX()
+  ScratchGround.DrawBrush :: Method Single get_StartY()
+  ScratchGround.DrawBrush :: Method System.String ToString()
+  ScratchGround.DrawBrush :: Method Void Deconstruct(ScratchGround.DrawBrushKind ByRef, ScratchGround.DrawColor ByRef, ScratchGround.DrawColor ByRef, Single ByRef, Single ByRef, Single ByRef, Single ByRef)
+  ScratchGround.DrawBrush :: Method Void set_EndColor(ScratchGround.DrawColor)
+  ScratchGround.DrawBrush :: Method Void set_EndX(Single)
+  ScratchGround.DrawBrush :: Method Void set_EndY(Single)
+  ScratchGround.DrawBrush :: Method Void set_Kind(ScratchGround.DrawBrushKind)
+  ScratchGround.DrawBrush :: Method Void set_StartColor(ScratchGround.DrawColor)
+  ScratchGround.DrawBrush :: Method Void set_StartX(Single)
+  ScratchGround.DrawBrush :: Method Void set_StartY(Single)
+  ScratchGround.DrawBrush :: Property ScratchGround.DrawBrushKind Kind
+  ScratchGround.DrawBrush :: Property ScratchGround.DrawColor EndColor
+  ScratchGround.DrawBrush :: Property ScratchGround.DrawColor StartColor
+  ScratchGround.DrawBrush :: Property Single EndX
+  ScratchGround.DrawBrush :: Property Single EndY
+  ScratchGround.DrawBrush :: Property Single StartX
+  ScratchGround.DrawBrush :: Property Single StartY
+  ScratchGround.DrawBrushKind :: Field Byte value__
+  ScratchGround.DrawBrushKind :: Field ScratchGround.DrawBrushKind LinearGradient
+  ScratchGround.DrawBrushKind :: Field ScratchGround.DrawBrushKind Solid
   ScratchGround.DrawColor :: Constructor Void .ctor(Single, Single, Single, Single)
   ScratchGround.DrawColor :: Method Boolean Equals(ScratchGround.DrawColor)
   ScratchGround.DrawColor :: Method Boolean Equals(System.Object)
@@ -247,31 +348,51 @@
   ScratchGround.ElementBackground :: Method Boolean op_Equality(ScratchGround.ElementBackground, ScratchGround.ElementBackground)
   ScratchGround.ElementBackground :: Method Boolean op_Inequality(ScratchGround.ElementBackground, ScratchGround.ElementBackground)
   ScratchGround.ElementBackground :: Method Int32 GetHashCode()
+  ScratchGround.ElementBackground :: Method ScratchGround.CornerRadii get_EffectiveCorners()
   ScratchGround.ElementBackground :: Method ScratchGround.DrawColor get_Color()
+  ScratchGround.ElementBackground :: Method ScratchGround.ElementBackground FromBrush(ScratchGround.DrawBrush, ScratchGround.CornerRadii)
+  ScratchGround.ElementBackground :: Method ScratchGround.ElementBackground FromBrush(ScratchGround.DrawBrush, Single)
   ScratchGround.ElementBackground :: Method Single get_Radius()
+  ScratchGround.ElementBackground :: Method System.Nullable`1[ScratchGround.CornerRadii] get_Corners()
+  ScratchGround.ElementBackground :: Method System.Nullable`1[ScratchGround.DrawBrush] get_Brush()
   ScratchGround.ElementBackground :: Method System.String ToString()
   ScratchGround.ElementBackground :: Method Void Deconstruct(ScratchGround.DrawColor ByRef, Single ByRef)
+  ScratchGround.ElementBackground :: Method Void set_Brush(System.Nullable`1[ScratchGround.DrawBrush])
   ScratchGround.ElementBackground :: Method Void set_Color(ScratchGround.DrawColor)
+  ScratchGround.ElementBackground :: Method Void set_Corners(System.Nullable`1[ScratchGround.CornerRadii])
   ScratchGround.ElementBackground :: Method Void set_Radius(Single)
+  ScratchGround.ElementBackground :: Property ScratchGround.CornerRadii EffectiveCorners
   ScratchGround.ElementBackground :: Property ScratchGround.DrawColor Color
   ScratchGround.ElementBackground :: Property Single Radius
+  ScratchGround.ElementBackground :: Property System.Nullable`1[ScratchGround.CornerRadii] Corners
+  ScratchGround.ElementBackground :: Property System.Nullable`1[ScratchGround.DrawBrush] Brush
   ScratchGround.ElementBorder :: Constructor Void .ctor(ScratchGround.DrawColor, Single, Single)
   ScratchGround.ElementBorder :: Method Boolean Equals(ScratchGround.ElementBorder)
   ScratchGround.ElementBorder :: Method Boolean Equals(System.Object)
   ScratchGround.ElementBorder :: Method Boolean op_Equality(ScratchGround.ElementBorder, ScratchGround.ElementBorder)
   ScratchGround.ElementBorder :: Method Boolean op_Inequality(ScratchGround.ElementBorder, ScratchGround.ElementBorder)
   ScratchGround.ElementBorder :: Method Int32 GetHashCode()
+  ScratchGround.ElementBorder :: Method ScratchGround.CornerRadii get_EffectiveCorners()
   ScratchGround.ElementBorder :: Method ScratchGround.DrawColor get_Color()
+  ScratchGround.ElementBorder :: Method ScratchGround.ElementBorder FromBrush(ScratchGround.DrawBrush, Single, ScratchGround.CornerRadii)
+  ScratchGround.ElementBorder :: Method ScratchGround.ElementBorder FromBrush(ScratchGround.DrawBrush, Single, Single)
   ScratchGround.ElementBorder :: Method Single get_Radius()
   ScratchGround.ElementBorder :: Method Single get_Width()
+  ScratchGround.ElementBorder :: Method System.Nullable`1[ScratchGround.CornerRadii] get_Corners()
+  ScratchGround.ElementBorder :: Method System.Nullable`1[ScratchGround.DrawBrush] get_Brush()
   ScratchGround.ElementBorder :: Method System.String ToString()
   ScratchGround.ElementBorder :: Method Void Deconstruct(ScratchGround.DrawColor ByRef, Single ByRef, Single ByRef)
+  ScratchGround.ElementBorder :: Method Void set_Brush(System.Nullable`1[ScratchGround.DrawBrush])
   ScratchGround.ElementBorder :: Method Void set_Color(ScratchGround.DrawColor)
+  ScratchGround.ElementBorder :: Method Void set_Corners(System.Nullable`1[ScratchGround.CornerRadii])
   ScratchGround.ElementBorder :: Method Void set_Radius(Single)
   ScratchGround.ElementBorder :: Method Void set_Width(Single)
+  ScratchGround.ElementBorder :: Property ScratchGround.CornerRadii EffectiveCorners
   ScratchGround.ElementBorder :: Property ScratchGround.DrawColor Color
   ScratchGround.ElementBorder :: Property Single Radius
   ScratchGround.ElementBorder :: Property Single Width
+  ScratchGround.ElementBorder :: Property System.Nullable`1[ScratchGround.CornerRadii] Corners
+  ScratchGround.ElementBorder :: Property System.Nullable`1[ScratchGround.DrawBrush] Brush
   ScratchGround.ElementClip :: Constructor Void .ctor()
   ScratchGround.ElementClip :: Constructor Void .ctor(Boolean, Boolean, Single, Single)
   ScratchGround.ElementClip :: Method Boolean Equals(ScratchGround.ElementClip)
@@ -283,13 +404,18 @@
   ScratchGround.ElementClip :: Method Boolean op_Equality(ScratchGround.ElementClip, ScratchGround.ElementClip)
   ScratchGround.ElementClip :: Method Boolean op_Inequality(ScratchGround.ElementClip, ScratchGround.ElementClip)
   ScratchGround.ElementClip :: Method Int32 GetHashCode()
+  ScratchGround.ElementClip :: Method ScratchGround.CornerRadii get_EffectiveCorners()
   ScratchGround.ElementClip :: Method Single get_OffsetX()
   ScratchGround.ElementClip :: Method Single get_OffsetY()
+  ScratchGround.ElementClip :: Method Single get_Radius()
+  ScratchGround.ElementClip :: Method System.Nullable`1[ScratchGround.CornerRadii] get_Corners()
   ScratchGround.ElementClip :: Method System.String ToString()
   ScratchGround.ElementClip :: Method Void Deconstruct(Boolean ByRef, Boolean ByRef, Single ByRef, Single ByRef)
+  ScratchGround.ElementClip :: Method Void set_Corners(System.Nullable`1[ScratchGround.CornerRadii])
   ScratchGround.ElementClip :: Method Void set_Horizontal(Boolean)
   ScratchGround.ElementClip :: Method Void set_OffsetX(Single)
   ScratchGround.ElementClip :: Method Void set_OffsetY(Single)
+  ScratchGround.ElementClip :: Method Void set_Radius(Single)
   ScratchGround.ElementClip :: Method Void set_ScrollsX(Boolean)
   ScratchGround.ElementClip :: Method Void set_ScrollsY(Boolean)
   ScratchGround.ElementClip :: Method Void set_Vertical(Boolean)
@@ -297,8 +423,11 @@
   ScratchGround.ElementClip :: Property Boolean ScrollsX
   ScratchGround.ElementClip :: Property Boolean ScrollsY
   ScratchGround.ElementClip :: Property Boolean Vertical
+  ScratchGround.ElementClip :: Property ScratchGround.CornerRadii EffectiveCorners
   ScratchGround.ElementClip :: Property Single OffsetX
   ScratchGround.ElementClip :: Property Single OffsetY
+  ScratchGround.ElementClip :: Property Single Radius
+  ScratchGround.ElementClip :: Property System.Nullable`1[ScratchGround.CornerRadii] Corners
   ScratchGround.ElementDescription :: Constructor Void .ctor(System.String, ScratchGround.ElementOptions, System.Collections.Generic.IReadOnlyList`1[ScratchGround.ElementDescription])
   ScratchGround.ElementDescription :: Method Boolean Equals(ScratchGround.ElementDescription)
   ScratchGround.ElementDescription :: Method Boolean Equals(System.Object)
@@ -467,6 +596,7 @@
   ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementImage] get_Image()
   ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementInteraction] get_Interaction()
   ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementSemantics] get_Semantics()
+  ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementShadow] get_Shadow()
   ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementSharedTexture] get_SharedTexture()
   ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.ElementText] get_Text()
   ScratchGround.ElementOptions :: Method System.Nullable`1[ScratchGround.UiCursor] get_Cursor()
@@ -482,6 +612,7 @@
   ScratchGround.ElementOptions :: Method Void set_Layout(ScratchGround.ElementLayout)
   ScratchGround.ElementOptions :: Method Void set_PaintAspects(System.Collections.Generic.IReadOnlyList`1[ScratchGround.IElementPaintAspect])
   ScratchGround.ElementOptions :: Method Void set_Semantics(System.Nullable`1[ScratchGround.ElementSemantics])
+  ScratchGround.ElementOptions :: Method Void set_Shadow(System.Nullable`1[ScratchGround.ElementShadow])
   ScratchGround.ElementOptions :: Method Void set_SharedTexture(System.Nullable`1[ScratchGround.ElementSharedTexture])
   ScratchGround.ElementOptions :: Method Void set_Text(System.Nullable`1[ScratchGround.ElementText])
   ScratchGround.ElementOptions :: Method Void set_Transform(ScratchGround.ElementTransform)
@@ -496,6 +627,7 @@
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementImage] Image
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementInteraction] Interaction
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementSemantics] Semantics
+  ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementShadow] Shadow
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementSharedTexture] SharedTexture
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.ElementText] Text
   ScratchGround.ElementOptions :: Property System.Nullable`1[ScratchGround.UiCursor] Cursor
@@ -544,6 +676,32 @@
   ScratchGround.ElementSemantics :: Property ScratchGround.UiStates States
   ScratchGround.ElementSemantics :: Property System.String Name
   ScratchGround.ElementSemantics :: Property System.String Value
+  ScratchGround.ElementShadow :: Constructor Void .ctor(Single, Single, Single, ScratchGround.DrawColor, Single, System.Nullable`1[ScratchGround.CornerRadii])
+  ScratchGround.ElementShadow :: Method Boolean Equals(ScratchGround.ElementShadow)
+  ScratchGround.ElementShadow :: Method Boolean Equals(System.Object)
+  ScratchGround.ElementShadow :: Method Boolean op_Equality(ScratchGround.ElementShadow, ScratchGround.ElementShadow)
+  ScratchGround.ElementShadow :: Method Boolean op_Inequality(ScratchGround.ElementShadow, ScratchGround.ElementShadow)
+  ScratchGround.ElementShadow :: Method Int32 GetHashCode()
+  ScratchGround.ElementShadow :: Method ScratchGround.DrawColor get_Color()
+  ScratchGround.ElementShadow :: Method Single get_BlurRadius()
+  ScratchGround.ElementShadow :: Method Single get_OffsetX()
+  ScratchGround.ElementShadow :: Method Single get_OffsetY()
+  ScratchGround.ElementShadow :: Method Single get_Spread()
+  ScratchGround.ElementShadow :: Method System.Nullable`1[ScratchGround.CornerRadii] get_Corners()
+  ScratchGround.ElementShadow :: Method System.String ToString()
+  ScratchGround.ElementShadow :: Method Void Deconstruct(Single ByRef, Single ByRef, Single ByRef, ScratchGround.DrawColor ByRef, Single ByRef, System.Nullable`1[ScratchGround.CornerRadii] ByRef)
+  ScratchGround.ElementShadow :: Method Void set_BlurRadius(Single)
+  ScratchGround.ElementShadow :: Method Void set_Color(ScratchGround.DrawColor)
+  ScratchGround.ElementShadow :: Method Void set_Corners(System.Nullable`1[ScratchGround.CornerRadii])
+  ScratchGround.ElementShadow :: Method Void set_OffsetX(Single)
+  ScratchGround.ElementShadow :: Method Void set_OffsetY(Single)
+  ScratchGround.ElementShadow :: Method Void set_Spread(Single)
+  ScratchGround.ElementShadow :: Property ScratchGround.DrawColor Color
+  ScratchGround.ElementShadow :: Property Single BlurRadius
+  ScratchGround.ElementShadow :: Property Single OffsetX
+  ScratchGround.ElementShadow :: Property Single OffsetY
+  ScratchGround.ElementShadow :: Property Single Spread
+  ScratchGround.ElementShadow :: Property System.Nullable`1[ScratchGround.CornerRadii] Corners
   ScratchGround.ElementSharedTexture :: Constructor Void .ctor(ScratchGround.SharedTextureFrame)
   ScratchGround.ElementSharedTexture :: Method Boolean Equals(ScratchGround.ElementSharedTexture)
   ScratchGround.ElementSharedTexture :: Method Boolean Equals(System.Object)
@@ -677,6 +835,31 @@
   ScratchGround.FramePresentation :: Method ScratchGround.FramePresentation MapSubtreeToBounds(System.String, ScratchGround.DrawRect)
   ScratchGround.FramePresentation :: Method ScratchGround.FramePresentation TranslateSubtree(System.String, Single, Single)
   ScratchGround.FramePresentation :: Method Void TrimExcess()
+  ScratchGround.GradientBorderCommand :: Constructor Void .ctor(ScratchGround.DrawRect, ScratchGround.CornerRadii, Single, ScratchGround.DrawBrush)
+  ScratchGround.GradientBorderCommand :: Method Boolean Equals(ScratchGround.DrawCommand)
+  ScratchGround.GradientBorderCommand :: Method Boolean Equals(ScratchGround.GradientBorderCommand)
+  ScratchGround.GradientBorderCommand :: Method Boolean Equals(System.Object)
+  ScratchGround.GradientBorderCommand :: Method Boolean PrintMembers(System.Text.StringBuilder)
+  ScratchGround.GradientBorderCommand :: Method Boolean op_Equality(ScratchGround.GradientBorderCommand, ScratchGround.GradientBorderCommand)
+  ScratchGround.GradientBorderCommand :: Method Boolean op_Inequality(ScratchGround.GradientBorderCommand, ScratchGround.GradientBorderCommand)
+  ScratchGround.GradientBorderCommand :: Method Int32 GetHashCode()
+  ScratchGround.GradientBorderCommand :: Method ScratchGround.CornerRadii get_Corners()
+  ScratchGround.GradientBorderCommand :: Method ScratchGround.DrawBrush get_Brush()
+  ScratchGround.GradientBorderCommand :: Method ScratchGround.DrawRect get_Bounds()
+  ScratchGround.GradientBorderCommand :: Method ScratchGround.GradientBorderCommand <Clone>$()
+  ScratchGround.GradientBorderCommand :: Method Single get_Width()
+  ScratchGround.GradientBorderCommand :: Method System.String ToString()
+  ScratchGround.GradientBorderCommand :: Method System.Type get_EqualityContract()
+  ScratchGround.GradientBorderCommand :: Method Void Deconstruct(ScratchGround.DrawRect ByRef, ScratchGround.CornerRadii ByRef, Single ByRef, ScratchGround.DrawBrush ByRef)
+  ScratchGround.GradientBorderCommand :: Method Void set_Bounds(ScratchGround.DrawRect)
+  ScratchGround.GradientBorderCommand :: Method Void set_Brush(ScratchGround.DrawBrush)
+  ScratchGround.GradientBorderCommand :: Method Void set_Corners(ScratchGround.CornerRadii)
+  ScratchGround.GradientBorderCommand :: Method Void set_Width(Single)
+  ScratchGround.GradientBorderCommand :: Property ScratchGround.CornerRadii Corners
+  ScratchGround.GradientBorderCommand :: Property ScratchGround.DrawBrush Brush
+  ScratchGround.GradientBorderCommand :: Property ScratchGround.DrawRect Bounds
+  ScratchGround.GradientBorderCommand :: Property Single Width
+  ScratchGround.GradientBorderCommand :: Property System.Type EqualityContract
   ScratchGround.ITextClipboard :: Method Boolean TryWriteText(System.String)
   ScratchGround.ITextClipboard :: Method System.String ReadText()
   ScratchGround.ITextEditorLayout :: Method Int32 CharacterAt(System.String, ScratchGround.TextStyle, ScratchGround.TextShape, Single, Single)
@@ -802,6 +985,28 @@
   ScratchGround.LineToSegment :: Property Single X
   ScratchGround.LineToSegment :: Property Single Y
   ScratchGround.LineToSegment :: Property System.Type EqualityContract
+  ScratchGround.LinearGradientRectCommand :: Constructor Void .ctor(ScratchGround.DrawRect, ScratchGround.CornerRadii, ScratchGround.DrawBrush)
+  ScratchGround.LinearGradientRectCommand :: Method Boolean Equals(ScratchGround.DrawCommand)
+  ScratchGround.LinearGradientRectCommand :: Method Boolean Equals(ScratchGround.LinearGradientRectCommand)
+  ScratchGround.LinearGradientRectCommand :: Method Boolean Equals(System.Object)
+  ScratchGround.LinearGradientRectCommand :: Method Boolean PrintMembers(System.Text.StringBuilder)
+  ScratchGround.LinearGradientRectCommand :: Method Boolean op_Equality(ScratchGround.LinearGradientRectCommand, ScratchGround.LinearGradientRectCommand)
+  ScratchGround.LinearGradientRectCommand :: Method Boolean op_Inequality(ScratchGround.LinearGradientRectCommand, ScratchGround.LinearGradientRectCommand)
+  ScratchGround.LinearGradientRectCommand :: Method Int32 GetHashCode()
+  ScratchGround.LinearGradientRectCommand :: Method ScratchGround.CornerRadii get_Corners()
+  ScratchGround.LinearGradientRectCommand :: Method ScratchGround.DrawBrush get_Brush()
+  ScratchGround.LinearGradientRectCommand :: Method ScratchGround.DrawRect get_Bounds()
+  ScratchGround.LinearGradientRectCommand :: Method ScratchGround.LinearGradientRectCommand <Clone>$()
+  ScratchGround.LinearGradientRectCommand :: Method System.String ToString()
+  ScratchGround.LinearGradientRectCommand :: Method System.Type get_EqualityContract()
+  ScratchGround.LinearGradientRectCommand :: Method Void Deconstruct(ScratchGround.DrawRect ByRef, ScratchGround.CornerRadii ByRef, ScratchGround.DrawBrush ByRef)
+  ScratchGround.LinearGradientRectCommand :: Method Void set_Bounds(ScratchGround.DrawRect)
+  ScratchGround.LinearGradientRectCommand :: Method Void set_Brush(ScratchGround.DrawBrush)
+  ScratchGround.LinearGradientRectCommand :: Method Void set_Corners(ScratchGround.CornerRadii)
+  ScratchGround.LinearGradientRectCommand :: Property ScratchGround.CornerRadii Corners
+  ScratchGround.LinearGradientRectCommand :: Property ScratchGround.DrawBrush Brush
+  ScratchGround.LinearGradientRectCommand :: Property ScratchGround.DrawRect Bounds
+  ScratchGround.LinearGradientRectCommand :: Property System.Type EqualityContract
   ScratchGround.LogicalPoint :: Constructor Void .ctor(Single, Single)
   ScratchGround.LogicalPoint :: Method Boolean Equals(ScratchGround.LogicalPoint)
   ScratchGround.LogicalPoint :: Method Boolean Equals(System.Object)
@@ -963,6 +1168,25 @@
   ScratchGround.PushClipCommand :: Method Void set_Bounds(ScratchGround.DrawRect)
   ScratchGround.PushClipCommand :: Property ScratchGround.DrawRect Bounds
   ScratchGround.PushClipCommand :: Property System.Type EqualityContract
+  ScratchGround.PushRoundedClipCommand :: Constructor Void .ctor(ScratchGround.DrawRect, ScratchGround.CornerRadii)
+  ScratchGround.PushRoundedClipCommand :: Method Boolean Equals(ScratchGround.DrawCommand)
+  ScratchGround.PushRoundedClipCommand :: Method Boolean Equals(ScratchGround.PushRoundedClipCommand)
+  ScratchGround.PushRoundedClipCommand :: Method Boolean Equals(System.Object)
+  ScratchGround.PushRoundedClipCommand :: Method Boolean PrintMembers(System.Text.StringBuilder)
+  ScratchGround.PushRoundedClipCommand :: Method Boolean op_Equality(ScratchGround.PushRoundedClipCommand, ScratchGround.PushRoundedClipCommand)
+  ScratchGround.PushRoundedClipCommand :: Method Boolean op_Inequality(ScratchGround.PushRoundedClipCommand, ScratchGround.PushRoundedClipCommand)
+  ScratchGround.PushRoundedClipCommand :: Method Int32 GetHashCode()
+  ScratchGround.PushRoundedClipCommand :: Method ScratchGround.CornerRadii get_Corners()
+  ScratchGround.PushRoundedClipCommand :: Method ScratchGround.DrawRect get_Bounds()
+  ScratchGround.PushRoundedClipCommand :: Method ScratchGround.PushRoundedClipCommand <Clone>$()
+  ScratchGround.PushRoundedClipCommand :: Method System.String ToString()
+  ScratchGround.PushRoundedClipCommand :: Method System.Type get_EqualityContract()
+  ScratchGround.PushRoundedClipCommand :: Method Void Deconstruct(ScratchGround.DrawRect ByRef, ScratchGround.CornerRadii ByRef)
+  ScratchGround.PushRoundedClipCommand :: Method Void set_Bounds(ScratchGround.DrawRect)
+  ScratchGround.PushRoundedClipCommand :: Method Void set_Corners(ScratchGround.CornerRadii)
+  ScratchGround.PushRoundedClipCommand :: Property ScratchGround.CornerRadii Corners
+  ScratchGround.PushRoundedClipCommand :: Property ScratchGround.DrawRect Bounds
+  ScratchGround.PushRoundedClipCommand :: Property System.Type EqualityContract
   ScratchGround.PushTransformCommand :: Constructor Void .ctor(System.Numerics.Matrix3x2, ScratchGround.DrawPoint)
   ScratchGround.PushTransformCommand :: Method Boolean Equals(ScratchGround.DrawCommand)
   ScratchGround.PushTransformCommand :: Method Boolean Equals(ScratchGround.PushTransformCommand)
@@ -2569,6 +2793,7 @@ type abstract class ScratchGround.ResponsiveScene`1
 type abstract class ScratchGround.WindowsUiWindow
 type class ScratchGround.ElementAspectRenderer
 type enum ScratchGround.CacheTrimStage
+type enum ScratchGround.DrawBrushKind
 type enum ScratchGround.ElementAlign
 type enum ScratchGround.ElementAnchor
 type enum ScratchGround.ElementDirection
@@ -2604,6 +2829,7 @@ type interface ScratchGround.IUiAutomationHost
 type sealed class ScratchGround.ArcToSegment : ScratchGround.PathSegment
 type sealed class ScratchGround.ArrangedElement
 type sealed class ScratchGround.BoundsTransition
+type sealed class ScratchGround.BoxShadowCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.CaretBlinkModel
 type sealed class ScratchGround.ClickCounter
 type sealed class ScratchGround.CubicBezierToSegment : ScratchGround.PathSegment
@@ -2614,10 +2840,12 @@ type sealed class ScratchGround.ElementOptions
 type sealed class ScratchGround.ElementTransform
 type sealed class ScratchGround.EllipseCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.FramePresentation
+type sealed class ScratchGround.GradientBorderCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.ImageCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.LayoutOverflow
 type sealed class ScratchGround.LineSegmentCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.LineToSegment : ScratchGround.PathSegment
+type sealed class ScratchGround.LinearGradientRectCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.PathCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.PathFigure
 type sealed class ScratchGround.PixelImage
@@ -2625,6 +2853,7 @@ type sealed class ScratchGround.PixelSurface
 type sealed class ScratchGround.PopClipCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.PopTransformCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.PushClipCommand : ScratchGround.DrawCommand
+type sealed class ScratchGround.PushRoundedClipCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.PushTransformCommand : ScratchGround.DrawCommand
 type sealed class ScratchGround.QuadraticBezierToSegment : ScratchGround.PathSegment
 type sealed class ScratchGround.RoundedBorderCommand : ScratchGround.DrawCommand
@@ -2678,6 +2907,8 @@ type static class ScratchGround.WindowsUiInputConversion
 type static class ScratchGround.WindowsUiSystem
 type static class ScratchGround.WordSelection
 type struct ScratchGround.CaretPosition
+type struct ScratchGround.CornerRadii
+type struct ScratchGround.DrawBrush
 type struct ScratchGround.DrawColor
 type struct ScratchGround.DrawCommandSource
 type struct ScratchGround.DrawPoint
@@ -2691,6 +2922,7 @@ type struct ScratchGround.ElementInteraction
 type struct ScratchGround.ElementLayout
 type struct ScratchGround.ElementPadding
 type struct ScratchGround.ElementSemantics
+type struct ScratchGround.ElementShadow
 type struct ScratchGround.ElementSharedTexture
 type struct ScratchGround.ElementSize
 type struct ScratchGround.ElementText

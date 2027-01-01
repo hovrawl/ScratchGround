@@ -23,10 +23,38 @@ public class ElementAspectRenderer
     public virtual IReadOnlyList<DrawCommand> CreateBackgroundCommands(ArrangedElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        return element.Options.Background is { } background
-            ? [new RoundedRectangleCommand(element.Bounds, background.Radius, background.Color)]
-            : Array.Empty<DrawCommand>();
+        ElementShadow? shadow = element.Options.Shadow;
+        ElementBackground? background = element.Options.Background;
+        if (shadow is null && background is null)
+        {
+            return Array.Empty<DrawCommand>();
+        }
+
+        DrawCommand? bgCommand = background is { } bg ? CreateBackgroundCommand(element.Bounds, bg) : null;
+        if (shadow is not { } sh)
+        {
+            return [bgCommand!];
+        }
+
+        CornerRadii shadowCorners = sh.Corners ?? background?.EffectiveCorners ?? CornerRadii.Zero;
+        var shadowCommand = new BoxShadowCommand(element.Bounds, shadowCorners, sh.OffsetX, sh.OffsetY,
+            sh.BlurRadius, sh.Spread, sh.Color);
+        return bgCommand is null ? [shadowCommand] : [shadowCommand, bgCommand];
     }
+
+    internal static DrawCommand CreateBackgroundCommand(DrawRect bounds, ElementBackground background) =>
+        background.Brush is { } brush
+            ? new LinearGradientRectCommand(bounds, background.EffectiveCorners, brush)
+            : background.Corners is { } corners && !corners.IsUniform
+                ? new LinearGradientRectCommand(bounds, corners, DrawBrush.Solid(background.Color))
+                : new RoundedRectangleCommand(bounds, background.EffectiveCorners.TopLeft, background.Color);
+
+    internal static DrawCommand CreateBorderCommand(DrawRect bounds, ElementBorder border) =>
+        border.Brush is { } brush
+            ? new GradientBorderCommand(bounds, border.EffectiveCorners, border.Width, brush)
+            : border.Corners is { } corners && !corners.IsUniform
+                ? new GradientBorderCommand(bounds, corners, border.Width, DrawBrush.Solid(border.Color))
+                : new RoundedBorderCommand(bounds, border.EffectiveCorners.TopLeft, border.Width, border.Color);
 
     /// <summary>Creates commands painted after the background and before text and children.</summary>
     /// <remarks>
@@ -91,7 +119,7 @@ public class ElementAspectRenderer
     {
         ArgumentNullException.ThrowIfNull(element);
         return element.Options.Border is { Width: > 0 } border
-            ? [new RoundedBorderCommand(element.Bounds, border.Radius, border.Width, border.Color)]
+            ? [CreateBorderCommand(element.Bounds, border)]
             : Array.Empty<DrawCommand>();
     }
 

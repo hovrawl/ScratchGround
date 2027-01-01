@@ -479,6 +479,285 @@ internal sealed unsafe class WindowsGraphicsDevice : IDisposable
         context->FillRoundedRectangle(&rounded, (ID2D1Brush*)brush);
     }
 
+    public void FillGradientRoundedRect(ID2D1DeviceContext* context, DrawRect bounds, CornerRadii corners, DrawBrush brush)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+        {
+            return;
+        }
+
+        ID2D1Brush* nativeBrush = CreateBrush(context, bounds, brush, out bool ownsBrush);
+        ID2D1Geometry* geometry = null;
+        try
+        {
+            if (corners.IsUniform)
+            {
+                var rounded = new D2D1_ROUNDED_RECT
+                {
+                    rect = new D2D_RECT_F { left = bounds.X, top = bounds.Y, right = bounds.Right, bottom = bounds.Bottom },
+                    radiusX = corners.TopLeft,
+                    radiusY = corners.TopLeft
+                };
+                context->FillRoundedRectangle(&rounded, nativeBrush);
+            }
+            else
+            {
+                geometry = CreateRoundedRectGeometry(bounds, corners);
+                context->FillGeometry(geometry, nativeBrush, null);
+            }
+        }
+        finally
+        {
+            WindowsComOwner.Release(geometry);
+            if (ownsBrush)
+            {
+                WindowsComOwner.Release(nativeBrush);
+            }
+        }
+    }
+
+    public void FillGradientBorder(ID2D1DeviceContext* context, DrawRect bounds, CornerRadii corners, float width, DrawBrush brush)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0 || width <= 0)
+        {
+            return;
+        }
+
+        float maxWidth = MathF.Min(bounds.Width, bounds.Height) * 0.5f;
+        if (width >= maxWidth)
+        {
+            FillGradientRoundedRect(context, bounds, corners, brush);
+            return;
+        }
+
+        ID2D1Brush* nativeBrush = CreateBrush(context, bounds, brush, out bool ownsBrush);
+        ID2D1Geometry* outer = null;
+        ID2D1Geometry* inner = null;
+        ID2D1GeometryGroup* ring = null;
+        try
+        {
+            outer = CreateRoundedRectGeometry(bounds, corners);
+            var innerRect = new DrawRect(bounds.X + width, bounds.Y + width, bounds.Width - width * 2, bounds.Height - width * 2);
+            var innerCorners = new CornerRadii(
+                MathF.Max(0, corners.TopLeft - width),
+                MathF.Max(0, corners.TopRight - width),
+                MathF.Max(0, corners.BottomRight - width),
+                MathF.Max(0, corners.BottomLeft - width));
+            inner = CreateRoundedRectGeometry(innerRect, innerCorners);
+            ID2D1Geometry** parts = stackalloc ID2D1Geometry*[2];
+            parts[0] = outer;
+            parts[1] = inner;
+            Factory->CreateGeometryGroup(D2D1_FILL_MODE.D2D1_FILL_MODE_ALTERNATE, parts, 2, &ring);
+            context->FillGeometry((ID2D1Geometry*)ring, nativeBrush, null);
+        }
+        finally
+        {
+            WindowsComOwner.Release(ring);
+            WindowsComOwner.Release(inner);
+            WindowsComOwner.Release(outer);
+            if (ownsBrush)
+            {
+                WindowsComOwner.Release(nativeBrush);
+            }
+        }
+    }
+
+    public void DrawBoxShadow(ID2D1DeviceContext* context, BoxShadowCommand shadow)
+    {
+        if (shadow.Bounds.Width <= 0 || shadow.Bounds.Height <= 0 || shadow.Color.A <= 0)
+        {
+            return;
+        }
+
+        float spread = shadow.Spread;
+        float baseX = shadow.Bounds.X + shadow.OffsetX - spread;
+        float baseY = shadow.Bounds.Y + shadow.OffsetY - spread;
+        float baseW = MathF.Max(0, shadow.Bounds.Width + spread * 2);
+        float baseH = MathF.Max(0, shadow.Bounds.Height + spread * 2);
+        if (baseW <= 0 || baseH <= 0)
+        {
+            return;
+        }
+
+        float radius = MathF.Max(0, shadow.Corners.Max + spread);
+        float blur = MathF.Max(0, shadow.BlurRadius);
+        if (blur <= 0.5f)
+        {
+            var solid = new D2D1_COLOR_F { r = shadow.Color.R, g = shadow.Color.G, b = shadow.Color.B, a = shadow.Color.A };
+            FillRoundedRectangle(context, new DrawRect(baseX, baseY, baseW, baseH), radius, solid);
+            return;
+        }
+
+        // Smooth concentric Gaussian-weighted feathering with zero offscreen bitmap allocation.
+        int steps = Math.Clamp((int)MathF.Ceiling(blur * 0.75f), 5, 14);
+        float totalWeight = 0f;
+        Span<float> weights = stackalloc float[steps];
+        for (int i = 0; i < steps; i++)
+        {
+            float t = (i + 0.5f) / steps;
+            float w = MathF.Exp(-3.2f * t * t);
+            weights[i] = w;
+            totalWeight += w;
+        }
+
+        for (int i = steps - 1; i >= 0; i--)
+        {
+            float t = (i + 0.5f) / steps;
+            float expand = blur * 1.45f * t;
+            float layerAlpha = shadow.Color.A * (weights[i] / totalWeight) * 1.35f;
+            if (layerAlpha <= 0.002f)
+            {
+                continue;
+            }
+
+            var color = new D2D1_COLOR_F
+            {
+                r = shadow.Color.R,
+                g = shadow.Color.G,
+                b = shadow.Color.B,
+                a = MathF.Min(1f, layerAlpha)
+            };
+            FillRoundedRectangle(context,
+                new DrawRect(baseX - expand, baseY - expand, baseW + expand * 2, baseH + expand * 2),
+                radius + expand * 0.65f, color);
+        }
+    }
+
+    public ID2D1Geometry* CreateRoundedRectGeometry(DrawRect bounds, CornerRadii corners)
+    {
+        float maxR = MathF.Min(bounds.Width, bounds.Height) * 0.5f;
+        float tl = Math.Clamp(corners.TopLeft, 0, maxR);
+        float tr = Math.Clamp(corners.TopRight, 0, maxR);
+        float br = Math.Clamp(corners.BottomRight, 0, maxR);
+        float bl = Math.Clamp(corners.BottomLeft, 0, maxR);
+
+        if (tl == tr && tl == br && tl == bl)
+        {
+            var rounded = new D2D1_ROUNDED_RECT
+            {
+                rect = new D2D_RECT_F { left = bounds.X, top = bounds.Y, right = bounds.Right, bottom = bounds.Bottom },
+                radiusX = tl,
+                radiusY = tl
+            };
+            ID2D1RoundedRectangleGeometry* geom = null;
+            Factory->CreateRoundedRectangleGeometry(&rounded, &geom);
+            return (ID2D1Geometry*)geom;
+        }
+
+        const float Kappa = 0.5522848f;
+        ID2D1PathGeometry* path = null;
+        ID2D1GeometrySink* sink = null;
+        Factory->CreatePathGeometry(&path);
+        try
+        {
+            path->Open(&sink);
+            sink->BeginFigure(new D2D_POINT_2F { x = bounds.X + tl, y = bounds.Y }, D2D1_FIGURE_BEGIN.D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddLine(new D2D_POINT_2F { x = bounds.Right - tr, y = bounds.Y });
+            if (tr > 0)
+            {
+                var b = new D2D1_BEZIER_SEGMENT
+                {
+                    point1 = new D2D_POINT_2F { x = bounds.Right - tr + tr * Kappa, y = bounds.Y },
+                    point2 = new D2D_POINT_2F { x = bounds.Right, y = bounds.Y + tr - tr * Kappa },
+                    point3 = new D2D_POINT_2F { x = bounds.Right, y = bounds.Y + tr }
+                };
+                sink->AddBezier(&b);
+            }
+
+            sink->AddLine(new D2D_POINT_2F { x = bounds.Right, y = bounds.Bottom - br });
+            if (br > 0)
+            {
+                var b = new D2D1_BEZIER_SEGMENT
+                {
+                    point1 = new D2D_POINT_2F { x = bounds.Right, y = bounds.Bottom - br + br * Kappa },
+                    point2 = new D2D_POINT_2F { x = bounds.Right - br + br * Kappa, y = bounds.Bottom },
+                    point3 = new D2D_POINT_2F { x = bounds.Right - br, y = bounds.Bottom }
+                };
+                sink->AddBezier(&b);
+            }
+
+            sink->AddLine(new D2D_POINT_2F { x = bounds.X + bl, y = bounds.Bottom });
+            if (bl > 0)
+            {
+                var b = new D2D1_BEZIER_SEGMENT
+                {
+                    point1 = new D2D_POINT_2F { x = bounds.X + bl - bl * Kappa, y = bounds.Bottom },
+                    point2 = new D2D_POINT_2F { x = bounds.X, y = bounds.Bottom - bl + bl * Kappa },
+                    point3 = new D2D_POINT_2F { x = bounds.X, y = bounds.Bottom - bl }
+                };
+                sink->AddBezier(&b);
+            }
+
+            sink->AddLine(new D2D_POINT_2F { x = bounds.X, y = bounds.Y + tl });
+            if (tl > 0)
+            {
+                var b = new D2D1_BEZIER_SEGMENT
+                {
+                    point1 = new D2D_POINT_2F { x = bounds.X, y = bounds.Y + tl - tl * Kappa },
+                    point2 = new D2D_POINT_2F { x = bounds.X + tl - tl * Kappa, y = bounds.Y },
+                    point3 = new D2D_POINT_2F { x = bounds.X + tl, y = bounds.Y }
+                };
+                sink->AddBezier(&b);
+            }
+
+            sink->EndFigure(D2D1_FIGURE_END.D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+            return (ID2D1Geometry*)path;
+        }
+        finally
+        {
+            WindowsComOwner.Release(sink);
+        }
+    }
+
+    private ID2D1Brush* CreateBrush(ID2D1DeviceContext* context, DrawRect bounds, DrawBrush brush, out bool ownsBrush)
+    {
+        if (brush.Kind == DrawBrushKind.Solid || brush.StartColor == brush.EndColor)
+        {
+            ownsBrush = false;
+            var solid = new D2D1_COLOR_F
+            {
+                r = brush.StartColor.R,
+                g = brush.StartColor.G,
+                b = brush.StartColor.B,
+                a = brush.StartColor.A
+            };
+            return (ID2D1Brush*)GetSolidBrush(solid);
+        }
+
+        D2D1_GRADIENT_STOP* stops = stackalloc D2D1_GRADIENT_STOP[2];
+        stops[0] = new D2D1_GRADIENT_STOP
+        {
+            position = 0f,
+            color = new D2D1_COLOR_F { r = brush.StartColor.R, g = brush.StartColor.G, b = brush.StartColor.B, a = brush.StartColor.A }
+        };
+        stops[1] = new D2D1_GRADIENT_STOP
+        {
+            position = 1f,
+            color = new D2D1_COLOR_F { r = brush.EndColor.R, g = brush.EndColor.G, b = brush.EndColor.B, a = brush.EndColor.A }
+        };
+
+        ID2D1GradientStopCollection* stopCollection = null;
+        ID2D1LinearGradientBrush* linearBrush = null;
+        try
+        {
+            context->CreateGradientStopCollection(stops, 2, D2D1_GAMMA.D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE.D2D1_EXTEND_MODE_CLAMP, &stopCollection);
+            var props = new D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES
+            {
+                startPoint = new D2D_POINT_2F { x = bounds.X + bounds.Width * brush.StartX, y = bounds.Y + bounds.Height * brush.StartY },
+                endPoint = new D2D_POINT_2F { x = bounds.X + bounds.Width * brush.EndX, y = bounds.Y + bounds.Height * brush.EndY }
+            };
+            context->CreateLinearGradientBrush(&props, null, stopCollection, &linearBrush);
+            ownsBrush = true;
+            return (ID2D1Brush*)linearBrush;
+        }
+        finally
+        {
+            WindowsComOwner.Release(stopCollection);
+        }
+    }
+
     public void DrawLine(
         ID2D1DeviceContext* context, float startX, float startY, float endX, float endY, float width, D2D1_COLOR_F color)
     {

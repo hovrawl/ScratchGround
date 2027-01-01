@@ -20,8 +20,8 @@ internal static class MetalShaders
             constant Quad *quads [[buffer(0)]], constant float2 &surface [[buffer(1)]])
         {
             Quad q = quads[index];
-            // One pixel more on each side for the soft edge, and an outline centred on an edge reaches past it.
-            float reach = 1 + (q.shape.x == 3 || q.shape.x == 6 ? q.shape.z / 2 : 0);
+            // One pixel more on each side for the soft edge, outlines reach past by half-width, and shadows by 3*sigma.
+            float reach = q.shape.x == 7 ? q.shape.z * 3.0 + 2.0 : 1 + (q.shape.x == 3 || q.shape.x == 6 ? q.shape.z / 2 : 0);
             float2 low = max(q.bounds.xy - reach, q.clip.xy - 1);
             float2 high = min(q.bounds.zw + reach, q.clip.zw + 1);
             float2 at = float2(corner & 1 ? high.x : low.x, corner & 2 ? high.y : low.y);
@@ -89,6 +89,12 @@ internal static class MetalShaders
             float2 p = in.position.xy;
             float shown = covered(p, q.clip);
             float4 color = q.color;
+            if ((int(q.shape.x) == 0 || int(q.shape.x) == 1) && q.shape.w > 0.5)
+            {
+                float h = max(q.bounds.w - q.bounds.y, 1.0);
+                float t = clamp((p.y - q.bounds.y) / h, 0.0, 1.0);
+                color = mix(q.color, q.source, t);
+            }
             switch (int(q.shape.x))
             {
                 case 0:
@@ -116,6 +122,17 @@ internal static class MetalShaders
                 case 6:
                     shown *= on_arc(p, q.bounds, q.source.xy, q.shape.z);
                     break;
+                case 7:
+                {
+                    float2 half_size = (q.bounds.zw - q.bounds.xy) / 2;
+                    float radius = min(q.shape.y, min(half_size.x, half_size.y));
+                    float2 u = abs(p - (q.bounds.xy + q.bounds.zw) / 2) - (half_size - radius);
+                    float d = length(max(u, 0.0)) + min(max(u.x, u.y), 0.0) - radius;
+                    float sigma = max(q.shape.z, 0.5);
+                    float t = clamp((d / (sigma * 1.41421356)) * 1.12837917, -4.0, 4.0);
+                    shown *= 0.5 * (1.0 - tanh(t));
+                    break;
+                }
                 default:
                 {
                     shown *= covered(p, q.bounds);

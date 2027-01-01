@@ -225,6 +225,27 @@ public sealed class IosHostTests
     }
 
     [Fact]
+    public void DepthPrimitivesEmitShadowAndGradientQuads()
+    {
+        var quads = Builder(new MetalImages(new FakeTextures()));
+        quads.Build(
+            [
+                new BoxShadowCommand(new DrawRect(10, 20, 100, 60), CornerRadii.All(10), 0, 6, 12, 0, new DrawColor(0, 0, 0, 0.4f)),
+                new LinearGradientRectCommand(new DrawRect(10, 20, 100, 60), CornerRadii.All(10), DrawBrush.Vertical(new DrawColor(1, 0, 0), new DrawColor(0, 0, 1))),
+                new GradientBorderCommand(new DrawRect(10, 20, 100, 60), CornerRadii.All(10), 1, DrawBrush.Vertical(new DrawColor(1, 1, 1, 0.2f), new DrawColor(1, 1, 1, 0.05f))),
+            ],
+            200,
+            200,
+            2);
+        Assert.Equal(3, quads.Quads.Length);
+        Assert.Equal(MetalQuadKind.Shadow, quads.Quads[0].Kind);
+        Assert.Equal(MetalQuadKind.Fill, quads.Quads[1].Kind);
+        Assert.Equal(1f, quads.Quads[1].Shape.W);
+        Assert.Equal(MetalQuadKind.Ring, quads.Quads[2].Kind);
+        Assert.Equal(1f, quads.Quads[2].Shape.W);
+    }
+
+    [Fact]
     public void ATapActivatesAndADragDoesNot()
     {
         var touch = new Touches(multiTouch: false);

@@ -30,6 +30,10 @@ const OP_TEXT = 9;
 const OP_FILL_RECT = 10;
 const OP_PUSH_TRANSFORM = 11;
 const OP_POP_TRANSFORM = 12;
+const OP_LINEAR_GRADIENT_RECT = 13;
+const OP_GRADIENT_BORDER = 14;
+const OP_BOX_SHADOW = 15;
+const OP_PUSH_ROUNDED_CLIP = 16;
 
 const EVENT_RESIZE = 0, EVENT_POINTER = 1, EVENT_LOST_CAPTURE = 2, EVENT_WHEEL = 3, EVENT_KEY = 4, EVENT_TEXT = 5,
     EVENT_FOCUS = 6, EVENT_CARET = 7, EVENT_PINCH = 8, EVENT_APPEARANCE = 9, EVENT_REDRAW = 10;
@@ -597,6 +601,31 @@ function roundRectPath(ctx, x, y, w, h, r) {
     }
 }
 
+function roundRectCornersPath(ctx, x, y, w, h, tl, tr, br, bl) {
+    ctx.beginPath();
+    const cap = Math.max(0, Math.min(w / 2, h / 2));
+    const r = [Math.max(0, Math.min(tl, cap)), Math.max(0, Math.min(tr, cap)),
+               Math.max(0, Math.min(br, cap)), Math.max(0, Math.min(bl, cap))];
+    if (r[0] > 0 || r[1] > 0 || r[2] > 0 || r[3] > 0) {
+        ctx.roundRect(x, y, w, h, r);
+    } else {
+        ctx.rect(x, y, w, h);
+    }
+}
+
+function brushStyle(ctx, x, y, w, h, ops, offset) {
+    const kind = ops[offset];
+    if (kind === 0) {
+        return color(ops, offset + 5);
+    }
+    const g = ctx.createLinearGradient(
+        x + w * ops[offset + 1], y + h * ops[offset + 2],
+        x + w * ops[offset + 3], y + h * ops[offset + 4]);
+    g.addColorStop(0, color(ops, offset + 5));
+    g.addColorStop(1, color(ops, offset + 9));
+    return g;
+}
+
 // Draws one frame. ops is a view of the C# op buffer; dirty is [x, y, width, height] in CSS pixels, or empty for the
 // whole canvas.
 export function draw(hostId, opsView, strings, full, dirtyX, dirtyY, dirtyWidth, dirtyHeight, clearRgba) {
@@ -703,6 +732,53 @@ export function draw(hostId, opsView, strings, full, dirtyX, dirtyY, dirtyWidth,
                 ctx.clip();
                 clips++;
                 i += 5;
+                break;
+            }
+            case OP_PUSH_ROUNDED_CLIP: {
+                ctx.save();
+                roundRectCornersPath(ctx, ops[i + 1], ops[i + 2], ops[i + 3], ops[i + 4],
+                    ops[i + 5], ops[i + 6], ops[i + 7], ops[i + 8]);
+                ctx.clip();
+                clips++;
+                i += 9;
+                break;
+            }
+            case OP_LINEAR_GRADIENT_RECT: {
+                const x = ops[i + 1], y = ops[i + 2], w = ops[i + 3], h = ops[i + 4];
+                ctx.fillStyle = brushStyle(ctx, x, y, w, h, ops, i + 9);
+                roundRectCornersPath(ctx, x, y, w, h, ops[i + 5], ops[i + 6], ops[i + 7], ops[i + 8]);
+                ctx.fill();
+                i += 22;
+                break;
+            }
+            case OP_GRADIENT_BORDER: {
+                const x = ops[i + 1], y = ops[i + 2], w = ops[i + 3], h = ops[i + 4];
+                const bw = ops[i + 9], half = bw / 2;
+                ctx.strokeStyle = brushStyle(ctx, x, y, w, h, ops, i + 10);
+                ctx.lineWidth = bw;
+                roundRectCornersPath(ctx, x + half, y + half, Math.max(0, w - bw), Math.max(0, h - bw),
+                    Math.max(0, ops[i + 5] - half), Math.max(0, ops[i + 6] - half),
+                    Math.max(0, ops[i + 7] - half), Math.max(0, ops[i + 8] - half));
+                ctx.stroke();
+                i += 23;
+                break;
+            }
+            case OP_BOX_SHADOW: {
+                const x = ops[i + 1], y = ops[i + 2], w = ops[i + 3], h = ops[i + 4];
+                const spread = ops[i + 12];
+                const sx = x - spread, sy = y - spread, sw = Math.max(0, w + spread * 2), sh = Math.max(0, h + spread * 2);
+                ctx.save();
+                ctx.shadowColor = color(ops, i + 13);
+                ctx.shadowBlur = Math.max(0, ops[i + 11]);
+                ctx.shadowOffsetX = ops[i + 9];
+                ctx.shadowOffsetY = ops[i + 10];
+                ctx.fillStyle = color(ops, i + 13);
+                roundRectCornersPath(ctx, sx, sy, sw, sh,
+                    Math.max(0, ops[i + 5] + spread), Math.max(0, ops[i + 6] + spread),
+                    Math.max(0, ops[i + 7] + spread), Math.max(0, ops[i + 8] + spread));
+                ctx.fill();
+                ctx.restore();
+                i += 17;
                 break;
             }
             case OP_POP_CLIP:

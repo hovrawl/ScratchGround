@@ -17,7 +17,11 @@ internal enum RenderCommandKind : byte
     TextEditor,
     /// <summary>Bounds hold M11, M12, M21, M22 and Scalar1, Scalar2 hold M31, M32 of the whole transform.</summary>
     PushTransform,
-    PopTransform
+    PopTransform,
+    LinearGradientRect,
+    GradientBorder,
+    BoxShadow,
+    PushRoundedClip
 }
 
 internal readonly struct RenderCommand
@@ -163,6 +167,50 @@ internal sealed class RenderCommandBuffer
                     commands.Add(new RenderCommand
                     {
                         Kind = RenderCommandKind.PopClip
+                    });
+                    break;
+
+                case PushRoundedClipCommand roundedClip:
+                    commands.Add(new RenderCommand
+                    {
+                        Kind = RenderCommandKind.PushRoundedClip,
+                        Bounds = roundedClip.Bounds,
+                        Payload = roundedClip
+                    });
+                    break;
+
+                case LinearGradientRectCommand gradientRect:
+                    commands.Add(new RenderCommand
+                    {
+                        Kind = RenderCommandKind.LinearGradientRect,
+                        Bounds = gradientRect.Bounds,
+                        PrimaryColor = gradientRect.Brush.StartColor,
+                        SecondaryColor = gradientRect.Brush.EndColor,
+                        Payload = gradientRect
+                    });
+                    break;
+
+                case GradientBorderCommand gradientBorder:
+                    commands.Add(new RenderCommand
+                    {
+                        Kind = RenderCommandKind.GradientBorder,
+                        Bounds = gradientBorder.Bounds,
+                        PrimaryColor = gradientBorder.Brush.StartColor,
+                        SecondaryColor = gradientBorder.Brush.EndColor,
+                        Scalar1 = gradientBorder.Width,
+                        Payload = gradientBorder
+                    });
+                    break;
+
+                case BoxShadowCommand shadow:
+                    commands.Add(new RenderCommand
+                    {
+                        Kind = RenderCommandKind.BoxShadow,
+                        Bounds = shadow.Bounds,
+                        PrimaryColor = shadow.Color,
+                        Scalar1 = shadow.BlurRadius,
+                        Scalar2 = shadow.Spread,
+                        Payload = shadow
                     });
                     break;
 

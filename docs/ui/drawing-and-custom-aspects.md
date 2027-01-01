@@ -9,14 +9,15 @@ vector paths, and which mistakes throw while drawing.
 Layout turns each element's options into renderer-neutral `DrawCommand`s, in **paint order**: later commands are
 drawn on top. For each element, in description order:
 
-1. Background (`RoundedRectangleCommand`)
-2. Underlay: the shared texture (`SharedTextureCommand`), or else the image (`ImageCommand`)
-3. Text: the editor (`TextEditorCommand`), or else the label (`TextBoxCommand`, inset by the padding)
-4. `PushClipCommand` with the element's bounds, if it has `Clip`
-5. The children, the same way
-6. `PopClipCommand`, if it has `Clip`
-7. Border (`RoundedBorderCommand`), outside the element's own clip
-8. Overlay (nothing by default)
+1. Shadow (`BoxShadowCommand`), when `Shadow` is set
+2. Background (`RoundedRectangleCommand` or `LinearGradientRectCommand`)
+3. Underlay: the shared texture (`SharedTextureCommand`), or else the image (`ImageCommand`)
+4. Text: the editor (`TextEditorCommand`), or else the label (`TextBoxCommand`, inset by the padding)
+5. `PushClipCommand` or `PushRoundedClipCommand` with the element's bounds, if it has `Clip`
+6. The children, the same way
+7. `PopClipCommand`, if it has `Clip`
+8. Border (`RoundedBorderCommand` or `GradientBorderCommand`), outside the element's own clip
+9. Overlay (nothing by default)
 
 An element with a `Transform` has all of these, its children included, between a `PushTransformCommand` and a
 `PopTransformCommand`.
@@ -32,13 +33,16 @@ All coordinates and sizes are logical units (DIPs). Only these types can be draw
 
 | Command | Draws | Made by layout from |
 | --- | --- | --- |
-| `RoundedRectangleCommand(Bounds, Radius, Color)` | A filled rounded rectangle | `Background` |
-| `RoundedBorderCommand(Bounds, Radius, Width, Color)` | A border just inside a rectangle | `Border` |
+| `RoundedRectangleCommand(Bounds, Radius, Color)` | A filled rounded rectangle | `Background` (solid uniform radius) |
+| `LinearGradientRectCommand(Bounds, Corners, Brush)` | A filled rectangle with per-corner radii and an explicit `DrawBrush` | `Background` (gradient or per-corner radii) |
+| `RoundedBorderCommand(Bounds, Radius, Width, Color)` | A border just inside a rectangle | `Border` (solid uniform radius) |
+| `GradientBorderCommand(Bounds, Corners, Width, Brush)` | An inner border with per-corner radii and an explicit `DrawBrush` | `Border` (gradient or per-corner radii) |
+| `BoxShadowCommand(Bounds, Corners, OffsetX, OffsetY, BlurRadius, Spread, Color)` | A soft drop shadow behind a rounded box | `Shadow` |
 | `TextBoxCommand(Text, Style, Bounds, Wrap, Color, CacheBitmap, Runs)` | Text in a box, wrapped or with an ellipsis | `Text` |
 | `TextEditorCommand(Bounds, Snapshot)` | An editable field with selection and caret | `EditableText` |
 | `ImageCommand(Bounds, Image)` | A `PixelImage` stretched to the bounds | `Image` |
 | `SharedTextureCommand(Bounds, Texture)` | A shared GPU texture stretched to the bounds | `SharedTexture` |
-| `PushClipCommand(Bounds)`, `PopClipCommand()` | Start and end a rectangular clip; they nest | `Clip` |
+| `PushClipCommand(Bounds)`, `PushRoundedClipCommand(Bounds, Corners)`, `PopClipCommand()` | Start and end a rectangular or rounded clip; they nest | `Clip` |
 | `PushTransformCommand(Matrix, Origin)`, `PopTransformCommand()` | Draw what's between them through a matrix applied around `Origin`; they nest with clips | `Transform` |
 | `LineSegmentCommand(StartX, StartY, EndX, EndY, Width, Color)` | A straight line | (yours only) |
 | `EllipseCommand(Bounds, Fill, Stroke, StrokeWidth)` | A filled and/or outlined ellipse | (yours only) |
@@ -46,10 +50,13 @@ All coordinates and sizes are logical units (DIPs). Only these types can be draw
 
 Under a transform, the Windows host draws a clip that is turned or skewed through a Direct2D layer (an upright one
 stays a fast axis-aligned clip), and draws text with DirectWrite rather than from its glyph cache, so it stays sharp.
+Rounded clips also use a Direct2D geometry layer on Windows, a rounded path clip on Canvas 2D, and SDF/scissor clipping
+on GPU hosts.
 
-There are no gradients, shadows, blurs or per-element opacity. Rotation, skew and scale come from an element's
-`Transform` ([describing UI](describing-ui.md#transforms)). Use the alpha in `DrawColor` for
-translucency, and `ElementPresentation` or a surface animation for movement.
+Per-element opacity and backdrop blur are not part of the core command vocabulary. Use explicit `DrawBrush` values
+(`DrawBrush.Solid`, `Vertical`, `Horizontal`, `Linear`) for fills and borders, `ElementShadow` for elevation, alpha in
+`DrawColor` for translucency, `Transform` ([describing UI](describing-ui.md#transforms)) for rotation/skew/scale, and
+`ElementPresentation` or a surface animation for movement.
 
 ## Adding drawing in PresentFrame
 
