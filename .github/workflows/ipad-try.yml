@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+
+# Research, for docs/research/ipad-compile-spike: tries what ipad-compile.yml built on a simulated iPad. Every check has
+# a Mac of its own, because the simulator and a compiler together fill the memory of GitHub's and the next check hangs.
+name: iPad compile spike, tried
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/ipad-compile]
+    paths:
+      - .github/workflows/ipad-try.yml
+      - docs/research/ipad-compile-spike/**/*.sh
+
+permissions:
+  actions: read
+  contents: read
+  statuses: write
+
+env:
+  # The run of ipad-compile.yml whose builds to try.
+  BUILT: 53212886454
+  XCODE: '27.3'
+  SPIKE: docs/research/ipad-compile-spike
+  APP_ID: com.hovrawl.scratchground.ipadcompile
+  GITHUB_TOKEN: ${{ github.token }}
+
+jobs:
+  ipad:
+    runs-on: xcode-27
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [measure, library, edit, debug, follow, safari-measure, safari-follow]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ startsWith(matrix.check, 'safari') && 'web' || 'app' }}
+          path: built
+          run-id: ${{ env.BUILT }}
+          github-token: ${{ github.token }}
+      - name: Start an iPad
+        timeout-minutes: 8
+        run: bash "$SPIKE/Ios/start.sh" ${{ matrix.check }}
+      - name: Try it
+        timeout-minutes: 7
+        run: bash "$SPIKE/Ios/try.sh" ${{ matrix.check }}
