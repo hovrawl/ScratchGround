@@ -201,6 +201,43 @@ public static class KitIcons
         p.Poly(4.25f, 7, 8, 3.25f, 11.75f, 7);
     });
 
+    /// <summary>A sword: combat, abilities or action.</summary>
+    public static KitIconShape Sword { get; } = KitIconShape.Create(p =>
+    {
+        p.Poly(13.25f, 2.75f, 10.75f, 2.75f, 5.25f, 8.25f, 7.75f, 10.75f, 13.25f, 5.25f, 13.25f, 2.75f);
+        p.Line(4.25f, 7.25f, 8.75f, 11.75f);
+        p.Line(5.75f, 10.25f, 3.25f, 12.75f);
+    });
+
+    /// <summary>A person silhouette: characters, cast or users.</summary>
+    public static KitIconShape Users { get; } = KitIconShape.Create(p =>
+    {
+        p.Circle(8, 5.25f, 2.5f);
+        p.Poly(3, 13.5f, 4.25f, 10.5f, 11.75f, 10.5f, 13, 13.5f);
+    });
+
+    /// <summary>A four-point sparkle: visual effects, magic or polish.</summary>
+    public static KitIconShape Sparkles { get; } = KitIconShape.Create(p =>
+    {
+        p.Closed(8, 2, 9.5f, 6.5f, 14, 8, 9.5f, 9.5f, 8, 14, 6.5f, 9.5f, 2, 8, 6.5f, 6.5f);
+    });
+
+    /// <summary>A folded map: levels, regions or world.</summary>
+    public static KitIconShape Map { get; } = KitIconShape.Create(p =>
+    {
+        p.Closed(2, 4, 6, 2.5f, 10, 4, 14, 2.5f, 14, 12, 10, 13.5f, 6, 12, 2, 13.5f);
+        p.Line(6, 2.5f, 6, 12);
+        p.Line(10, 4, 10, 13.5f);
+    });
+
+    /// <summary>A counter-clockwise clock arrow: versions or history.</summary>
+    public static KitIconShape History { get; } = KitIconShape.Create(p =>
+    {
+        p.Circle(8.5f, 8, 5.25f);
+        p.Line(8.5f, 5.25f, 8.5f, 8.25f);
+        p.Line(8.5f, 8.25f, 10.75f, 9.75f);
+    });
+
     /// <summary>Every stock icon by name, for galleries and tests.</summary>
     public static IReadOnlyList<(string Name, KitIconShape Icon)> All { get; } =
     [
@@ -211,6 +248,7 @@ public static class KitIcons
         (nameof(ChevronLeft), ChevronLeft), (nameof(ChevronRight), ChevronRight), (nameof(Download), Download),
         (nameof(Folder), Folder), (nameof(ExternalLink), ExternalLink), (nameof(Info), Info),
         (nameof(Warning), Warning), (nameof(Error), Error), (nameof(Chat), Chat), (nameof(Code), Code),
-        (nameof(GitBranch), GitBranch), (nameof(Send), Send),
+        (nameof(GitBranch), GitBranch), (nameof(Send), Send), (nameof(Sword), Sword), (nameof(Users), Users),
+        (nameof(Sparkles), Sparkles), (nameof(Map), Map), (nameof(History), History),
     ];
 }

@@ -18,9 +18,12 @@ public readonly record struct KitSelectChoice(string SelectId, string Value);
 public sealed class KitOverlays
 {
     private const string SelectSheetId = "kit-select-sheet";
+    private const string SelectScrollId = "kit-select-scroll";
 
     private readonly Dictionary<string, SelectSpec> selects = new(StringComparer.Ordinal);
     private readonly KitSheetState selectSheet = new();
+    private readonly ScrollArea selectSheetScroll = new(ElementAddress.Root(SelectSheetId).Child("sheet-card").Child(SelectScrollId));
+    private readonly ScrollArea selectPopupScroll = new(ElementAddress.Root(KitPopups.CardId).Child(SelectScrollId));
     private string? activeSelectId;
     private string? closingSelectId;
     private bool activeSelectIsSheet;
@@ -155,17 +158,42 @@ public sealed class KitOverlays
         }
 
         // Route sheet drag gestures first when a select bottom sheet is visible.
-        if (activeSelectIsSheet && selectSheet.Update(input, SelectSheetId))
+        if (activeSelectIsSheet)
         {
-            if (selectSheet.Dismissed && activeSelectId is not null)
+            if (input.PresentedFrame is { } sheetFrame)
             {
-                closingSelectId = activeSelectId;
-                activeSelectId = null;
-                activeSelectIsSheet = false;
-                Popups.Close();
+                selectSheetScroll.Measure(sheetFrame);
             }
 
-            return true;
+            if (selectSheet.Update(input, SelectSheetId))
+            {
+                if (selectSheet.Dismissed && activeSelectId is not null)
+                {
+                    closingSelectId = activeSelectId;
+                    activeSelectId = null;
+                    activeSelectIsSheet = false;
+                    Popups.Close();
+                }
+
+                return true;
+            }
+
+            if (selectSheetScroll.HandleTouch(input) || selectSheetScroll.Wheel(input))
+            {
+                return true;
+            }
+        }
+        else if (activeSelectId is not null)
+        {
+            if (input.PresentedFrame is { } popupFrame)
+            {
+                selectPopupScroll.Measure(popupFrame);
+            }
+
+            if (selectPopupScroll.Wheel(input) || selectPopupScroll.HandleTouch(input))
+            {
+                return true;
+            }
         }
 
         if (input.Kind == UiInputKind.PointerDown && KitPointer.ActionAt(input) is { } action)
@@ -213,6 +241,8 @@ public sealed class KitOverlays
                 {
                     activeSelectId = selectId;
                     closingSelectId = null;
+                    selectSheetScroll.Model.ScrollTo(0);
+                    selectPopupScroll.Model.ScrollTo(0);
                     bool isTouchSheet = input.PointerKind == UiPointerKind.Touch &&
                                         input.PresentedFrame is { } frame &&
                                         frame.Viewport.Width < KitSheet.CompactThreshold;
@@ -355,10 +385,26 @@ public sealed class KitOverlays
         selects[selectId] = new SelectSpec(title, selectedValue, options, width);
     }
 
+    /// <summary>Updates internal scroll bounds for open <see cref="KitSelect"/> lists from the arranged frame.</summary>
+    public void Measure(ElementFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        if (activeSelectIsSheet)
+        {
+            selectSheetScroll.Measure(frame);
+        }
+        else if (activeSelectId is not null)
+        {
+            selectPopupScroll.Measure(frame);
+        }
+    }
+
     private void DescribeSelectOverlay(UiBuilder ui, string selectId, SelectSpec spec, KitTheme theme, KitPointer? pointer, bool isClosing)
     {
         bool useBottomSheet = isClosing || activeSelectIsSheet ||
             (ui.Viewport.IsKnown && ui.Viewport.Width < KitSheet.CompactThreshold && pointer?.IsTouch == true);
+        float viewHeight = ui.Viewport.IsKnown ? ui.Viewport.Height : 800f;
+
         if (useBottomSheet)
         {
             if (!isClosing)
@@ -377,15 +423,62 @@ public sealed class KitOverlays
                 }
             }
 
+            float rowHeight = theme.ControlHeightFor(pointer?.IsTouch == true) + 12f;
+            float estimatedTotal = spec.Options.Count * (rowHeight + 4f);
+            float baseMaxHeight = MathF.Max(220f, viewHeight * 0.48f);
+            float expandedMaxHeight = MathF.Max(baseMaxHeight, viewHeight * 0.76f);
+            float maxListHeight = baseMaxHeight + (expandedMaxHeight - baseMaxHeight) * selectSheet.ExpandProgress;
+            bool scrollable = estimatedTotal > maxListHeight;
+
             using (KitSheet.Open(ui, theme, spec.Title, KitSheetSide.Bottom, closeAction: KitSelect.SheetCloseAction,
                        pointer: pointer, id: SelectSheetId, state: selectSheet))
+            {
+                if (scrollable)
+                {
+                    using (ui.OpenElement(SelectScrollId, new ElementOptions
+                           {
+                               Layout = new ElementLayout(ElementDirection.Column, Gap: 4)
+                               {
+                                   Width = ElementSize.Grow,
+                                   Height = ElementSize.Fixed(MathF.Floor(maxListHeight)),
+                               },
+                               Clip = selectSheetScroll.Clip(horizontal: false),
+                           }))
+                    {
+                        DescribeSelectSheetRows(ui, selectId, spec, theme, pointer);
+                    }
+                }
+                else
+                {
+                    DescribeSelectSheetRows(ui, selectId, spec, theme, pointer);
+                }
+            }
+
+            return;
+        }
+
+        float itemHeight = theme.ControlHeightFor(pointer?.IsTouch == true);
+        float popupTotal = spec.Options.Count * (itemHeight + 2f) + 8f;
+        float maxPopupHeight = MathF.Min(360f, MathF.Max(180f, viewHeight * 0.55f));
+        if (popupTotal > maxPopupHeight)
+        {
+            using (Popups.OpenCard(ui, theme, spec.Width))
+            using (ui.OpenElement(SelectScrollId, new ElementOptions
+                   {
+                       Layout = new ElementLayout(ElementDirection.Column, Gap: 2)
+                       {
+                           Width = ElementSize.Grow,
+                           Height = ElementSize.Fixed(MathF.Floor(maxPopupHeight)),
+                       },
+                       Clip = selectPopupScroll.Clip(horizontal: false),
+                   }))
             {
                 for (int i = 0; i < spec.Options.Count; i++)
                 {
                     KitSelectOption option = spec.Options[i];
                     bool selected = string.Equals(option.Value, spec.SelectedValue, StringComparison.Ordinal);
                     string pickAction = KitSelect.PickAction(selectId, i);
-                    KitListRow.Describe(ui, "opt-" + i, option.Label, option.Detail, pickAction, theme, pointer,
+                    KitListRow.Describe(ui, "opt-" + i, option.Label, null, pickAction, theme, pointer,
                         icon: option.Icon, selected: selected, enabled: option.Enabled, showCheck: selected);
                 }
             }
@@ -406,6 +499,18 @@ public sealed class KitOverlays
         }
 
         Popups.DescribeMenu(ui, theme, items, pointer, spec.Width);
+    }
+
+    private static void DescribeSelectSheetRows(UiBuilder ui, string selectId, SelectSpec spec, KitTheme theme, KitPointer? pointer)
+    {
+        for (int i = 0; i < spec.Options.Count; i++)
+        {
+            KitSelectOption option = spec.Options[i];
+            bool selected = string.Equals(option.Value, spec.SelectedValue, StringComparison.Ordinal);
+            string pickAction = KitSelect.PickAction(selectId, i);
+            KitListRow.Describe(ui, "opt-" + i, option.Label, option.Detail, pickAction, theme, pointer,
+                icon: option.Icon, selected: selected, enabled: option.Enabled, showCheck: selected);
+        }
     }
 
     private static bool TryParseSelectPick(string action, string selectId, out int index)

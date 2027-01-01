@@ -5,17 +5,25 @@ namespace ScratchGround.Kit;
 /// <param name="Label">The visible label (and semantic name).</param>
 /// <param name="Action">The action sent when selected.</param>
 /// <param name="Icon">Optional icon shown above or beside the label.</param>
-public readonly record struct KitNavItem(string Id, string Label, string Action, KitIconShape? Icon = null);
+public readonly record struct KitNavItem(string Id, string Label, string Action, KitIconShape? Icon = null)
+{
+    /// <summary>Optional second-level destinations shown in an expandable sub-row above the bottom bar.</summary>
+    public IReadOnlyList<KitNavItem>? SubItems { get; init; }
+}
 
 /// <summary>
 /// Interactive animation and drag state for a <see cref="KitNavBar.BottomBar"/>.
-/// Smoothly glides the active selection pill on tap, and lets users drag the pill horizontally across
-/// items to scrub and drop onto a destination on release.
+/// Smoothly glides the active selection pill on tap, supports horizontal dragging across items to scrub and
+/// drop onto a destination on release, and supports dragging vertically up/down (or tapping the active tab /
+/// grab handle) to expand or collapse a tab's <see cref="KitNavItem.SubItems"/> row.
 /// </summary>
 public sealed class KitNavBarState
 {
     private const float DragThreshold = 6f;
     private const float BarPadding = 4f;
+    private const float SubRowSpan = 42f;
+
+    private enum DragMode { None, Horizontal, Vertical }
 
     private bool initialized;
     private int currentIndex;
@@ -26,22 +34,36 @@ public sealed class KitNavBarState
     private float thumbHeight;
     private bool hasGeometry;
     private DrawRect barBounds;
-    private readonly List<(string Action, DrawRect LocalRect)> slots = [];
+    private readonly List<(string Action, DrawRect LocalRect, bool HasSubItems)> slots = [];
 
     private bool pointerDown;
+    private DragMode dragMode;
     private float dragStartX;
+    private float dragStartY;
     private float dragGrabOffsetX;
+    private float subDragStartProgress;
+    private float subRowProgress = 1f;
+    private bool subRowOpen = true;
     private double lastAdvanceTime = double.NaN;
     private string? lastSelectedAction;
 
-    /// <summary>True while the user is actively dragging the selection pill along the bar.</summary>
-    public bool IsDragging { get; private set; }
+    /// <summary>True while the user is actively dragging the selection pill horizontally along the bar.</summary>
+    public bool IsDragging => dragMode == DragMode.Horizontal;
 
-    /// <summary>True while the selection pill is smoothly animating toward its target item.</summary>
+    /// <summary>True while the user is actively dragging the bar vertically to reveal or tuck its sub-row.</summary>
+    public bool IsDraggingSubRow => dragMode == DragMode.Vertical;
+
+    /// <summary>True when the second-level sub-row tray is expanded.</summary>
+    public bool IsSubRowOpen => subRowOpen;
+
+    /// <summary>Normalized sub-row visibility progress from 0 (tucked) to 1 (expanded).</summary>
+    public float SubRowProgress => subRowProgress;
+
+    /// <summary>True while the selection pill or sub-row tray is animating.</summary>
     public bool IsAnimating =>
-        !IsDragging &&
-        hasGeometry &&
-        (MathF.Abs(currentX - targetX) > 0.35f || MathF.Abs(currentWidth - targetWidth) > 0.35f);
+        (dragMode != DragMode.Horizontal && hasGeometry &&
+            (MathF.Abs(currentX - targetX) > 0.35f || MathF.Abs(currentWidth - targetWidth) > 0.35f)) ||
+        (dragMode != DragMode.Vertical && MathF.Abs(subRowProgress - (subRowOpen ? 1f : 0f)) > 0.005f);
 
     /// <summary>The action of the item currently highlighted under the dragged pill, or null when not dragging.</summary>
     public string? HoveredAction { get; private set; }
@@ -49,9 +71,19 @@ public sealed class KitNavBarState
     /// <summary>The action selected when a drag was released on the last <see cref="Update"/>, or null.</summary>
     public string? ActivatedAction { get; private set; }
 
+    /// <summary>Opens the sub-row tray with a smooth slide-up animation.</summary>
+    public void OpenSubRow() => subRowOpen = true;
+
+    /// <summary>Tucks the sub-row tray away with a smooth slide-down animation.</summary>
+    public void CloseSubRow() => subRowOpen = false;
+
+    /// <summary>Toggles the sub-row tray open or closed.</summary>
+    public void ToggleSubRow() => subRowOpen = !subRowOpen;
+
     /// <summary>
-    /// Processes pointer input for the bottom navigation bar. Returns true when a drag or drop was handled
-    /// (check <see cref="ActivatedAction"/> on release to switch to the dropped destination).
+    /// Processes pointer input for the bottom navigation bar: horizontal drag scrubs &amp; drops onto a tab,
+    /// vertical drag up/down reveals or tucks the sub-row tray, and tapping the grab handle or active tab
+    /// toggles the sub-row. Returns true when a gesture or drop was handled.
     /// </summary>
     public bool Update(in UiInputEvent input, string navBarId, IReadOnlyList<KitNavItem> items)
     {
@@ -73,17 +105,27 @@ public sealed class KitNavBarState
                     return false;
                 }
 
-                ArrangedElement? bar = FindBar(frame, navBarId);
+                ArrangedElement? bar = FindElementById(frame, navBarId);
                 if (bar is null || !Contains(bar.Bounds, input.X, input.Y))
                 {
                     return false;
                 }
 
                 CaptureGeometry(frame, bar, items);
+
+                if (KitPointer.ActionAt(input) == navBarId + ":sub-toggle")
+                {
+                    ToggleSubRow();
+                    return true;
+                }
+
                 pointerDown = true;
-                IsDragging = false;
+                dragMode = DragMode.None;
                 HoveredAction = null;
                 dragStartX = input.X;
+                dragStartY = input.Y;
+                subDragStartProgress = subRowProgress;
+
                 float localX = input.X - bar.Bounds.X;
                 if (localX >= currentX && localX <= currentX + currentWidth)
                 {
@@ -99,56 +141,106 @@ public sealed class KitNavBarState
 
             case UiInputKind.PointerMoved when pointerDown:
             {
-                if (!IsDragging && MathF.Abs(input.X - dragStartX) >= DragThreshold)
+                float dx = input.X - dragStartX;
+                float dy = input.Y - dragStartY;
+                if (dragMode == DragMode.None)
                 {
-                    IsDragging = true;
+                    if (MathF.Abs(dx) >= DragThreshold && MathF.Abs(dx) >= MathF.Abs(dy))
+                    {
+                        dragMode = DragMode.Horizontal;
+                    }
+                    else if (MathF.Abs(dy) >= DragThreshold && MathF.Abs(dy) > MathF.Abs(dx) && ActiveHasSubItems())
+                    {
+                        dragMode = DragMode.Vertical;
+                    }
+                    else
+                    {
+                        return false;
+                    }
                 }
 
-                if (!IsDragging || !hasGeometry || slots.Count == 0)
+                if (dragMode == DragMode.Horizontal)
                 {
-                    return false;
+                    if (!hasGeometry || slots.Count == 0)
+                    {
+                        return false;
+                    }
+
+                    float localCenter = (input.X - barBounds.X) - dragGrabOffsetX;
+                    float minCenter = slots[0].LocalRect.X + slots[0].LocalRect.Width * 0.5f;
+                    float maxCenter = slots[^1].LocalRect.X + slots[^1].LocalRect.Width * 0.5f;
+                    float clampedCenter = RubberClamp(localCenter, minCenter, maxCenter, limit: 16f);
+
+                    int nearest = NearestSlotIndex(clampedCenter);
+                    float slotWidth = slots[nearest].LocalRect.Width;
+                    currentWidth += (slotWidth - currentWidth) * 0.35f;
+                    currentX = clampedCenter - currentWidth * 0.5f;
+                    targetX = slots[nearest].LocalRect.X;
+                    targetWidth = slotWidth;
+                    currentIndex = nearest;
+                    HoveredAction = slots[nearest].Action;
+                    return true;
                 }
 
-                float localCenter = (input.X - barBounds.X) - dragGrabOffsetX;
-                float minCenter = slots[0].LocalRect.X + slots[0].LocalRect.Width * 0.5f;
-                float maxCenter = slots[^1].LocalRect.X + slots[^1].LocalRect.Width * 0.5f;
-                float clampedCenter = RubberClamp(localCenter, minCenter, maxCenter, limit: 16f);
+                if (dragMode == DragMode.Vertical)
+                {
+                    // Dragging upward (negative dy) reveals the sub-row; dragging downward tucks it away.
+                    float deltaProgress = -dy / SubRowSpan;
+                    subRowProgress = Math.Clamp(subDragStartProgress + deltaProgress, 0f, 1f);
+                    return true;
+                }
 
-                int nearest = NearestSlotIndex(clampedCenter);
-                float slotWidth = slots[nearest].LocalRect.Width;
-                currentWidth += (slotWidth - currentWidth) * 0.35f;
-                currentX = clampedCenter - currentWidth * 0.5f;
-                targetX = slots[nearest].LocalRect.X;
-                targetWidth = slotWidth;
-                currentIndex = nearest;
-                HoveredAction = slots[nearest].Action;
-                return true;
+                return false;
             }
 
             case UiInputKind.PointerUp or UiInputKind.PointerCaptureLost when pointerDown:
             {
-                bool wasDragging = IsDragging;
+                DragMode finishedMode = dragMode;
                 pointerDown = false;
-                IsDragging = false;
-                if (!wasDragging)
+                dragMode = DragMode.None;
+
+                if (finishedMode == DragMode.Horizontal)
                 {
+                    if (hasGeometry && slots.Count > 0)
+                    {
+                        float center = currentX + currentWidth * 0.5f;
+                        int dropIndex = NearestSlotIndex(center);
+                        currentIndex = dropIndex;
+                        targetX = slots[dropIndex].LocalRect.X;
+                        targetWidth = slots[dropIndex].LocalRect.Width;
+                        ActivatedAction = slots[dropIndex].Action;
+                        lastSelectedAction = ActivatedAction;
+                        if (slots[dropIndex].HasSubItems)
+                        {
+                            subRowOpen = true;
+                        }
+                    }
+
                     HoveredAction = null;
-                    return false;
+                    return true;
                 }
 
-                if (hasGeometry && slots.Count > 0)
+                if (finishedMode == DragMode.Vertical)
                 {
-                    float center = currentX + currentWidth * 0.5f;
-                    int dropIndex = NearestSlotIndex(center);
-                    currentIndex = dropIndex;
-                    targetX = slots[dropIndex].LocalRect.X;
-                    targetWidth = slots[dropIndex].LocalRect.Width;
-                    ActivatedAction = slots[dropIndex].Action;
-                    lastSelectedAction = ActivatedAction;
+                    subRowOpen = subRowProgress >= 0.45f;
+                    return true;
+                }
+
+                // Normal tap on the already-active tab toggles its sub-row for tap-friendly ergonomics.
+                if (hasGeometry && slots.Count > 0 && ActiveHasSubItems())
+                {
+                    float localX = input.X - barBounds.X;
+                    int tappedIndex = NearestSlotIndex(localX);
+                    if (tappedIndex == currentIndex &&
+                        string.Equals(slots[tappedIndex].Action, lastSelectedAction, StringComparison.Ordinal))
+                    {
+                        ToggleSubRow();
+                        return true;
+                    }
                 }
 
                 HoveredAction = null;
-                return true;
+                return false;
             }
 
             default:
@@ -156,7 +248,7 @@ public sealed class KitNavBarState
         }
     }
 
-    /// <summary>Advances the pill's spring animation. Returns true when the scene should redraw.</summary>
+    /// <summary>Advances pill glide and sub-row tray animations. Returns true when the scene should redraw.</summary>
     public bool Advance(double nowSeconds)
     {
         if (double.IsNaN(lastAdvanceTime) || nowSeconds < lastAdvanceTime)
@@ -170,23 +262,41 @@ public sealed class KitNavBarState
 
         if (!IsAnimating)
         {
-            if (!IsDragging && hasGeometry)
+            if (dragMode != DragMode.Horizontal && hasGeometry)
             {
                 currentX = targetX;
                 currentWidth = targetWidth;
             }
 
+            if (dragMode != DragMode.Vertical)
+            {
+                subRowProgress = subRowOpen ? 1f : 0f;
+            }
+
             return false;
         }
 
-        float t = 1f - MathF.Exp(-dt * 18f);
-        currentX += (targetX - currentX) * t;
-        currentWidth += (targetWidth - currentWidth) * t;
-
-        if (MathF.Abs(currentX - targetX) <= 0.35f && MathF.Abs(currentWidth - targetWidth) <= 0.35f)
+        if (dragMode != DragMode.Horizontal && hasGeometry)
         {
-            currentX = targetX;
-            currentWidth = targetWidth;
+            float t = 1f - MathF.Exp(-dt * 18f);
+            currentX += (targetX - currentX) * t;
+            currentWidth += (targetWidth - currentWidth) * t;
+            if (MathF.Abs(currentX - targetX) <= 0.35f && MathF.Abs(currentWidth - targetWidth) <= 0.35f)
+            {
+                currentX = targetX;
+                currentWidth = targetWidth;
+            }
+        }
+
+        if (dragMode != DragMode.Vertical)
+        {
+            float targetSub = subRowOpen ? 1f : 0f;
+            float tSub = 1f - MathF.Exp(-dt * 16f);
+            subRowProgress += (targetSub - subRowProgress) * tSub;
+            if (MathF.Abs(subRowProgress - targetSub) <= 0.005f)
+            {
+                subRowProgress = targetSub;
+            }
         }
 
         return true;
@@ -209,10 +319,15 @@ public sealed class KitNavBarState
             selectedIndex = 0;
         }
 
-        if (!IsDragging && !string.Equals(lastSelectedAction, selectedAction, StringComparison.Ordinal))
+        if (dragMode != DragMode.Horizontal && !string.Equals(lastSelectedAction, selectedAction, StringComparison.Ordinal))
         {
             lastSelectedAction = selectedAction;
             currentIndex = selectedIndex;
+            if (items[selectedIndex].SubItems is { Count: > 0 })
+            {
+                subRowOpen = true;
+            }
+
             if (hasGeometry && selectedIndex < slots.Count)
             {
                 targetX = slots[selectedIndex].LocalRect.X;
@@ -278,6 +393,9 @@ public sealed class KitNavBarState
             Normalized: true);
     }
 
+    private bool ActiveHasSubItems() =>
+        hasGeometry && currentIndex >= 0 && currentIndex < slots.Count && slots[currentIndex].HasSubItems;
+
     private void CaptureGeometry(ElementFrame frame, ArrangedElement bar, IReadOnlyList<KitNavItem> items)
     {
         barBounds = bar.Bounds;
@@ -307,7 +425,7 @@ public sealed class KitNavBarState
                     el.Bounds.Y - bar.Bounds.Y,
                     el.Bounds.Width,
                     el.Bounds.Height);
-                slots.Add((items[i].Action, local));
+                slots.Add((items[i].Action, local, items[i].SubItems is { Count: > 0 }));
                 measuredHeight = el.Bounds.Height;
             }
         }
@@ -364,11 +482,11 @@ public sealed class KitNavBarState
         return value;
     }
 
-    private static ArrangedElement? FindBar(ElementFrame frame, string navBarId)
+    private static ArrangedElement? FindElementById(ElementFrame frame, string id)
     {
         for (int i = frame.Elements.Count - 1; i >= 0; i--)
         {
-            if (string.Equals(frame.Elements[i].Id, navBarId, StringComparison.Ordinal))
+            if (string.Equals(frame.Elements[i].Id, id, StringComparison.Ordinal))
             {
                 return frame.Elements[i];
             }
@@ -382,12 +500,13 @@ public sealed class KitNavBarState
 }
 
 /// <summary>
-/// Navigation bars for compact bottom tabs (capsule-styled) and medium/desktop side rails, with automatic
-/// <see cref="UiRole.TabList"/> and <see cref="UiRole.Tab"/> semantics.
+/// Navigation bars for compact bottom tabs (capsule-styled, with optional animated/draggable pill and expandable
+/// second-level sub-row) and medium/desktop side rails, with automatic <see cref="UiRole.TabList"/> and
+/// <see cref="UiRole.Tab"/> semantics.
 /// </summary>
 public static class KitNavBar
 {
-    /// <summary>Describes a horizontal capsule-style bottom tab bar with optional animated/draggable pill state.</summary>
+    /// <summary>Describes a horizontal capsule-style bottom tab bar with optional animated/draggable pill and sub-row.</summary>
     public static void BottomBar(
         UiBuilder ui,
         string id,
@@ -395,25 +514,94 @@ public static class KitNavBar
         string? selectedAction,
         KitTheme theme,
         KitPointer? pointer = null,
-        KitNavBarState? state = null)
+        KitNavBarState? state = null,
+        string? selectedSubAction = null)
     {
         ArgumentNullException.ThrowIfNull(ui);
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(theme);
 
+        state?.SyncSelection(items, selectedAction);
+        string? highlightedAction = state?.IsDragging == true ? state.HoveredAction : selectedAction;
+
+        IReadOnlyList<KitNavItem>? activeSubItems = null;
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (string.Equals(items[i].Action, highlightedAction, StringComparison.Ordinal))
+            {
+                activeSubItems = items[i].SubItems;
+                break;
+            }
+        }
+
+        float subProgress = state is not null ? state.SubRowProgress : 1f;
+        bool hasSubItems = activeSubItems is { Count: > 0 };
+
+        if (!hasSubItems)
+        {
+            DescribeCapsuleBar(ui, id, items, highlightedAction, theme, pointer, state, showSubHandle: false);
+            return;
+        }
+
+        using (ui.OpenElement(id + "-dock", new ElementOptions
+               {
+                   Layout = new ElementLayout(ElementDirection.Column, Gap: 6)
+                   {
+                       Width = ElementSize.Grow with { Shrink = true },
+                       AlignX = ElementAlign.Center,
+                   },
+               }))
+        {
+            if (subProgress > 0.04f)
+            {
+                var segments = new KitSegment[activeSubItems!.Count];
+                for (int i = 0; i < activeSubItems.Count; i++)
+                {
+                    segments[i] = new KitSegment(activeSubItems[i].Label, activeSubItems[i].Action);
+                }
+
+                float slideY = (1f - subProgress) * 28f;
+                using (ui.OpenElement(id + "-sub-wrap", new ElementOptions
+                       {
+                           Layout = new ElementLayout(ElementDirection.Row)
+                           {
+                               Width = ElementSize.Fit,
+                               AlignX = ElementAlign.Center,
+                           },
+                           Transform = slideY > 0.25f ? ElementTransform.Translate(0f, slideY) : null,
+                           Shadow = theme.Shadow.A > 0
+                               ? new ElementShadow(0, 4, 14, theme.Shadow with { A = theme.Shadow.A * 0.45f * subProgress })
+                               : null,
+                       }))
+                {
+                    KitButtons.Segmented(ui, id + "-sub", segments, selectedSubAction, theme, pointer);
+                }
+            }
+
+            DescribeCapsuleBar(ui, id, items, highlightedAction, theme, pointer, state, showSubHandle: true);
+        }
+    }
+
+    private static void DescribeCapsuleBar(
+        UiBuilder ui,
+        string id,
+        IReadOnlyList<KitNavItem> items,
+        string? highlightedAction,
+        KitTheme theme,
+        KitPointer? pointer,
+        KitNavBarState? state,
+        bool showSubHandle)
+    {
         float barRadius = theme.Radius + 10;
         float itemRadius = theme.Radius + 6;
         bool touch = pointer?.IsTouch == true;
         float itemHeight = MathF.Max(theme.ControlHeightFor(touch), 46);
-
-        state?.SyncSelection(items, selectedAction);
         KitNavBarThumbAspect? thumbAspect = state?.CreateThumbAspect(items, itemRadius, theme);
-        string? highlightedAction = state?.IsDragging == true ? state.HoveredAction : selectedAction;
 
         using (ui.OpenElement(id, new ElementOptions
                {
-                   Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 4)
+                   Layout = new ElementLayout(ElementDirection.Column, Gap: 0)
                    {
                        Width = ElementSize.Grow with { Shrink = true },
                    },
@@ -422,41 +610,75 @@ public static class KitNavBar
                    Border = theme.HighlightEdge.A > 0
                        ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, theme.SubtleBorder.A > 0 ? theme.SubtleBorder : theme.PanelBorder), 1, barRadius)
                        : new ElementBorder(theme.PanelBorder, 1, barRadius),
-                   PaintAspects = thumbAspect is not null ? [thumbAspect] : [],
                    Semantics = new ElementSemantics(UiRole.TabList, "Navigation"),
                }))
         {
-            for (int i = 0; i < items.Count; i++)
+            if (showSubHandle)
             {
-                KitNavItem item = items[i];
-                bool active = string.Equals(item.Action, highlightedAction, StringComparison.Ordinal);
-                DrawColor? layer = state?.IsDragging == true ? null : pointer?.LayerFor(item.Action, theme);
-                DrawColor ink = active ? theme.Foreground : theme.Muted;
-
-                using (ui.OpenElement(item.Id, new ElementOptions
+                using (ui.OpenElement(id + "-handle-row", new ElementOptions
                        {
-                           Layout = new ElementLayout(ElementDirection.Column, Gap: 2)
+                           Layout = new ElementLayout(ElementDirection.Row)
                            {
-                               Width = ElementSize.Grow with { Shrink = true },
-                               Height = ElementSize.Fit with { Min = itemHeight },
-                               Sides = new ElementPadding(4, 4, 4, 4),
+                               Width = ElementSize.Grow,
+                               Sides = new ElementPadding(0, 5, 0, 1),
                                AlignX = ElementAlign.Center,
                                AlignY = ElementAlign.Center,
                            },
-                           Background = thumbAspect is null && active ? new ElementBackground(theme.CardSelected, itemRadius) : null,
-                           Interaction = new ElementInteraction(item.Action, itemRadius),
-                           Semantics = new ElementSemantics(UiRole.Tab, item.Label, active ? UiStates.Selected : UiStates.None),
-                           PaintAspects = layer is { } color ? [new KitLayerAspect(color)] : [],
+                           Interaction = new ElementInteraction(id + ":sub-toggle"),
+                           Semantics = new ElementSemantics(UiRole.Button,
+                               state?.IsSubRowOpen == false ? "Show sub-pages" : "Hide sub-pages"),
                            Cursor = UiCursor.Pointer,
                        }))
+                using (ui.OpenElement("handle", new ElementOptions
+                       {
+                           Layout = new ElementLayout { Width = ElementSize.Fixed(30), Height = ElementSize.Fixed(3.5f) },
+                           Background = new ElementBackground(theme.Muted with { A = state?.IsDraggingSubRow == true ? 0.65f : 0.34f }, 1.75f),
+                       }))
                 {
-                    if (item.Icon is { } icon)
-                    {
-                        KitText.Icon(ui, "icon", icon, active ? theme.Accent : theme.Muted, size: 16);
-                    }
+                }
+            }
 
-                    KitText.Label(ui, "label", item.Label,
-                        theme.Type.Caption with { Weight = active ? 650 : 500 }, ink);
+            using (ui.OpenElement(id + "-items", new ElementOptions
+                   {
+                       Layout = new ElementLayout(ElementDirection.Row, Padding: 4, Gap: 4)
+                       {
+                           Width = ElementSize.Grow with { Shrink = true },
+                       },
+                       PaintAspects = thumbAspect is not null ? [thumbAspect] : [],
+                   }))
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    KitNavItem item = items[i];
+                    bool active = string.Equals(item.Action, highlightedAction, StringComparison.Ordinal);
+                    DrawColor? layer = state?.IsDragging == true ? null : pointer?.LayerFor(item.Action, theme);
+                    DrawColor ink = active ? theme.Foreground : theme.Muted;
+
+                    using (ui.OpenElement(item.Id, new ElementOptions
+                           {
+                               Layout = new ElementLayout(ElementDirection.Column, Gap: 2)
+                               {
+                                   Width = ElementSize.Grow with { Shrink = true },
+                                   Height = ElementSize.Fit with { Min = itemHeight },
+                                   Sides = new ElementPadding(4, 4, 4, 4),
+                                   AlignX = ElementAlign.Center,
+                                   AlignY = ElementAlign.Center,
+                               },
+                               Background = thumbAspect is null && active ? new ElementBackground(theme.CardSelected, itemRadius) : null,
+                               Interaction = new ElementInteraction(item.Action, itemRadius),
+                               Semantics = new ElementSemantics(UiRole.Tab, item.Label, active ? UiStates.Selected : UiStates.None),
+                               PaintAspects = layer is { } color ? [new KitLayerAspect(color)] : [],
+                               Cursor = UiCursor.Pointer,
+                           }))
+                    {
+                        if (item.Icon is { } icon)
+                        {
+                            KitText.Icon(ui, "icon", icon, active ? theme.Accent : theme.Muted, size: 16);
+                        }
+
+                        KitText.Label(ui, "label", item.Label,
+                            theme.Type.Caption with { Weight = active ? 650 : 500 }, ink);
+                    }
                 }
             }
         }

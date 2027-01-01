@@ -70,7 +70,7 @@ public sealed class KitMotionTests
         selected = "tab:git";
         ElementFrame tapped = Arrange(ui => KitNavBar.BottomBar(ui, "bottom-bar", NavItems, selected, Theme, state: navState));
         Assert.True(navState.IsAnimating);
-        Assert.Contains(tapped.Elements, e => e.Id == "bottom-bar" && e.Options.PaintAspects.Any(a => a is KitNavBarThumbAspect));
+        Assert.Contains(tapped.Elements, e => e.Id == "bottom-bar-items" && e.Options.PaintAspects.Any(a => a is KitNavBarThumbAspect));
 
         for (double t = 0.12; t <= 1.2; t += 0.016)
         {
@@ -78,6 +78,58 @@ public sealed class KitMotionTests
         }
 
         Assert.False(navState.IsAnimating);
+    }
+
+    [Fact]
+    public void NavBarState_VerticalDragTucksAndRevealsSubRow_AndPillGroupWrapsWithoutOverflow()
+    {
+        KitNavItem[] nested =
+        [
+            new("tab-combat", "Combat", "grp:combat", KitIcons.Sword)
+            {
+                SubItems =
+                [
+                    new("sub-ess", "Essences", "page:essences"),
+                    new("sub-sk", "Skills", "page:skills"),
+                    new("sub-pa", "Passives", "page:passives"),
+                ],
+            },
+            new("tab-levels", "Levels", "grp:levels", KitIcons.Map),
+        ];
+
+        var navState = new KitNavBarState();
+        ElementFrame open = Arrange(ui => KitNavBar.BottomBar(ui, "nav", nested, "grp:combat", Theme, state: navState, selectedSubAction: "page:essences"));
+        Assert.True(navState.IsSubRowOpen);
+        Assert.Contains(open.Elements, e => e.Id == "nav-sub");
+
+        // Drag vertically DOWN on the nav bar to tuck the sub-row away.
+        ArrangedElement bar = Assert.Single(open.Elements, e => e.Id == "nav");
+        float cx = bar.Bounds.X + bar.Bounds.Width / 2f;
+        float cy = bar.Bounds.Y + bar.Bounds.Height / 2f;
+        navState.Update(Touch(UiInputKind.PointerDown, open, bar.Path, cx, cy, 0.0), "nav", nested);
+        Assert.True(navState.Update(Touch(UiInputKind.PointerMoved, open, bar.Path, cx, cy + 48f, 0.05), "nav", nested));
+        Assert.True(navState.IsDraggingSubRow);
+        Assert.True(navState.Update(Touch(UiInputKind.PointerUp, open, bar.Path, cx, cy + 48f, 0.10), "nav", nested));
+        Assert.False(navState.IsSubRowOpen);
+
+        // Drag vertically UP on the nav bar to reveal the sub-row again.
+        navState.Update(Touch(UiInputKind.PointerDown, open, bar.Path, cx, cy, 0.20), "nav", nested);
+        Assert.True(navState.Update(Touch(UiInputKind.PointerMoved, open, bar.Path, cx, cy - 48f, 0.25), "nav", nested));
+        Assert.True(navState.Update(Touch(UiInputKind.PointerUp, open, bar.Path, cx, cy - 48f, 0.30), "nav", nested));
+        Assert.True(navState.IsSubRowOpen);
+
+        // PillGroup wraps wide merchant tags onto multiple rows inside 340 DIPs with zero overflow.
+        KitPillItem[] merchants =
+        [
+            new("Ashfall Reach", "m:0", Selected: true),
+            new("Tidemarch", "m:1", Selected: true),
+            new("The Pale Abbey", "m:2"),
+            new("Duskwood", "m:3"),
+        ];
+        ElementFrame wrapped = Arrange(ui => KitButtons.PillGroup(ui, "merchants", merchants, 340f, Theme), width: 340, height: 300);
+        Assert.Contains(wrapped.Elements, e => e.Id == "row-1");
+        Assert.All(wrapped.Elements.Where(e => e.Id.StartsWith("pill-", StringComparison.Ordinal)),
+            pill => Assert.True(pill.Bounds.Right <= 340.5f, $"Pill {pill.Id} overflowed: right={pill.Bounds.Right}"));
     }
 
     [Fact]

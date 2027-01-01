@@ -48,6 +48,12 @@ public sealed record KitButton(string Action)
 /// <param name="Action">The action it sends when picked.</param>
 public readonly record struct KitSegment(string Label, string Action);
 
+/// <summary>One selectable pill inside a wrapping <see cref="KitButtons.PillGroup"/>.</summary>
+/// <param name="Label">The visible pill label.</param>
+/// <param name="Action">The action sent when pressed.</param>
+/// <param name="Selected">True when currently chosen.</param>
+public readonly record struct KitPillItem(string Label, string Action, bool Selected = false);
+
 /// <summary>
 /// Buttons, pills and segmented choices in a <see cref="KitTheme"/>, with hover and press layers from a
 /// <see cref="KitPointer"/>. Icons and layers need <see cref="KitAspectRenderer"/> on the host.
@@ -272,6 +278,84 @@ public static class KitButtons
                     KitText.Label(ui, "label", segment.Label,
                         theme.Type.Caption with { Weight = selected ? 650 : 500 },
                         selected ? theme.Foreground : theme.Muted);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Describes a collection of pills that automatically wrap onto multiple rows within
+    /// <paramref name="availableWidth"/> DIPs so tags and multi-select chips never clip horizontally on narrow screens.
+    /// </summary>
+    public static void PillGroup(
+        UiBuilder ui,
+        string id,
+        IReadOnlyList<KitPillItem> items,
+        float availableWidth,
+        KitTheme theme,
+        KitPointer? pointer = null,
+        float gap = 6)
+    {
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(theme);
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        float maxRowWidth = MathF.Max(140f, availableWidth);
+        float charWidth = theme.Type.Caption.Size * 0.64f;
+        var rows = new List<List<(int Index, KitPillItem Item)>>();
+        var currentRow = new List<(int Index, KitPillItem Item)>();
+        float usedWidth = 0f;
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            KitPillItem item = items[i];
+            float estWidth = MathF.Max(48f, item.Label.Length * charWidth + 28f);
+            float needed = currentRow.Count == 0 ? estWidth : gap + estWidth;
+            if (currentRow.Count > 0 && usedWidth + needed > maxRowWidth)
+            {
+                rows.Add(currentRow);
+                currentRow = [];
+                usedWidth = 0f;
+                needed = estWidth;
+            }
+
+            currentRow.Add((i, item));
+            usedWidth += needed;
+        }
+
+        if (currentRow.Count > 0)
+        {
+            rows.Add(currentRow);
+        }
+
+        using (ui.OpenElement(id, new ElementOptions
+               {
+                   Layout = new ElementLayout(ElementDirection.Column, Gap: gap)
+                   {
+                       Width = ElementSize.Grow with { Shrink = true },
+                   },
+               }))
+        {
+            for (int r = 0; r < rows.Count; r++)
+            {
+                using (ui.OpenElement("row-" + r, new ElementOptions
+                       {
+                           Layout = new ElementLayout(ElementDirection.Row, Gap: gap)
+                           {
+                               Width = ElementSize.Grow with { Shrink = true },
+                               AlignY = ElementAlign.Center,
+                           },
+                       }))
+                {
+                    foreach ((int idx, KitPillItem item) in rows[r])
+                    {
+                        Pill(ui, "pill-" + idx, item.Label, item.Action, item.Selected, theme, pointer);
+                    }
                 }
             }
         }
