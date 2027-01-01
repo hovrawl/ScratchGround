@@ -329,6 +329,24 @@ and word starts higher, and puts recent ids first among equals. Rows can carry a
 icon, or be a heading that the selection skips. `Recent` holds the last eight ids chosen; save it with the app's
 settings and put it back with `RestoreRecent`. For a list that fills later, such as a file search, call `Refresh`.
 
+## Overlays, selectors, sheets, scroll views and navigation
+
+`KitOverlays` coordinates a scene's transient overlays (`KitSelect`, `KitPopups`, `KitSheet`, `KitPalette`,
+`KitTooltips`, and `KitNotices`) through one `Update(input)` and one `Describe(ui, theme, pointer)` call:
+
+- **`KitSelect`**: a 1-call selector trigger with chevron that opens a `KitPopups` menu on desktop and a bottom
+  `KitSheet` on compact touch viewports. Prefer it over cycling buttons whenever choosing from 3+ options or named modes.
+- **`KitSheet`**: a floating bottom sheet (compact `< 600 DIP`) or side drawer (`KitSheetSide.Auto`, `Bottom`, `Left`,
+  `Right`) over a dim scrim that never reflows underlying layout.
+- **`KitScrollView`**: wraps `ScrollArea` and `KitScrollbar` so variable-length lists always set `Shrink = true`,
+  `Clip`, and `UiRole.ScrollArea` automatically.
+- **`KitListRow`**: interactive list row with optional tinted icon badge, title, muted detail, trailing text, checkmark
+  or chevron.
+- **`KitNavBar`**: capsule-styled `BottomBar` and vertical `Rail` with `UiRole.TabList` / `UiRole.Tab` semantics.
+
+`ScratchGround.Kit` also ships opt-in, warning-level UX rules in `ScratchGround.Kit.Analyzers` (`SGKIT001` cycling
+choice pills, `SGKIT002` unnamed icon-only `KitButton`, `SGKIT003` stateful Kit controllers created in `Describe`).
+
 ## Settings
 
 `KitSettingsStore<T>` reads and writes an app's settings as one JSON file, `{"version": 2, "settings": {...}}`.

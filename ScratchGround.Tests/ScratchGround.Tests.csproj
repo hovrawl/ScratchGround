@@ -30,6 +30,7 @@
     <ProjectReference Include="..\ScratchGround.Style\ScratchGround.Style.csproj" />
     <ProjectReference Include="..\ScratchGround.Style.Bake\ScratchGround.Style.Bake.csproj" />
     <ProjectReference Include="..\ScratchGround.Ui.Analyzers\ScratchGround.Ui.Analyzers.csproj" />
+    <ProjectReference Include="..\ScratchGround.Kit.Analyzers\ScratchGround.Kit.Analyzers.csproj" />
     <ProjectReference Include="..\ScratchGround.Designer.Core\ScratchGround.Designer.Core.csproj" />
     <ProjectReference Include="..\ScratchGround.Designer\ScratchGround.Designer.csproj" />
     <ProjectReference Include="..\ScratchGround.Designer.Agent\ScratchGround.Designer.Agent.csproj" />

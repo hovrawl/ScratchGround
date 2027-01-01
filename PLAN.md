@@ -2638,3 +2638,19 @@ Nathan approved StbTrueTypeSharp for reading fonts on 2026-12-30 (not SixLabors,
 - **Not done**: screen readers. This is the data they need, but a Windows UI Automation provider and a mirror in the page
   still wait on decisions in the accessibility note (`docs/research/accessibility.md` on draft PR 25).
 - **Next**: Nathan's review of the branch.
+
+## Phase 1: Kit UX controls, headless UX health checks and Kit analyzers (2027-01-01)
+
+- **Why**: Apps built with `ScratchGround.Kit` repeatedly fell into cycling-pill controls, inline layout-pushing drawers,
+  and unclipped lists because `KitButtons.Pill` was one line while popups/sheets/scroll views took extensive boilerplate.
+- **What changed**:
+  - `ScratchGround.Kit/Controls/`: added `KitOverlays`, `KitSelect` (desktop `KitPopups` menu / compact touch `KitSheet`
+    bottom sheet), `KitSheet` (`Auto`, `Bottom`, `Left`, `Right` overlay with scrim & Escape dismissal), `KitScrollView`,
+    `KitListRow` (with tinted icon badges), and `KitNavBar` (`BottomBar` capsule + `Rail`). All emit semantic roles/names.
+  - `ScratchGround.Testing/UxHealth.cs`: added `CheckUxHealthAsync`, `AssertUxHealthAsync`, and
+    `AssertOverlayDoesNotReflowAsync` running across responsive viewports and light/dark schemes.
+  - `ScratchGround.Kit.Analyzers`: new opt-in Roslyn analyzer packaged with `ScratchGround.Kit` (`SGKIT001` cycling choice
+    pills, `SGKIT002` unnamed icon-only `KitButton`, `SGKIT003` stateful Kit controllers instantiated in `Describe`).
+  - Installed global `scratchground-ux` skill and linked it from `AGENTS.md`; updated `docs/kit.md` and `ScratchGround.Kit.api.txt`.
+- **Checked**: `ScratchGround.Testing.Tests` 69/69 passed (including 4 new Kit & UX health tests); `ScratchGround.Tests`
+  Kit/Analyzer/PublicApi subset 92/92 passed.
