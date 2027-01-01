@@ -1102,6 +1102,10 @@ internal sealed class PreviewComposer : IDisposable
             {
                 Bounds = TransformRect(clip.Bounds, originX, originY, scaleX, scaleY)
             },
+            PushTransformCommand transform => transform with
+            {
+                Origin = new DrawPoint(originX + transform.Origin.X * scaleX, originY + transform.Origin.Y * scaleY)
+            },
             LineSegmentCommand line => line with
             {
                 StartX = originX + line.StartX * scaleX,

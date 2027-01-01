@@ -67,6 +67,12 @@ internal static class FrameDirtyRegion
         int prevEnd = prevCount - suffix;
         int currEnd = currCount - suffix;
 
+        // Bounds inside a transform aren't screen coordinates: a change there, or to a transform, redraws everything.
+        if (ChangedUnderTransform(previous, prefix, prevEnd) || ChangedUnderTransform(current, prefix, currEnd))
+        {
+            return DirtyRegionResult.FullSurface;
+        }
+
         bool hasBounds = false;
         float minX = 0;
         float minY = 0;
@@ -164,6 +170,12 @@ internal static class FrameDirtyRegion
         int prevEnd = prevCount - suffix;
         int currEnd = currCount - suffix;
 
+        // Bounds inside a transform aren't screen coordinates: a change there, or to a transform, redraws everything.
+        if (ChangedUnderTransform(previous, prefix, prevEnd) || ChangedUnderTransform(current, prefix, currEnd))
+        {
+            return DirtyRegionResult.FullSurface;
+        }
+
         bool hasBounds = false;
         float minX = 0;
         float minY = 0;
@@ -220,6 +232,66 @@ internal static class FrameDirtyRegion
         }
 
         return DirtyRegionResult.Partial(new PixelDirtyRect(pixelLeft, pixelTop, pixelRight, pixelBottom));
+    }
+
+    /// <summary>Whether a transform is open at <paramref name="start"/>, or opens or closes before <paramref name="end"/>.</summary>
+    private static bool ChangedUnderTransform(IReadOnlyList<DrawCommand> commands, int start, int end)
+    {
+        int depth = 0;
+        for (int i = 0; i < end && i < commands.Count; i++)
+        {
+            switch (commands[i])
+            {
+                case PushTransformCommand:
+                    if (i >= start)
+                    {
+                        return true;
+                    }
+
+                    depth++;
+                    break;
+                case PopTransformCommand:
+                    if (i >= start)
+                    {
+                        return true;
+                    }
+
+                    depth--;
+                    break;
+            }
+
+            if (i + 1 == start && depth > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ChangedUnderTransform(ReadOnlySpan<RenderCommand> commands, int start, int end)
+    {
+        int depth = 0;
+        for (int i = 0; i < end && i < commands.Length; i++)
+        {
+            RenderCommandKind kind = commands[i].Kind;
+            if (kind is RenderCommandKind.PushTransform or RenderCommandKind.PopTransform)
+            {
+                if (i >= start)
+                {
+                    return true;
+                }
+
+                depth += kind == RenderCommandKind.PushTransform ? 1 : -1;
+            }
+
+            if (i + 1 == start && depth > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool RenderCommandsEqual(in RenderCommand left, in RenderCommand right)

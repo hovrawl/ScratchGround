@@ -125,6 +125,8 @@ internal struct LayoutNode
     // What the painter works out.
     public int ArrangedIndex;
     public IReadOnlyList<string> ClipAncestors;
+    /// <summary>Paths of the ancestors with a transform this node is drawn through, outermost first.</summary>
+    public IReadOnlyList<string> TransformAncestors;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly float Size(bool xAxis) => xAxis ? Width : Height;

@@ -61,6 +61,7 @@ Flags constants that are out of range for:
 | `ElementSize.Fixed(v)`, `new ElementSize(ElementSizeMode.Fixed, v)` | finite, 0 or more |
 | `ElementBorder` `Width`, `Radius`; `ElementInteraction` `Radius` | finite, 0 or more |
 | `ElementClip` and `ElementFloating` `OffsetX`, `OffsetY` | finite |
+| `ElementTransform.Rotate`, `Scale`, `Skew`, `Translate`, `At` arguments; `new ElementTransform(...)` origins | finite |
 | `TextStyle` | a family that isn't empty, size above 0, weight 1–999 |
 | `TextRun` | start 0 or more, length above 0, weight 1–999 |
 

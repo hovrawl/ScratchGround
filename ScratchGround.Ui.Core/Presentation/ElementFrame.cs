@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace ScratchGround;
@@ -13,6 +14,24 @@ namespace ScratchGround;
 public sealed record ArrangedElement(string Path, string? Id, DrawRect Bounds, ElementOptions Options)
 {
     private IReadOnlyList<string> clipAncestors = Array.Empty<string>();
+    private IReadOnlyList<string> transformAncestors = Array.Empty<string>();
+
+    /// <summary>
+    /// Paths of the ancestors with <see cref="ElementOptions.Transform"/> that this element is drawn through,
+    /// outermost first; the element's own transform is not included. <see cref="Bounds"/> stay the resting layout
+    /// bounds; <see cref="ElementFrame.TryMapToLayout"/> and <see cref="ElementFrame.MapToFrame"/> convert points
+    /// between them and the screen. Layout fills this; an element made by hand has none.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The assigned list is null.</exception>
+    public IReadOnlyList<string> TransformAncestors
+    {
+        get => transformAncestors;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            transformAncestors = value;
+        }
+    }
 
     /// <summary>
     /// Paths of the ancestors with <see cref="ElementOptions.Clip"/> that this element is drawn inside, outermost
@@ -106,7 +125,9 @@ public sealed record ElementFrame(
     /// </summary>
     /// <remarks>
     /// Only elements with <see cref="ElementOptions.Interaction"/> are hit. A point cut off by a clipping ancestor
-    /// misses, and a floating element that captures the pointer hides everything beneath it.
+    /// misses, and a floating element that captures the pointer hides everything beneath it. Elements drawn through
+    /// a <see cref="ElementOptions.Transform"/> are hit where they are drawn: the point is mapped back into their
+    /// layout coordinates first.
     /// </remarks>
     /// <param name="x">The horizontal position in logical units (DIPs).</param>
     /// <param name="y">The vertical position in logical units (DIPs).</param>
@@ -122,7 +143,7 @@ public sealed record ElementFrame(
         {
             ArrangedElement element = Elements[index];
             if (element.Options.Interaction is ElementInteraction interaction &&
-                ContainsRounded(element.Bounds, interaction.Radius, x, y) && InsideClips(element, x, y))
+                ContainsRounded(element, interaction.Radius, x, y) && InsideClips(element, x, y))
             {
                 return element;
             }
@@ -185,7 +206,7 @@ public sealed record ElementFrame(
             }
 
             float radius = element.Options.Interaction?.Radius ?? element.Options.Background?.Radius ?? 0f;
-            if (ContainsRounded(element.Bounds, radius, x, y) && InsideClips(element, x, y))
+            if (ContainsRounded(element, radius, x, y) && InsideClips(element, x, y))
             {
                 return cursor;
             }
@@ -213,7 +234,7 @@ public sealed record ElementFrame(
     /// <summary>Whether a floating element that captures the pointer covers a point, so nothing beneath it is reached.</summary>
     private bool Blocks(ArrangedElement element, float x, float y) =>
         element.Options.Floating is { CapturesPointer: true } &&
-        ContainsRounded(element.Bounds, element.Options.Background?.Radius ?? 0f, x, y) && InsideClips(element, x, y);
+        ContainsRounded(element, element.Options.Background?.Radius ?? 0f, x, y) && InsideClips(element, x, y);
 
     /// <summary>
     /// Whether a point lies inside every clipping ancestor of an element, using those ancestors' bounds in this
@@ -230,7 +251,9 @@ public sealed record ElementFrame(
         Dictionary<string, ArrangedElement> byPath = ElementsByPath();
         for (int index = 0; index < ancestors.Count; index++)
         {
-            if (byPath.TryGetValue(ancestors[index], out ArrangedElement? clip) && !Contains(clip.Bounds, x, y))
+            if (byPath.TryGetValue(ancestors[index], out ArrangedElement? clip) &&
+                (!TryMapToLayout(clip, x, y, out float localX, out float localY) ||
+                 !Contains(clip.Bounds, localX, localY)))
             {
                 return false;
             }
@@ -274,6 +297,102 @@ public sealed record ElementFrame(
     /// </remarks>
     /// <returns>The findings in paint order of their containers, the viewport's first; empty when everything fits.</returns>
     public IReadOnlyList<LayoutOverflow> FindOverflow() => LayoutOverflowFinder.Find(this);
+
+    /// <summary>
+    /// Maps a point on the screen (frame coordinates) into an element's layout coordinates, undoing its own
+    /// <see cref="ElementOptions.Transform"/> and those of the ancestors it is drawn through. Use it to place a
+    /// press inside a turned or skewed element, for example a drag offset or a caret position.
+    /// </summary>
+    /// <param name="element">An element of this frame.</param>
+    /// <param name="x">The point's x in logical units (DIPs), as input reports it.</param>
+    /// <param name="y">The point's y in logical units (DIPs).</param>
+    /// <param name="layoutX">The point's x in the element's layout coordinates, the same as its <see cref="ArrangedElement.Bounds"/>.</param>
+    /// <param name="layoutY">The point's y in the element's layout coordinates.</param>
+    /// <returns>False when a transform flattens the element to a line or a point, so no layout point maps there.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="element"/> is null.</exception>
+    public bool TryMapToLayout(ArrangedElement element, float x, float y, out float layoutX, out float layoutY)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        if (element.Options.Transform is null && element.TransformAncestors.Count == 0)
+        {
+            layoutX = x;
+            layoutY = y;
+            return true;
+        }
+
+        if (!Matrix3x2.Invert(WorldTransform(element), out Matrix3x2 inverse) || !TransformMath.IsFinite(inverse))
+        {
+            layoutX = layoutY = float.NaN;
+            return false;
+        }
+
+        Vector2 local = Vector2.Transform(new Vector2(x, y), inverse);
+        layoutX = local.X;
+        layoutY = local.Y;
+        return float.IsFinite(layoutX) && float.IsFinite(layoutY);
+    }
+
+    /// <summary>
+    /// Maps a point in an element's layout coordinates to where it is drawn on the screen (frame coordinates),
+    /// through its own transform and those of the ancestors it is drawn through.
+    /// </summary>
+    /// <param name="element">An element of this frame.</param>
+    /// <param name="layoutPoint">A point in the element's layout coordinates, the same as its <see cref="ArrangedElement.Bounds"/>.</param>
+    /// <returns>Where the point is drawn, in logical units (DIPs).</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="element"/> is null.</exception>
+    public DrawPoint MapToFrame(ArrangedElement element, DrawPoint layoutPoint)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        if (element.Options.Transform is null && element.TransformAncestors.Count == 0)
+        {
+            return layoutPoint;
+        }
+
+        Vector2 drawn = Vector2.Transform(new Vector2(layoutPoint.X, layoutPoint.Y), WorldTransform(element));
+        return new DrawPoint(drawn.X, drawn.Y);
+    }
+
+    /// <summary>
+    /// The whole transform an element is drawn with, from its layout coordinates to the screen: its own transform,
+    /// then its ancestors' from the innermost out. Identity when it has none. An ancestor missing from the frame
+    /// is skipped.
+    /// </summary>
+    /// <param name="element">An element of this frame.</param>
+    /// <returns>The matrix, with row vectors.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="element"/> is null.</exception>
+    public Matrix3x2 WorldTransform(ArrangedElement element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        Matrix3x2 world = element.Options.Transform?.Resolve(element.Bounds) ?? Matrix3x2.Identity;
+        IReadOnlyList<string> ancestors = element.TransformAncestors;
+        if (ancestors.Count == 0)
+        {
+            return world;
+        }
+
+        Dictionary<string, ArrangedElement> byPath = ElementsByPath();
+        for (int index = ancestors.Count - 1; index >= 0; index--)
+        {
+            if (byPath.TryGetValue(ancestors[index], out ArrangedElement? ancestor) &&
+                ancestor.Options.Transform is { } transform)
+            {
+                world *= transform.Resolve(ancestor.Bounds);
+            }
+        }
+
+        return world;
+    }
+
+    private bool ContainsRounded(ArrangedElement element, float radius, float x, float y)
+    {
+        if (element.Options.Transform is null && element.TransformAncestors.Count == 0)
+        {
+            return ContainsRounded(element.Bounds, radius, x, y);
+        }
+
+        return TryMapToLayout(element, x, y, out float localX, out float localY) &&
+               ContainsRounded(element.Bounds, radius, localX, localY);
+    }
 
     private static bool Contains(DrawRect bounds, float x, float y) =>
         x >= bounds.X && x < bounds.Right && y >= bounds.Y && y < bounds.Bottom;

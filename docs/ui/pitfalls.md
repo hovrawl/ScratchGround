@@ -50,6 +50,8 @@ description that would throw. [Build rules](../analyzers.md) explains how they w
 | `TextEditor.SetBounds` with a width or height of 0 or less (a collapsed panel) | `ArgumentOutOfRangeException` | Skip `SetBounds` until the element has a size |
 | A `PixelImage` whose bytes are not premultiplied BGRA of exactly width × height × 4 | `ArgumentException` | Decode with `WindowsImageDecoder.Decode`, or premultiply yourself |
 | Drawing commands you add in `PresentFrame` with `NaN` coordinates or a line width of 0, or unbalanced clip commands | Exception when the frame is drawn | Check values before adding commands; pair every `PushClipCommand` with a `PopClipCommand` |
+| A transform or clip closed out of order (`PopTransformCommand` while a clip opened inside it is still open), or left open | `InvalidOperationException` when the frame is drawn | Close scopes in reverse order of opening |
+| `ElementTransform` made from a `NaN` or infinite angle, factor, distance or origin (SGUI007 catches constants) | `ArgumentOutOfRangeException` when it is made | Check computed values, for example an angle from a division |
 | Registering a global hotkey another program owns, or a second hotkey without unregistering | `Win32Exception` / `InvalidOperationException` | Catch it in `OnStarted` and pick another chord; call `UnregisterGlobalHotKey()` first |
 
 ## Things that are silently ignored
@@ -64,6 +66,9 @@ These don't throw, but don't do what you might expect:
 - **Hit-testing only finds interactive elements.** Clicking a label inside a button reaches the button; an element
   without `Interaction` is never the target of `OnActivate`.
 - **Anonymous elements** (no id) get positional paths that change when siblings change. Don't key state on them.
+- **A transform with a scale of 0** draws nothing and can't be hit; `TryMapToLayout` returns false for it.
+- **Commands added in `PresentFrame` next to a transformed element** (`DrawBeforeElement`, `DrawAfterElement`) sit
+  outside its transform, in its parent's coordinates. Give them the element's transform yourself if they should turn.
 - **Monitor DPI changes** are not followed. Moving the window to another monitor keeps the old DPI until you call
   `Host.SetBounds(bounds, newDpi)`.
 

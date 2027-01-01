@@ -38,13 +38,13 @@ internal sealed class HeadlessPage(HeadlessOptions options) : BrowserPage
 
     internal override Task Load() => Task.CompletedTask;
 
-    internal override Task Mount(int hostId, string canvasId, Func<int, string?, bool> onEvent, Action<double> onFrame)
+    internal override Task<string> Mount(int hostId, string canvasId, Func<int, string?, bool> onEvent, Action<double> onFrame, string renderer)
     {
         this.onEvent = onEvent;
         this.onFrame = onFrame;
         SetColorScheme(options.ColorScheme);
         SendResize();
-        return Task.CompletedTask;
+        return Task.FromResult("canvas");
     }
 
     internal override void ReadEvent(Span<double> into) => eventArguments.CopyTo(into);

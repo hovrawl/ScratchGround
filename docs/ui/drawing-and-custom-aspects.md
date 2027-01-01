@@ -18,6 +18,9 @@ drawn on top. For each element, in description order:
 7. Border (`RoundedBorderCommand`), outside the element's own clip
 8. Overlay (nothing by default)
 
+An element with a `Transform` has all of these, its children included, between a `PushTransformCommand` and a
+`PopTransformCommand`.
+
 Floating elements and their children are lifted out of this order and drawn after everything else, lowest
 `ZIndex` first. Each command is paired with a `DrawCommandSource` naming the element it was made for
 (`ElementFrame.CommandSources`), which is how `ElementPresentation` moves commands with their element.
@@ -36,11 +39,16 @@ All coordinates and sizes are logical units (DIPs). Only these types can be draw
 | `ImageCommand(Bounds, Image)` | A `PixelImage` stretched to the bounds | `Image` |
 | `SharedTextureCommand(Bounds, Texture)` | A shared GPU texture stretched to the bounds | `SharedTexture` |
 | `PushClipCommand(Bounds)`, `PopClipCommand()` | Start and end a rectangular clip; they nest | `Clip` |
+| `PushTransformCommand(Matrix, Origin)`, `PopTransformCommand()` | Draw what's between them through a matrix applied around `Origin`; they nest with clips | `Transform` |
 | `LineSegmentCommand(StartX, StartY, EndX, EndY, Width, Color)` | A straight line | (yours only) |
 | `EllipseCommand(Bounds, Fill, Stroke, StrokeWidth)` | A filled and/or outlined ellipse | (yours only) |
 | `PathCommand(Figures, Fill, Stroke, StrokeWidth, FillRule)` | Lines, Bezier curves and arcs | (yours only) |
 
-There are no gradients, shadows, blurs, per-element opacity or rotation. Use the alpha in `DrawColor` for
+Under a transform, the Windows host draws a clip that is turned or skewed through a Direct2D layer (an upright one
+stays a fast axis-aligned clip), and draws text with DirectWrite rather than from its glyph cache, so it stays sharp.
+
+There are no gradients, shadows, blurs or per-element opacity. Rotation, skew and scale come from an element's
+`Transform` ([describing UI](describing-ui.md#transforms)). Use the alpha in `DrawColor` for
 translucency, and `ElementPresentation` or a surface animation for movement.
 
 ## Adding drawing in PresentFrame

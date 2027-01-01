@@ -36,7 +36,7 @@ public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Fixed sizes, border widths and radii, interaction radii must be finite and 0 or more; clip and floating offsets must be finite; text styles need a family, a positive size and a weight from 1 through 999; text runs need a start of 0 or more, a length above 0 and a weight from 1 through 999. Otherwise layout, drawing or TextRuns.Create throws.");
+        description: "Fixed sizes, border widths and radii, interaction radii must be finite and 0 or more; clip and floating offsets and element transform angles, factors, distances and origins must be finite; text styles need a family, a positive size and a weight from 1 through 999; text runs need a start of 0 or more, a length above 0 and a weight from 1 through 999. Otherwise layout, drawing or TextRuns.Create throws.");
 
     public static readonly DiagnosticDescriptor InvalidLayoutOptionRule = new(
         id: InvalidLayoutOptionId,
@@ -74,7 +74,8 @@ public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
                 compilation.GetTypeByMetadataName("ScratchGround.TextStyle"),
                 compilation.GetTypeByMetadataName("ScratchGround.TextRun"),
                 compilation.GetTypeByMetadataName("ScratchGround.ElementLayout"),
-                compilation.GetTypeByMetadataName("ScratchGround.ElementPadding"));
+                compilation.GetTypeByMetadataName("ScratchGround.ElementPadding"),
+                compilation.GetTypeByMetadataName("ScratchGround.ElementTransform"));
 
             start.RegisterOperationAction(c => AnalyzeInvocation(c, types), OperationKind.Invocation);
             start.RegisterOperationAction(c => AnalyzeCreation(c, types), OperationKind.ObjectCreation);
@@ -119,6 +120,18 @@ public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
                  invocation.Arguments.Length == 1)
         {
             CheckFraction(context, invocation.Arguments[0].Value, "ElementSize.Percent");
+        }
+        else if (method.Name is "Rotate" or "Scale" or "Skew" or "Translate" or "At" &&
+                 Is(method.ContainingType, types.ElementTransform))
+        {
+            // ElementTransform.Rotate(float.NaN) or .At(0.5f, float.PositiveInfinity) throws when made.
+            foreach (IArgumentOperation argument in invocation.Arguments)
+            {
+                if (!argument.IsImplicit && argument.Parameter is not null)
+                {
+                    CheckFinite(context, argument.Value, $"ElementTransform.{method.Name} {argument.Parameter.Name}");
+                }
+            }
         }
         else if ((method.Name == "All" || method.Name == "Symmetric") && method.IsStatic &&
                  Is(method.ContainingType, types.ElementPadding))
@@ -202,6 +215,16 @@ public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
                 if (Same(name, "Radius"))
                 {
                     CheckNonNegative(context, value, "ElementInteraction Radius");
+                }
+            }
+        }
+        else if (Is(type, types.ElementTransform))
+        {
+            foreach ((string name, IOperation value) in values)
+            {
+                if (Same(name, "originX") || Same(name, "originY"))
+                {
+                    CheckFinite(context, value, $"ElementTransform {name}");
                 }
             }
         }
@@ -416,7 +439,8 @@ public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? textStyle,
         INamedTypeSymbol? textRun,
         INamedTypeSymbol? elementLayout,
-        INamedTypeSymbol? elementPadding)
+        INamedTypeSymbol? elementPadding,
+        INamedTypeSymbol? elementTransform)
     {
         public INamedTypeSymbol UiBuilder { get; } = uiBuilder;
         public INamedTypeSymbol? ElementSize { get; } = elementSize;
@@ -429,5 +453,6 @@ public sealed class UiValueRulesAnalyzer : DiagnosticAnalyzer
         public INamedTypeSymbol? TextRun { get; } = textRun;
         public INamedTypeSymbol? ElementLayout { get; } = elementLayout;
         public INamedTypeSymbol? ElementPadding { get; } = elementPadding;
+        public INamedTypeSymbol? ElementTransform { get; } = elementTransform;
     }
 }

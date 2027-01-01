@@ -6,12 +6,13 @@ namespace ScratchGround;
 /// as any of it is visible.
 /// </summary>
 /// <remarks>
-/// Clip commands are always kept, so the clip stack stays balanced; elements and hit-testing are untouched. A command
-/// it can't place (a path) is always kept. Nothing is copied when nothing is dropped.
+/// Clip and transform commands are always kept, so their stacks stay balanced; elements and hit-testing are untouched.
+/// A command it can't place (a path, or anything drawn through a transform) is always kept. Nothing is copied when nothing is dropped.
 /// </remarks>
 internal sealed class FrameCuller
 {
     private readonly Stack<DrawRect> clips = new();
+    private int transformDepth;
 
     /// <summary>Returns <paramref name="frame"/> without the commands that can't show, or the frame itself when all can.</summary>
     public ElementFrame Cull(ElementFrame frame)
@@ -26,6 +27,7 @@ internal sealed class FrameCuller
         var kept = new List<DrawCommand>(commands.Count);
         var keptSources = hasSources ? new List<DrawCommandSource>(commands.Count) : null;
         clips.Clear();
+        transformDepth = 0;
         DrawRect visible = frame.Viewport;
         for (int index = 0; index < commands.Count; index++)
         {
@@ -49,6 +51,7 @@ internal sealed class FrameCuller
     private bool AnyHidden(DrawRect viewport, IReadOnlyList<DrawCommand> commands)
     {
         clips.Clear();
+        transformDepth = 0;
         DrawRect visible = viewport;
         for (int index = 0; index < commands.Count; index++)
         {
@@ -68,11 +71,28 @@ internal sealed class FrameCuller
         {
             case PushClipCommand push:
                 clips.Push(visible);
-                visible = Intersect(visible, push.Bounds);
+                // Inside a transform a clip's bounds aren't screen coordinates, so it can't narrow what shows.
+                if (transformDepth == 0)
+                {
+                    visible = Intersect(visible, push.Bounds);
+                }
+
                 return true;
             case PopClipCommand:
                 visible = clips.Count > 0 ? clips.Pop() : viewport;
                 return true;
+            case PushTransformCommand:
+                transformDepth++;
+                return true;
+            case PopTransformCommand:
+                transformDepth = Math.Max(0, transformDepth - 1);
+                return true;
+        }
+
+        if (transformDepth > 0)
+        {
+            // Drawn through a transform: kept, since its bounds aren't where it lands on screen.
+            return true;
         }
 
         return Bounds(command) is not { } bounds || Overlaps(bounds, visible);

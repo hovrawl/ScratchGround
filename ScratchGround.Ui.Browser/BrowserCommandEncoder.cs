@@ -24,6 +24,8 @@ internal sealed class BrowserCommandEncoder
     internal const double Image = 8;
     internal const double Text = 9;
     internal const double FillRect = 10;
+    internal const double PushTransform = 11;
+    internal const double PopTransform = 12;
 
     private readonly TextLineService text;
     private readonly IBrowserImageCache images;
@@ -88,6 +90,15 @@ internal sealed class BrowserCommandEncoder
                     break;
                 case PopClipCommand:
                     Add(PopClip);
+                    break;
+                case PushTransformCommand transform:
+                    System.Numerics.Matrix3x2 m = transform.Effective;
+                    Add(PushTransform);
+                    Add(m.M11, m.M12, m.M21, m.M22);
+                    Add(m.M31, m.M32);
+                    break;
+                case PopTransformCommand:
+                    Add(PopTransform);
                     break;
                 case ImageCommand image:
                     if (image.Bounds.Width > 0 && image.Bounds.Height > 0)

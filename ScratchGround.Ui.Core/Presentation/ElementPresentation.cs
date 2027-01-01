@@ -478,6 +478,15 @@ public static class ElementPresentation
             Bounds = MapBounds(clip.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
         },
         PopClipCommand => command,
+        PushTransformCommand transform => transform with
+        {
+            // The matrix stays as it is (its moves are in DIPs, like text sizes); the point it turns around follows
+            // the element.
+            Origin = new DrawPoint(
+                MapCoordinate(transform.Origin.X, sourceBounds.X, targetBounds.X, scaleX),
+                MapCoordinate(transform.Origin.Y, sourceBounds.Y, targetBounds.Y, scaleY))
+        },
+        PopTransformCommand => command,
         ImageCommand image => image with
         {
             Bounds = MapBounds(image.Bounds, sourceBounds, targetBounds, scaleX, scaleY, isRoot)
@@ -573,6 +582,12 @@ public static class ElementPresentation
             },
             PushClipCommand clip => clip with { Bounds = Translate(clip.Bounds, offsetX, offsetY) },
             PopClipCommand => command,
+            PushTransformCommand transform => transform with
+            {
+                Origin = new DrawPoint(TranslateCoordinate(transform.Origin.X, offsetX),
+                    TranslateCoordinate(transform.Origin.Y, offsetY))
+            },
+            PopTransformCommand => command,
             ImageCommand image => image with { Bounds = Translate(image.Bounds, offsetX, offsetY) },
             SharedTextureCommand texture => texture with { Bounds = Translate(texture.Bounds, offsetX, offsetY) },
             TextBoxCommand text => text with { Bounds = Translate(text.Bounds, offsetX, offsetY) },

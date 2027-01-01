@@ -151,6 +151,10 @@ protected override void AdvanceAnimations(double elapsedSeconds, double deltaSec
 }
 ```
 
+`ElementPresentation` and `FramePresentation` move an element's transform with it: the point it turns around
+follows the element, and the turn itself stays the same. To animate a rotation or a skew, describe the element's
+`Transform` from a `ScalarTransition`'s value each frame (see [describing UI](describing-ui.md#transforms)).
+
 To animate an element leaving, keep describing it until its exit animation ends, and present it shrinking or
 fading away; the Dock's `DockMotion.IsVisible` and `TrimRemovedItems` do this.
 
