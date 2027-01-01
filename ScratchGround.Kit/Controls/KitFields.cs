@@ -145,16 +145,17 @@ public sealed class KitFields
 
             using (ui.OpenElement("placeholder-" + id, new ElementOptions
             {
-                Layout = new ElementLayout
+                Layout = new ElementLayout(ElementDirection.Row)
                 {
-                    Sides = new ElementPadding(radius > 14 ? 14 : 10, 0, 10, 0),
+                    Width = ElementSize.Grow with { Shrink = true },
                     Height = ElementSize.Fixed(fieldHeight),
+                    Sides = new ElementPadding(radius > 14 ? 14 : 12, 0, 12, 0),
                     AlignY = ElementAlign.Center,
                 },
-                Text = new ElementText(placeholder!, theme.Type.Body, theme.Muted),
                 Floating = new ElementFloating(FloatingAttach.Parent, CapturesPointer: false),
             }))
             {
+                KitText.Label(ui, "text", placeholder!, theme.Type.Body, theme.Muted);
             }
         }
     }

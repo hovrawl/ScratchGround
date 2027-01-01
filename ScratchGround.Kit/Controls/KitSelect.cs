@@ -109,7 +109,7 @@ public static class KitSelect
                        }
                        : new ElementBackground(fill, radius),
                    Shadow = crafted && theme.Shadow.A > 0
-                       ? new ElementShadow(0, 1, 3.5f, theme.Shadow with { A = theme.Shadow.A * 0.45f })
+                       ? new ElementShadow(0, 1, 3f, theme.Shadow with { A = theme.Shadow.A * 0.35f })
                        : null,
                    Border = crafted && !open
                        ? ElementBorder.FromBrush(DrawBrush.Vertical(theme.HighlightEdge, borderColor), 1, radius)
