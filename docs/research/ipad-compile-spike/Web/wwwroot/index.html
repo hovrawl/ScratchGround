@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Compile spike</title>
+  <style>
+    html, body { margin: 0; height: 100%; font: 14px -apple-system, system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; }
+    canvas { flex: 1; min-height: 0; width: 100%; display: block; touch-action: none; }
+    pre { margin: 0; padding: 10px; height: 28%; overflow: auto; background: #eef1f5; font: 12px ui-monospace, monospace; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <canvas id="preview" aria-label="Preview"></canvas>
+  <pre id="told"></pre>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

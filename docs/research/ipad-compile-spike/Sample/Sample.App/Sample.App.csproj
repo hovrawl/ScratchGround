@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Sample.Data/Sample.Data.csproj" />
+    <ProjectReference Include="../../Contract/PreviewContract.csproj" />
+    <ProjectReference Include="../../../../../ScratchGround.Ui.Core/ScratchGround.Ui.Core.csproj" />
+    <ProjectReference Include="../../../../../ScratchGround.Kit/ScratchGround.Kit.csproj" />
+  </ItemGroup>
+</Project>

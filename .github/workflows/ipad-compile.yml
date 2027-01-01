@@ -1,0 +1,80 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+
+# Research, for docs/research/ipad-compile-spike: compiles and runs C# inside an iPad app and inside Safari on an iPad,
+# both in the simulator. It signs nothing and publishes nothing.
+name: iPad compile spike
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/ipad-compile]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipad-compile-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+  DOTNET_NOLOGO: true
+  XCODE: '27.3'
+  SDK: '11.0.101'
+  WORKLOAD: '11.0.101.2'
+  SPIKE: docs/research/ipad-compile-spike
+  APP_ID: com.hovrawl.scratchground.ipadcompile
+
+jobs:
+  native:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.SDK }}
+      - name: Choose Xcode and install the ios workload
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+          dotnet workload install ios --version "$WORKLOAD"
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+      - name: Build for the simulator
+        timeout-minutes: 12
+        run: |
+          mkdir -p artifacts
+          dotnet build "$SPIKE/Ios" -c Release -r iossimulator-arm64
+          echo "BUILT=$(find "$SPIKE/Ios/bin/Release" -path '*iossimulator*' -name "*.app" -type d | head -1)" >> "$GITHUB_ENV"
+      - name: Start an iPad
+        timeout-minutes: 8
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPad"))][0].udid')
+          xcrun simctl list devices available | grep "$id"
+          echo "IPAD=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id"
+          xcrun simctl install "$id" "$BUILT"
+      - name: Measure
+        timeout-minutes: 8
+        run: |
+          xcrun simctl launch --stdout="$PWD/artifacts/bench.txt" --stderr="$PWD/artifacts/bench-err.txt" "$IPAD" "$APP_ID" bench
+          for i in $(seq 90); do grep -qE "SPIKE (DONE|THREW)" artifacts/bench*.txt && break; sleep 4; done
+          cat artifacts/bench*.txt | cut -c1-900
+          xcrun simctl terminate "$IPAD" "$APP_ID" || true
+      - name: Change the code while the app runs
+        timeout-minutes: 8
+        run: bash "$SPIKE/Ios/edit-while-running.sh"
+      - name: Build for a real iPad, unsigned, for its size
+        if: always()
+        timeout-minutes: 12
+        run: |
+          dotnet build "$SPIKE/Ios" -c Release -r ios-arm64 -p:EnableCodeSigning=false
+          app=$(find "$SPIKE/Ios/bin/Release" -path '*ios-arm64*' -name "*.app" -type d | head -1)
+          du -sm "$app"; du -sk "$app"/* | sort -rn | head -25
+          (cd "$(dirname "$app")" && zip -qr /tmp/app.zip "$(basename "$app")") && ls -l /tmp/app.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native
+          path: artifacts
+          retention-days: 7

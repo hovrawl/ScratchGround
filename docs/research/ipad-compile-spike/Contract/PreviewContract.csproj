@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- What an app gives the preview: the hooks every ScratchGround host already has, without the host. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>PreviewContract</AssemblyName>
+    <RootNamespace>IpadCompile</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../../ScratchGround.Ui.Core/ScratchGround.Ui.Core.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!-- The web route: the page shows the app, a Web Worker with its own .NET runtime compiles it. One publish, started
+       twice: app.js starts it as the page, worker.js as the compiler. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Code compiled later calls framework members the trimmer can't know of. -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Engine/Engine.csproj" />
+    <ProjectReference Include="../../../../ScratchGround.Ui.Browser/ScratchGround.Ui.Browser.csproj" />
+    <!-- The generators the engine uses, which a browser publish doesn't pick up through it. -->
+    <Reference Include="$(NetCoreTargetingPackRoot)/Microsoft.NETCore.App.Ref/$(BundledNETCoreAppPackageVersion)/analyzers/dotnet/cs/System.Text.Json.SourceGeneration.dll" />
+    <Reference Include="$(NetCoreTargetingPackRoot)/Microsoft.NETCore.App.Ref/$(BundledNETCoreAppPackageVersion)/analyzers/dotnet/cs/System.Text.RegularExpressions.Generator.dll" />
+  </ItemGroup>
+
+  <!-- -p:CompilerAot=true compiles Roslyn itself to WebAssembly ahead of time; everything else stays interpreted. -->
+  <PropertyGroup Condition="'$(CompilerAot)' == 'true'">
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <!-- The build insists on the trimmer here, so it runs and is told to keep everything. -->
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>copy</TrimMode>
+    <WasmStripILAfterAOT>false</WasmStripILAfterAOT>
+  </PropertyGroup>
+
+</Project>

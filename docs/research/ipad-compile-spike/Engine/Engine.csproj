@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The compiler part of the spike, the same in the browser, the iPad app and the console: Roslyn, .NET's reference
+       assemblies and source generators, and ScratchGround's build rules, all inside one assembly's reach. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>IpadCompile</RootNamespace>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <RefPack>$(NetCoreTargetingPackRoot)/Microsoft.NETCore.App.Ref/$(BundledNETCoreAppPackageVersion)</RefPack>
+    <NoWarn>$(NoWarn);RS1036;RS1038;RS1041;RS2008</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+    <ProjectReference Include="../Contract/PreviewContract.csproj" />
+    <ProjectReference Include="../../../../ScratchGround.Kit/ScratchGround.Kit.csproj" />
+    <Compile Include="../../../../ScratchGround.Ui.Analyzers/*.cs" LinkBase="Rules" />
+    <Reference Include="$(RefPack)/analyzers/dotnet/cs/System.Text.Json.SourceGeneration.dll" />
+    <Reference Include="$(RefPack)/analyzers/dotnet/cs/System.Text.RegularExpressions.Generator.dll" />
+    <EmbeddedResource Include="$(RefPack)/ref/net11.0/*.dll" LogicalName="ref/%(Filename)%(Extension)" />
+    <!-- Sources to measure with: the sample app, and ScratchGround's own core and Kit. -->
+    <EmbeddedResource Include="../Sample/**/*.cs;../Sample/**/*.csproj;../Sample/**/*.props" LogicalName="workspace/sample/docs/research/ipad-compile-spike/Sample/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../../../ScratchGround.Ui.Core/**/*.cs;../../../../ScratchGround.Ui.Core/*.csproj" Exclude="../../../../**/obj/**;../../../../**/bin/**"
+                      LogicalName="workspace/library/ScratchGround.Ui.Core/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../../../ScratchGround.Kit/**/*.cs;../../../../ScratchGround.Kit/*.csproj" Exclude="../../../../**/obj/**;../../../../**/bin/**"
+                      LogicalName="workspace/library/ScratchGround.Kit/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- Another repository to measure with, not committed here: -p:ExtraWorkspace=/path/to/clone/ -p:ExtraName=name -->
+  <ItemGroup Condition="'$(ExtraWorkspace)' != ''">
+    <EmbeddedResource Include="$(ExtraWorkspace)src/**/*.cs;$(ExtraWorkspace)src/**/*.csproj;$(ExtraWorkspace)Directory.Build.props" Exclude="$(ExtraWorkspace)**/obj/**;$(ExtraWorkspace)**/bin/**"
+                      LogicalName="workspace/$(ExtraName)/$([MSBuild]::MakeRelative('$(ExtraWorkspace)', '%(FullPath)'))" />
+  </ItemGroup>
+
+  <!-- What the previewing app already runs, for the compiled code to be compiled against. -->
+  <Target Name="EmbedHostReferences" AfterTargets="ResolveAssemblyReferences" BeforeTargets="PrepareResources;AssignTargetPaths">
+    <ItemGroup>
+      <EmbeddedResource Include="@(ReferencePath)" LogicalName="host/%(Filename)%(Extension)"
+                        Condition="'%(Filename)' == 'ScratchGround.Ui.Core' Or '%(Filename)' == 'ScratchGround.Kit' Or '%(Filename)' == 'PreviewContract'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

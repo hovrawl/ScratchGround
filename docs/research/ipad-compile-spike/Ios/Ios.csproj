@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The native route: an iPhone and iPad app that holds the compiler, builds C# in itself and runs what it built in
+       .NET's interpreter, drawn by ScratchGround's own iOS host. Needs a Mac; .github/workflows/ipad-compile.yml. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0-ios</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>18.2</SupportedOSPlatformVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ApplicationId>com.hovrawl.scratchground.ipadcompile</ApplicationId>
+    <ApplicationTitle>Compile spike</ApplicationTitle>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <!-- Not Native AOT: that has nothing to run new code with. And nothing trimmed, since code compiled later calls
+         framework members no build can foresee. -->
+    <PublishAot>false</PublishAot>
+    <MtouchLink>None</MtouchLink>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Engine/Engine.csproj" />
+    <ProjectReference Include="../../../../ScratchGround.Ui.Ios/ScratchGround.Ui.Ios.csproj" />
+    <!-- The generators the engine uses. -->
+    <Reference Include="$(NetCoreTargetingPackRoot)/Microsoft.NETCore.App.Ref/$(BundledNETCoreAppPackageVersion)/analyzers/dotnet/cs/System.Text.Json.SourceGeneration.dll" />
+    <Reference Include="$(NetCoreTargetingPackRoot)/Microsoft.NETCore.App.Ref/$(BundledNETCoreAppPackageVersion)/analyzers/dotnet/cs/System.Text.RegularExpressions.Generator.dll" />
+  </ItemGroup>
+
+</Project>
