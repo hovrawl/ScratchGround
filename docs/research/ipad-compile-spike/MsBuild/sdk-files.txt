@@ -242,8 +242,8 @@ sdk/11.0.101/Microsoft.Build.Utilities.Core.dll
 sdk/11.0.101/Microsoft.Build.dll
 sdk/11.0.101/Microsoft.CSharp.CurrentVersion.targets
 sdk/11.0.101/Microsoft.CSharp.targets
-sdk/11.0.101/Microsoft.CodeAnalysis.CSharp.dll
-sdk/11.0.101/Microsoft.CodeAnalysis.dll
+sdk/11.0.101/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll
+sdk/11.0.101/Roslyn/bincore/Microsoft.CodeAnalysis.dll
 sdk/11.0.101/Microsoft.Common.CurrentVersion.targets
 sdk/11.0.101/Microsoft.Common.overridetasks
 sdk/11.0.101/Microsoft.Common.targets
