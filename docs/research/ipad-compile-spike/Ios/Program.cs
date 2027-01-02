@@ -32,7 +32,8 @@ namespace IpadCompile
     /// <summary>The running app above, what the compiler says below. With the argument "bench" it only measures.</summary>
     public sealed class PreviewController : UIViewController
     {
-        private readonly PreviewView preview = new() { TranslatesAutoresizingMaskIntoConstraints = false };
+        private readonly PreviewView preview = new() { AutoresizingMask = UIViewAutoresizing.FlexibleDimensions };
+        private readonly UIView place = new() { TranslatesAutoresizingMaskIntoConstraints = false };
         private readonly UITextView told = new() { TranslatesAutoresizingMaskIntoConstraints = false, Editable = false };
 
         public override void ViewDidLoad()
@@ -41,12 +42,13 @@ namespace IpadCompile
             View!.BackgroundColor = UIColor.SystemBackground;
             told.Font = UIFont.GetMonospacedSystemFont(13, UIFontWeight.Regular);
             told.BackgroundColor = UIColor.SecondarySystemBackground;
-            View.AddSubviews(preview, told);
+            View.AddSubviews(place, told);
+            place.AddSubview(preview);
             UILayoutGuide safe = View.SafeAreaLayoutGuide;
             NSLayoutConstraint.ActivateConstraints(
             [
-                preview.TopAnchor.ConstraintEqualTo(safe.TopAnchor), preview.BottomAnchor.ConstraintEqualTo(told.TopAnchor),
-                preview.LeadingAnchor.ConstraintEqualTo(safe.LeadingAnchor), preview.TrailingAnchor.ConstraintEqualTo(safe.TrailingAnchor),
+                place.TopAnchor.ConstraintEqualTo(safe.TopAnchor), place.BottomAnchor.ConstraintEqualTo(told.TopAnchor),
+                place.LeadingAnchor.ConstraintEqualTo(safe.LeadingAnchor), place.TrailingAnchor.ConstraintEqualTo(safe.TrailingAnchor),
                 told.LeadingAnchor.ConstraintEqualTo(View.LeadingAnchor), told.TrailingAnchor.ConstraintEqualTo(View.TrailingAnchor),
                 told.BottomAnchor.ConstraintEqualTo(View.BottomAnchor), told.HeightAnchor.ConstraintEqualTo(View.HeightAnchor, 0.3f),
             ]);
@@ -150,7 +152,8 @@ namespace IpadCompile
 
         /// <summary>
         /// Stops the running app at a line and keeps this app's own screen working meanwhile. Both are on the main
-        /// thread, so the stop runs the main loop from inside itself until it is told to go on, as an alert does.
+        /// thread, so the stop runs the main loop from inside itself until it is told to go on, as an alert does. The
+        /// app's view is off the screen for that long: it would ask the stopped app for its next frame.
         /// </summary>
         private async Task DebugAsync()
         {
@@ -165,12 +168,11 @@ namespace IpadCompile
                 NSTimer.CreateRepeatingScheduledTimer(0.1, _ => ticks++);
                 Breakpoints.Stopped = stop =>
                 {
-                    Say($"stopped at {Path.GetFileName(stop.File)}:{stop.Line}");
-                    foreach ((string name, object? value) in stop.Locals)
-                    {
-                        Say($"  {name} = {Bench.Short(value)}");
-                    }
-
+                    string what = $"stopped at {Path.GetFileName(stop.File)}:{stop.Line}" + string.Concat(stop.Locals.Select(local => $"\n  {local.Name} = {Bench.Short(local.Value)}"));
+                    Say(what);
+                    var values = new UITextView(place.Bounds) { Text = what, Editable = false, Font = UIFont.GetMonospacedSystemFont(18, UIFontWeight.Regular) };
+                    place.AddSubview(values);
+                    preview.RemoveFromSuperview();
                     int before = ticks;
                     NSDate until = NSDate.FromTimeIntervalSinceNow(6);
                     while (NSDate.Now.Compare(until) == NSComparisonResult.Ascending)
@@ -178,6 +180,9 @@ namespace IpadCompile
                         NSRunLoop.Main.RunUntil(NSRunLoopMode.Default, NSDate.FromTimeIntervalSinceNow(0.05));
                     }
 
+                    preview.Frame = place.Bounds;
+                    place.AddSubview(preview);
+                    values.RemoveFromSuperview();
                     Say($"going on after 6 s, in which this app's own timer ran {ticks - before} times");
                     return ++stops < 2 ? Breakpoints.Next.StepOver : Breakpoints.Next.Continue;
                 };

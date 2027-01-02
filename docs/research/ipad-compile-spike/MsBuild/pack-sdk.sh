@@ -5,5 +5,6 @@ set -eu
 list="$(cd "$(dirname "$0")" && pwd)/sdk-files.txt"
 out="$(mktemp -d)"
 (cd "$1" && tar cf - -T "$list") | tar xf - -C "$out"
+dotnet run "$(dirname "$list")/il-only.cs" "$out"
 (cd "$out" && zip -qr - .) > "$2"
 du -sm "$out" "$2"
