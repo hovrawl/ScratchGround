@@ -4,5 +4,6 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <Utf8Output>false</Utf8Output>
   </PropertyGroup>
 </Project>

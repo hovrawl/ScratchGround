@@ -53,7 +53,8 @@ public static class VendoredBuild
         var properties = new Dictionary<string, string>
         {
             ["Configuration"] = "Release", ["UseSharedCompilation"] = "false", ["UseAppHost"] = "false", ["NuGetAudit"] = "false",
-            ["DisableTransitiveFrameworkReferenceDownloads"] = "true", ["CustomAfterMicrosoftCommonTargets"] = targets,
+            ["DisableTransitiveFrameworkReferenceDownloads"] = "true", ["Utf8Output"] = "false", // iOS has no console to set that on
+            ["CustomAfterMicrosoftCommonTargets"] = targets,
         };
 
         Build("restore", "Restore");

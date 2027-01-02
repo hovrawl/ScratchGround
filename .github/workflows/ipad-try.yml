@@ -37,7 +37,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.101
-      - run: mkdir sdk && bash "$SPIKE/MsBuild/pack-sdk.sh" "$DOTNET_ROOT" sdk/sdk.zip
+      - run: |
+          mkdir sdk
+          bash "$SPIKE/MsBuild/pack-sdk.sh" "$DOTNET_ROOT" sdk/sdk.zip
+          (cd "$SPIKE/MsBuild/Project" && zip -qr - .) > sdk/project.zip
       - uses: actions/upload-artifact@v4
         with:
           name: sdk
@@ -51,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [msbuild]
+        check: [msbuild, follow]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
