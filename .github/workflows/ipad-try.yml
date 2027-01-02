@@ -21,7 +21,7 @@ permissions:
 env:
   # The runs of ipad-compile.yml whose builds to try.
   BUILT_WEB: 53212886454
-  BUILT_APP: 53220597134
+  BUILT_APP: 53225882768
   XCODE: '27.3'
   SPIKE: docs/research/ipad-compile-spike
   APP_ID: com.hovrawl.scratchground.ipadcompile
@@ -51,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [follow]
+        check: [msbuild, follow]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

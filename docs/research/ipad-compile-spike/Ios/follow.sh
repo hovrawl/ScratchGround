@@ -15,3 +15,4 @@ for _ in $(seq 110); do
   sleep 2
 done
 cut -c1-500 "$out" "$err"
+xcrun simctl terminate "$IPAD" "$APP_ID"
