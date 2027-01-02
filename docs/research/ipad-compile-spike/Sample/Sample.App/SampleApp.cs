@@ -24,7 +24,7 @@ public sealed class SampleApp : PreviewApp
                }))
         {
             KitText.Label(ui, "title", "Errands from a cloud agent", theme.Type.Title, theme.Foreground);
-            KitText.Paragraph(ui, "about", Sumary(), theme.Type.Body, theme.Muted);
+            KitText.Paragraph(ui, "about", Summary(), theme.Type.Body, theme.Muted);
             using (ui.OpenElement("list", new ElementOptions
                    {
                        Layout = new ElementLayout(ElementDirection.Column, Padding: 6, Gap: 2) { Width = ElementSize.Grow },
