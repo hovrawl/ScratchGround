@@ -10,5 +10,5 @@ xcrun simctl list devices available | grep "$id"
 echo "IPAD=$id" >> "$GITHUB_ENV"
 xcrun simctl boot "$id"
 xcrun simctl bootstatus "$id" | tail -2
-case $1 in safari*) ;; *) ditto -x -k built/app.zip . && xcrun simctl install "$id" Ios.app ;; esac
+case $1 in safari*) ;; *) ditto -x -k built/app.zip . && { [ ! -f sdk/sdk.zip ] || cp sdk/sdk.zip Ios.app/; } && xcrun simctl install "$id" Ios.app ;; esac
 sleep 60 # a new iPad goes on setting itself up for a while, which made the first timings ten times too long

@@ -383,3 +383,10 @@ sdk/11.0.101/Sdks/Microsoft.SourceLink.GitLab/build/Microsoft.SourceLink.GitLab.
 sdk/11.0.101/Sdks/Microsoft.SourceLink.GitLab/tools/net/Microsoft.SourceLink.GitLab.deps.json
 sdk/11.0.101/Sdks/Microsoft.SourceLink.GitLab/tools/net/Microsoft.SourceLink.GitLab.dll
 sdk/11.0.101/System.CodeDom.dll
+sdk/11.0.101/System.Configuration.ConfigurationManager.dll
+sdk/11.0.101/System.Formats.Nrbf.dll
+sdk/11.0.101/System.Reflection.MetadataLoadContext.dll
+sdk/11.0.101/System.Resources.Extensions.dll
+sdk/11.0.101/System.Security.Cryptography.Pkcs.dll
+sdk/11.0.101/System.Security.Cryptography.ProtectedData.dll
+sdk/11.0.101/System.Security.Cryptography.Xml.dll

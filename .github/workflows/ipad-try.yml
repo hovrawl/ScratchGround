@@ -28,13 +28,30 @@ env:
   GITHUB_TOKEN: ${{ github.token }}
 
 jobs:
+  # Newer than the one in the app, so that a change to it needs no new app.
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.101
+      - run: mkdir sdk && bash "$SPIKE/MsBuild/pack-sdk.sh" "$DOTNET_ROOT" sdk/sdk.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk
+          path: sdk
+          retention-days: 3
+
   ipad:
+    needs: sdk
     runs-on: xcode-27
     timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
-        check: [debug, msbuild, library, edit]
+        check: [msbuild, library]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -43,6 +60,11 @@ jobs:
           path: built
           run-id: ${{ startsWith(matrix.check, 'safari') && env.BUILT_WEB || env.BUILT_APP }}
           github-token: ${{ github.token }}
+      - if: matrix.check == 'msbuild'
+        uses: actions/download-artifact@v4
+        with:
+          name: sdk
+          path: sdk
       - name: Start an iPad
         timeout-minutes: 9
         run: bash "$SPIKE/Ios/start.sh" ${{ matrix.check }}

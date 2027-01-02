@@ -12,6 +12,7 @@ on:
       - docs/research/ipad-compile-spike/**
       - '!docs/research/ipad-compile-spike/**/*.sh'
       - '!docs/research/ipad-compile-spike/**/*.md'
+      - '!docs/research/ipad-compile-spike/**/*.txt'
       - '!docs/research/ipad-compile-spike/Web/wwwroot/**'
 
 permissions:

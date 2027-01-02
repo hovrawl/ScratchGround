@@ -21,7 +21,7 @@ case $check in
     cut -c1-900 artifacts/out.txt artifacts/err.txt
     xcrun simctl terminate "$IPAD" "$APP_ID"
     site="$(xcrun simctl get_app_container "$IPAD" "$APP_ID" data)/Documents/site"
-    [ -d "$site" ] && du -sm "$site" && bash "$SPIKE/Web/safari.sh" "$site" 8101 "" safari-site nothing 20 ;;
+    if [ "$check" = measure ]; then du -sm "$site" && bash "$SPIKE/Web/safari.sh" "$site" 8101 "" safari-site nothing 20; fi ;;
   edit) bash "$SPIKE/Ios/edit-while-running.sh" ;;
   debug) bash "$SPIKE/Ios/stop-at-a-line.sh" ;;
   follow) bash "$SPIKE/Ios/follow.sh" "$GITHUB_REPOSITORY" research/ipad-compile-loop ;;
