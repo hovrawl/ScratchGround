@@ -23,7 +23,7 @@ public sealed class SampleApp : PreviewApp
                    Background = new ElementBackground(theme.Window),
                }))
         {
-            KitText.Label(ui, "title", "Errands from a cloud agent", theme.Type.Title, theme.Foreground);
+            KitText.Label(ui, "title", "Errands", theme.Type.Title, theme.Foreground);
             KitText.Paragraph(ui, "about", Summary(), theme.Type.Body, theme.Muted);
             using (ui.OpenElement("list", new ElementOptions
                    {
@@ -39,7 +39,7 @@ public sealed class SampleApp : PreviewApp
                 }
             }
 
-            KitButtons.Describe(ui, "clear", new KitButton("clear") { Label = "Start again", Kind = KitButtonKind.Danger }, theme, pointer);
+            KitButtons.Describe(ui, "clear", new KitButton("clear") { Label = "Start again", Kind = KitButtonKind.Accent }, theme, pointer);
         }
     }
 
