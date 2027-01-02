@@ -36,6 +36,17 @@ public static class VendoredBuild
         AssemblyLoadContext.Default.Resolving += (context, name) =>
             new[] { "", "Roslyn" }.Select(folder => Path.Combine(sdk, folder, name.Name + ".dll")).Where(File.Exists).Select(context.LoadFromAssemblyPath).FirstOrDefault();
 
+        // MSBuild swallows what keeps it from loading a task in this process, then looks for a helper program instead.
+        var seen = new HashSet<string>();
+        AppDomain.CurrentDomain.FirstChanceException += (_, thrown) =>
+        {
+            if (thrown.Exception is IOException or BadImageFormatException or TypeLoadException or NotSupportedException or MissingMemberException
+                && new StackTrace().ToString().Contains("TypeLoader") && seen.Add(thrown.Exception.Message))
+            {
+                say($"  while loading a task: {thrown.Exception.GetType().Name}: {thrown.Exception.Message}");
+            }
+        };
+
         string targets = Path.Combine(temporary, "in-process.targets");
         Directory.CreateDirectory(temporary);
         File.WriteAllText(targets, $"""<Project><UsingTask TaskName="Csc" AssemblyName="{typeof(Csc).Assembly.GetName().Name}" Override="true" /></Project>""");

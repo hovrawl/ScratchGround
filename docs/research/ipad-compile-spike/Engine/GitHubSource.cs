@@ -18,7 +18,7 @@ public sealed class GitHubSource(HttpClient http, string api, string repository,
     /// <summary>The commit the workspace holds.</summary>
     public string Commit { get; private set; } = "";
 
-    /// <returns>How many files changed; null when the branch hasn't moved.</returns>
+    /// <returns>How many files changed; null when the branch hasn't moved. Throws when the network does; ask again.</returns>
     public async Task<int?> PullAsync(Workspace workspace)
     {
         using HttpResponseMessage head = await GetAsync($"{api}/repos/{repository}/commits/{branch}", "application/vnd.github.sha", tag);
@@ -28,9 +28,9 @@ public sealed class GitHubSource(HttpClient http, string api, string repository,
         }
 
         string commit = (await Checked(head).Content.ReadAsStringAsync()).Trim();
-        tag = head.Headers.ETag;
         if (commit == Commit)
         {
+            tag = head.Headers.ETag;
             return null;
         }
 
@@ -74,6 +74,7 @@ public sealed class GitHubSource(HttpClient http, string api, string repository,
         }
 
         Commit = commit;
+        tag = head.Headers.ETag; // only now: a pull that failed half way has to be asked for again
         return changed.Length + gone.Length;
     }
 

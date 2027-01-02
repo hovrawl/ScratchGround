@@ -99,8 +99,17 @@ namespace IpadCompile
             for (int build = 0; ;)
             {
                 var clock = System.Diagnostics.Stopwatch.StartNew();
-                int changed = source is null ? await ReadFolderAsync(work, folder) : await source.PullAsync(work) ?? 0;
-                if (changed == 0 && !first)
+                int changed = 0;
+                try
+                {
+                    changed = source is null ? await ReadFolderAsync(work, folder) : await source.PullAsync(work) ?? 0;
+                }
+                catch (Exception error) when (error is HttpRequestException or OperationCanceledException)
+                {
+                    Say($"GitHub didn't answer, asking again: {error.Message}");
+                }
+
+                if (changed == 0 && !(first && source is null))
                 {
                     await Task.Delay(source is null ? 200 : 2000);
                     continue;
